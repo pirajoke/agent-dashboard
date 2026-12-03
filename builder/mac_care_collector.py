@@ -36,6 +36,9 @@ DEFAULT_OUT = HOME / ".agent-bridge" / "mac-care"
 WATCHDOG_LOG = HOME / "Library" / "Logs" / "cpu-watchdog.log"
 HYGIENE_REPORT = HOME / "Reports" / "mac-hygiene" / "latest.md"
 DISABLED_AGENTS_DIR = HOME / "Library" / "LaunchAgents-disabled"
+# Mark 2026-12-03 «чтобы агент решал в моменте и я видел в команд центре решения и историю»:
+# builder/macbook/cpu_guard.py keeps every decision of the CPU-сторож here.
+CPU_GUARD_EVENTS = HOME / ".agent-bridge" / "cpu-guard" / "events.json"
 # Mark 2026-11-25 «добавь уборщика в command center»: the desktop screenshot sorter
 # (~/scripts/screenshot-sorter, launchd com.max.screenshot-sorter) logs every decision here.
 JANITOR_LOG_DIR = HOME / "Library" / "Logs" / "screenshot-sorter"
@@ -130,6 +133,52 @@ def watchdog_status(log_text: str | None, jobs: dict[str, int | None] | None, no
     return {"job": job_state(jobs, "cpu-watchdog"), "events_7d": events_7d,
             "last_event_at": iso_z(last_at), "last_event": last_event,
             "log": "ok" if log_text is not None else (log_state or "unreadable")}
+
+
+_GUARD_FIELDS = ("t", "kind", "cause_id", "process", "cpu", "minutes", "cause", "action", "action_ok", "outcome",
+                 "outcome_cpu", "advice", "battery", "battery_percent", "total")
+
+
+def cpu_guard_status(events: Any, jobs: dict[str, int | None] | None, now: datetime,
+                     recent: int = 12) -> dict[str, Any]:
+    """The CPU-сторож's decisions: counts for 7 days and the latest ones, newest first.
+
+    ``events`` is the parsed events.json (None when it cannot be read or does not exist yet)."""
+    if not isinstance(events, list):
+        return {"job": job_state(jobs, "cpu-watchdog"), "week": None, "fixed_week": None, "recent": []}
+    week = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        stamp = event.get("t")
+        try:
+            moment = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if now - moment <= WATCHDOG_WEEK:
+            week.append(event)
+    week.sort(key=lambda e: str(e.get("t")), reverse=True)
+    clean = []
+    for event in week[:recent]:
+        item = {key: event.get(key) for key in _GUARD_FIELDS if event.get(key) is not None}
+        for key in ("cause", "action", "advice", "process"):
+            if isinstance(item.get(key), str):
+                item[key] = clean_text(item[key], 200)
+        if isinstance(event.get("top"), list):
+            item["top"] = [{"name": clean_text(str(t.get("name", "")), 60), "cpu": t.get("cpu")}
+                           for t in event["top"][:3] if isinstance(t, dict)]
+        clean.append(item)
+    return {"job": job_state(jobs, "cpu-watchdog"), "week": len(week),
+            "fixed_week": sum(1 for e in week if e.get("action_ok")),
+            "helped_week": sum(1 for e in week if e.get("outcome") == "helped"),
+            "recent": clean}
+
+
+def read_json_file(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def log_state(path: Path) -> str | None:
@@ -522,6 +571,7 @@ def collect(now: datetime | None = None) -> dict[str, Any]:
     jobs = launchd_jobs(listing) if listing is not None else None
     return {
         "watchdog": watchdog_status(read_text(WATCHDOG_LOG), jobs, now, log_state(WATCHDOG_LOG)),
+        "cpu_guard": cpu_guard_status(read_json_file(CPU_GUARD_EVENTS), jobs, now),
         "hygiene": hygiene_status(HYGIENE_REPORT, jobs),
         "restart": restart_status(run(["pmset", "-g", "sched"]), boot_time(run(["sysctl", "-n", "kern.boottime"]))),
         "firewall": firewall_status(run([FIREWALL_TOOL, "--getglobalstate"])),

@@ -15676,6 +15676,7 @@ function machineCareSchedule(text) {
 const MACHINE_CARE_GROUPS = [
   { id: 'now', title: 'Сейчас' },
   { id: 'protection', title: 'Защита' },
+  { id: 'guard', title: 'CPU-сторож: решения' },
   { id: 'upkeep', title: 'Обслуживание' },
   { id: 'janitor', title: 'Уборщик рабочего стола' },
 ];
@@ -15712,6 +15713,34 @@ function machineJanitorRows(j, now = Date.now()) {
   const recent = Array.isArray(j.recent) ? j.recent.slice(0, 4) : [];
   if (recent.length) rows.push({ group: 'janitor', label: 'Последние решения', level: 'ok', word: '',
     detail: recent.map(r => `${JANITOR_WHERE[r.action] || r.action}: ${r.title || 'без названия'}`).join(' · ') });
+  return rows;
+}
+
+// Mark 2026-12-03 «чтобы агент решал в моменте и я видел в команд центре решения и историю»:
+// builder/macbook/cpu_guard.py names the cause, takes a safe step itself (restarts a stuck Bluetooth
+// daemon, Plaud, Google Drive) or advises, and checks on the next run whether it helped.
+const CPU_GUARD_OUTCOME = { helped: 'помогло', not_helped: 'не помогло', pending: 'проверяю' };
+
+function cpuGuardRows(g, now = Date.now()) {
+  if (!g) return [];
+  if (g.week == null) {
+    if (g.job === 'missing') return [{ group: 'guard', label: 'CPU-сторож', level: 'bad', word: 'не запущен', detail: 'com.mark.cpu-watchdog не найден в launchd' }];
+    return [{ group: 'guard', label: 'CPU-сторож', level: 'ok', word: 'следит', detail: 'решений пока не было: Mac ни разу не грузился надолго' }];
+  }
+  const t = g.week % 10, h = g.week % 100;
+  const noun = t === 1 && h !== 11 ? 'решение' : t >= 2 && t <= 4 && (h < 12 || h > 14) ? 'решения' : 'решений';
+  const rows = [{ group: 'guard', label: 'За неделю', level: 'ok', word: `${g.week} ${noun}`,
+    detail: g.week ? `починил сам: ${g.fixed_week || 0}, из них помогло: ${g.helped_week || 0}; остальное — советы` : 'Mac ни разу не грузился надолго' }];
+  const recent = Array.isArray(g.recent) ? g.recent.slice(0, 6) : [];
+  for (const e of recent) {
+    const head = e.kind === 'battery' ? `на батарее ${e.total}%` : `${e.process || 'процесс'} ${e.cpu}%${e.minutes ? ` ${e.minutes} мин` : ''}`;
+    const word = e.action_ok ? (e.outcome === 'not_helped' ? 'починил, не помогло' : 'починил сам') : e.action ? 'не смог' : 'совет';
+    const level = e.action_ok ? (e.outcome === 'not_helped' ? 'warn' : 'ok') : e.action ? 'warn' : 'ok';
+    const parts = [`${head}: ${e.cause || ''}`];
+    if (e.action) parts.push(`сделал: ${e.action}${e.outcome && CPU_GUARD_OUTCOME[e.outcome] ? ` (${CPU_GUARD_OUTCOME[e.outcome]})` : ''}`);
+    if (e.advice) parts.push(`совет: ${e.advice}`);
+    rows.push({ group: 'guard', label: machineCareWhen(e.t, now) || 'недавно', level, word, detail: parts.join(' · ') });
+  }
   return rows;
 }
 
@@ -15780,6 +15809,7 @@ function machineCareRows(care, now = Date.now()) {
   }
   if (typeof care.disabled_agents === 'number') rows.push({ group: 'upkeep', label: 'Отключённые фоновые агенты', level: 'ok',
     word: `${care.disabled_agents} шт.`, detail: care.disabled_agents ? 'убраны при чистке, вернуть можно по README в той же папке' : 'нет' });
+  rows.push(...cpuGuardRows(care.cpu_guard, now));
   rows.push(...machineJanitorRows(care.janitor, now));
   return rows;
 }
