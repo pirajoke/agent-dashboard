@@ -26,6 +26,9 @@ class DeployMacbookTest(unittest.TestCase):
         builder.mkdir(parents=True)
         for name in ("deploy_macbook.sh", "auto_deploy.py"):
             shutil.copy2(BUILDER_DIR / name, builder / name)
+        self.guard_source = builder / "macbook" / "cpu_guard.py"
+        self.watchdog = self.scripts / "cpu-watchdog.sh"
+        self.watchdog.write_text("#!/bin/bash\necho old watchdog\n")
         shutil.copytree(BUILDER_DIR / "launchd", builder / "launchd")
         # The collectors' own installer has its own tests; here it only notes that it ran.
         (builder / "install_daily_work_collector.sh").write_text('#!/bin/bash\necho "$*" >> "$MOCK_CALLS.collectors"\n')
@@ -90,6 +93,22 @@ class DeployMacbookTest(unittest.TestCase):
         self.assertEqual(state["deployed_sha"], head)
         self.assertIn("--machine macbook-pro --push-to maxxs-mac-mini", Path(f"{self.calls}.collectors").read_text())
         self.assertEqual(self.health_target.read_text(), "print('old, not in git')\n")  # no script in git yet: untouched
+
+    def test_cpu_guard_takes_over_the_watchdog_and_a_rollback_brings_the_old_one_back(self):
+        self.guard_source.parent.mkdir(exist_ok=True)
+        shutil.copy2(BUILDER_DIR / "macbook" / "cpu_guard.py", self.guard_source)
+        calls = self.deploy()
+        self.assertEqual((self.scripts / "cpu_guard.py").read_text(), self.guard_source.read_text())
+        wrapper = self.watchdog.read_text()
+        self.assertIn(f'exec /usr/bin/python3 "{self.scripts}/cpu_guard.py" "$@"', wrapper)
+        self.assertTrue(os.access(self.watchdog, os.X_OK))
+        self.assertEqual((self.scripts / "cpu-watchdog.sh.pre-git").read_text(), "#!/bin/bash\necho old watchdog\n")
+        self.assertFalse(any("cpu-watchdog" in c for c in calls))  # the launchd job itself is not touched
+        self.deploy()  # a second deploy keeps the original backup
+        self.assertEqual((self.scripts / "cpu-watchdog.sh.pre-git").read_text(), "#!/bin/bash\necho old watchdog\n")
+        self.guard_source.unlink()
+        self.deploy()
+        self.assertEqual(self.watchdog.read_text(), "#!/bin/bash\necho old watchdog\n")
 
     def test_a_run_from_the_updater_does_not_reinstall_itself(self):
         calls = self.deploy(DASHBOARD_INSTALL_AUTO_DEPLOY="0")

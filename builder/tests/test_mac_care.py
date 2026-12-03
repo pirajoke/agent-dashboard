@@ -257,6 +257,25 @@ def js_function(source, name):
 
 @unittest.skipUnless(shutil.which("node"), "node is needed to run the page code")
 class CareRowsTests(unittest.TestCase):
+    def test_cpu_guard_decisions_are_listed_newest_first(self):
+        guard = {"job": "loaded", "week": 2, "fixed_week": 1, "helped_week": 1, "recent": [
+            {"t": "2026-11-02T11:30:00Z", "kind": "battery", "total": 347, "cause": "работа агента", "advice": "mini run"},
+            {"t": "2026-11-02T11:00:00Z", "kind": "hog", "process": "BTLEServer", "cpu": 99, "minutes": 10,
+             "cause": "Bluetooth-служба зависла", "action": "перезапустил Bluetooth-службу", "action_ok": True,
+             "outcome": "helped", "advice": "выключи и включи Bluetooth"}]}
+        self.rows({"cpu_guard": guard})
+        rows = [r for r in self.full if r[3] == "guard"]
+        self.assertEqual(rows[0][:3], ["За неделю", "ok", "2 решения"])
+        self.assertEqual(rows[1][2], "совет")
+        self.assertIn("на батарее 347%", rows[1][4])
+        self.assertEqual(rows[2][2], "починил сам")
+        self.assertIn("сделал: перезапустил Bluetooth-службу (помогло)", rows[2][4])
+
+    def test_cpu_guard_without_decisions_is_not_an_error(self):
+        self.rows({"cpu_guard": {"job": "loaded", "week": None, "recent": []}})
+        rows = [r for r in self.full if r[3] == "guard"]
+        self.assertEqual(rows[0][1:3], ["ok", "следит"])
+
     def rows(self, care):
         source = HTML.read_text()
         now = int(NOW.timestamp() * 1000)
@@ -266,6 +285,8 @@ class CareRowsTests(unittest.TestCase):
             source[source.index("const JANITOR_WHERE"):source.index("function machineJanitorSplit(")],
             js_function(source, "machineJanitorSplit"),
             js_function(source, "machineJanitorRows"),
+            source[source.index("const CPU_GUARD_OUTCOME"):source.index("function cpuGuardRows(")],
+            js_function(source, "cpuGuardRows"),
             js_function(source, "machineCareRows"),
             f"console.log(JSON.stringify(machineCareRows({json.dumps(care)}, {now}).map(r => [r.label, r.level, r.word, r.group, r.detail])));",
         ])

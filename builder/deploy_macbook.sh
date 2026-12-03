@@ -18,6 +18,11 @@
 # What it puts in place:
 #   - the collectors (Daily Work, infra changes, sessions, care) through
 #     install_daily_work_collector.sh, as for any Mac that sends to the Mac mini;
+#   - the CPU-сторож builder/macbook/cpu_guard.py (Mark 2026-12-03): copied to
+#     ~/scripts/cpu_guard.py; ~/scripts/cpu-watchdog.sh, which launchd
+#     com.mark.cpu-watchdog already runs every 5 minutes, becomes a one-line
+#     wrapper around it. The old shell script is kept as cpu-watchdog.sh.pre-git and
+#     restored by a rollback to a commit without cpu_guard.py. No launchd change;
 #   - the Health API script builder/macbook/macbook-pro-health.py, if this
 #     commit has it, restarting com.pirajoke.macbook-pro-health only when it
 #     changed. The pre-git copy is kept as macbook-pro-health.py.pre-git and is
@@ -55,6 +60,24 @@ elif [[ -f "$HEALTH_TARGET.pre-git" ]] && ! cmp -s "$HEALTH_TARGET.pre-git" "$HE
 fi
 if [[ "$restart_health" == "1" ]] && launchctl print "gui/$(id -u)/$HEALTH_LABEL" >/dev/null 2>&1; then
   launchctl kickstart -k "gui/$(id -u)/$HEALTH_LABEL"
+fi
+
+# 2b. CPU-сторож: the launchd job stays, the script it runs becomes cpu_guard.py.
+GUARD_SOURCE="$SRC_DIR/macbook/cpu_guard.py"
+GUARD_TARGET="$SCRIPTS_DIR/cpu_guard.py"
+WATCHDOG="$SCRIPTS_DIR/cpu-watchdog.sh"
+if [[ -f "$GUARD_SOURCE" ]]; then
+  python3 -m py_compile "$GUARD_SOURCE"
+  if [[ -f "$WATCHDOG" && ! -f "$WATCHDOG.pre-git" ]] && ! grep -q "cpu_guard.py" "$WATCHDOG"; then
+    cp -p "$WATCHDOG" "$WATCHDOG.pre-git"
+  fi
+  cp "$GUARD_SOURCE" "$GUARD_TARGET.tmp" && mv "$GUARD_TARGET.tmp" "$GUARD_TARGET"
+  printf '%s\n' '#!/bin/bash' \
+    '# Written by agent-dashboard builder/deploy_macbook.sh: the CPU-сторож is builder/macbook/cpu_guard.py.' \
+    "exec /usr/bin/python3 \"$GUARD_TARGET\" \"\$@\"" > "$WATCHDOG.tmp"
+  chmod 755 "$WATCHDOG.tmp" && mv "$WATCHDOG.tmp" "$WATCHDOG"
+elif [[ -f "$WATCHDOG.pre-git" ]] && grep -q "cpu_guard.py" "$WATCHDOG" 2>/dev/null; then
+  cp -p "$WATCHDOG.pre-git" "$WATCHDOG"
 fi
 
 # 3. The updater itself, and the commit it now counts as deployed.
