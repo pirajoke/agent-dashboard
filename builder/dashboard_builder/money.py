@@ -11,6 +11,7 @@ Command Center ничего не отменяет и не оплачивает: 
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,19 @@ def _text(value: Any, limit: int = 80) -> str:
 def _num(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return round(float(value), 2)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return round(number, 2) if math.isfinite(number) else None
+
+
+def _list(value: Any, limit: int) -> list:
+    return [x for x in value[:limit] if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def _pick(value: Any, allowed: set) -> str | None:
+    return value if isinstance(value, str) and value in allowed else None
 
 
 def _day(value: Any) -> str | None:
@@ -66,20 +79,22 @@ def _totals(value: Any) -> dict:
 def subscriptions(base: Path | None = None) -> dict:
     raw = _read((base or _base()) / "subscriptions-mail.json")
     services = []
-    for s in (raw.get("services") or [])[:MAX_SERVICES]:
-        if not isinstance(s, dict) or s.get("status") not in STATUSES:
+    for s in _list(raw.get("services"), MAX_SERVICES):
+        status = _pick(s.get("status"), STATUSES)
+        if not status:
             continue
         services.append({
-            "service": _text(s.get("service"), 40), "status": s["status"],
-            "cycle": s.get("cycle") if s.get("cycle") in CYCLES else None,
+            "service": _text(s.get("service"), 40), "status": status,
+            "cycle": _pick(s.get("cycle"), CYCLES),
             "amount": _num(s.get("amount")), "currency": _cur(s.get("currency")), "monthly": _num(s.get("monthly")),
             "last_paid": _day(s.get("last_paid")), "next_on": _day(s.get("next_on")),
             "price_changed": bool(s.get("price_changed")),
         })
     alerts = []
-    for a in raw.get("alerts") or []:
-        if isinstance(a, dict) and a.get("kind") in {"failed", "renewal", "price"}:
-            alerts.append({"service": _text(a.get("service"), 40), "kind": a["kind"], "date": _day(a.get("date")),
+    for a in _list(raw.get("alerts"), 20):
+        kind = _pick(a.get("kind"), {"failed", "renewal", "price"})
+        if kind:
+            alerts.append({"service": _text(a.get("service"), 40), "kind": kind, "date": _day(a.get("date")),
                            "text": _text(a.get("text"), 60)})
     return {"updated_at": _text(raw.get("updated_at"), 32) or None, "services": services, "alerts": alerts[:20],
             "monthly_totals": _totals(raw.get("monthly_totals"))}
@@ -88,16 +103,17 @@ def subscriptions(base: Path | None = None) -> dict:
 def spend(base: Path | None = None) -> dict:
     raw = _read((base or _base()) / "spend-sms.json")
     recent = []
-    for o in (raw.get("recent") or [])[:MAX_RECENT]:
-        if not isinstance(o, dict) or o.get("kind") not in KINDS or _num(o.get("amount")) is None:
+    for o in _list(raw.get("recent"), MAX_RECENT):
+        kind = _pick(o.get("kind"), KINDS)
+        if not kind or _num(o.get("amount")) is None:
             continue
-        recent.append({"date": _day(o.get("date")), "time": _text(o.get("time"), 5), "kind": o["kind"],
+        recent.append({"date": _day(o.get("date")), "time": _text(o.get("time"), 5), "kind": kind,
                        "amount": _num(o.get("amount")), "currency": _cur(o.get("currency")),
                        "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30)})
     top = [{"merchant": _text(t.get("merchant"), 40), "amount": _num(t.get("amount")), "currency": _cur(t.get("currency"))}
-           for t in (raw.get("top_month") or [])[:5] if isinstance(t, dict) and _num(t.get("amount")) is not None]
+           for t in _list(raw.get("top_month"), 5) if _num(t.get("amount")) is not None]
     return {"updated_at": _text(raw.get("updated_at"), 32) or None,
-            "access": raw.get("access") if raw.get("access") in ACCESS else "never",
+            "access": _pick(raw.get("access"), ACCESS) or "never",
             "today": _totals(raw.get("today")), "week": _totals(raw.get("week")), "month": _totals(raw.get("month")),
             "top_month": top, "recent": recent}
 

@@ -1,7 +1,6 @@
 """«Деньги» (Max 2026-12-03): подписки из почты и траты из SMS банков — owner only, read only."""
 from __future__ import annotations
 
-import importlib.util
 import json
 import tempfile
 import unittest
@@ -54,6 +53,18 @@ class OverviewTests(unittest.TestCase):
         self.assertNotIn("balance", op)
         self.assertEqual((op["merchant"], op["amount"], op["bank"]), ("PYATEROCHKA", 450.0, "Сбербанк"))
         self.assertEqual(data["spend"]["access"], "ok")
+
+    def test_broken_store_gives_empty_not_crash(self):
+        (self.base / "subscriptions-mail.json").write_text(json.dumps({
+            "services": {"oops": 1}, "alerts": [{"kind": ["x"]}], "monthly_totals": {"EUR": 1e400}}))
+        (self.base / "spend-sms.json").write_text(
+            '{"recent": {"a": 1}, "top_month": "x", "access": ["ok"], "today": {"RUB": NaN}, "month": {"EUR": Infinity}}')
+        data = money.overview(self.base)
+        self.assertEqual(data["subscriptions"]["services"], [])
+        self.assertEqual(data["subscriptions"]["alerts"], [])
+        self.assertEqual(data["spend"]["access"], "never")
+        self.assertEqual((data["spend"]["today"], data["spend"]["month"]), ({}, {}))
+        json.dumps(data, allow_nan=False)  # ответ — валидный JSON для браузера
 
     def test_route_is_owner_only(self):
         source = (BUILDER / "dashboard-server-m4.py").read_text()

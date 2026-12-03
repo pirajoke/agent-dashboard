@@ -12707,6 +12707,7 @@ async function moneyLoad() {
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
       body.hidden = true;
+      state.hidden = false;
       state.textContent = 'Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.';
       return;
     }
