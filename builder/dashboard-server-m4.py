@@ -26,6 +26,7 @@ from dashboard_builder.cloudflare_access import AccessGate, configured_access_ap
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
 from dashboard_builder import money as money_view
+from dashboard_builder import telephony as telephony_view
 from dashboard_builder.manager_events import project_manager_event
 from dashboard_builder.owner_decisions import (
     DecisionConflict, DecisionJournal, decision_projection, reviewed_response,
@@ -2127,6 +2128,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/api/growth':
             self._handle_growth_edit()
             return
+        if parsed.path == '/api/telephony':
+            # Owner edits a SIM card on «Телефония»; same guard as the other owner writes.
+            body = self._platform_owner_body(2048)
+            if body is None:
+                return
+            try:
+                self._json_response(200, telephony_view.change(body))
+            except LookupError:
+                self._json_response(404, {'error': 'sim_not_found'})
+            except ValueError as error:
+                self._json_response(400, {'error': 'invalid_sim', 'reason': str(error)})
+            except OSError:
+                self._json_response(503, {'error': 'telephony_unavailable'})
+            return
         if parsed.path == '/api/weekly/build':
             self._handle_weekly_build()
             return
@@ -3437,6 +3452,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required'})
                 return
             self._handle_media_linkedin_image(parse_qs(parsed.query).get('id', [''])[0])
+            return
+        if parsed.path == '/api/telephony':
+            # Mark 2026-12-03: «Телефония», all his SIM cards. Owner only: numbers and balances.
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            self._json_response(200, telephony_view.overview())
             return
         if parsed.path == '/api/money':
             # Max 2026-12-03: подписки из почты и траты из SMS банков. Owner only, read only.

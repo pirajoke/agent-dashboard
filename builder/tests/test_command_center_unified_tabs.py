@@ -661,7 +661,7 @@ process.stdout.write(JSON.stringify({keyboard,dragged,restored:readPlatformOrder
             "overview": ("work", "weekly", "growth", "money"),
             "tasks": ("tasks", "context"),
             "projects": ("platforms", "documents", "media"),
-            "system": ("agents", "machines", "architecture", "rules"),
+            "system": ("agents", "machines", "telephony", "architecture", "rules"),
         }
 
         for route in routes:
