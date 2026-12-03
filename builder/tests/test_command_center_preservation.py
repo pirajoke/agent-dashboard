@@ -32,8 +32,9 @@ class ExistingMachinePreservationTests(unittest.TestCase):
         # MacBook Pro get «Температура» (now, 24 h chart, peak per day for the week).
         # 2026-11-18 on Mark's «сделай переключатель для qwen в команд центре»: MacBook Pro gets the Qwen switch.
         # 2026-11-23 on Max's «закрой последнюю» to the offered tile: Mac mini gets «Здоровье каркаса».
+        # 2026-12-03 on Max's «го» to «видеть, где что исполняется»: Mac mini gets «Где сейчас работа».
         expected = {
-            "section-mac-mini": "e0100c245ea9bd9d7a98a62f0250c671f2eac81bb5ce4ed78765b1c927e90f03",
+            "section-mac-mini": "ffa9fd0c3424ac793f3d504f1da160bc5ec58cf41f0d98a9f50440e33fb7deb8",
             "section-air": "744a4d48469d44a53f2b354be488131d4298312b8ade8e681c9861e2cb8ecef3",
             "section-pro": "4af065ee4834c283b1456d16a2c616e4af6ce94026362218d74a01425f0b2e54",
         }
@@ -57,11 +58,12 @@ class ExistingMachinePreservationTests(unittest.TestCase):
         # 2026-11-23 on Max's «закрой последнюю» to the offered tile: «Здоровье каркаса» renderer, loaded with Mac mini.
         # 2026-11-25 on Max's «убери только мусор»: the unreachable «Service Logs» page and its loaders are gone.
         # 2026-11-25 on Max's «добавь уборщика в command center»: the desktop janitor group in the MacBook Pro care block.
+        # 2026-12-03 on Max's «го» to «видеть, где что исполняется»: «Где сейчас работа» renderer, loaded with Mac mini.
         source = HTML.read_text()
         start = source.index('// ─── Shared: render service table')
         end = source.index('// ─── AI Island')
         self.assertEqual(sha256(source[start:end].encode()).hexdigest(),
-                         "5b5e241825577a167c5b3f877b45f3f96d055d426444fb0f74c7361ac87b6a8b")
+                         "91daefd7a233df2258bc62e399c8f8bb9642c7bd74b28bf661429c3e2364b988")
 
 
 if __name__ == "__main__":
