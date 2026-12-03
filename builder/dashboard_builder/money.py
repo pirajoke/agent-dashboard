@@ -1,0 +1,122 @@
+"""«Деньги»: подписки из почты и траты из SMS банков (Макс 03.12: «к мейлу по подпискам чтобы отслеживал по
+сообщениям и инфу закидывал в команд центр», «чтобы Jarvis видел мои траты»). Owner only, read only.
+
+Данные собирает Jarvis на Mac mini (``~/hermes-jarvis/money``), здесь их только читают:
+
+  ~/.agent-bridge/subscriptions-mail.json   сервисы из обеих почт: статус, цена, цикл, следующее продление, тревоги
+  ~/.agent-bridge/spend-sms.json            траты из SMS банков: сегодня / неделя / месяц, где больше всего, последние
+
+Command Center ничего не отменяет и не оплачивает: кнопок действий с деньгами нет.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+from pathlib import Path
+from typing import Any
+
+STATUSES = {"active", "trial", "failed", "stale", "canceled"}
+CYCLES = {"monthly", "quarterly", "yearly"}
+KINDS = {"purchase", "cash", "transfer", "refund", "income"}
+ACCESS = {"ok", "no_access", "never", "stale"}
+MAX_SERVICES = 60
+MAX_RECENT = 30
+
+
+def _base() -> Path:
+    custom = os.environ.get("DASHBOARD_MONEY_DIR")
+    return Path(custom) if custom else Path.home() / ".agent-bridge"
+
+
+def _read(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _text(value: Any, limit: int = 80) -> str:
+    text = " ".join(str(value or "").split())
+    return text[:limit]
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return round(number, 2) if math.isfinite(number) else None
+
+
+def _list(value: Any, limit: int) -> list:
+    return [x for x in value[:limit] if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def _pick(value: Any, allowed: set) -> str | None:
+    return value if isinstance(value, str) and value in allowed else None
+
+
+def _day(value: Any) -> str | None:
+    text = str(value or "")
+    return text if len(text) == 10 and text[4] == "-" and text[7] == "-" and text.replace("-", "").isdigit() else None
+
+
+def _cur(value: Any) -> str:
+    text = str(value or "").upper()
+    return text if text.isalpha() and len(text) == 3 else ""
+
+
+def _totals(value: Any) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    return {_cur(k): _num(v) for k, v in value.items() if _cur(k) and _num(v) is not None}
+
+
+def subscriptions(base: Path | None = None) -> dict:
+    raw = _read((base or _base()) / "subscriptions-mail.json")
+    services = []
+    for s in _list(raw.get("services"), MAX_SERVICES):
+        status = _pick(s.get("status"), STATUSES)
+        if not status:
+            continue
+        services.append({
+            "service": _text(s.get("service"), 40), "status": status,
+            "cycle": _pick(s.get("cycle"), CYCLES),
+            "amount": _num(s.get("amount")), "currency": _cur(s.get("currency")), "monthly": _num(s.get("monthly")),
+            "last_paid": _day(s.get("last_paid")), "next_on": _day(s.get("next_on")),
+            "price_changed": bool(s.get("price_changed")),
+        })
+    alerts = []
+    for a in _list(raw.get("alerts"), 20):
+        kind = _pick(a.get("kind"), {"failed", "renewal", "price"})
+        if kind:
+            alerts.append({"service": _text(a.get("service"), 40), "kind": kind, "date": _day(a.get("date")),
+                           "text": _text(a.get("text"), 60)})
+    return {"updated_at": _text(raw.get("updated_at"), 32) or None, "services": services, "alerts": alerts[:20],
+            "monthly_totals": _totals(raw.get("monthly_totals"))}
+
+
+def spend(base: Path | None = None) -> dict:
+    raw = _read((base or _base()) / "spend-sms.json")
+    recent = []
+    for o in _list(raw.get("recent"), MAX_RECENT):
+        kind = _pick(o.get("kind"), KINDS)
+        if not kind or _num(o.get("amount")) is None:
+            continue
+        recent.append({"date": _day(o.get("date")), "time": _text(o.get("time"), 5), "kind": kind,
+                       "amount": _num(o.get("amount")), "currency": _cur(o.get("currency")),
+                       "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30)})
+    top = [{"merchant": _text(t.get("merchant"), 40), "amount": _num(t.get("amount")), "currency": _cur(t.get("currency"))}
+           for t in _list(raw.get("top_month"), 5) if _num(t.get("amount")) is not None]
+    return {"updated_at": _text(raw.get("updated_at"), 32) or None,
+            "access": _pick(raw.get("access"), ACCESS) or "never",
+            "today": _totals(raw.get("today")), "week": _totals(raw.get("week")), "month": _totals(raw.get("month")),
+            "top_month": top, "recent": recent}
+
+
+def overview(base: Path | None = None) -> dict:
+    return {"state": "ready", "subscriptions": subscriptions(base), "spend": spend(base)}

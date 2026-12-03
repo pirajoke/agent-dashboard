@@ -1,0 +1,89 @@
+"""«Деньги» (Max 2026-12-03): подписки из почты и траты из SMS банков — owner only, read only."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from dashboard_builder import money
+
+BUILDER = Path(__file__).resolve().parents[1]
+PAGE = (BUILDER / "mac-mini-dashboard" / "index.html").read_text()
+
+
+class OverviewTests(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp())
+
+    def test_empty_files_give_ready_and_empty(self):
+        data = money.overview(self.base)
+        self.assertEqual(data["state"], "ready")
+        self.assertEqual(data["subscriptions"]["services"], [])
+        self.assertEqual(data["spend"]["access"], "never")
+
+    def test_reads_and_sanitizes(self):
+        (self.base / "subscriptions-mail.json").write_text(json.dumps({
+            "updated_at": "2026-12-03T16:00:00+01:00",
+            "services": [
+                {"service": "Krisp", "status": "active", "cycle": "monthly", "amount": 8, "currency": "usd",
+                 "monthly": 8, "last_paid": "2026-11-05", "next_on": "2026-12-05", "price_changed": False,
+                 "mail_id": "secret-id", "last_event": {"subject": "Your receipt"}},
+                {"service": "Bad", "status": "hacked"},
+            ],
+            "alerts": [{"service": "Krisp", "kind": "renewal", "date": "2026-12-05", "text": "продление"},
+                       {"service": "X", "kind": "<script>"}],
+            "monthly_totals": {"USD": 8, "<b>": 1},
+        }))
+        (self.base / "spend-sms.json").write_text(json.dumps({
+            "access": "ok", "today": {"RUB": 1450}, "week": {"RUB": 1450}, "month": {"RUB": 1450},
+            "top_month": [{"merchant": "PYATEROCHKA", "currency": "RUB", "amount": 450}],
+            "recent": [{"date": "2026-12-03", "time": "14:35", "kind": "purchase", "amount": 450, "currency": "RUB",
+                        "merchant": "PYATEROCHKA", "card": "1234", "bank": "Сбербанк", "balance": 9000}],
+        }))
+        data = money.overview(self.base)
+        subs = data["subscriptions"]
+        self.assertEqual([s["service"] for s in subs["services"]], ["Krisp"])
+        self.assertNotIn("mail_id", subs["services"][0])
+        self.assertEqual(subs["services"][0]["currency"], "USD")
+        self.assertEqual([a["kind"] for a in subs["alerts"]], ["renewal"])
+        self.assertEqual(subs["monthly_totals"], {"USD": 8.0})
+        op = data["spend"]["recent"][0]
+        self.assertNotIn("card", op)  # номер карты в Command Center не уходит
+        self.assertNotIn("balance", op)
+        self.assertEqual((op["merchant"], op["amount"], op["bank"]), ("PYATEROCHKA", 450.0, "Сбербанк"))
+        self.assertEqual(data["spend"]["access"], "ok")
+
+    def test_broken_store_gives_empty_not_crash(self):
+        (self.base / "subscriptions-mail.json").write_text(json.dumps({
+            "services": {"oops": 1}, "alerts": [{"kind": ["x"]}], "monthly_totals": {"EUR": 1e400}}))
+        (self.base / "spend-sms.json").write_text(
+            '{"recent": {"a": 1}, "top_month": "x", "access": ["ok"], "today": {"RUB": NaN}, "month": {"EUR": Infinity}}')
+        data = money.overview(self.base)
+        self.assertEqual(data["subscriptions"]["services"], [])
+        self.assertEqual(data["subscriptions"]["alerts"], [])
+        self.assertEqual(data["spend"]["access"], "never")
+        self.assertEqual((data["spend"]["today"], data["spend"]["month"]), ({}, {}))
+        json.dumps(data, allow_nan=False)  # ответ — валидный JSON для браузера
+
+    def test_route_is_owner_only(self):
+        source = (BUILDER / "dashboard-server-m4.py").read_text()
+        block = source.split("if parsed.path == '/api/money':", 1)[1][:300]
+        self.assertIn("_decision_owner_authorized", block)
+
+
+class PageTests(unittest.TestCase):
+    def test_tab_section_and_loader(self):
+        self.assertIn('id="section-money"', PAGE)
+        self.assertIn("['money', 'Деньги']", PAGE)
+        self.assertIn("if (name === 'money') setTimeout(moneyLoad, 0);", PAGE)
+        self.assertIn("/api/money", PAGE)
+
+    def test_no_money_actions_on_page(self):
+        section = PAGE.split('id="section-money"', 1)[1].split("</section>", 1)[0]
+        self.assertNotIn("<button", section)
+        self.assertNotIn("<form", section)
+
+
+if __name__ == "__main__":
+    unittest.main()

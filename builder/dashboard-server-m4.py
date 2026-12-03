@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from dashboard_builder.cloudflare_access import AccessGate, configured_access_app, discover_access_app
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
+from dashboard_builder import money as money_view
 from dashboard_builder.manager_events import project_manager_event
 from dashboard_builder.owner_decisions import (
     DecisionConflict, DecisionJournal, decision_projection, reviewed_response,
@@ -3436,6 +3437,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required'})
                 return
             self._handle_media_linkedin_image(parse_qs(parsed.query).get('id', [''])[0])
+            return
+        if parsed.path == '/api/money':
+            # Max 2026-12-03: подписки из почты и траты из SMS банков. Owner only, read only.
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            self._json_response(200, money_view.overview())
             return
         if parsed.path == '/api/media/personal':
             # Mark 2026-11-24: «личные медиа», his own published generations. Owner only.
