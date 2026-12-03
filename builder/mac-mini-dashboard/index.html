@@ -16006,7 +16006,7 @@ function renderEnvRouting(d) {
   const mm = d.macmini || {};
   const mins = envRoutingMinutes(mm.seen_at || d.generated_at);
   const limit = typeof d.offline_after_minutes === 'number' ? d.offline_after_minutes : 10;
-  if (d.state === 'stale') {
+  if (d.state === 'stale' || mm.online === false) {
     when.className = 'machine-care-when is-stale';
     when.textContent = `Mac mini молчит ${mins ?? '?'} мин`;
     note.textContent = mins !== null && mins >= limit
@@ -16043,7 +16043,7 @@ function renderEnvRouting(d) {
     for (const it of g.items) {
       const st = ENV_STATE[it.state] || ENV_STATE.queued;
       const item = document.createElement('li');
-      item.className = `machine-care-row is-${d.state === 'stale' && st.level === 'ok' ? 'unknown' : st.level}`;
+      item.className = `machine-care-row is-${(d.state === 'stale' || mm.online === false) && st.level === 'ok' ? 'unknown' : st.level}`;
       const dot = document.createElement('span'); dot.className = 'machine-care-dot'; dot.setAttribute('aria-hidden', 'true');
       const line = document.createElement('span'); line.className = 'machine-care-line';
       const label = document.createElement('span'); label.className = 'machine-care-label';

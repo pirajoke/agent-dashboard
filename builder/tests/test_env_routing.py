@@ -46,7 +46,19 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(out["groups"]["macmini"]["working"], 1)
         self.assertEqual(out["groups"]["macbook"]["blocked"], 1)
         self.assertEqual(out["groups"]["macmini"]["items"][0]["title"], "Задача 1")
-        self.assertEqual(out["macmini"], {"seen_at": "2026-12-03T11:58:00Z", "slots": 3, "queued": 2, "paused": False})
+        self.assertEqual(out["macmini"], {"seen_at": "2026-12-03T11:58:00Z", "seen_age_seconds": 120, "online": True,
+                                          "slots": 3, "queued": 2, "paused": False})
+
+    def test_old_pulse_in_fresh_file_is_offline(self):
+        old = dict(SAMPLE, macmini=dict(SAMPLE["macmini"], seen_at="2026-12-03T11:00:00Z"))
+        out = env_routing_projection(self.write(json.dumps(old)), owner=True, now=NOW)
+        self.assertEqual(out["state"], "fresh")
+        self.assertFalse(out["macmini"]["online"])
+
+    def test_wrong_envs_shape_is_ignored(self):
+        out = env_routing_projection(self.write(json.dumps(dict(SAMPLE, envs=["cloud"]))), owner=True, now=NOW)
+        self.assertEqual(out["envs"], {})
+        self.assertEqual(out["groups"]["cloud"]["total"], 1)
 
     def test_public_viewer_gets_counts_only(self):
         out = env_routing_projection(self.write(json.dumps(SAMPLE)), owner=False, now=NOW)
@@ -118,6 +130,9 @@ const { chromium } = require('playwright');
       renderEnvRouting({ ...sample, state: 'stale', owner: true, generated_at: new Date(Date.now() - 40 * 60000).toISOString(),
         macmini: { ...sample.macmini, seen_at: new Date(Date.now() - 40 * 60000).toISOString() } });
       r.stale = read();
+      renderEnvRouting({ ...sample, state: 'fresh', owner: true, generated_at: new Date().toISOString(),
+        macmini: { ...sample.macmini, online: false, seen_at: new Date(Date.now() - 60 * 60000).toISOString() } });
+      r.pulseOld = read();
       renderEnvRouting({ state: 'not_installed' });
       r.missing = read();
       renderEnvRouting(null);
@@ -182,6 +197,9 @@ class RenderTests(unittest.TestCase):
             self.assertIn("молчит", stale["when"])
             self.assertIn("облако заберёт", stale["note"])
             self.assertFalse([row for row in stale["rows"] if "is-ok" in row[0]])
+            self.assertIn("молчит 60", view["pulseOld"]["when"])
+            self.assertIn("не на связи", view["pulseOld"]["note"])
+            self.assertFalse([row for row in view["pulseOld"]["rows"] if "is-ok" in row[0]])
             self.assertIn("ещё не присылал", view["missing"]["note"])
             self.assertIn("Нет связи", view["offline"]["note"])
 

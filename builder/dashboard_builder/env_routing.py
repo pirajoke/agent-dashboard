@@ -76,13 +76,20 @@ def env_routing_projection(path: Path, *, owner: bool, now: datetime | None = No
             entry["items"] = items[:MAX_ITEMS]
         groups[env] = entry
     envs = {}
-    for env, meta in (data.get("envs") or {}).items():
+    raw_envs = data.get("envs") if isinstance(data.get("envs"), dict) else {}
+    for env, meta in raw_envs.items():
         if env in ENVS and isinstance(meta, dict):
             envs[env] = {"icon": str(meta.get("icon") or "")[:4], "name": str(meta.get("name") or env)[:30],
                          "label": str(meta.get("label") or "")[:30]}
     mm = data.get("macmini") if isinstance(data.get("macmini"), dict) else {}
+    seen = _parse_time(mm.get("seen_at"))
+    limit = _int(data.get("offline_after_minutes")) or 10
+    # The Mac mini's own pulse decides «на связи», not the age of the task list.
+    seen_age = int((now - seen).total_seconds()) if seen else None
     macmini = {
-        "seen_at": mm.get("seen_at") if isinstance(mm.get("seen_at"), str) else None,
+        "seen_at": mm.get("seen_at") if seen else None,
+        "seen_age_seconds": seen_age,
+        "online": None if seen_age is None else seen_age <= limit * 60,
         "slots": _int(mm.get("slots")),
         "queued": _int(mm.get("queued")),
         "paused": bool(mm.get("paused")),
