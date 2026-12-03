@@ -20,6 +20,9 @@ STATUSES = {"active", "trial", "failed", "stale", "canceled"}
 CYCLES = {"monthly", "quarterly", "yearly"}
 KINDS = {"purchase", "cash", "transfer", "refund", "income"}
 ACCESS = {"ok", "no_access", "never", "stale"}
+SOURCES = {"sms", "mail", "applepay"}
+MAX_DAYS = 31
+MAX_SPLIT = 6
 MAX_SERVICES = 60
 MAX_RECENT = 30
 
@@ -109,13 +112,31 @@ def spend(base: Path | None = None) -> dict:
             continue
         recent.append({"date": _day(o.get("date")), "time": _text(o.get("time"), 5), "kind": kind,
                        "amount": _num(o.get("amount")), "currency": _cur(o.get("currency")),
-                       "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30)})
+                       "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30),
+                       "source": _pick(o.get("source"), SOURCES) or "sms"})
+    daily = {}
+    raw_daily = raw.get("daily") if isinstance(raw.get("daily"), dict) else {}
+    for cur, series in list(raw_daily.items())[:6]:
+        if not _cur(cur) or not isinstance(series, list):
+            continue
+        points = [[_day(p[0]), _num(p[1])] for p in series[-MAX_DAYS:]
+                  if isinstance(p, list) and len(p) == 2 and _day(p[0]) and _num(p[1]) is not None]
+        if points:
+            daily[_cur(cur)] = points
+    split = {}
+    raw_split = raw.get("month_split") if isinstance(raw.get("month_split"), dict) else {}
+    for cur, parts in list(raw_split.items())[:6]:
+        rows = [{"label": _text(p.get("label"), 30), "amount": _num(p.get("amount"))}
+                for p in _list(parts, MAX_SPLIT) if (_num(p.get("amount")) or 0) > 0]
+        if _cur(cur) and rows:
+            split[_cur(cur)] = rows
     top = [{"merchant": _text(t.get("merchant"), 40), "amount": _num(t.get("amount")), "currency": _cur(t.get("currency"))}
            for t in _list(raw.get("top_month"), 5) if _num(t.get("amount")) is not None]
     return {"updated_at": _text(raw.get("updated_at"), 32) or None,
             "access": _pick(raw.get("access"), ACCESS) or "never",
             "today": _totals(raw.get("today")), "week": _totals(raw.get("week")), "month": _totals(raw.get("month")),
-            "top_month": top, "recent": recent}
+            "top_month": top, "recent": recent, "daily": daily, "month_split": split,
+            "prev_month_same_days": _totals(raw.get("prev_month_same_days"))}
 
 
 def overview(base: Path | None = None) -> dict:

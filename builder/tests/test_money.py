@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,7 +40,11 @@ class OverviewTests(unittest.TestCase):
             "access": "ok", "today": {"RUB": 1450}, "week": {"RUB": 1450}, "month": {"RUB": 1450},
             "top_month": [{"merchant": "PYATEROCHKA", "currency": "RUB", "amount": 450}],
             "recent": [{"date": "2026-12-03", "time": "14:35", "kind": "purchase", "amount": 450, "currency": "RUB",
-                        "merchant": "PYATEROCHKA", "card": "1234", "bank": "Сбербанк", "balance": 9000}],
+                        "merchant": "PYATEROCHKA", "card": "1234", "bank": "Сбербанк", "balance": 9000, "source": "evil"}],
+            "daily": {"RUB": [["2026-12-02", 0], ["2026-12-03", 450], ["bad", 1], ["2026-12-04"]], "<x>": [["2026-12-03", 1]]},
+            "month_split": {"RUB": [{"label": "PYATEROCHKA", "amount": 450}, {"label": "x", "amount": "NaN"},
+                                    {"label": "минус", "amount": -10}]},
+            "prev_month_same_days": {"RUB": 300},
         }))
         data = money.overview(self.base)
         subs = data["subscriptions"]
@@ -53,6 +58,10 @@ class OverviewTests(unittest.TestCase):
         self.assertNotIn("balance", op)
         self.assertEqual((op["merchant"], op["amount"], op["bank"]), ("PYATEROCHKA", 450.0, "Сбербанк"))
         self.assertEqual(data["spend"]["access"], "ok")
+        self.assertEqual(op["source"], "sms")  # неизвестный источник — «sms»
+        self.assertEqual(data["spend"]["daily"], {"RUB": [["2026-12-02", 0.0], ["2026-12-03", 450.0]]})
+        self.assertEqual(data["spend"]["month_split"], {"RUB": [{"label": "PYATEROCHKA", "amount": 450.0}]})
+        self.assertEqual(data["spend"]["prev_month_same_days"], {"RUB": 300.0})
 
     def test_broken_store_gives_empty_not_crash(self):
         (self.base / "subscriptions-mail.json").write_text(json.dumps({
@@ -79,10 +88,18 @@ class PageTests(unittest.TestCase):
         self.assertIn("if (name === 'money') setTimeout(moneyLoad, 0);", PAGE)
         self.assertIn("/api/money", PAGE)
 
+    def test_neighbour_tabs_survive(self):
+        # 03.12: правка «Денег» однажды стёрла код соседней «Телефонии» — сторож
+        for marker in ("async function telLoad", "function telRender", ".tel-card {", "const TEL_API"):
+            self.assertIn(marker, PAGE)
+
     def test_no_money_actions_on_page(self):
         section = PAGE.split('id="section-money"', 1)[1].split("</section>", 1)[0]
-        self.assertNotIn("<button", section)
         self.assertNotIn("<form", section)
+        # Кнопки только переключают период графика; действий с деньгами нет
+        buttons = re.findall(r"<button[^>]*>", section)
+        self.assertTrue(buttons)
+        self.assertTrue(all("data-days=" in b for b in buttons), buttons)
 
 
 if __name__ == "__main__":
