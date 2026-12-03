@@ -6215,6 +6215,59 @@ a.kb-card-title:hover { text-decoration: underline; }
   #kb-board[data-mobile-lane=todo] .kb-lane[data-state=doing],
   #kb-board[data-mobile-lane=doing] .kb-lane[data-state=todo] { display: none; }
 }
+/* Тёплое стекло для всего Command Center (Макс 03.12: «используй такой стиль для всей платформы», «унифицируй платформу»,
+   макет — «супер погнали»). Один слой поверх старых токенов: палитра, фон, единые карточки (18px), переключатели и меню. */
+:root {
+  --mm-background: #f2e6d7; --mm-surface: rgb(255 255 255 / .56); --mm-surface-hover: rgb(255 255 255 / .74);
+  --mm-ink: #2b2520; --mm-muted: #7a6d60; --mm-line: rgb(255 255 255 / .78); --mm-control-line: rgb(120 90 60 / .2);
+  --mm-accent: #8a5a2b; --mm-selection: rgb(255 255 255 / .78);
+  --mm-shadow-soft: 0 1px 0 rgb(255 255 255 / .7) inset, 0 18px 40px -28px rgb(92 58 22 / .45);
+  --mm-shadow: 0 1px 0 rgb(255 255 255 / .7) inset, 0 22px 48px -26px rgb(92 58 22 / .5);
+  --ui-stage: radial-gradient(60% 50% at 10% 0%, #f7d9b6 0, transparent 60%), radial-gradient(50% 45% at 95% 5%, #f2c4a2 0, transparent 60%),
+    radial-gradient(60% 55% at 70% 100%, #ead7c1 0, transparent 70%), linear-gradient(160deg, #f6ede2, #efe2d3);
+  --ui-r-card: 18px; --ui-r-ctl: 12px; --ui-blur: blur(22px) saturate(140%);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --mm-background: #15110e; --mm-surface: rgb(38 32 27 / .62); --mm-surface-hover: rgb(52 44 37 / .7);
+  --mm-ink: #f3ebe1; --mm-muted: #b3a593; --mm-line: rgb(255 240 220 / .12); --mm-control-line: rgb(255 240 220 / .16);
+  --mm-accent: #e0a46a; --mm-selection: rgb(255 240 220 / .1);
+  --mm-shadow-soft: 0 1px 0 rgb(255 240 220 / .07) inset, 0 18px 40px -28px rgb(0 0 0 / .8);
+  --mm-shadow: 0 1px 0 rgb(255 240 220 / .07) inset, 0 22px 48px -26px rgb(0 0 0 / .85);
+  --ui-stage: radial-gradient(60% 50% at 10% 0%, #4a2f1c 0, transparent 60%), radial-gradient(50% 45% at 95% 5%, #3d2418 0, transparent 60%),
+    radial-gradient(60% 55% at 70% 100%, #2d2419 0, transparent 70%), linear-gradient(160deg, #1c1713, #15110e);
+} }
+:root[data-theme="dark"] {
+  --mm-background: #15110e; --mm-surface: rgb(38 32 27 / .62); --mm-surface-hover: rgb(52 44 37 / .7);
+  --mm-ink: #f3ebe1; --mm-muted: #b3a593; --mm-line: rgb(255 240 220 / .12); --mm-control-line: rgb(255 240 220 / .16);
+  --mm-accent: #e0a46a; --mm-selection: rgb(255 240 220 / .1);
+  --mm-shadow-soft: 0 1px 0 rgb(255 240 220 / .07) inset, 0 18px 40px -28px rgb(0 0 0 / .8);
+  --mm-shadow: 0 1px 0 rgb(255 240 220 / .07) inset, 0 22px 48px -26px rgb(0 0 0 / .85);
+  --ui-stage: radial-gradient(60% 50% at 10% 0%, #4a2f1c 0, transparent 60%), radial-gradient(50% 45% at 95% 5%, #3d2418 0, transparent 60%),
+    radial-gradient(60% 55% at 70% 100%, #2d2419 0, transparent 70%), linear-gradient(160deg, #1c1713, #15110e);
+}
+body { background-image: var(--ui-stage); background-attachment: fixed; }  /* цвет фона остаётся --mm-background темы */
+.cc-side { background: rgb(255 255 255 / .32) !important; -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); border-right: 1px solid var(--mm-line) !important; }
+:root[data-theme="dark"] .cc-side { background: rgb(30 25 21 / .5) !important; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cc-side { background: rgb(30 25 21 / .5) !important; }
+  :root:not([data-theme="light"]) #cc-group-subnav, :root:not([data-theme="light"]) .cc-machine-nav { background: rgb(255 240 220 / .06) !important; } }
+.cc-main-nav .nav-pill.active, .cc-side .nav-pill.active { background: var(--mm-selection) !important; color: var(--mm-ink) !important; box-shadow: var(--mm-shadow-soft); }
+.cc-main-nav .nav-pill.active svg, .cc-side .nav-pill.active svg { color: var(--mm-ink) !important; stroke: currentColor; }
+/* Единые карточки */
+.mm-panel, .mm-stat, .mm-summary, .mm-todo-card, .mm-owner-card, .mm-project-hero, .weekly-week, .rules-doc, .rules-nav, .media-panel,
+.media-post, .tel-card, .growth-summary, .growth-year, .context-row, .cc-machine-list li, .svc-detail, .svc-summary, .np-device,
+.mm-group-row, .mm-notice, .mm-empty, [class*="-card"]:not(.money-card):not(.mm-art-initials), .platforms-grid > *, .arch-card, .cc-owner-gate {
+  background: var(--mm-surface) !important; border: 1px solid var(--mm-line) !important; border-radius: var(--ui-r-card) !important;
+  box-shadow: var(--mm-shadow-soft) !important; -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+/* Единые переключатели: сегменты как в «Деньгах» */
+#cc-group-subnav, .cc-machine-nav, .mm-filter-tabs, .mm-seg, .media-channels { background: rgb(255 255 255 / .38) !important; border: 1px solid var(--mm-line) !important;
+  border-radius: 14px !important; padding: 3px !important; -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+:root[data-theme="dark"] #cc-group-subnav, :root[data-theme="dark"] .cc-machine-nav { background: rgb(255 240 220 / .06) !important; }
+#cc-group-subnav button[aria-pressed="true"], .cc-machine-nav .nav-pill.active, .mm-filter-tabs button[aria-pressed="true"], .mm-seg button[aria-pressed="true"] {
+  background: var(--mm-surface-hover) !important; color: var(--mm-ink) !important; border-radius: 11px !important; box-shadow: 0 1px 3px rgb(0 0 0 / .08) !important; }
+button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
+/* Единая типографика заголовков карточек */
+.mm-panel h3, .rules-doc h3, .media-panel h3, [class*="-card"] h3 { font-size: 14px !important; font-weight: 650 !important; letter-spacing: -.01em; }
+.cc-main .cc-page-lede { color: var(--mm-muted); }
 </style>
 </head>
 <body>
