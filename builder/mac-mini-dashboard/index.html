@@ -6257,13 +6257,16 @@ body { background-image: var(--ui-stage); background-attachment: fixed; }  /* ц
 .cc-main-nav .nav-pill.active svg, .cc-side .nav-pill.active svg { color: var(--mm-ink) !important; stroke: currentColor; }
 /* Единые карточки */
 .mm-panel, .mm-stat, .mm-summary, .mm-todo-card, .mm-owner-card, .mm-project-hero, .weekly-week, .rules-doc, .rules-nav, .media-panel,
-.media-post, .tel-card, .growth-summary, .growth-year, .context-row, .cc-machine-list li, .svc-detail, .svc-summary, .np-device,
+.media-post, .growth-summary, .growth-year, .cc-machine-list li, .svc-detail, .np-device,
 .mm-group-row, .mm-empty, .platforms-grid > *, .arch-card, .cc-owner-gate,
-.mm-home-card, .mm-map-card, .mm-done-card, .mm-cal-card, .mm-owner-card, .mm-todo-card, .growth-card, .media-card, .media-air-card,
-.media-news-card, .media-comment-card, .cm-card, .kb-card, .hq-card, .agent-card, .service-card, .watch-card, .ax-card,
-.jarvis-run-card {
+.mm-home-card, .mm-map-card, .mm-done-card, .mm-cal-card, .growth-card, .media-card, .media-air-card,
+.media-news-card, .media-comment-card, .kb-card, .agent-card, .service-card, .ax-card, .jarvis-run-card {
   background: var(--mm-surface) !important; border: 1px solid var(--ui-glass-edge) !important; border-radius: var(--ui-r-card) !important;
   box-shadow: var(--mm-shadow-soft) !important; -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+/* Карточки с состояниями (ок/сбой, режим bypass, статус SIM, выбранная строка, полоса проекта, подсветка): тот же вид,
+   но без !important — их состояния (более точные селекторы) остаются видны */
+.svc-summary, .tel-card, .context-row, .cm-card, .hq-card, .watch-card {
+  border-radius: var(--ui-r-card); box-shadow: var(--mm-shadow-soft); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
 /* Единые переключатели: сегменты как в «Деньгах» */
 #cc-group-subnav, .cc-machine-nav, .mm-filter-tabs, .mm-seg, .media-channels { background: rgb(255 255 255 / .38) !important; border: 1px solid var(--ui-glass-edge) !important;
   border-radius: 14px !important; padding: 3px !important; -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
