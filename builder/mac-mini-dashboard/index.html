@@ -4225,6 +4225,26 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-channel-tab.is-soon { cursor: default; opacity: .45; filter: grayscale(.6); }
 .media-me-tab { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--mm-ink); color: var(--mm-surface); }
 .media-me-tab svg { width: 20px; height: 20px; }
+/* Деньги (Max 2026-12-03): подписки из почты и траты из SMS. */
+.money-body { display: grid; gap: 14px; }
+.money-panel { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-surface); min-width: 0; }
+.money-panel h3 { margin: 0; font-size: 15px; font-weight: 750; }
+.money-note { margin: 0; color: var(--mm-muted); font-size: 13px; }
+.money-alerts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.money-alerts li { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--mm-line); background: var(--mm-surface); font-size: 14px; }
+.money-alerts li[data-kind="failed"] { border-color: #c0392b; }
+.money-table-wrap { overflow-x: auto; }
+.money-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.money-table th { text-align: left; font-size: 12px; font-weight: 700; color: var(--mm-muted); padding: 4px 8px 6px 0; }
+.money-table td { padding: 7px 8px 7px 0; border-top: 1px solid var(--mm-line); vertical-align: top; }
+.money-table tr[data-status="canceled"] td, .money-table tr[data-status="stale"] td { color: var(--mm-muted); }
+.money-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.money-stat { padding: 10px 12px; border: 1px solid var(--mm-line); border-radius: 12px; }
+.money-stat span { display: block; font-size: 12px; color: var(--mm-muted); }
+.money-stat b { font-size: 17px; }
+.money-ops { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.money-ops li { display: flex; gap: 10px; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--mm-line); }
+.money-ops li span { color: var(--mm-muted); }
 .media-personal-panel { display: grid; gap: 10px; padding: 16px 18px; }
 .media-personal-panel h3 { margin: 0; font-size: 15px; font-weight: 750; }
 .media-personal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -6472,7 +6492,7 @@ a.kb-card-title:hover { text-decoration: underline; }
   <!-- Navigation -->
   <!-- Max 2026-11-25 «скомпактуй отделы»: four sections in the menu; every old tab lives on as a sub-tab inside one of them. -->
   <nav class="nav-pills cc-main-nav" aria-label="Command Center sections">
-    <button class="nav-pill active" type="button" aria-controls="section-work" aria-pressed="true" data-group-sections="work weekly growth" data-group="overview" onclick="showGroup('overview')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-work"/></svg></span><span class="cc-tab-label" data-tab-label="overview">Обзор</span></button>
+    <button class="nav-pill active" type="button" aria-controls="section-work" aria-pressed="true" data-group-sections="work weekly growth money" data-group="overview" onclick="showGroup('overview')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-work"/></svg></span><span class="cc-tab-label" data-tab-label="overview">Обзор</span></button>
     <button class="nav-pill" type="button" aria-controls="section-tasks" aria-pressed="false" data-group-sections="tasks context" data-group="tasks" onclick="showGroup('tasks')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-tasks"/></svg></span><span class="cc-tab-label" data-tab-label="tasks">Задачи и встречи</span></button>
     <button class="nav-pill" type="button" aria-controls="section-platforms" aria-pressed="false" data-group-sections="platforms documents media" data-group="projects" onclick="showGroup('projects')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-platforms"/></svg></span><span class="cc-tab-label" data-tab-label="projects">Проекты</span></button>
     <button class="nav-pill" type="button" aria-controls="section-agents" aria-pressed="false" data-group-sections="agents machines architecture rules" data-group="system" onclick="showGroup('system')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-agents"/></svg></span><span class="cc-tab-label" data-tab-label="system">Система</span></button>
@@ -7293,6 +7313,35 @@ a.kb-card-title:hover { text-decoration: underline; }
     <p class="mm-notice" id="weekly-state" role="status" aria-live="polite">Загружаю итоги недели…</p>
     <div class="weekly-feed" id="weekly-feed"></div>
     <p class="weekly-inbox" id="weekly-inbox" hidden></p>
+  </section>
+
+  <!-- Max 2026-12-03: «Деньги» — подписки из обеих почт и траты из SMS банков. Только чтение, только владелец:
+       Jarvis собирает данные на Mac mini (~/hermes-jarvis/money), здесь нет кнопок отмены и оплаты. -->
+  <section id="section-money" class="section" aria-labelledby="money-title">
+    <header class="cc-page-head">
+      <div>
+        <h2 class="cc-page-title" id="money-title">Деньги</h2>
+        <p class="cc-page-lede">Подписки из обеих почт и траты из SMS банков. Только чтение: отменять и оплачивать — сам, в сервисе.</p>
+      </div>
+    </header>
+    <p class="mm-notice" id="money-state" role="status" aria-live="polite">Загружаю подписки и траты…</p>
+    <div class="money-body" id="money-body" hidden>
+      <ul class="money-alerts" id="money-alerts"></ul>
+      <article class="money-panel" aria-labelledby="money-subs-title">
+        <h3 id="money-subs-title">Подписки</h3>
+        <p class="money-note" id="money-subs-note"></p>
+        <div class="money-table-wrap"><table class="money-table">
+          <thead><tr><th>Сервис</th><th>Статус</th><th>Цена</th><th>Следующее</th></tr></thead>
+          <tbody id="money-subs"></tbody>
+        </table></div>
+      </article>
+      <article class="money-panel" aria-labelledby="money-spend-title">
+        <h3 id="money-spend-title">Траты по SMS банков</h3>
+        <div class="money-stats" id="money-spend-stats"></div>
+        <p class="money-note" id="money-spend-note"></p>
+        <ol class="money-ops" id="money-spend-ops"></ol>
+      </article>
+    </div>
   </section>
 
   <!-- Mark 2026-10-31: «Медиа» — LinkedIn: publication times, the scheduled queue and a manual news picker.
@@ -10765,7 +10814,7 @@ const ccCallTasks = (() => {
 // Max 2026-11-25 «скомпактуй отделы, чтобы в них были все функции»: the old tabs are grouped into four
 // sections. Each section shows its tabs as a row on top of the page; every tab and ?tab= link still works.
 const CC_GROUPS = Object.freeze([
-  { id: 'overview', tabs: [['work', 'Сегодня'], ['weekly', 'Итоги недели'], ['growth', 'Точки роста']] },
+  { id: 'overview', tabs: [['work', 'Сегодня'], ['weekly', 'Итоги недели'], ['growth', 'Точки роста'], ['money', 'Деньги']] },
   { id: 'tasks', tabs: [['tasks', 'Задачи'], ['context', 'Встречи и контекст']] },
   { id: 'projects', tabs: [['platforms', 'Платформы'], ['documents', 'Документы'], ['media', 'Медиа']] },
   { id: 'system', tabs: [['agents', 'Агенты'], ['machines', 'Техника'], ['architecture', 'Архитектура'], ['rules', 'Правила']] },
@@ -10830,6 +10879,7 @@ function showSection(name) {
   if (name === 'work') setTimeout(openMainManager, 0);
   if (name === 'growth') setTimeout(loadGrowth, 0);
   if (name === 'weekly') setTimeout(weeklyLoad, 0);
+  if (name === 'money') setTimeout(moneyLoad, 0);
   if (name === 'rules') setTimeout(rulesLoad, 0);
   if (name === 'architecture') { setTimeout(archLoad, 0); setTimeout(claudeModeLoad, 0); }
   if (name === 'agents') setTimeout(liveSessionsLoad, 0);
@@ -10847,7 +10897,7 @@ function showSection(name) {
 // «По дням» links (?tab=today) open MAIN MANAGER.
 const INITIAL_TAB = new URLSearchParams(window.location.search).get('tab');
 const INITIAL_SECTION = INITIAL_TAB === 'today' ? 'work' : INITIAL_TAB;
-if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules'].includes(INITIAL_SECTION)) {
+if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules', 'money'].includes(INITIAL_SECTION)) {
   showSection(INITIAL_SECTION);
   const agentsView = new URLSearchParams(window.location.search).get('view');
   if (INITIAL_SECTION === 'agents' && ['watchers', 'campus', 'decisions'].includes(agentsView)) showAgentsView(agentsView);
@@ -12594,6 +12644,84 @@ async function mediaPost(path, body) {
     throw error;
   }
   return data;
+}
+
+// Max 2026-12-03: «Деньги» — подписки из почты и траты из SMS банков, только чтение, только владелец.
+const MONEY_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/money`;
+const MONEY_STATUS = { active: 'активна', trial: 'пробный период', failed: 'не прошла оплата', stale: 'давно не списывали', canceled: 'отменена' };
+const MONEY_CYCLE = { monthly: 'в месяц', quarterly: 'в квартал', yearly: 'в год' };
+const MONEY_KIND = { purchase: 'покупка', cash: 'снятие', transfer: 'перевод', refund: 'возврат', income: 'поступление' };
+const MONEY_SYM = { EUR: '€', USD: '$', GBP: '£', RUB: '₽', KZT: '₸' };
+function moneyFmt(amount, currency) {
+  if (typeof amount !== 'number') return '—';
+  const value = amount.toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return `${value} ${MONEY_SYM[currency] || currency || ''}`.trim();
+}
+function moneyTotals(totals) {
+  const parts = Object.entries(totals || {}).map(([cur, v]) => moneyFmt(v, cur));
+  return parts.length ? parts.join(' + ') : '0';
+}
+function moneyDay(iso) {
+  if (!iso) return '—';
+  const when = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(when.getTime()) ? '—' : when.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function moneyRender(data) {
+  const subs = data.subscriptions || {};
+  const spend = data.spend || {};
+  const alerts = Array.isArray(subs.alerts) ? subs.alerts : [];
+  const icon = { failed: '🔴', renewal: '🔁', price: '📈' };
+  document.getElementById('money-alerts').innerHTML = alerts.map(a => `<li data-kind="${mediaEsc(a.kind)}">${icon[a.kind] || '•'} `
+    + `<b>${mediaEsc(a.service)}</b>: ${mediaEsc(a.text)}${a.date ? ` · ${mediaEsc(moneyDay(a.date))}` : ''}</li>`).join('');
+  const services = Array.isArray(subs.services) ? subs.services : [];
+  const totals = moneyTotals(subs.monthly_totals);
+  document.getElementById('money-subs-note').textContent = services.length
+    ? `Активные ≈ ${totals} в месяц. Источник — письма обеих почт, обновляется раз в час.`
+    : 'Пока ничего не найдено: Jarvis проходит обе почты раз в час.';
+  document.getElementById('money-subs').innerHTML = services.map(s => `<tr data-status="${mediaEsc(s.status)}">`
+    + `<td><b>${mediaEsc(s.service)}</b></td><td>${mediaEsc(MONEY_STATUS[s.status] || s.status)}${s.price_changed ? ' · 📈 цена менялась' : ''}</td>`
+    + `<td>${mediaEsc(moneyFmt(s.amount, s.currency))}${s.cycle ? ` ${mediaEsc(MONEY_CYCLE[s.cycle])}` : ''}</td>`
+    + `<td>${mediaEsc(moneyDay(s.next_on))}</td></tr>`).join('');
+  document.getElementById('money-spend-stats').innerHTML = [['Сегодня', spend.today], ['С понедельника', spend.week], ['С 1-го числа', spend.month]]
+    .map(([label, t]) => `<div class="money-stat"><span>${label}</span><b>${mediaEsc(moneyTotals(t))}</b></div>`).join('');
+  const top = Array.isArray(spend.top_month) ? spend.top_month : [];
+  const access = { no_access: 'SMS банков пока не читаются: на Mac mini нужен «Полный доступ к диску» для jarvis-sms-export.',
+    never: 'Чтение SMS банков ещё не запускалось.', stale: 'Чтение SMS давно не обновлялось.' }[spend.access] || '';
+  document.getElementById('money-spend-note').textContent = [access,
+    top.length ? `Больше всего в этом месяце: ${top.map(t => `${t.merchant} ${moneyFmt(t.amount, t.currency)}`).join(', ')}.` : '']
+    .filter(Boolean).join(' ');
+  const ops = Array.isArray(spend.recent) ? spend.recent : [];
+  document.getElementById('money-spend-ops').innerHTML = ops.length ? ops.map(o => `<li><div>${mediaEsc(MONEY_KIND[o.kind] || o.kind)}`
+    + `${o.merchant ? ` · <b>${mediaEsc(o.merchant)}</b>` : ''}<br><span>${mediaEsc(moneyDay(o.date))} ${mediaEsc(o.time || '')} · ${mediaEsc(o.bank)}</span></div>`
+    + `<b>${o.kind === 'income' || o.kind === 'refund' ? '+' : '−'}${mediaEsc(moneyFmt(o.amount, o.currency))}</b></li>`).join('')
+    : '<li><span>Операций пока нет.</span></li>';
+}
+let moneyLoading = false;
+async function moneyLoad() {
+  const state = document.getElementById('money-state');
+  const body = document.getElementById('money-body');
+  if (!MONEY_API || !state || moneyLoading) return;
+  moneyLoading = true;
+  try {
+    const response = await fetch(MONEY_API, { headers: mmHeaders(), cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      body.hidden = true;
+      state.textContent = 'Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.';
+      return;
+    }
+    if (!response.ok || data.state !== 'ready') throw new Error(`HTTP ${response.status}`);
+    state.textContent = '';
+    state.hidden = true;
+    body.hidden = false;
+    moneyRender(data);
+  } catch (_) {
+    body.hidden = true;
+    state.hidden = false;
+    state.textContent = 'Данные о деньгах сейчас не загрузились. Ничего не показываю, чтобы не гадать.';
+  } finally {
+    moneyLoading = false;
+  }
 }
 
 const MEDIA_PERSONAL_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/personal`;

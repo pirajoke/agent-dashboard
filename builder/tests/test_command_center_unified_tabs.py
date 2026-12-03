@@ -658,7 +658,7 @@ process.stdout.write(JSON.stringify({keyboard,dragged,restored:readPlatformOrder
         # Max 2026-11-25 «скомпактуй отделы»: four sections in the menu, each holding several old tabs.
         routes = ("overview", "tasks", "projects", "system")
         sections = {
-            "overview": ("work", "weekly", "growth"),
+            "overview": ("work", "weekly", "growth", "money"),
             "tasks": ("tasks", "context"),
             "projects": ("platforms", "documents", "media"),
             "system": ("agents", "machines", "architecture", "rules"),
