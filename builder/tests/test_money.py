@@ -42,7 +42,8 @@ class OverviewTests(unittest.TestCase):
             "recent": [{"date": "2026-12-03", "time": "14:35", "kind": "purchase", "amount": 450, "currency": "RUB",
                         "merchant": "PYATEROCHKA", "card": "1234", "bank": "Сбербанк", "balance": 9000, "source": "evil"}],
             "daily": {"RUB": [["2026-12-02", 0], ["2026-12-03", 450], ["bad", 1], ["2026-12-04"]], "<x>": [["2026-12-03", 1]]},
-            "month_split": {"RUB": [{"label": "PYATEROCHKA", "amount": 450}, {"label": "x", "amount": "NaN"}]},
+            "month_split": {"RUB": [{"label": "PYATEROCHKA", "amount": 450}, {"label": "x", "amount": "NaN"},
+                                    {"label": "минус", "amount": -10}]},
             "prev_month_same_days": {"RUB": 300},
         }))
         data = money.overview(self.base)
@@ -86,6 +87,11 @@ class PageTests(unittest.TestCase):
         self.assertIn("['money', 'Деньги']", PAGE)
         self.assertIn("if (name === 'money') setTimeout(moneyLoad, 0);", PAGE)
         self.assertIn("/api/money", PAGE)
+
+    def test_neighbour_tabs_survive(self):
+        # 03.12: правка «Денег» однажды стёрла код соседней «Телефонии» — сторож
+        for marker in ("async function telLoad", "function telRender", ".tel-card {", "const TEL_API"):
+            self.assertIn(marker, PAGE)
 
     def test_no_money_actions_on_page(self):
         section = PAGE.split('id="section-money"', 1)[1].split("</section>", 1)[0]

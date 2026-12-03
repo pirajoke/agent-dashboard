@@ -127,7 +127,7 @@ def spend(base: Path | None = None) -> dict:
     raw_split = raw.get("month_split") if isinstance(raw.get("month_split"), dict) else {}
     for cur, parts in list(raw_split.items())[:6]:
         rows = [{"label": _text(p.get("label"), 30), "amount": _num(p.get("amount"))}
-                for p in _list(parts, MAX_SPLIT) if _num(p.get("amount")) is not None]
+                for p in _list(parts, MAX_SPLIT) if (_num(p.get("amount")) or 0) > 0]
         if _cur(cur) and rows:
             split[_cur(cur)] = rows
     top = [{"merchant": _text(t.get("merchant"), 40), "amount": _num(t.get("amount")), "currency": _cur(t.get("currency"))}

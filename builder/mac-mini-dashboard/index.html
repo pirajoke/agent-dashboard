@@ -4310,6 +4310,27 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   .money-card { padding: 18px; border-radius: 20px; }
   .money-subs-list li { grid-template-columns: 40px 1fr; } .money-subs-list .money-pill { grid-column: 2; justify-self: start; }
   .money-donut-wrap { grid-template-columns: 1fr; justify-items: center; } .money-legend { width: 100%; } }
+/* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
+.tel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.tel-card { display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-surface); min-width: 0; }
+.tel-card[data-status="blocked"] { border-color: #c0392b; }
+.tel-card[data-status="cooling"], .tel-card[data-status="no_sms"] { border-color: #d4a017; }
+.tel-card[data-status="archived"] { opacity: .6; }
+.tel-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.tel-head b { font-size: 15px; }
+.tel-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--mm-line); white-space: nowrap; }
+.tel-number { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tel-meta { margin: 0; color: var(--mm-muted); font-size: 13px; }
+.tel-hints { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.tel-hints li[data-level="bad"] { color: #c0392b; font-weight: 650; }
+.tel-help { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; }
+.tel-actions { display: flex; gap: 8px; align-items: center; }
+.tel-actions button, .tel-form button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--mm-line); background: transparent; color: inherit; cursor: pointer; min-height: 36px; }
+.tel-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; padding: 16px 18px; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-surface); }
+.tel-form[hidden] { display: none; }
+.tel-form label { display: grid; gap: 4px; font-size: 12px; color: var(--mm-muted); }
+.tel-form input, .tel-form select { font: inherit; font-size: 14px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--mm-line); background: transparent; color: var(--mm-ink, inherit); min-width: 0; }
+.tel-form .tel-form-actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 .media-personal-panel { display: grid; gap: 10px; padding: 16px 18px; }
 .media-personal-panel h3 { margin: 0; font-size: 15px; font-weight: 750; }
 .media-personal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -12772,6 +12793,127 @@ async function mediaPost(path, body) {
   return data;
 }
 
+// Mark 2026-12-03: «Телефония» — его SIM-карты. Только владелец; запись — только через форму владельца.
+const TEL_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/telephony`;
+const TEL_STATUS = { active: '✅ работает', cooling: '⏳ период охлаждения', no_sms: '📵 не приходят SMS', blocked: '⛔ заблокирован', unknown: '❔ не проверен', archived: '🗄 в архиве' };
+let telData = null;
+let telBusy = false;
+function telDay(iso) {
+  if (!iso) return '';
+  const when = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(when.getTime()) ? '' : when.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function telCard(sim) {
+  const e = mediaEsc;
+  const balance = typeof sim.balance === 'number'
+    ? `Баланс ${e(moneyFmt(sim.balance, sim.currency))}${sim.balance_on ? ` на ${e(telDay(sim.balance_on))}` : ''}` : 'Баланс неизвестен';
+  const meta = [sim.kind === 'esim' ? 'eSIM' : 'SIM', sim.country, sim.last_activity_on ? `активность ${telDay(sim.last_activity_on)}` : '']
+    .filter(Boolean).map(e).join(' · ');
+  const help = sim.help || {};
+  const links = [
+    help.balance_ussd ? `<span>Баланс: <b>${e(help.balance_ussd)}</b></span>` : '',
+    help.support ? `<span>Поддержка: <a href="tel:${e(help.support)}">${e(help.support)}</a>${help.support_intl ? ` / <a href="tel:${e(help.support_intl.replace(/[^+0-9]/g, ''))}">${e(help.support_intl)}</a>` : ''}</span>` : '',
+    help.unlock_url ? `<a href="${e(help.unlock_url)}" target="_blank" rel="noopener noreferrer">Снять ограничение ↗</a>` : '',
+    help.cabinet_url ? `<a href="${e(help.cabinet_url)}" target="_blank" rel="noopener noreferrer">Кабинет ↗</a>` : '',
+  ].filter(Boolean).join('');
+  const hints = (sim.hints || []).map(h => `<li data-level="${e(h.level)}">${e(h.text)}</li>`).join('');
+  return `<li class="tel-card" data-status="${e(sim.status)}"><div class="tel-head"><b>${e(sim.operator_name)}${sim.label ? ` · ${e(sim.label)}` : ''}</b>`
+    + `<span class="tel-badge">${e(TEL_STATUS[sim.status] || sim.status)}</span></div>`
+    + `<div class="tel-number">${e(sim.number || 'номер не указан')}</div><p class="tel-meta">${balance}${meta ? ` · ${meta}` : ''}</p>`
+    + `${sim.note ? `<p class="tel-meta">${e(sim.note)}</p>` : ''}${hints ? `<ul class="tel-hints">${hints}</ul>` : ''}`
+    + `${links ? `<div class="tel-help">${links}</div>` : ''}`
+    + `<div class="tel-actions"><button type="button" data-tel-edit="${e(sim.id)}">Изменить</button><button type="button" data-tel-delete="${e(sim.id)}">Убрать</button></div></li>`;
+}
+function telRender(data) {
+  telData = data;
+  const list = document.getElementById('tel-list');
+  const state = document.getElementById('tel-state');
+  const sims = Array.isArray(data.sims) ? data.sims : [];
+  document.getElementById('tel-actions').hidden = false;
+  const form = document.getElementById('tel-form');
+  if (!form.operator.options.length) {
+    form.operator.innerHTML = Object.entries(data.operators || {}).map(([k, v]) => `<option value="${mediaEsc(k)}">${mediaEsc(v)}</option>`).join('');
+    form.status.innerHTML = (data.statuses || []).map(k => `<option value="${mediaEsc(k)}">${mediaEsc(TEL_STATUS[k] || k)}</option>`).join('');
+  }
+  state.hidden = false;
+  state.className = 'mm-notice';
+  state.textContent = sims.length
+    ? (data.problems ? `SIM-карт: ${sims.length}. С проблемами: ${data.problems}.` : `SIM-карт: ${sims.length}. Проблем не видно.`)
+    : 'Пока ни одной SIM. Нажми «Добавить SIM».';
+  list.innerHTML = sims.map(telCard).join('');
+}
+function telSlug(operator) {
+  const used = new Set(((telData && telData.sims) || []).map(s => s.id));
+  for (let n = 1; n < 100; n += 1) { const id = n === 1 ? operator : `${operator}-${n}`; if (!used.has(id)) return id; }
+  return `${operator}-${Date.now() % 100000}`;
+}
+function telOpenForm(sim) {
+  const form = document.getElementById('tel-form');
+  form.reset();
+  const s = sim || { status: 'unknown', kind: 'sim', currency: 'RUB' };
+  form.sim_id.value = s.id || '';
+  ['operator', 'number', 'label', 'kind', 'status', 'currency', 'balance_on', 'last_activity_on', 'note']
+    .forEach(key => { if (form[key]) form[key].value = s[key] || (key === 'operator' ? form.operator.value : ''); });
+  form.balance.value = typeof s.balance === 'number' ? String(s.balance) : '';
+  form.hidden = false;
+  form.operator.focus();
+}
+async function telSend(body) {
+  const state = document.getElementById('tel-state');
+  const response = await fetch(TEL_API, { method: 'POST', headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.state !== 'ready') {
+    state.className = 'mm-notice error';
+    state.textContent = response.status === 401 ? 'Менять список может только владелец.' : 'Не сохранилось. Проверь номер и поля и попробуй ещё раз.';
+    return false;
+  }
+  telRender(data);
+  return true;
+}
+document.getElementById('tel-add')?.addEventListener('click', () => telOpenForm(null));
+document.getElementById('tel-cancel')?.addEventListener('click', () => { document.getElementById('tel-form').hidden = true; });
+document.getElementById('tel-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const raw = form.balance.value.trim().replace(',', '.');
+  const sim = { id: form.sim_id.value || telSlug(form.operator.value), operator: form.operator.value, number: form.number.value.trim(),
+    label: form.label.value.trim(), kind: form.kind.value, status: form.status.value, currency: form.currency.value.trim(),
+    balance: raw === '' ? null : Number(raw), balance_on: form.balance_on.value || null,
+    last_activity_on: form.last_activity_on.value || null, note: form.note.value.trim() };
+  if (await telSend({ action: 'save', sim })) form.hidden = true;
+});
+document.getElementById('tel-list')?.addEventListener('click', async event => {
+  const edit = event.target.closest('[data-tel-edit]');
+  const drop = event.target.closest('[data-tel-delete]');
+  const sims = (telData && telData.sims) || [];
+  if (edit) telOpenForm(sims.find(s => s.id === edit.dataset.telEdit));
+  if (drop && window.confirm('Убрать эту SIM из списка? Сам номер у оператора это не трогает.')) await telSend({ action: 'delete', id: drop.dataset.telDelete });
+});
+async function telLoad() {
+  const state = document.getElementById('tel-state');
+  if (!TEL_API || !state || telBusy) return;
+  telBusy = true;
+  try {
+    const response = await fetch(TEL_API, { headers: mmHeaders(), cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      document.getElementById('tel-list').innerHTML = '';
+      document.getElementById('tel-actions').hidden = true;
+      state.hidden = false;
+      state.textContent = 'Эта вкладка только для владельца: номера и балансы видны после входа.';
+      return;
+    }
+    if (!response.ok || data.state !== 'ready') throw new Error(`HTTP ${response.status}`);
+    telRender(data);
+  } catch (_) {
+    state.hidden = false;
+    state.className = 'mm-notice error';
+    state.textContent = 'Список SIM сейчас не загрузился. Ничего не показываю, чтобы не гадать.';
+  } finally {
+    telBusy = false;
+  }
+}
+
 // Max 2026-12-03: «Деньги» — подписки из почты, траты из SMS банков, Apple Pay и чеков. Только чтение, только владелец.
 // Дизайн («сделай хороший дизайн», 03.12): тёплое матовое стекло по образцу №5 из pirajoke/design-snippets.
 const MONEY_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/money`;
@@ -12884,7 +13026,7 @@ function moneyRender(data) {
   document.getElementById('money-alerts').innerHTML = alerts.map(a => `<li data-kind="${mediaEsc(a.kind)}">${aicon[a.kind] || '•'} `
     + `<b>${mediaEsc(a.service)}</b>: ${mediaEsc(a.text)}${a.date ? ` · ${mediaEsc(moneyDay(a.date))}` : ''}</li>`).join('');
   const ops = Array.isArray(spend.recent) ? spend.recent : [];
-  document.getElementById('money-ops-note').textContent = ops.length ? `${ops.length} последних` : '';
+  document.getElementById('money-ops-note').textContent = ops.length ? `${Math.min(8, ops.length)} последних` : '';
   document.getElementById('money-spend-ops').innerHTML = ops.length ? ops.slice(0, 8).map(o => {
     const plus = o.kind === 'income' || o.kind === 'refund';
     const icon = o.source === 'applepay' ? 'apple' : o.source === 'mail' ? 'mail' : o.kind;
@@ -12913,6 +13055,10 @@ document.addEventListener('click', event => {
   if (cur && moneyData) { moneyCur = cur.dataset.cur; moneyRender(moneyData); return; }
   moneyChart();
 });
+// Смена темы без перезагрузки: первая дуга кольца и линия графика берут цвет темы заново
+new MutationObserver(() => { if (moneyData) moneyRender(moneyData); })
+  .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (moneyData) moneyRender(moneyData); });
 let moneyResize = 0;
 window.addEventListener('resize', () => {
   clearTimeout(moneyResize);
