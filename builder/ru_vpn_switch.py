@@ -44,7 +44,7 @@ def _run(args: list[str], timeout: float = 30) -> subprocess.CompletedProcess:
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
-def observe(run=_run) -> dict:
+def observe(run=_run, probe_exit: bool = True) -> dict:
     """What is true right now: services loaded, PAC on, and where a request through the route exits."""
     uid = os.getuid()
     services = {}
@@ -59,7 +59,7 @@ def observe(run=_run) -> dict:
         proxy = ""
     pac = "ProxyAutoConfigEnable : 1" in proxy and PAC_URL in proxy
     exit_info = {"ok": False}
-    if services["com.pirajoke.ru-proxy-outline"]:
+    if probe_exit and services["com.pirajoke.ru-proxy-outline"]:
         try:
             out = run(["curl", "-s", "-m", "15", "-x", PROXY, "https://ipinfo.io/json"], 20).stdout
             data = json.loads(out)
@@ -138,9 +138,10 @@ def process(home: Path, verify, now: float | None = None, run=_run, sleep=time.s
                 # ru-proxy ends with echo, so its exit code says little: trust only what is true afterwards.
                 # launchd unloads the services a few seconds after bootout returns: give it time to settle.
                 for attempt in range(SETTLE_TRIES):
-                    if observe(run)["state"] == action:
+                    if observe(run, probe_exit=False)["state"] == action:
                         break
-                    sleep(SETTLE_SECONDS)
+                    if attempt < SETTLE_TRIES - 1:
+                        sleep(SETTLE_SECONDS)
                 else:
                     raise ValueError("not_applied")
                 entry.update(event="switched", by=by)
