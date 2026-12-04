@@ -93,6 +93,8 @@ OWNER_TODO_FILE = HOME / ".agent-bridge" / "owner-todo.json"
 # inbox; claude_mode_switch.py under launchd checks the Access sign-in again and changes settings.json.
 CLAUDE_MODE_DIR = HOME / ".claude-mode"
 CLAUDE_MODE_STALE_SECONDS = 15 * 60
+# Moscow route for .ru sites (Mark 2026-12-04): same inbox pattern, ru_vpn_switch.py runs ru-proxy on/off.
+RU_VPN_DIR = HOME / ".ru-vpn"
 # «Журнал починок» for the Медик on Техника (Mark 2026-11-02). Owner only.
 REPAIR_LOG_FILE = HOME / ".agent-bridge" / "machine-repairs.json"
 # Every Qwen switch from the page: request id, what was asked and how it ended (AGENTS.md §10 audit).
@@ -210,6 +212,42 @@ def _claude_mode_view() -> dict:
         age = None
     agent = "ok" if age is not None and age <= CLAUDE_MODE_STALE_SECONDS else "stale"
     keep = ("schema", "mode", "default_mode", "skip_prompt", "observed_at", "changed_at", "changed_by", "last_request", "recent")
+    return {**{key: state.get(key) for key in keep}, "agent": agent, "pending": pending}
+
+
+def _ru_vpn_enqueue(action: str, token: str) -> str:
+    """Drop one request for ru_vpn_switch.py, written aside and renamed like the Claude mode requests."""
+    inbox = RU_VPN_DIR / "inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    os.chmod(RU_VPN_DIR, 0o700)
+    request_id = f"{int(time.time())}-{secrets.token_hex(6)}"
+    payload = json.dumps({"id": request_id, "action": action, "requested_at": time.time(), "token": token})
+    tmp = RU_VPN_DIR / f".request-{request_id}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write(payload)
+    os.replace(tmp, inbox / f"{request_id}.json")
+    return request_id
+
+
+def _ru_vpn_view() -> dict:
+    """The switcher's last observation plus waiting requests. Never the sign-in tokens."""
+    try:
+        state = json.loads((RU_VPN_DIR / "state.json").read_text())
+    except (OSError, ValueError):
+        state = None
+    try:
+        pending = sorted(path.stem for path in (RU_VPN_DIR / "inbox").glob("*.json"))
+    except OSError:
+        pending = []
+    if not isinstance(state, dict):
+        return {"schema": "ru_vpn_v1", "state": "unknown", "agent": "missing", "pending": pending, "recent": []}
+    try:
+        age = time.time() - datetime.fromisoformat(state.get("observed_at")).timestamp()
+    except (TypeError, ValueError):
+        age = None
+    agent = "ok" if age is not None and age <= CLAUDE_MODE_STALE_SECONDS else "stale"
+    keep = ("schema", "state", "services", "pac", "exit", "observed_at", "last_ok_at", "last_request", "recent")
     return {**{key: state.get(key) for key in keep}, "agent": agent, "pending": pending}
 
 
@@ -2049,7 +2087,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                         break
             private_state = (HOME / '.agent-bridge').resolve()
             # Claude mode requests carry an Access sign-in; settings.json is agent configuration (2026-11-17).
-            claude_private = ((HOME / '.claude-mode').resolve(), (HOME / '.claude').resolve())
+            claude_private = ((HOME / '.claude-mode').resolve(), (HOME / '.claude').resolve(), RU_VPN_DIR.resolve())
             private_files = {MANAGER_DECISIONS_FILE.resolve(),
                              (JARVIS_VAULT_ROOT / "35-Systems" / "PORTFOLIO-REGISTRY.json").resolve()}
             context_catalog = _context_catalog_path()
@@ -2150,6 +2188,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/claude-mode':
             self._handle_claude_mode_request()
+            return
+        if parsed.path == '/api/ru-vpn':
+            self._handle_ru_vpn_request()
             return
         if parsed.path == '/api/machines/repairs':
             self._handle_repair_log_save()
@@ -3058,6 +3099,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         self._json_response(202, {'state': 'pending', 'id': request_id, 'mode': mode})
 
+    def _handle_ru_vpn_request(self):
+        # Same guard as the Claude mode switch: Access sign-in only, re-checked by the switcher.
+        token = self.headers.get("Cf-Access-Jwt-Assertion", "").strip()
+        if not self._cloudflare_access_owner():
+            self._json_response(401, {'error': 'access_sign_in_required'})
+            return
+        body = self._platform_owner_body(512)
+        if body is None:
+            return
+        action = body.get('action') if isinstance(body, dict) else None
+        if action not in ('on', 'off'):
+            self._json_response(400, {'error': 'invalid_action'})
+            return
+        try:
+            request_id = _ru_vpn_enqueue(action, token)
+        except OSError:
+            self._json_response(503, {'error': 'ru_vpn_unavailable'})
+            return
+        self._json_response(202, {'state': 'pending', 'id': request_id, 'action': action})
+
     def _handle_owner_todo_save(self):
         body = self._platform_owner_body(OWNER_TODO_MAX_BYTES)
         if body is None:
@@ -3485,6 +3546,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required'})
                 return
             self._json_response(200, _claude_mode_view())
+            return
+        if parsed.path == '/api/ru-vpn':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            self._json_response(200, _ru_vpn_view())
             return
         if parsed.path == '/api/owner-todo':
             if not self._decision_owner_authorized():

@@ -31,6 +31,7 @@ cp "$SRC_DIR/agent_task_runner.py" "$SCRIPTS_DIR/agent_task_runner.py"
 cp "$SRC_DIR/context_retell.py" "$SCRIPTS_DIR/context_retell.py"
 cp "$SRC_DIR/docxx_suggest.py" "$SCRIPTS_DIR/docxx_suggest.py"
 cp "$SRC_DIR/claude_mode_switch.py" "$SCRIPTS_DIR/claude_mode_switch.py"
+cp "$SRC_DIR/ru_vpn_switch.py" "$SCRIPTS_DIR/ru_vpn_switch.py"
 cp "$SRC_DIR/retire_job_mail.py" "$SCRIPTS_DIR/retire_job_mail.py"
 cp "$SRC_DIR/mm-command-center-auth" "$LOCAL_BIN_DIR/mm-command-center-auth"
 cp "$SRC_DIR/dashboard_builder/"*.py "$SCRIPTS_DIR/dashboard_builder/"
@@ -73,7 +74,7 @@ python3 -m py_compile weekly_digest.py daily_digest.py
 python3 -m py_compile agent_task_runner.py
 python3 -m py_compile context_retell.py
 python3 -m py_compile docxx_suggest.py
-python3 -m py_compile claude_mode_switch.py
+python3 -m py_compile claude_mode_switch.py ru_vpn_switch.py
 python3 -m py_compile retire_job_mail.py
 python3 -m py_compile live_sessions_collector.py
 python3 build-agent-dashboard.py
@@ -173,6 +174,19 @@ if [[ "${DASHBOARD_INSTALL_CLAUDE_MODE_SWITCH:-1}" == "1" ]]; then
     "$SRC_DIR/launchd/$MODE_LABEL.plist.template" > "$MODE_PLIST.tmp"
   plutil -lint "$MODE_PLIST.tmp" >/dev/null
   install_launchd_agent "$MODE_PLIST.tmp" "$MODE_PLIST" "$MODE_LABEL"
+fi
+
+# Russian route (Moscow VPN for .ru sites) for Command Center → Архитектура (Mark 2026-12-04). Same
+# pattern as the Claude mode switch: the site drops a request into ~/.ru-vpn/inbox, launchd runs the switcher.
+VPN_LABEL="com.pirajoke.ru-vpn-switch"
+VPN_PLIST="$HOME/Library/LaunchAgents/$VPN_LABEL.plist"
+if [[ "${DASHBOARD_INSTALL_RU_VPN_SWITCH:-1}" == "1" ]]; then
+  mkdir -p "$HOME/Library/Logs/$VPN_LABEL" "$HOME/.ru-vpn/inbox"
+  chmod 700 "$HOME/.ru-vpn"
+  sed -e "s|__SCRIPTS_DIR__|$SCRIPTS_DIR|g" -e "s|__HOME__|$HOME|g" \
+    "$SRC_DIR/launchd/$VPN_LABEL.plist.template" > "$VPN_PLIST.tmp"
+  plutil -lint "$VPN_PLIST.tmp" >/dev/null
+  install_launchd_agent "$VPN_PLIST.tmp" "$VPN_PLIST" "$VPN_LABEL"
 fi
 
 # Employer replies now live only in Job Radar's «Ответы» (Mark 2026-10-25). Stop Command Center's own
