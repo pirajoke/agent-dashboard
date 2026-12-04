@@ -23,6 +23,7 @@ ACCESS = {"ok", "no_access", "never", "stale"}
 SOURCES = {"sms", "mail", "applepay"}
 MAX_DAYS = 31
 MAX_SPLIT = 6
+MAX_CATEGORIES = 12  # столько цветов в палитре кольца на странице
 MAX_SERVICES = 60
 MAX_RECENT = 30
 
@@ -133,20 +134,13 @@ def spend(base: Path | None = None) -> dict:
                 out[_cur(cur)] = rows
         return out
 
-    split = {}
-    raw_split = raw.get("month_split") if isinstance(raw.get("month_split"), dict) else {}
-    for cur, parts in list(raw_split.items())[:6]:
-        rows = [{"label": _text(p.get("label"), 30), "amount": _num(p.get("amount"))}
-                for p in _list(parts, MAX_SPLIT) if (_num(p.get("amount")) or 0) > 0]
-        if _cur(cur) and rows:
-            split[_cur(cur)] = rows
     top = [{"merchant": _text(t.get("merchant"), 40), "amount": _num(t.get("amount")), "currency": _cur(t.get("currency"))}
            for t in _list(raw.get("top_month"), 5) if _num(t.get("amount")) is not None]
     return {"updated_at": _text(raw.get("updated_at"), 32) or None,
             "access": _pick(raw.get("access"), ACCESS) or "never",
             "today": _totals(raw.get("today")), "week": _totals(raw.get("week")), "month": _totals(raw.get("month")),
-            "top_month": top, "recent": recent, "daily": daily, "month_split": split,
-            "month_categories": _split("month_categories", 12),
+            "top_month": top, "recent": recent, "daily": daily, "month_split": _split("month_split", MAX_SPLIT),
+            "month_categories": _split("month_categories", MAX_CATEGORIES),
             "prev_month_same_days": _totals(raw.get("prev_month_same_days"))}
 
 
