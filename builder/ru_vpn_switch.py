@@ -28,6 +28,8 @@ LABELS = ("com.pirajoke.ru-proxy", "com.pirajoke.ru-proxy-outline", "com.pirajok
 PAC_URL = "http://127.0.0.1:1090/ru.pac"
 PROXY = "http://127.0.0.1:1082"
 RECENT = 8
+SETTLE_TRIES = 6
+SETTLE_SECONDS = 2.0
 
 
 def vpn_dir(home: Path) -> Path:
@@ -42,7 +44,7 @@ def _run(args: list[str], timeout: float = 30) -> subprocess.CompletedProcess:
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
-def observe(run=_run) -> dict:
+def observe(run=_run, probe_exit: bool = True) -> dict:
     """What is true right now: services loaded, PAC on, and where a request through the route exits."""
     uid = os.getuid()
     services = {}
@@ -57,7 +59,7 @@ def observe(run=_run) -> dict:
         proxy = ""
     pac = "ProxyAutoConfigEnable : 1" in proxy and PAC_URL in proxy
     exit_info = {"ok": False}
-    if services["com.pirajoke.ru-proxy-outline"]:
+    if probe_exit and services["com.pirajoke.ru-proxy-outline"]:
         try:
             out = run(["curl", "-s", "-m", "15", "-x", PROXY, "https://ipinfo.io/json"], 20).stdout
             data = json.loads(out)
@@ -90,7 +92,7 @@ def _log_entries(base: Path) -> list[dict]:
     return out
 
 
-def process(home: Path, verify, now: float | None = None, run=_run) -> dict:
+def process(home: Path, verify, now: float | None = None, run=_run, sleep=time.sleep) -> dict:
     now = time.time() if now is None else now
     base = vpn_dir(home)
     inbox = base / "inbox"
@@ -134,7 +136,13 @@ def process(home: Path, verify, now: float | None = None, run=_run) -> dict:
                 if result.returncode != 0:
                     raise ValueError("control_script_failed")
                 # ru-proxy ends with echo, so its exit code says little: trust only what is true afterwards.
-                if observe(run)["state"] != action:
+                # launchd unloads the services a few seconds after bootout returns: give it time to settle.
+                for attempt in range(SETTLE_TRIES):
+                    if observe(run, probe_exit=False)["state"] == action:
+                        break
+                    if attempt < SETTLE_TRIES - 1:
+                        sleep(SETTLE_SECONDS)
+                else:
                     raise ValueError("not_applied")
                 entry.update(event="switched", by=by)
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:

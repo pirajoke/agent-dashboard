@@ -103,8 +103,31 @@ class SwitchTests(unittest.TestCase):
         # ru-proxy exits 0 but the services stay up.
         stuck = lambda args, timeout=30: subprocess.CompletedProcess(args, 0, "", "") if args[-1] in ("on", "off") else mac(args, timeout)
         self.ask("off")
-        state = SWITCH.process(self.home, lambda t: "o", self.now, stuck)
+        pauses = []
+        state = SWITCH.process(self.home, lambda t: "o", self.now, stuck, sleep=pauses.append)
         self.assertEqual((state["state"], state["last_request"]["reason"]), ("on", "not_applied"))
+        self.assertEqual(len(pauses), SWITCH.SETTLE_TRIES - 1)
+        # Waiting checks only services and PAC; the slow exit probe runs once, for the final state.
+        self.assertEqual(sum(1 for call in mac.calls if call[0] == "curl"), 1)
+
+    def test_services_that_unload_a_moment_later_count_as_switched(self):
+        # Seen live 04.12: launchctl still listed the services right after ru-proxy off returned.
+        mac = FakeMac(on=True)
+        lag = {"left": 2}
+
+        def slow(args, timeout=30):
+            if args[-1] == "off":
+                return subprocess.CompletedProcess(args, 0, "", "")
+            if args[0] == "launchctl" and lag["left"] > 0:
+                if args[-1].endswith("ru-proxy-pac"):
+                    lag["left"] -= 1
+                return subprocess.CompletedProcess(args, 0, "", "")
+            mac.on = False
+            return mac(args, timeout)
+
+        self.ask("off")
+        state = SWITCH.process(self.home, lambda t: "o", self.now, slow, sleep=lambda s: None)
+        self.assertEqual((state["state"], state["last_request"]["event"]), ("off", "switched"))
 
 
 class EndpointTests(unittest.TestCase):
