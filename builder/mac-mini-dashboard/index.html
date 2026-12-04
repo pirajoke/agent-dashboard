@@ -18831,7 +18831,7 @@ let ruVpnData = null;
 
 function ruVpnEventText(entry) {
   if (entry.event === 'switched') return entry.action === 'on' ? 'Включён' : 'Выключен';
-  const reasons = { not_signed_in_owner: 'запрос не от Макса', stale_request: 'запрос устарел', bad_or_repeated_id: 'повтор запроса', unknown_action: 'непонятное действие', control_script_missing: 'нет скрипта ru-proxy', control_script_failed: 'ru-proxy завершился с ошибкой' };
+  const reasons = { not_signed_in_owner: 'запрос не от Макса', stale_request: 'запрос устарел', bad_or_repeated_id: 'повтор запроса', unknown_action: 'непонятное действие', control_script_missing: 'нет скрипта ru-proxy', control_script_failed: 'ru-proxy завершился с ошибкой', not_applied: 'маршрут не переключился' };
   return `Отказ: ${reasons[entry.reason] || entry.reason || 'ошибка'}`;
 }
 
@@ -18911,7 +18911,7 @@ async function ruVpnFlip() {
     const reply = await response.json().catch(() => ({}));
     if (response.status !== 202) throw new Error(reply.error || `HTTP ${response.status}`);
     ruVpnWaiting = reply.id;
-    for (let attempt = 0; attempt < 40; attempt += 1) {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       const data = await ruVpnLoad();
       if (data && data.last_request && data.last_request.id === reply.id) break;

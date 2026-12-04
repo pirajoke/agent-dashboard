@@ -61,7 +61,7 @@ def observe(run=_run) -> dict:
         try:
             out = run(["curl", "-s", "-m", "15", "-x", PROXY, "https://ipinfo.io/json"], 20).stdout
             data = json.loads(out)
-            exit_info = {"ok": True, "ip": data.get("ip"), "city": data.get("city"), "country": data.get("country")}
+            exit_info = {"ok": True, "city": data.get("city"), "country": data.get("country")}
         except (OSError, subprocess.TimeoutExpired, ValueError):
             exit_info = {"ok": False, "reason": "no_answer"}
     loaded = sum(services.values())
@@ -130,9 +130,12 @@ def process(home: Path, verify, now: float | None = None, run=_run) -> dict:
                 script = control_script(home)
                 if not script.is_file():
                     raise ValueError("control_script_missing")
-                result = run([str(script), action], 60)
+                result = run([str(script), action], 30)
                 if result.returncode != 0:
                     raise ValueError("control_script_failed")
+                # ru-proxy ends with echo, so its exit code says little: trust only what is true afterwards.
+                if observe(run)["state"] != action:
+                    raise ValueError("not_applied")
                 entry.update(event="switched", by=by)
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 entry["reason"] = str(error) or type(error).__name__

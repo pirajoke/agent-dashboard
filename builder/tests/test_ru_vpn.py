@@ -98,6 +98,14 @@ class SwitchTests(unittest.TestCase):
         state = SWITCH.process(self.home, lambda t: "o", self.now, FakeMac(script_fails=True))
         self.assertEqual(state["last_request"]["reason"], "control_script_failed")
 
+    def test_script_that_exits_zero_but_changes_nothing_is_not_a_switch(self):
+        mac = FakeMac(on=True)
+        # ru-proxy exits 0 but the services stay up.
+        stuck = lambda args, timeout=30: subprocess.CompletedProcess(args, 0, "", "") if args[-1] in ("on", "off") else mac(args, timeout)
+        self.ask("off")
+        state = SWITCH.process(self.home, lambda t: "o", self.now, stuck)
+        self.assertEqual((state["state"], state["last_request"]["reason"]), ("on", "not_applied"))
+
 
 class EndpointTests(unittest.TestCase):
     def setUp(self):
