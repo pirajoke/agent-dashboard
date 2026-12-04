@@ -113,7 +113,7 @@ def spend(base: Path | None = None) -> dict:
         recent.append({"date": _day(o.get("date")), "time": _text(o.get("time"), 5), "kind": kind,
                        "amount": _num(o.get("amount")), "currency": _cur(o.get("currency")),
                        "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30),
-                       "source": _pick(o.get("source"), SOURCES) or "sms"})
+                       "source": _pick(o.get("source"), SOURCES) or "sms", "category": _text(o.get("category"), 30)})
     daily = {}
     raw_daily = raw.get("daily") if isinstance(raw.get("daily"), dict) else {}
     for cur, series in list(raw_daily.items())[:6]:
@@ -123,6 +123,16 @@ def spend(base: Path | None = None) -> dict:
                   if isinstance(p, list) and len(p) == 2 and _day(p[0]) and _num(p[1]) is not None]
         if points:
             daily[_cur(cur)] = points
+    def _split(key: str, limit: int) -> dict:
+        out = {}
+        raw_parts = raw.get(key) if isinstance(raw.get(key), dict) else {}
+        for cur, parts in list(raw_parts.items())[:6]:
+            rows = [{"label": _text(p.get("label"), 30), "amount": _num(p.get("amount"))}
+                    for p in _list(parts, limit) if (_num(p.get("amount")) or 0) > 0]
+            if _cur(cur) and rows:
+                out[_cur(cur)] = rows
+        return out
+
     split = {}
     raw_split = raw.get("month_split") if isinstance(raw.get("month_split"), dict) else {}
     for cur, parts in list(raw_split.items())[:6]:
@@ -136,6 +146,7 @@ def spend(base: Path | None = None) -> dict:
             "access": _pick(raw.get("access"), ACCESS) or "never",
             "today": _totals(raw.get("today")), "week": _totals(raw.get("week")), "month": _totals(raw.get("month")),
             "top_month": top, "recent": recent, "daily": daily, "month_split": split,
+            "month_categories": _split("month_categories", 12),
             "prev_month_same_days": _totals(raw.get("prev_month_same_days"))}
 
 

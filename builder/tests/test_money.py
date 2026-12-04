@@ -42,6 +42,7 @@ class OverviewTests(unittest.TestCase):
             "recent": [{"date": "2026-12-03", "time": "14:35", "kind": "purchase", "amount": 450, "currency": "RUB",
                         "merchant": "PYATEROCHKA", "card": "1234", "bank": "Сбербанк", "balance": 9000, "source": "evil"}],
             "daily": {"RUB": [["2026-12-02", 0], ["2026-12-03", 450], ["bad", 1], ["2026-12-04"]], "<x>": [["2026-12-03", 1]]},
+            "month_categories": {"RUB": [{"label": "🍽 Еда", "amount": 450}, {"label": "минус", "amount": -1}], "bad": [1]},
             "month_split": {"RUB": [{"label": "PYATEROCHKA", "amount": 450}, {"label": "x", "amount": "NaN"},
                                     {"label": "минус", "amount": -10}]},
             "prev_month_same_days": {"RUB": 300},
@@ -62,6 +63,8 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(data["spend"]["daily"], {"RUB": [["2026-12-02", 0.0], ["2026-12-03", 450.0]]})
         self.assertEqual(data["spend"]["month_split"], {"RUB": [{"label": "PYATEROCHKA", "amount": 450.0}]})
         self.assertEqual(data["spend"]["prev_month_same_days"], {"RUB": 300.0})
+        self.assertEqual(data["spend"]["month_categories"], {"RUB": [{"label": "🍽 Еда", "amount": 450.0}]})
+        self.assertEqual(op["category"], "")
 
     def test_broken_store_gives_empty_not_crash(self):
         (self.base / "subscriptions-mail.json").write_text(json.dumps({

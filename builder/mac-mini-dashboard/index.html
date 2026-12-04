@@ -13047,9 +13047,10 @@ function moneyChart() {
   box.setAttribute('aria-label', `Траты по дням, ${moneyCur}: всего ${moneyFmt(series.reduce((a, p) => a + p[1], 0), moneyCur)}`);
 }
 function moneyDonut() {
-  const split = (moneyData?.spend?.month_split || {})[moneyCur] || [];
+  // 04.12: кольцо по категориям (еда, транспорт, ремонт…); по магазинам — если категорий ещё нет
+  const split = (moneyData?.spend?.month_categories || {})[moneyCur] || (moneyData?.spend?.month_split || {})[moneyCur] || [];
   const ink = getComputedStyle(document.getElementById('section-money')).getPropertyValue('--g-ink').trim() || '#2b2520';
-  const pal = [ink, '#a8693a', '#d39a62', '#8c7a68', '#c9b49c', '#e6d6c2'];
+  const pal = [ink, '#a8693a', '#d39a62', '#8c7a68', '#c9b49c', '#e6d6c2', '#6f5a45', '#b88a5c', '#9e9081', '#ddc7ad', '#57483a', '#f0e3d1'];
   const total = split.reduce((a, p) => a + p.amount, 0);
   document.getElementById('money-split-cur').textContent = total ? `всего ${moneyFmt(total, moneyCur, 0)}` : '';
   let acc = 0;
@@ -13103,7 +13104,7 @@ function moneyRender(data) {
     const icon = o.source === 'applepay' ? 'apple' : o.source === 'mail' ? 'mail' : o.kind;
     const where = [moneyDay(o.date), o.time, o.bank].filter(Boolean).join(' · ');
     return `<li>${moneyIcon(icon)}<div class="money-op-main"><b>${mediaEsc(o.merchant || MONEY_KIND[o.kind] || o.kind)}</b>`
-      + `<span>${mediaEsc(o.merchant ? `${MONEY_KIND[o.kind] || o.kind} · ${where}` : where)}</span></div>`
+      + `<span>${mediaEsc(o.merchant ? `${o.category || MONEY_KIND[o.kind] || o.kind} · ${where}` : where)}</span></div>`
       + `<span class="money-amt" data-sign="${plus ? '+' : '−'}">${plus ? '+' : '−'}${mediaEsc(moneyFmt(o.amount, o.currency))}</span></li>`;
   }).join('') : '<li><span class="money-muted">Операций пока нет.</span></li>';
   const services = (Array.isArray(subs.services) ? subs.services : []).filter(s => s.status !== 'stale');
