@@ -13,7 +13,7 @@ DASHBOARD_PATH = (
 
 EXPECTED_PLATFORMS = {
     "financial": (
-        "JobRadar",
+        "Offrys",
         (
             "https://jobradar.meshly.fr/job-radar/",
             "https://t.me/JobsRadarS_bot",

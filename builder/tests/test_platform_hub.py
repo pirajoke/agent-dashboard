@@ -29,7 +29,7 @@ EXPECTED_PLATFORM_IDS = (
     "n8n",
 )
 EXPECTED_PLATFORM_NAMES = (
-    "JobRadar",
+    "Offrys",
     "Lexi",
     "Health OS",
     "AI Singularity",

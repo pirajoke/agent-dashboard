@@ -14,13 +14,13 @@ from urllib.parse import urlsplit
 PLATFORM_REGISTRY = (
     {
         "id": "financial-os",
-        "name": "JobRadar",
+        "name": "Offrys",
         "description": "Job discovery, applications and career opportunities.",
         "tier": "primary",
         "status": "Public HTTPS + Telegram",
         "actions": (
-            {"label": "Open JobRadar", "url": "https://jobradar.meshly.fr/job-radar/", "access": "public"},
-            {"label": "Open JobRadar bot", "url": "https://t.me/JobsRadarS_bot", "access": "telegram"},
+            {"label": "Open Offrys", "url": "https://jobradar.meshly.fr/job-radar/", "access": "public"},
+            {"label": "Open Offrys bot", "url": "https://t.me/JobsRadarS_bot", "access": "telegram"},
         ),
     },
     {
