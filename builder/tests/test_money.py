@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -101,6 +102,90 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(fin["budget"]["RUB"][1]["spent"], 0.0)
         self.assertNotIn("<B>", fin["budget"])
         json.dumps(fin, allow_nan=False)
+
+    def test_finance_marks_hide_and_return(self):
+        a, b = "0123456789ab", "ba9876543210"
+        (self.base / "finance-agent.json").write_text(json.dumps({
+            "updated_at": "2026-12-05T14:00:00+01:00", "sources": {},
+            "due": [{"id": a, "kind": "utility", "status": "overdue", "title": "ЖКХ: Свет · Дом", "amount": 1200,
+                     "currency": "RUB", "due": "2026-11-10", "source": "financial-os"},
+                    {"id": b, "kind": "fine", "status": "due", "title": "Штраф: ГИБДД", "amount": 500, "currency": "RUB",
+                     "source": "sms"}]}))
+        self.assertEqual(money.mark({"id": a, "status": "paid"}, self.base), {"state": "ready", "id": a, "status": "paid"})
+        fin = money.finance(self.base)
+        self.assertEqual([d["id"] for d in fin["due"]], [b])
+        self.assertEqual([(d["id"], d["mark"]) for d in fin["hidden"]], [(a, "paid")])  # сразу, без прохода агента
+        self.assertEqual(oct((self.base / "finance-marks.json").stat().st_mode & 0o777), "0o600")
+        money.mark({"id": a, "status": "open"}, self.base)  # «Вернуть»
+        self.assertEqual([d["id"] for d in money.finance(self.base)["due"]], [a, b])
+        for bad in ({"id": a, "status": "pay"}, {"id": "../../etc", "status": "paid"}, [], {"status": "paid"}):
+            with self.assertRaises(ValueError):
+                money.mark(bad, self.base)
+        with self.assertRaises(LookupError):
+            money.mark({"id": "ffffffffffff", "status": "paid"}, self.base)
+
+    def test_parallel_marks_are_not_lost(self):
+        import threading
+        ids = [f"{i:012x}" for i in range(16)]
+        (self.base / "finance-agent.json").write_text(json.dumps({
+            "updated_at": "x", "due": [{"id": i, "kind": "bill", "status": "due", "title": i} for i in ids]}))
+        errors = []
+
+        def hit(i):
+            try:
+                money.mark({"id": i, "status": "ignored"}, self.base)
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+        threads = [threading.Thread(target=hit, args=(i,)) for i in ids]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(errors, [])
+        self.assertEqual(set(json.loads((self.base / "finance-marks.json").read_text())), set(ids))
+        self.assertEqual(list(self.base.glob("*.tmp")), [])
+
+    def test_returned_item_goes_back_to_its_place(self):
+        a, b = "0123456789ab", "ba9876543210"
+        (self.base / "finance-agent.json").write_text(json.dumps({"updated_at": "x",
+            "due": [{"id": b, "kind": "card", "status": "due", "title": "b", "due": "2026-12-20"}],
+            "hidden": [{"id": a, "kind": "debt", "status": "overdue", "title": "a", "due": "2026-11-01"}]}))
+        self.assertEqual([d["id"] for d in money.finance(self.base)["due"]], [a, b])  # отметки в файле нет — вернули
+
+    def test_mark_route_is_owner_only(self):
+        """Через настоящий обработчик: без владельца 401, чужой Origin 403, владелец 200 (ревью Codex #270)."""
+        import importlib.util
+        import io
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("dashboard_money_mark_test", BUILDER / "dashboard-server-m4.py")
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        did = "0123456789ab"
+        (self.base / "finance-agent.json").write_text(json.dumps({"updated_at": "x", "due": [
+            {"id": did, "kind": "bill", "status": "due", "title": "Счёт"}]}))
+
+        def call(token="fixture-owner", origin=None):
+            handler = server.Handler.__new__(server.Handler)
+            handler.path, handler.command = "/api/money/mark", "POST"
+            data = json.dumps({"id": did, "status": "paid"}).encode()
+            handler.headers = {"Host": "localhost:9999", "Content-Length": str(len(data)), "Content-Type": "application/json"}
+            if token:
+                handler.headers["X-Dashboard-Run-Token"] = token
+            if origin:
+                handler.headers["Origin"] = origin
+            handler.rfile = io.BytesIO(data)
+            out = {}
+            handler._json_response = lambda status, payload: out.update(status=status, payload=payload)
+            with (patch.dict(os.environ, {"DASHBOARD_MONEY_DIR": str(self.base)}),
+                  patch.object(server, "_dashboard_run_token", return_value="fixture-owner"),
+                  patch.object(server.Handler, "_cloudflare_access_owner", return_value=False)):
+                handler.do_POST()
+            return out
+
+        self.assertEqual(call(token=None)["status"], 401)
+        self.assertEqual(call(token="wrong")["status"], 401)
+        self.assertEqual(call(origin="https://evil.example")["status"], 403)
+        self.assertFalse((self.base / "finance-marks.json").exists())  # отказы ничего не записали
+        self.assertEqual(call(origin="http://localhost:9999")["status"], 200)
+        self.assertEqual(json.loads((self.base / "finance-marks.json").read_text())[did]["status"], "paid")
 
     def test_route_is_owner_only(self):
         source = (BUILDER / "dashboard-server-m4.py").read_text()

@@ -2166,6 +2166,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/api/growth':
             self._handle_growth_edit()
             return
+        if parsed.path == '/api/money/mark':
+            # Max 2026-12-05 (HQ #475): «оплачено» / «скрыть» / «вернуть» on a finance-agent item. Owner only;
+            # writes one local marks file, never pays anything.
+            body = self._platform_owner_body(512)
+            if body is None:
+                return
+            try:
+                self._json_response(200, money_view.mark(body))
+            except LookupError:
+                self._json_response(404, {'error': 'unknown_item'})
+            except ValueError as error:
+                self._json_response(400, {'error': 'invalid_mark', 'reason': str(error)})
+            except OSError:
+                self._json_response(503, {'error': 'money_unavailable'})
+            return
         if parsed.path == '/api/telephony':
             # Owner edits a SIM card on «Телефония»; same guard as the other owner writes.
             body = self._platform_owner_body(2048)
