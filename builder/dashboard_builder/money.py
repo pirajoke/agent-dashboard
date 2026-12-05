@@ -144,7 +144,7 @@ def spend(base: Path | None = None) -> dict:
             "prev_month_same_days": _totals(raw.get("prev_month_same_days"))}
 
 
-FIN_SOURCES = ("sms", "mail", "applepay", "financial_os", "taxes", "telegram", "sms_access")
+FIN_SOURCES = ("sms", "mail", "applepay", "financial_os", "taxes", "telegram")
 DUE_KINDS = {"card", "autopay", "topup", "phone", "invoice", "failed", "renewal", "property", "tax", "telegram"}
 DUE_STATUSES = {"overdue", "due", "check", "plan", "auto"}
 DUE_SOURCES = {"sms", "mail", "financial-os", "taxes", "telegram"}
@@ -160,9 +160,7 @@ def finance(base: Path | None = None) -> dict:
     for k in FIN_SOURCES:
         v = src.get(k)
         if isinstance(v, dict):
-            items = v.get("items")
-            sources[k] = {"ok": v.get("ok") is True,
-                          "items": items if isinstance(items, int) and not isinstance(items, bool) and items >= 0 else None}
+            sources[k] = {"ok": v.get("ok") is True}
     due = []
     for d in _list(raw.get("due"), MAX_DUE):
         kind, status = _pick(d.get("kind"), DUE_KINDS), _pick(d.get("status"), DUE_STATUSES)

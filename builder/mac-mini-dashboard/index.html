@@ -13192,11 +13192,19 @@ function moneyRenderFinance(fin) {
       + ` · ${mediaEsc(parts.join(' · '))}`;
   }
   const due = Array.isArray(fin.due) ? fin.due : [];
+  if (!fin.updated_at) {  // агент ещё не запускался: не говорим «ничего срочного», раз никто не проверял
+    document.getElementById('money-due-note').textContent = 'агент ещё не запускался';
+    document.getElementById('money-due').innerHTML = '<li><span class="money-muted">Финансовый агент ещё не проверял источники.</span></li>';
+    document.getElementById('money-budget-note').textContent = '';
+    document.getElementById('money-budget').innerHTML = '<li><span class="money-muted">Появится после первой проверки агента.</span></li>';
+    return;
+  }
   const pay = due.filter(d => d.status === 'due' || d.status === 'overdue');
   const sums = {};
   pay.forEach(d => { if (typeof d.amount === 'number' && d.currency) sums[d.currency] = (sums[d.currency] || 0) + d.amount; });
-  document.getElementById('money-due-note').textContent = pay.length
-    ? `оплатить: ${moneyCurrencies(sums).map(c => moneyFmt(sums[c], c, 0)).join(' + ')}` : 'ничего срочного';
+  const sumText = moneyCurrencies(sums).map(c => moneyFmt(sums[c], c, 0)).join(' + ');
+  document.getElementById('money-due-note').textContent = !pay.length ? 'ничего срочного'
+    : sumText ? `оплатить: ${sumText}` : `оплатить: ${pay.length} шт., суммы не указаны`;
   document.getElementById('money-due').innerHTML = due.length ? due.slice(0, 12).map(d => `<li data-status="${mediaEsc(d.status)}">`
     + `${moneyIcon(MONEY_DUE_ICON[d.kind] || 'purchase')}<div class="money-due-main"><b>${mediaEsc(d.title)}</b>`
     + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span></div>`
@@ -13206,10 +13214,10 @@ function moneyRenderFinance(fin) {
   const budget = (fin.budget || {})[moneyCur] || [];
   document.getElementById('money-budget-note').textContent = budget.length ? (budget.some(r => r.plan_source === 'твой лимит') ? 'твои лимиты' : 'план = среднее за 3 месяца') : '';
   document.getElementById('money-budget').innerHTML = budget.length ? budget.slice(0, 8).map(r => {
-    const pct = r.plan ? Math.min(100, Math.round(r.spent / r.plan * 100)) : 100;
+    const pct = r.plan ? Math.min(100, Math.round(r.spent / r.plan * 100)) : 0;  // без плана — пустая полоса, а не «100 %»
     const over = r.plan && r.spent > r.plan ? 1 : 0;
     return `<li><div class="money-budget-row"><span>${mediaEsc(r.category)}</span><span>${mediaEsc(moneyFmt(r.spent, moneyCur, 0))}`
-      + `${r.plan ? ` из ${mediaEsc(moneyFmt(r.plan, moneyCur, 0))}` : ''}</span></div>`
+      + `${r.plan ? ` из ${mediaEsc(moneyFmt(r.plan, moneyCur, 0))}` : ' · плана нет'}</span></div>`
       + `<div class="money-bar"><i data-over="${over}" style="width:${pct}%"></i></div></li>`;
   }).join('') : '<li><span class="money-muted">Для этой валюты бюджета пока нет.</span></li>';
 }

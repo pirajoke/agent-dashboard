@@ -92,7 +92,8 @@ class OverviewTests(unittest.TestCase):
         }))
         fin = money.overview(self.base)["finance"]
         self.assertEqual(set(fin["sources"]), {"sms", "mail", "telegram"})
-        self.assertEqual(fin["sources"]["telegram"]["items"], None)
+        self.assertEqual(fin["sources"]["telegram"], {"ok": True})
+        self.assertEqual(money.overview(Path(tempfile.mkdtemp()))["finance"]["updated_at"], None)  # агент не запускался
         self.assertEqual(fin["due"], [{"kind": "card", "status": "due", "title": "Кредитка", "amount": 11116.61,
                                        "currency": "RUB", "due": "2026-12-31", "source": "sms", "note": "до 31.12"}])
         self.assertEqual(fin["budget"]["RUB"][0], {"category": "🍽 Еда", "spent": 2000.0, "plan": 6000.0,
