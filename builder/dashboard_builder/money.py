@@ -13,6 +13,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import tempfile
+import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -148,6 +151,8 @@ FIN_SOURCES = ("sms", "mail", "applepay", "financial_os", "taxes", "telegram")
 DUE_KINDS = {"card", "autopay", "topup", "phone", "invoice", "failed", "renewal", "property", "tax", "telegram", "bank",
              "negative", "bill", "debt", "fine", "utility"}
 MARKS = {"paid", "ignored"}  # «оплачено», «скрыть»; «вернуть» — снять отметку
+_MARKS_LOCK = threading.Lock()  # сервер многопоточный: два быстрых клика не должны терять отметку (ревью #270)
+DUE_ORDER = {"overdue": 0, "due": 1, "check": 2, "plan": 3, "auto": 4}
 MAX_HIDDEN = 30
 DUE_STATUSES = {"overdue", "due", "check", "plan", "auto"}
 DUE_SOURCES = {"sms", "mail", "financial-os", "taxes", "telegram"}
@@ -183,7 +188,8 @@ def finance(base: Path | None = None) -> dict:
                 hidden.append(dict(row, mark=mark))
             else:
                 due.append(row)
-    hidden = hidden[:MAX_HIDDEN]
+    due.sort(key=lambda d: (DUE_ORDER.get(d["status"], 9), d["due"] or "9999"))  # как у агента: «вернуть» — на своё место
+    due, hidden = due[:MAX_DUE], hidden[:MAX_HIDDEN]
     budget = {}
     raw_budget = raw.get("budget") if isinstance(raw.get("budget"), dict) else {}
     for cur, rows in list(raw_budget.items())[:6]:
@@ -217,18 +223,22 @@ def mark(body: Any, base: Path | None = None) -> dict:
     folder = base or _base()
     raw = _read(folder / "finance-agent.json")
     known = {str(d.get("id")) for key in ("due", "hidden") for d in _list(raw.get(key), 200)}
-    marks = _read(folder / "finance-marks.json")
-    if did not in known and did not in marks:
-        raise LookupError("unknown_id")
-    if status == "open":
-        marks.pop(did, None)
-    else:
-        from datetime import datetime
-        marks[did] = {"status": status, "at": datetime.now().astimezone().isoformat(timespec="seconds")}
-    tmp = folder / f"finance-marks.json.{os.getpid()}.tmp"
-    tmp.write_text(json.dumps(marks, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    tmp.replace(folder / "finance-marks.json")
+    with _MARKS_LOCK:
+        marks = _read(folder / "finance-marks.json")
+        if did not in known and did not in marks:
+            raise LookupError("unknown_id")
+        if status == "open":
+            marks.pop(did, None)
+        else:
+            marks[did] = {"status": status, "at": datetime.now().astimezone().isoformat(timespec="seconds")}
+        fd, tmp = tempfile.mkstemp(prefix=".finance-marks.", suffix=".tmp", dir=folder)  # сразу 0600, своё имя
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(marks, fh, ensure_ascii=False, indent=1)
+            os.replace(tmp, folder / "finance-marks.json")
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
     return {"state": "ready", "id": did, "status": status}
 
 

@@ -123,6 +123,32 @@ class OverviewTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             money.mark({"id": "ffffffffffff", "status": "paid"}, self.base)
 
+    def test_parallel_marks_are_not_lost(self):
+        import threading
+        ids = [f"{i:012x}" for i in range(16)]
+        (self.base / "finance-agent.json").write_text(json.dumps({
+            "updated_at": "x", "due": [{"id": i, "kind": "bill", "status": "due", "title": i} for i in ids]}))
+        errors = []
+
+        def hit(i):
+            try:
+                money.mark({"id": i, "status": "ignored"}, self.base)
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+        threads = [threading.Thread(target=hit, args=(i,)) for i in ids]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(errors, [])
+        self.assertEqual(set(json.loads((self.base / "finance-marks.json").read_text())), set(ids))
+        self.assertEqual(list(self.base.glob("*.tmp")), [])
+
+    def test_returned_item_goes_back_to_its_place(self):
+        a, b = "0123456789ab", "ba9876543210"
+        (self.base / "finance-agent.json").write_text(json.dumps({"updated_at": "x",
+            "due": [{"id": b, "kind": "card", "status": "due", "title": "b", "due": "2026-12-20"}],
+            "hidden": [{"id": a, "kind": "debt", "status": "overdue", "title": "a", "due": "2026-11-01"}]}))
+        self.assertEqual([d["id"] for d in money.finance(self.base)["due"]], [a, b])  # отметки в файле нет — вернули
+
     def test_mark_route_is_owner_only(self):
         source = (BUILDER / "dashboard-server-m4.py").read_text()
         block = source.split("if parsed.path == '/api/money/mark':", 1)[1][:400]

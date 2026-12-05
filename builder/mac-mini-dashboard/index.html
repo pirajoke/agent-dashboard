@@ -13199,6 +13199,7 @@ async function moneyMark(id, status, button) {
     const response = await fetch(`${MONEY_API}/mark`, { method: 'POST', cache: 'no-store',
       headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    moneyLoading = false;  // свежая отметка важнее идущей загрузки: перечитать сразу (ревью #270)
     await moneyLoad();
   } catch (_) {
     if (button) { button.disabled = false; button.textContent = 'не вышло, ещё раз'; }
