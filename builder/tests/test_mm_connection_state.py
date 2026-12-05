@@ -27,6 +27,10 @@ const cases = {
   redirect: async () => ({ type: 'opaqueredirect', status: 0, ok: false, headers: { get: () => '' }, json: async () => { throw new Error(); } }),
   access_page: async () => json(403, null, 'text/html'),
   network: async () => { throw new TypeError('Failed to fetch'); },
+  // Max 2026-12-05: a request that waited past the limit on a busy Mac mini is «slow», not «нет связи».
+  timeout: async () => { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; },
+  // A queued request that gets through on the second retry still fills the board.
+  slow_then_fine: async () => { if (calls++ < 2) { const e = new Error('t'); e.name = 'TimeoutError'; throw e; } return json(200, { ok: true, value: 3 }); },
   server: async () => json(500, { ok: false }),
   not_ok: async () => json(200, { ok: false }),
   html_200: async () => ({ ...json(200, null, 'text/html'), json: async () => { throw new SyntaxError(); } }),
@@ -48,7 +52,7 @@ const cases = {
 """
         output = subprocess.run(["node", "-e", javascript], check=True, capture_output=True, text=True).stdout
         self.assertEqual(json.loads(output), {
-            "redirect": "signin", "access_page": "signin", "network": "offline",
+            "redirect": "signin", "access_page": "signin", "network": "offline", "timeout": "slow", "slow_then_fine": 3,
             "server": "server", "not_ok": "server", "html_200": "server", "fine": 1,
             "restart_blip": 2, "gateway_down": "server",
         })
@@ -58,6 +62,13 @@ const cases = {
         self.assertIn("redirect: 'manual'", source)
         self.assertNotIn("Не удалось получить проекты с сервера Command Center", source)
         self.assertRegex(source, r"if \(!data && \(mmConn \|\| !mmHealthTried\)\) \{[^}]*show\(false\);")
+
+    def test_board_retries_by_itself_while_it_cannot_load(self):
+        source = HTML.read_text()
+        self.assertIn("const MM_RETRY_MS = 30 * 1000;", source)
+        self.assertRegex(source, r"mmRenderHealth\(mmHealthLast\);\n  mmScheduleRetry\(\);")
+        self.assertIn("Command Center отвечает медленно", source)
+        self.assertNotIn("Попробую ещё раз, когда связь вернётся", source)
 
 
 if __name__ == "__main__":
