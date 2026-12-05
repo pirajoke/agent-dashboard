@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -150,9 +151,41 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual([d["id"] for d in money.finance(self.base)["due"]], [a, b])  # отметки в файле нет — вернули
 
     def test_mark_route_is_owner_only(self):
-        source = (BUILDER / "dashboard-server-m4.py").read_text()
-        block = source.split("if parsed.path == '/api/money/mark':", 1)[1][:400]
-        self.assertIn("_platform_owner_body", block)
+        """Через настоящий обработчик: без владельца 401, чужой Origin 403, владелец 200 (ревью Codex #270)."""
+        import importlib.util
+        import io
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("dashboard_money_mark_test", BUILDER / "dashboard-server-m4.py")
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        did = "0123456789ab"
+        (self.base / "finance-agent.json").write_text(json.dumps({"updated_at": "x", "due": [
+            {"id": did, "kind": "bill", "status": "due", "title": "Счёт"}]}))
+
+        def call(token="fixture-owner", origin=None):
+            handler = server.Handler.__new__(server.Handler)
+            handler.path, handler.command = "/api/money/mark", "POST"
+            data = json.dumps({"id": did, "status": "paid"}).encode()
+            handler.headers = {"Host": "localhost:9999", "Content-Length": str(len(data)), "Content-Type": "application/json"}
+            if token:
+                handler.headers["X-Dashboard-Run-Token"] = token
+            if origin:
+                handler.headers["Origin"] = origin
+            handler.rfile = io.BytesIO(data)
+            out = {}
+            handler._json_response = lambda status, payload: out.update(status=status, payload=payload)
+            with (patch.dict(os.environ, {"DASHBOARD_MONEY_DIR": str(self.base)}),
+                  patch.object(server, "_dashboard_run_token", return_value="fixture-owner"),
+                  patch.object(server.Handler, "_cloudflare_access_owner", return_value=False)):
+                handler.do_POST()
+            return out
+
+        self.assertEqual(call(token=None)["status"], 401)
+        self.assertEqual(call(token="wrong")["status"], 401)
+        self.assertEqual(call(origin="https://evil.example")["status"], 403)
+        self.assertFalse((self.base / "finance-marks.json").exists())  # отказы ничего не записали
+        self.assertEqual(call(origin="http://localhost:9999")["status"], 200)
+        self.assertEqual(json.loads((self.base / "finance-marks.json").read_text())[did]["status"], "paid")
 
     def test_route_is_owner_only(self):
         source = (BUILDER / "dashboard-server-m4.py").read_text()
