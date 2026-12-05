@@ -55,6 +55,7 @@ from dashboard_builder.shared_task_board import projection as shared_task_board_
 from dashboard_builder.genealogy import GenealogyUnavailable, load_genealogy
 from dashboard_builder import rules_library
 from dashboard_builder import weekly_reports
+from dashboard_builder import local_owner
 from dashboard_builder.repair_log import MAX_BODY_BYTES as REPAIR_LOG_MAX_BYTES, change_entries as change_repair_log, load_entries as load_repair_log
 from dashboard_builder.infra_changes import infra_projection
 from dashboard_builder.architecture import collect_architecture
@@ -2865,6 +2866,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # New choice records require the owner token or a Cloudflare Access sign-in on every host.
         # Never infer authority from a caller-controlled Host header.
         if self._cloudflare_access_owner():
+            return True
+        # Max 2026-12-05: his own Command Center window on the Mac mini (localhost, his account, not the tunnel).
+        if local_owner.is_owner_window(self.headers, getattr(self, 'client_address', None), PORT):
             return True
         try:
             expected = _dashboard_run_token(create_if_missing=False)
