@@ -65,11 +65,61 @@ const cases = {
 
     def test_board_retries_by_itself_while_it_cannot_load(self):
         source = HTML.read_text()
-        self.assertIn("const MM_RETRY_MS = 30 * 1000;", source)
-        self.assertRegex(source, r"mmRenderHealth\(mmHealthLast\);\n  mmScheduleRetry\(\);")
-        self.assertIn("Command Center отвечает медленно", source)
-        self.assertNotIn("Попробую ещё раз, когда связь вернётся", source)
-
+        helper = re.search(r"\nfunction mmScheduleRetry\(\) \{.*?\n\}\n", source, re.S)
+        self.assertIsNotNone(helper)
+        javascript = """
+const MM_RETRY_MS = 30000;
+let mmRetryTimer = null;
+let mmConn = null;
+let timers = [];
+let nextId = 1;
+globalThis.setTimeout = (fn, ms) => { const id = nextId++; timers.push({ id, fn, ms }); return id; };
+globalThis.clearTimeout = (id) => { timers = timers.filter(t => t.id !== id); };
+const fire = async () => { const due = timers; timers = []; for (const t of due) await t.fn(); };
+const section = { classList: { contains: () => true } };
+globalThis.document = { hidden: false, getElementById: () => section };
+let retries = 0;
+let outcomes = [];
+// mmRetry stands for the board loads: each one reports the next outcome through mmSetConn.
+const mmSetConn = (kind) => { mmConn = kind ? { kind } : null; mmScheduleRetry(); };
+const mmRetry = async () => { retries++; mmSetConn(outcomes.shift() ?? null); };
+""" + helper.group(0) + """
+(async () => {
+  const log = {};
+  outcomes = ['slow', 'offline', null];
+  mmSetConn('offline');
+  log.scheduled_after_error = timers.length;
+  log.delay = timers[0]?.ms;
+  await fire(); await fire(); await fire();
+  log.retries_until_back = retries;
+  log.timers_after_back = timers.length;
+  await fire();
+  log.retries_after_back = retries;
+  retries = 0;
+  mmSetConn('signin');
+  log.timers_on_signin = timers.length;
+  mmSetConn('server');
+  outcomes = ['signin'];
+  await fire();
+  log.retries_then_signin = retries;
+  log.timers_after_signin = timers.length;
+  retries = 0;
+  outcomes = [null];
+  document.hidden = true;
+  mmSetConn('slow');
+  await fire();
+  log.retries_while_hidden = retries;
+  log.rescheduled_while_hidden = timers.length;
+  process.stdout.write(JSON.stringify(log));
+})();
+"""
+        output = subprocess.run(["node", "-e", javascript], check=True, capture_output=True, text=True).stdout
+        self.assertEqual(json.loads(output), {
+            "scheduled_after_error": 1, "delay": 30000,
+            "retries_until_back": 3, "timers_after_back": 0, "retries_after_back": 3,
+            "timers_on_signin": 0, "retries_then_signin": 1, "timers_after_signin": 0,
+            "retries_while_hidden": 0, "rescheduled_while_hidden": 1,
+        })
 
 if __name__ == "__main__":
     unittest.main()
