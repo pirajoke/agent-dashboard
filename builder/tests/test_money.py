@@ -78,6 +78,30 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual((data["spend"]["today"], data["spend"]["month"]), ({}, {}))
         json.dumps(data, allow_nan=False)  # ответ — валидный JSON для браузера
 
+    def test_finance_agent_sanitized(self):
+        (self.base / "finance-agent.json").write_text(json.dumps({
+            "updated_at": "2026-12-05T14:00:00+01:00",
+            "sources": {"sms": {"ok": True, "items": 2}, "mail": {"ok": False, "error": "X"}, "evil": {"ok": True},
+                        "telegram": {"ok": True, "items": -1}},
+            "due": [{"kind": "card", "status": "due", "title": "Кредитка", "amount": 11116.61, "currency": "rub",
+                     "due": "2026-12-31", "source": "sms", "note": "до 31.12", "id": "x"},
+                    {"kind": "hack", "status": "due", "title": "<script>"},
+                    {"kind": "tax", "status": "paid", "title": "x"}],
+            "budget": {"RUB": [{"category": "🍽 Еда", "spent": 2000, "plan": 6000, "plan_source": "среднее за 3 месяца"},
+                               {"category": "x", "spent": "NaN", "plan": None}], "<b>": [{"category": "y", "spent": 1}]},
+        }))
+        fin = money.overview(self.base)["finance"]
+        self.assertEqual(set(fin["sources"]), {"sms", "mail", "telegram"})
+        self.assertEqual(fin["sources"]["telegram"], {"ok": True})
+        self.assertEqual(money.overview(Path(tempfile.mkdtemp()))["finance"]["updated_at"], None)  # агент не запускался
+        self.assertEqual(fin["due"], [{"kind": "card", "status": "due", "title": "Кредитка", "amount": 11116.61,
+                                       "currency": "RUB", "due": "2026-12-31", "source": "sms", "note": "до 31.12"}])
+        self.assertEqual(fin["budget"]["RUB"][0], {"category": "🍽 Еда", "spent": 2000.0, "plan": 6000.0,
+                                                    "plan_source": "среднее за 3 месяца"})
+        self.assertEqual(fin["budget"]["RUB"][1]["spent"], 0.0)
+        self.assertNotIn("<B>", fin["budget"])
+        json.dumps(fin, allow_nan=False)
+
     def test_route_is_owner_only(self):
         source = (BUILDER / "dashboard-server-m4.py").read_text()
         block = source.split("if parsed.path == '/api/money':", 1)[1][:300]

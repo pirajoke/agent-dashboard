@@ -144,5 +144,40 @@ def spend(base: Path | None = None) -> dict:
             "prev_month_same_days": _totals(raw.get("prev_month_same_days"))}
 
 
+FIN_SOURCES = ("sms", "mail", "applepay", "financial_os", "taxes", "telegram")
+DUE_KINDS = {"card", "autopay", "topup", "phone", "invoice", "failed", "renewal", "property", "tax", "telegram"}
+DUE_STATUSES = {"overdue", "due", "check", "plan", "auto"}
+DUE_SOURCES = {"sms", "mail", "financial-os", "taxes", "telegram"}
+MAX_DUE = 40
+
+
+def finance(base: Path | None = None) -> dict:
+    """Финансовый агент (Макс 05.12, HQ #475): «К оплате», бюджет месяца и состояние источников.
+    Файл ~/.agent-bridge/finance-agent.json пишет Jarvis (~/hermes-jarvis/money/obligations.py), здесь только чтение."""
+    raw = _read((base or _base()) / "finance-agent.json")
+    src = raw.get("sources") if isinstance(raw.get("sources"), dict) else {}
+    sources = {}
+    for k in FIN_SOURCES:
+        v = src.get(k)
+        if isinstance(v, dict):
+            sources[k] = {"ok": v.get("ok") is True}
+    due = []
+    for d in _list(raw.get("due"), MAX_DUE):
+        kind, status = _pick(d.get("kind"), DUE_KINDS), _pick(d.get("status"), DUE_STATUSES)
+        if not kind or not status:
+            continue
+        due.append({"kind": kind, "status": status, "title": _text(d.get("title"), 80), "amount": _num(d.get("amount")),
+                    "currency": _cur(d.get("currency")), "due": _day(d.get("due")),
+                    "source": _pick(d.get("source"), DUE_SOURCES) or "", "note": _text(d.get("note"), 120)})
+    budget = {}
+    raw_budget = raw.get("budget") if isinstance(raw.get("budget"), dict) else {}
+    for cur, rows in list(raw_budget.items())[:6]:
+        clean = [{"category": _text(r.get("category"), 30), "spent": _num(r.get("spent")) or 0.0, "plan": _num(r.get("plan")),
+                  "plan_source": _text(r.get("plan_source"), 30)} for r in _list(rows, MAX_CATEGORIES)]
+        if _cur(cur) and clean:
+            budget[_cur(cur)] = clean
+    return {"updated_at": _text(raw.get("updated_at"), 32) or None, "sources": sources, "due": due, "budget": budget}
+
+
 def overview(base: Path | None = None) -> dict:
-    return {"state": "ready", "subscriptions": subscriptions(base), "spend": spend(base)}
+    return {"state": "ready", "subscriptions": subscriptions(base), "spend": spend(base), "finance": finance(base)}
