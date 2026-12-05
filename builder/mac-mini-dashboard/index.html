@@ -19841,7 +19841,13 @@ let mmView = 'map';
 let mmProjectId = null;
 // Mark 2026-10-27 («какая то фигня»): an expired Cloudflare sign-in showed «Mac mini не отвечает»
 // although the Mac mini was fine. The page now tells a sign-in, the connection and a server error apart.
-let mmConn = null; // null or { kind: 'signin' | 'offline' | 'server', since }
+let mmConn = null; // null or { kind: 'signin' | 'offline' | 'slow' | 'server', since }
+// Max 2026-12-05 («why»): the window said «Нет связи» although the server was up. On a busy Mac mini the
+// page's first burst of telemetry requests fills the browser's few connections, so the board request
+// waited past its 15 s limit and the timeout read as a lost connection. A timeout is now «slow», the
+// limit is 30 s, and the board retries itself every 30 s instead of waiting for the 5-minute refresh.
+const MM_RETRY_MS = 30 * 1000;
+let mmRetryTimer = null;
 let mmLastLoadedAt = null;
 let mmHealthLast = null;
 let mmProjectData = null;
@@ -20044,13 +20050,14 @@ class MmFetchError extends Error {
 // While the Mac mini restarts the server after a deploy, Cloudflare answers for a few seconds with its own
 // HTML error page (502/503/504/52x) or drops the request. Such a blip is retried once quietly before the
 // page says the server failed.
-async function mmFetchJSON(url, { headers = mmHeaders(), timeoutMs = 15000, retryDelayMs = 2500 } = {}) {
-  try {
-    return await mmFetchJSONOnce(url, headers, timeoutMs);
-  } catch (error) {
-    if (!error.transient || !retryDelayMs) throw error;
-    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
-    return mmFetchJSONOnce(url, headers, timeoutMs);
+async function mmFetchJSON(url, { headers = mmHeaders(), timeoutMs = 30000, retryDelayMs = 2500, retries = 2 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await mmFetchJSONOnce(url, headers, timeoutMs);
+    } catch (error) {
+      if (!error.transient || !retryDelayMs || attempt >= retries) throw error;
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt + 1)));
+    }
   }
 }
 
@@ -20059,7 +20066,9 @@ async function mmFetchJSONOnce(url, headers, timeoutMs) {
   try {
     response = await fetch(url, { headers, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
-    throw new MmFetchError('offline', true);
+    // No answer within the limit is a busy server or a queued request, not a lost connection.
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    throw new MmFetchError(timedOut ? 'slow' : 'offline', true);
   }
   const json = (response.headers.get('content-type') || '').includes('json');
   if (response.type === 'opaqueredirect' || ([401, 403].includes(response.status) && !json)) throw new MmFetchError('signin');
@@ -20086,9 +20095,12 @@ function mmConnCopy(kind) {
     };
   }
   if (kind === 'server') {
-    return { title: 'Command Center не отдал данные', text: `Сервер ответил ошибкой. Попробую ещё раз сам.${at}`, button: 'Повторить' };
+    return { title: 'Command Center не отдал данные', text: `Сервер ответил ошибкой. Повторяю сам каждые 30 секунд.${at}`, button: 'Повторить' };
   }
-  return { title: 'Нет связи с Command Center', text: `Запрос из этого окна не дошёл. Попробую ещё раз, когда связь вернётся.${at}`, button: 'Повторить' };
+  if (kind === 'slow') {
+    return { title: 'Command Center отвечает медленно', text: `Сервер на связи, но занят: ответ не пришёл за 30 секунд. Повторяю сам каждые 30 секунд.${at}`, button: 'Повторить' };
+  }
+  return { title: 'Нет связи с Command Center', text: `Запрос из этого окна не дошёл. Повторяю сам каждые 30 секунд.${at}`, button: 'Повторить' };
 }
 
 function mmSetConn(kind) {
@@ -20104,6 +20116,21 @@ function mmSetConn(kind) {
   }
   mmRenderNotice();
   mmRenderHealth(mmHealthLast);
+  mmScheduleRetry();
+}
+
+// While the board cannot load, it tries again by itself; a sign-in needs a page load and is left alone.
+function mmScheduleRetry() {
+  clearTimeout(mmRetryTimer);
+  mmRetryTimer = null;
+  if (!mmConn || mmConn.kind === 'signin') return;
+  mmRetryTimer = setTimeout(async () => {
+    mmRetryTimer = null;
+    if (!mmConn || mmConn.kind === 'signin') return;
+    if (document.hidden || !document.getElementById('section-work')?.classList.contains('active')) return mmScheduleRetry();
+    await mmRetry();
+    if (mmConn && !mmRetryTimer) mmScheduleRetry();
+  }, MM_RETRY_MS);
 }
 
 function mmRenderConn(notice) {
@@ -20111,7 +20138,7 @@ function mmRenderConn(notice) {
   notice.className = 'mm-notice mm-conn';
   notice.hidden = false;
   const icon = mmEl('span', 'mm-conn-icon');
-  icon.innerHTML = MM_CONN_ICONS[mmConn.kind] || MM_CONN_ICONS.offline;
+  icon.innerHTML = MM_CONN_ICONS[mmConn.kind === 'slow' ? 'server' : mmConn.kind] || MM_CONN_ICONS.offline;
   const body = mmEl('div', 'mm-conn-body');
   body.append(mmEl('strong', 'mm-conn-title', copy.title), mmEl('p', 'mm-conn-text', copy.text));
   const button = mmEl('button', 'mm-conn-button', copy.button);
