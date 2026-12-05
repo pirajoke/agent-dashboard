@@ -4298,6 +4298,27 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-legend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-legend b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .money-subs-list { display: grid; gap: 6px; }
+/* Финансовый агент (05.12): «К оплате» и «Бюджет месяца» */
+.money-due { grid-column: span 7; }
+.money-budget { grid-column: span 5; }
+.money-agent { margin: 0; font-size: 12px; color: var(--g-muted); }
+.money-agent b { color: var(--g-ink); font-weight: 600; }
+.money-due-list, .money-budget-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.money-due-list li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
+.money-due-list li[data-status="overdue"] { border-color: color-mix(in srgb, var(--mm-danger) 55%, transparent); }
+.money-due-list li[data-status="auto"], .money-due-list li[data-status="check"] { opacity: .8; }
+.money-due-main { min-width: 0; }
+.money-due-main b { display: block; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.money-due-main span { display: block; font-size: 12px; color: var(--g-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.money-due-right { text-align: right; white-space: nowrap; }
+.money-due-right b { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
+.money-budget-list li { display: grid; gap: 4px; }
+.money-budget-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.money-budget-row span:last-child { color: var(--g-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.money-bar { height: 6px; border-radius: 999px; background: var(--g-soft); overflow: hidden; border: 1px solid var(--g-line); }
+.money-bar i { display: block; height: 100%; border-radius: 999px; background: var(--g-line-chart); }
+.money-bar i[data-over="1"] { background: var(--mm-danger); }
+@media (max-width: 900px) { .money-due, .money-budget { grid-column: span 12; } }
 .money-subs-list li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-subs-list li[data-status="canceled"], .money-subs-list li[data-status="stale"] { opacity: .55; }
 .money-sub-main { min-width: 0; }
@@ -7519,6 +7540,7 @@ button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
       </header>
       <p class="mm-notice money-state" id="money-state" role="status" aria-live="polite">Загружаю подписки и траты…</p>
       <div class="money-body" id="money-body" hidden>
+        <p class="money-agent" id="money-agent" hidden></p>
         <ul class="money-alerts" id="money-alerts"></ul>
         <div class="money-grid">
           <article class="money-card money-hero" aria-labelledby="money-hero-label">
@@ -7542,6 +7564,14 @@ button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
             </header>
             <div class="money-seg money-cur" role="group" aria-label="Валюта" id="money-cur"></div>
             <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
+          </article>
+          <article class="money-card money-due" aria-labelledby="money-due-title">
+            <header class="money-card-head"><h3 id="money-due-title">К оплате</h3><span class="money-muted" id="money-due-note"></span></header>
+            <ol class="money-due-list" id="money-due"></ol>
+          </article>
+          <article class="money-card money-budget" aria-labelledby="money-budget-title">
+            <header class="money-card-head"><h3 id="money-budget-title">Бюджет месяца</h3><span class="money-muted" id="money-budget-note"></span></header>
+            <ol class="money-budget-list" id="money-budget"></ol>
           </article>
           <article class="money-card money-activity" aria-labelledby="money-ops-title">
             <header class="money-card-head"><h3 id="money-ops-title">Последние операции</h3><span class="money-muted" id="money-ops-note"></span></header>
@@ -13106,6 +13136,7 @@ function moneyRender(data) {
   curBox.innerHTML = chartCurs.length > 1 ? chartCurs.map(c => `<button type="button" data-cur="${mediaEsc(c)}" aria-pressed="${c === moneyCur}">${mediaEsc(MONEY_SYM[c] || c)}</button>`).join('') : '';
   moneyChart();
   moneyDonut();
+  moneyRenderFinance(data.finance);
   const alerts = Array.isArray(subs.alerts) ? subs.alerts : [];
   const aicon = { failed: '🔴', renewal: '🔁', price: '📈' };
   document.getElementById('money-alerts').innerHTML = alerts.map(a => `<li data-kind="${mediaEsc(a.kind)}">${aicon[a.kind] || '•'} `
@@ -13144,6 +13175,44 @@ document.addEventListener('click', event => {
 new MutationObserver(() => { if (moneyData) moneyRender(moneyData); })
   .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (moneyData) moneyRender(moneyData); });
+// Финансовый агент (Макс 05.12, HQ #475): «К оплате», «Бюджет месяца» и состояние источников
+const MONEY_DUE_STATUS = { overdue: 'просрочено', due: 'оплатить', check: 'проверить', plan: 'по графику', auto: 'спишется само' };
+const MONEY_DUE_ICON = { card: 'cash', autopay: 'sub', topup: 'cash', phone: 'cash', invoice: 'mail', failed: 'refund', renewal: 'sub',
+  property: 'purchase', tax: 'mail', telegram: 'transfer' };
+const MONEY_SRC = { sms: 'SMS', mail: 'Почта', applepay: 'Apple Pay', financial_os: 'Financial OS', taxes: 'Налоги', telegram: 'Telegram' };
+function moneyRenderFinance(fin) {
+  fin = fin || {};
+  const agent = document.getElementById('money-agent');
+  const src = fin.sources || {};
+  const parts = Object.entries(MONEY_SRC).filter(([k]) => src[k]).map(([k, label]) => `${label} ${src[k].ok ? '✓' : '—'}`);
+  agent.hidden = !fin.updated_at;
+  if (fin.updated_at) {
+    const at = new Date(fin.updated_at);
+    agent.innerHTML = `🤖 <b>Финансовый агент</b> · проверил ${mediaEsc(Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }))}`
+      + ` · ${mediaEsc(parts.join(' · '))}`;
+  }
+  const due = Array.isArray(fin.due) ? fin.due : [];
+  const pay = due.filter(d => d.status === 'due' || d.status === 'overdue');
+  const sums = {};
+  pay.forEach(d => { if (typeof d.amount === 'number' && d.currency) sums[d.currency] = (sums[d.currency] || 0) + d.amount; });
+  document.getElementById('money-due-note').textContent = pay.length
+    ? `оплатить: ${moneyCurrencies(sums).map(c => moneyFmt(sums[c], c, 0)).join(' + ')}` : 'ничего срочного';
+  document.getElementById('money-due').innerHTML = due.length ? due.slice(0, 12).map(d => `<li data-status="${mediaEsc(d.status)}">`
+    + `${moneyIcon(MONEY_DUE_ICON[d.kind] || 'purchase')}<div class="money-due-main"><b>${mediaEsc(d.title)}</b>`
+    + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span></div>`
+    + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
+    + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div></li>`).join('')
+    : '<li><span class="money-muted">Платежей и долгов не нашёл.</span></li>';
+  const budget = (fin.budget || {})[moneyCur] || [];
+  document.getElementById('money-budget-note').textContent = budget.length ? (budget.some(r => r.plan_source === 'твой лимит') ? 'твои лимиты' : 'план = среднее за 3 месяца') : '';
+  document.getElementById('money-budget').innerHTML = budget.length ? budget.slice(0, 8).map(r => {
+    const pct = r.plan ? Math.min(100, Math.round(r.spent / r.plan * 100)) : 100;
+    const over = r.plan && r.spent > r.plan ? 1 : 0;
+    return `<li><div class="money-budget-row"><span>${mediaEsc(r.category)}</span><span>${mediaEsc(moneyFmt(r.spent, moneyCur, 0))}`
+      + `${r.plan ? ` из ${mediaEsc(moneyFmt(r.plan, moneyCur, 0))}` : ''}</span></div>`
+      + `<div class="money-bar"><i data-over="${over}" style="width:${pct}%"></i></div></li>`;
+  }).join('') : '<li><span class="money-muted">Для этой валюты бюджета пока нет.</span></li>';
+}
 let moneyResize = 0;
 window.addEventListener('resize', () => {
   clearTimeout(moneyResize);
