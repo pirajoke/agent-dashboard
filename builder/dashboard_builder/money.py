@@ -145,7 +145,10 @@ def spend(base: Path | None = None) -> dict:
 
 
 FIN_SOURCES = ("sms", "mail", "applepay", "financial_os", "taxes", "telegram")
-DUE_KINDS = {"card", "autopay", "topup", "phone", "invoice", "failed", "renewal", "property", "tax", "telegram"}
+DUE_KINDS = {"card", "autopay", "topup", "phone", "invoice", "failed", "renewal", "property", "tax", "telegram", "bank",
+             "negative", "bill", "debt", "fine", "utility"}
+MARKS = {"paid", "ignored"}  # «оплачено», «скрыть»; «вернуть» — снять отметку
+MAX_HIDDEN = 30
 DUE_STATUSES = {"overdue", "due", "check", "plan", "auto"}
 DUE_SOURCES = {"sms", "mail", "financial-os", "taxes", "telegram"}
 MAX_DUE = 40
@@ -161,14 +164,26 @@ def finance(base: Path | None = None) -> dict:
         v = src.get(k)
         if isinstance(v, dict):
             sources[k] = {"ok": v.get("ok") is True}
-    due = []
-    for d in _list(raw.get("due"), MAX_DUE):
-        kind, status = _pick(d.get("kind"), DUE_KINDS), _pick(d.get("status"), DUE_STATUSES)
-        if not kind or not status:
-            continue
-        due.append({"kind": kind, "status": status, "title": _text(d.get("title"), 80), "amount": _num(d.get("amount")),
-                    "currency": _cur(d.get("currency")), "due": _day(d.get("due")),
-                    "source": _pick(d.get("source"), DUE_SOURCES) or "", "note": _text(d.get("note"), 120)})
+    marks = _marks(base)
+    due, hidden = [], []
+    for key, limit in (("due", MAX_DUE), ("hidden", MAX_HIDDEN)):
+        for d in _list(raw.get(key), limit):
+            kind, status = _pick(d.get("kind"), DUE_KINDS), _pick(d.get("status"), DUE_STATUSES)
+            if not kind or not status:
+                continue
+            row = {"kind": kind, "status": status, "title": _text(d.get("title"), 80), "amount": _num(d.get("amount")),
+                   "currency": _cur(d.get("currency")), "due": _day(d.get("due")),
+                   "source": _pick(d.get("source"), DUE_SOURCES) or "", "note": _text(d.get("note"), 120)}
+            did = _id(d.get("id"))
+            if did:
+                row["id"] = did
+            # отметка из файла важнее снимка агента: кнопка срабатывает сразу, не через 10 минут
+            mark = marks.get(did) if did else None
+            if mark:  # «вернуть» снимает отметку — пункт сразу снова в «К оплате», не ждёт прохода агента
+                hidden.append(dict(row, mark=mark))
+            else:
+                due.append(row)
+    hidden = hidden[:MAX_HIDDEN]
     budget = {}
     raw_budget = raw.get("budget") if isinstance(raw.get("budget"), dict) else {}
     for cur, rows in list(raw_budget.items())[:6]:
@@ -176,7 +191,45 @@ def finance(base: Path | None = None) -> dict:
                   "plan_source": _text(r.get("plan_source"), 30)} for r in _list(rows, MAX_CATEGORIES)]
         if _cur(cur) and clean:
             budget[_cur(cur)] = clean
-    return {"updated_at": _text(raw.get("updated_at"), 32) or None, "sources": sources, "due": due, "budget": budget}
+    return {"updated_at": _text(raw.get("updated_at"), 32) or None, "sources": sources, "due": due, "hidden": hidden,
+            "budget": budget}
+
+
+def _id(value: Any) -> str | None:
+    text = str(value or "")
+    return text if len(text) == 12 and all(c in "0123456789abcdef" for c in text) else None
+
+
+def _marks(base: Path | None = None) -> dict:
+    raw = _read((base or _base()) / "finance-marks.json")
+    return {k: v["status"] for k, v in raw.items()
+            if _id(k) and isinstance(v, dict) and v.get("status") in MARKS}
+
+
+def mark(body: Any, base: Path | None = None) -> dict:
+    """Отметка Макса по пункту «К оплате»: paid / ignored / open (вернуть). Пишет только ~/.agent-bridge/finance-marks.json,
+    ничего не оплачивает. Финансовый агент (~/hermes-jarvis/money/obligations.py) читает этот файл каждый проход."""
+    if not isinstance(body, dict):
+        raise ValueError("object_required")
+    did, status = _id(body.get("id")), _pick(body.get("status"), MARKS | {"open"})
+    if not did or not status:
+        raise ValueError("id_and_status_required")
+    folder = base or _base()
+    raw = _read(folder / "finance-agent.json")
+    known = {str(d.get("id")) for key in ("due", "hidden") for d in _list(raw.get(key), 200)}
+    marks = _read(folder / "finance-marks.json")
+    if did not in known and did not in marks:
+        raise LookupError("unknown_id")
+    if status == "open":
+        marks.pop(did, None)
+    else:
+        from datetime import datetime
+        marks[did] = {"status": status, "at": datetime.now().astimezone().isoformat(timespec="seconds")}
+    tmp = folder / f"finance-marks.json.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(marks, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(folder / "finance-marks.json")
+    return {"state": "ready", "id": did, "status": status}
 
 
 def overview(base: Path | None = None) -> dict:

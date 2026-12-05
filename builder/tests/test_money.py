@@ -102,6 +102,32 @@ class OverviewTests(unittest.TestCase):
         self.assertNotIn("<B>", fin["budget"])
         json.dumps(fin, allow_nan=False)
 
+    def test_finance_marks_hide_and_return(self):
+        a, b = "0123456789ab", "ba9876543210"
+        (self.base / "finance-agent.json").write_text(json.dumps({
+            "updated_at": "2026-12-05T14:00:00+01:00", "sources": {},
+            "due": [{"id": a, "kind": "utility", "status": "overdue", "title": "ЖКХ: Свет · Дом", "amount": 1200,
+                     "currency": "RUB", "due": "2026-11-10", "source": "financial-os"},
+                    {"id": b, "kind": "fine", "status": "due", "title": "Штраф: ГИБДД", "amount": 500, "currency": "RUB",
+                     "source": "sms"}]}))
+        self.assertEqual(money.mark({"id": a, "status": "paid"}, self.base), {"state": "ready", "id": a, "status": "paid"})
+        fin = money.finance(self.base)
+        self.assertEqual([d["id"] for d in fin["due"]], [b])
+        self.assertEqual([(d["id"], d["mark"]) for d in fin["hidden"]], [(a, "paid")])  # сразу, без прохода агента
+        self.assertEqual(oct((self.base / "finance-marks.json").stat().st_mode & 0o777), "0o600")
+        money.mark({"id": a, "status": "open"}, self.base)  # «Вернуть»
+        self.assertEqual([d["id"] for d in money.finance(self.base)["due"]], [a, b])
+        for bad in ({"id": a, "status": "pay"}, {"id": "../../etc", "status": "paid"}, [], {"status": "paid"}):
+            with self.assertRaises(ValueError):
+                money.mark(bad, self.base)
+        with self.assertRaises(LookupError):
+            money.mark({"id": "ffffffffffff", "status": "paid"}, self.base)
+
+    def test_mark_route_is_owner_only(self):
+        source = (BUILDER / "dashboard-server-m4.py").read_text()
+        block = source.split("if parsed.path == '/api/money/mark':", 1)[1][:400]
+        self.assertIn("_platform_owner_body", block)
+
     def test_route_is_owner_only(self):
         source = (BUILDER / "dashboard-server-m4.py").read_text()
         block = source.split("if parsed.path == '/api/money':", 1)[1][:300]

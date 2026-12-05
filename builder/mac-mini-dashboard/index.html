@@ -4311,6 +4311,15 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-due-main b { display: block; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-due-main span { display: block; font-size: 12px; color: var(--g-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-due-right { text-align: right; white-space: nowrap; }
+.money-due-acts { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.money-due-acts button { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 8px; border: 1px solid var(--g-line); background: transparent; color: var(--g-muted); cursor: pointer; }
+.money-due-acts button:hover, .money-due-acts button:focus-visible { color: inherit; border-color: currentColor; }
+.money-due-acts button:disabled { opacity: .5; cursor: default; }
+.money-hidden { margin-top: 8px; font-size: 13px; }
+.money-hidden summary { cursor: pointer; color: var(--g-muted); }
+.money-hidden ol { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.money-hidden li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.money-hidden li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-due-right b { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
 .money-budget-list li { display: grid; gap: 4px; }
 .money-budget-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
@@ -7568,6 +7577,7 @@ button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
           <article class="money-card money-due" aria-labelledby="money-due-title">
             <header class="money-card-head"><h3 id="money-due-title">К оплате</h3><span class="money-muted" id="money-due-note"></span></header>
             <ol class="money-due-list" id="money-due"></ol>
+            <details class="money-hidden" id="money-hidden" hidden><summary id="money-hidden-sum"></summary><ol id="money-hidden-list"></ol></details>
           </article>
           <article class="money-card money-budget" aria-labelledby="money-budget-title">
             <header class="money-card-head"><h3 id="money-budget-title">Бюджет месяца</h3><span class="money-muted" id="money-budget-note"></span></header>
@@ -13178,7 +13188,26 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', (
 // Финансовый агент (Макс 05.12, HQ #475): «К оплате», «Бюджет месяца» и состояние источников
 const MONEY_DUE_STATUS = { overdue: 'просрочено', due: 'оплатить', check: 'проверить', plan: 'по графику', auto: 'спишется само' };
 const MONEY_DUE_ICON = { card: 'cash', autopay: 'sub', topup: 'cash', phone: 'cash', invoice: 'mail', failed: 'refund', renewal: 'sub',
-  property: 'purchase', tax: 'mail', telegram: 'transfer' };
+  property: 'purchase', tax: 'mail', telegram: 'transfer', bank: 'cash', negative: 'refund', bill: 'mail', debt: 'refund',
+  fine: 'refund', utility: 'purchase' };
+const MONEY_MARK_RU = { paid: 'оплачено', ignored: 'скрыто' };
+// Отметка Макса (05.12): «Оплачено» / «Скрыть» / «Вернуть». Только пометка в файле Command Center — ничего не оплачивает.
+async function moneyMark(id, status, button) {
+  if (!MONEY_API || !id) return;
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(`${MONEY_API}/mark`, { method: 'POST', cache: 'no-store',
+      headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    await moneyLoad();
+  } catch (_) {
+    if (button) { button.disabled = false; button.textContent = 'не вышло, ещё раз'; }
+  }
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-money-mark]');
+  if (button) moneyMark(button.dataset.id, button.dataset.moneyMark, button);
+});
 const MONEY_SRC = { sms: 'SMS', mail: 'Почта', applepay: 'Apple Pay', financial_os: 'Financial OS', taxes: 'Налоги', telegram: 'Telegram' };
 function moneyRenderFinance(fin) {
   fin = fin || {};
@@ -13207,10 +13236,19 @@ function moneyRenderFinance(fin) {
     : sumText ? `оплатить: ${sumText}` : `оплатить: ${pay.length} шт., суммы не указаны`;
   document.getElementById('money-due').innerHTML = due.length ? due.slice(0, 12).map(d => `<li data-status="${mediaEsc(d.status)}">`
     + `${moneyIcon(MONEY_DUE_ICON[d.kind] || 'purchase')}<div class="money-due-main"><b>${mediaEsc(d.title)}</b>`
-    + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span></div>`
+    + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span>`
+    + (d.id ? `<div class="money-due-acts"><button type="button" data-money-mark="paid" data-id="${mediaEsc(d.id)}">Оплачено</button>`
+      + `<button type="button" data-money-mark="ignored" data-id="${mediaEsc(d.id)}">Скрыть</button></div>` : '')
+    + `</div>`
     + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
     + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div></li>`).join('')
     : '<li><span class="money-muted">Платежей и долгов не нашёл.</span></li>';
+  const hidden = Array.isArray(fin.hidden) ? fin.hidden : [];
+  document.getElementById('money-hidden').hidden = !hidden.length;
+  document.getElementById('money-hidden-sum').textContent = `Отмечено и скрыто: ${hidden.length}`;
+  document.getElementById('money-hidden-list').innerHTML = hidden.map(d => `<li><span>${mediaEsc(d.title)}`
+    + ` · ${mediaEsc(MONEY_MARK_RU[d.mark] || '')}</span>`
+    + `<span class="money-due-acts"><button type="button" data-money-mark="open" data-id="${mediaEsc(d.id || '')}">Вернуть</button></span></li>`).join('');
   const budget = (fin.budget || {})[moneyCur] || [];
   document.getElementById('money-budget-note').textContent = budget.length ? (budget.some(r => r.plan_source === 'твой лимит') ? 'твои лимиты' : 'план = среднее за 3 месяца') : '';
   document.getElementById('money-budget').innerHTML = budget.length ? budget.slice(0, 8).map(r => {
