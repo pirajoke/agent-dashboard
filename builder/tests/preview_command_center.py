@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import http.server
+import os
 import json
 import mimetypes
 import socket
@@ -195,6 +196,11 @@ class PreviewHandler(SERVER.Handler):
             self._json_response(200, {"deployed": True})
             return
         if parsed.path in {"/api/site-version", "/api/assistant"}:
+            super().do_GET()
+            return
+        if parsed.path == "/api/today":
+            # «Сегодня»: the real projection over synthetic Jarvis files; ?fixture=empty shows the day before any data.
+            os.environ["DASHBOARD_TODAY_HOME"] = str(FIXTURE_STATE / ("today-empty" if MODE == "empty" else "today-home"))
             super().do_GET()
             return
         if parsed.path.startswith('/fixture/'):
@@ -453,6 +459,8 @@ class PreviewHandler(SERVER.Handler):
             self._handle_campus_archive_change()  # Writes only to the isolated fixture state.
         elif urlsplit(self.path).path == "/api/assistant":
             super().do_POST()  # «Спросить»: the synthetic runner below answers; no model is called.
+        elif urlsplit(self.path).path == "/api/today/sport":
+            super().do_POST()  # Writes only today-sport.json in the isolated fixture state.
         else:
             self._json_response(403, {"error": "fixture_read_only"})
 
@@ -466,6 +474,54 @@ def fixture_assistant_answer(_system, prompt):
     return ("**Synthetic answer.** На этой странице видно, как устроены агенты.\n"
             "- **Штаб** решает, кому отдать задачу\n- Отделы делают работу\n"
             "Подробнее про службы — на вкладке [Техника](?tab=machines).")
+
+
+def prepare_today_fixture():
+    """Synthetic Jarvis files for «Сегодня»: a day plan, weather, week results, chats (counts only), sport days."""
+    import sqlite3
+    from zoneinfo import ZoneInfo
+    now = datetime.now(ZoneInfo("Europe/Paris"))
+    today, home = now.date(), FIXTURE_STATE / "today-home"
+    (FIXTURE_STATE / "today-empty").mkdir()
+    plan, state = home / "hermes-jarvis" / "day-plan-live" / "plans", home / "hermes-jarvis" / "day-plan-live" / "state"
+    topics, chats, bridge = home / "HQ" / "hq" / "jarvis-topics", home / "HQ" / "corp-crm" / "telegram", home / ".agent-bridge"
+    for folder in (plan, state, topics, chats, bridge):
+        folder.mkdir(parents=True)
+    (plan / f"{today}.json").write_text(json.dumps({"date": str(today), "blocks": [{"kind": "main", "items": [
+        {"n": 1, "text": "Пример: отправить оффер первым клиентам", "goal": "Н1", "page": "cc101"},
+        {"n": 2, "text": "Пример: созвон с юристом по договору", "goal": "Н2", "page": None, "done": True},
+        {"n": 3, "text": "Пример: собрать демо для воскресного обзора", "goal": "Н3", "page": "cc102"}]}]}), encoding="utf-8")
+    stamp = now.replace(hour=max(now.hour - 1, 0), minute=40).timestamp() if now.hour else now.timestamp()
+    (state / "summary-cache.json").write_text(json.dumps({"day": str(today), "at": stamp, "weather": {
+        "city": "Париже", "now": 4, "min": 2, "max": 5, "rain": 15, "text": "небольшой дождь",
+        "sunrise": "08:28", "sunset": "16:54"}}), encoding="utf-8")
+    monday = today - timedelta(days=today.weekday())
+    sunday = monday + timedelta(days=6)
+    (topics / "week.md").write_text(
+        f"# 📆 Неделя {monday:%d.%m} – {sunday:%d.%m.%Y}\n\n1. Пример: 5 из 17 тестеров пользуются продуктом\n"
+        "2. Пример: бот отвечает без ошибок\n3. Пример: оффер на сайте и в рассылке\n", encoding="utf-8")
+    (topics / "week-marks.json").write_text(json.dumps({"1": "✅", "2": "✖"}), encoding="utf-8")
+    journal = home / "hermes-jarvis" / "state"
+    journal.mkdir(parents=True, exist_ok=True)
+    start = now.replace(hour=0, minute=5, second=0).timestamp()
+    span = max(now.timestamp() - start, 60)
+    (journal / "close-journal.jsonl").write_text("\n".join(json.dumps(row, ensure_ascii=False) for row in [
+        {"at": start + span * 0.2, "kind": "cc_create", "cc": "cc103", "title": "Пример: ответить подрядчику по смете"},
+        {"at": start + span * 0.6, "kind": "cc_close", "cc": "cc099", "title": "Пример: оплатить хостинг"},
+        {"at": start + span * 0.9, "kind": "cc_create", "cc": "cc104", "title": "Пример: записаться к врачу"}]), encoding="utf-8")
+    db = sqlite3.connect(chats / "messages.db")
+    db.execute("CREATE TABLE messages (chat_id INTEGER, msg_id INTEGER, peer_name TEXT, peer_username TEXT, date TEXT, "
+               "direction TEXT, text TEXT, reply_to INTEGER, media_type TEXT, stored_at TEXT, PRIMARY KEY (chat_id, msg_id))")
+    for chat in range(1, 13):  # 12 chats in the window; in three the other side has waited longer than a day.
+        waiting = chat <= 3
+        at = (datetime.now(timezone.utc) - timedelta(days=chat if waiting else 0, hours=chat)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        db.execute("INSERT INTO messages (chat_id, msg_id, date, direction) VALUES (?, 1, ?, ?)",
+                   (chat, at, "in" if waiting else "out"))
+    db.commit()
+    db.close()
+    days = [str(today - timedelta(days=n)) for n in (1, 3, 6, 8, 11, 14) if (today - timedelta(days=n)).month == today.month]
+    (bridge / "today-sport.json").write_text(json.dumps({"days": days}), encoding="utf-8")
+    SERVER.today_view.card_states = lambda pages: {page: page == "cc101" for page in pages}  # No GitHub call.
 
 
 def prepare_docxx_sorting():
@@ -572,6 +628,7 @@ if __name__ == "__main__":
         SERVER.AUTO_DEPLOY_STATE_FILE.write_text(json.dumps({"deployed_at": (STARTED - timedelta(minutes=7)).strftime("%Y-%m-%dT%H:%M:%SZ")}))
         prepare_navigation_fixture()
         prepare_live_sessions()
+        prepare_today_fixture()
         SERVER.CC_ASSISTANT = SERVER.cc_assistant.Assistant(fixture_assistant_answer)
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), PreviewHandler) as server:
             print(f"http://127.0.0.1:{server.server_port}/", flush=True)
