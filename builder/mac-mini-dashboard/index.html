@@ -6153,8 +6153,19 @@ button.cc-refresh:hover { background: var(--mm-selection); }
   --td-night-cell: #2c2d39; --td-sun: #f5d547; --td-body: #e0a800; --td-tasks: #3f5fb5; --td-talk: #e8604c; --td-on-tasks: #fff; }
 .td[data-td] .td-row { display: grid; gap: 18px; min-width: 0; }
 .td[data-td] .td-top { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
-.td[data-td] .td-mid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.td[data-td] .td-low { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+/* Пустые карточки скрыты (нет результатов недели, сегодня ничего не вышло), оставшиеся делят ряд поровну. */
+.td[data-td] .td-mid, .td[data-td] .td-low { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.td[data-td] .td-card[hidden], .td[data-td] .td-low .mm-done[data-empty] { display: none; }
+/* Max 2026-12-06 «упрости как можно проще»: один экран с главным. Техника видна, только когда что-то не так;
+   календарь, проекты и «Личное» раскрывает кнопка «Ещё». */
+.td-rest { display: contents; }
+#mm-home[data-td]:not([data-more]) .td-rest { display: none; }
+#mm-home[data-td] .mm-tech:not(:has(.mm-health.is-problem, .mm-health.is-unknown)) { display: none; }
+.td-more { justify-self: center; min-height: 40px; padding: 8px 18px; color: var(--mm-muted); font: inherit; font-size: 14px; font-weight: 600; background: none; border: 1px solid var(--mm-control-line); border-radius: 999px; cursor: pointer; }
+.td-more:hover { color: var(--mm-ink); background: var(--mm-surface-hover); }
+.td-more:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.td-more::after { content: ' ›'; }
+.td-more[aria-expanded="true"]::after { content: ' ‹'; }
 .td[data-td] .td-row[hidden] { display: none; }
 .td[data-td] .td-need { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 20px 22px 10px; background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 28px; box-shadow: var(--mm-shadow-soft); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
 .td[data-td] .td-need > a.mm-home-head { position: absolute; top: 21px; right: 22px; margin: 0; font-size: 12px; }
@@ -6224,8 +6235,6 @@ button.td-cal-day:focus-visible { outline: 2px solid var(--td-sun); outline-offs
 .td-cal-day.is-today { box-shadow: 0 0 0 2px var(--td-night), 0 0 0 4px var(--td-night-ink); }
 .td-cal-day.is-future { color: var(--td-night-muted); background: none; }
 .td-cal[aria-busy="true"] { opacity: .6; pointer-events: none; }
-.td-talk { margin: 0 0 12px; padding: 10px 12px; font-size: 14px; line-height: 1.4; background: var(--mm-surface-hover); border-radius: 16px; }
-.td-talk b { font-weight: 700; }
 .td-acts { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .td-acts li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 10px; padding: 8px 2px; font-size: 14px; line-height: 1.35; border-top: 1px solid var(--mm-line); }
 .td-acts li:first-child { border-top: 0; }
@@ -6244,15 +6253,9 @@ button.td-cal-day:focus-visible { outline: 2px solid var(--td-sun); outline-offs
 :root[data-theme="dark"] .td[data-td] { --td-hero: #3a342b; --td-hero-ink: #f4efe6; --td-hero-muted: #c9c0b1; --td-night: #121218; --td-night-cell: #23242e;
   --td-sun: #e8c93f; --td-body: #b8961c; --td-tasks: #6687cf; --td-talk: #d66453; --td-on-tasks: #10131c; }
 :root[data-theme="dark"] .td-sport { border-color: var(--mm-line); }
-@media (max-width: 1180px) {
-  .td[data-td] .td-mid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .td[data-td] .td-mid .td-sport { grid-column: 1 / -1; }
-  .td[data-td] .td-cal-day { min-height: 38px; }
-}
 @media (max-width: 900px) {
   .td[data-td] .td-top, .td[data-td] .td-mid, .td[data-td] .td-low { grid-template-columns: minmax(0, 1fr); }
   .td[data-td] .td-need { order: -1; }
-  .td[data-td] .td-mid .td-sport { grid-column: auto; }
   .td-card, .td[data-td] .td-need { padding: 18px; border-radius: 24px; }
   .td[data-td] .td-need { padding-bottom: 8px; }
   .td[data-td] .td-need > a.mm-home-head { top: 19px; right: 18px; }
@@ -7646,12 +7649,17 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
           <h3 class="mm-home-label mm-home-head" id="mm-tech-title">Техника</h3>
           <button type="button" class="mm-health" id="mm-health" hidden></button>
         </section>
-        <section class="mm-week" id="mm-week" aria-labelledby="mm-week-title" hidden></section>
-        <section class="mm-cal" id="mm-cal" aria-labelledby="mm-cal-title" hidden></section>
-        <div class="mm-view" data-mm-panel="map">
-          <div id="mm-map"><p class="mm-empty">Загружаю проекты…</p></div>
+        <!-- Max 2026-12-06 «упрости как можно проще»: в тёплом виде календарь, проекты и «Личное» открываются
+             одной кнопкой; гость и страница без данных владельца видят их как раньше. -->
+        <button type="button" class="td-more" id="td-more" aria-expanded="false" aria-controls="td-rest" hidden>Ещё: календарь, проекты, личное</button>
+        <div class="td-rest" id="td-rest">
+          <section class="mm-week" id="mm-week" aria-labelledby="mm-week-title" hidden></section>
+          <section class="mm-cal" id="mm-cal" aria-labelledby="mm-cal-title" hidden></section>
+          <div class="mm-view" data-mm-panel="map">
+            <div id="mm-map"><p class="mm-empty">Загружаю проекты…</p></div>
+          </div>
+          <div id="mm-owner-projects" hidden></div>
         </div>
-        <div id="mm-owner-projects" hidden></div>
       </div>
       <div class="mm-view" data-mm-panel="project" hidden>
         <div id="mm-project-page"></div>
@@ -21021,6 +21029,7 @@ function mmRenderDoneToday() {
       <span class="mm-done-side">${done ? `<i>✓ ${done}</i>` : ''}</span>
       <span class="mm-done-go" aria-hidden="true">›</span></button>`;
   }).join('');
+  if (rows) delete tile.dataset.empty; else tile.dataset.empty = '';  // в тёплом виде пустая карточка скрыта
   tile.innerHTML = `<h3 class="mm-home-label mm-home-head" id="mm-done-title">Вышло сегодня</h3>
     <div class="mm-home-card mm-done-card">${rows || '<p class="mm-done-empty">Сегодня по проектам пока ничего не вышло.</p>'}</div>`;
   tile.hidden = false;
@@ -21196,11 +21205,9 @@ function tdRenderHello(data) {
   const hello = hour >= 5 && hour < 12 ? 'Доброе утро' : hour >= 12 && hour < 18 ? 'Добрый день' : hour >= 18 && hour < 23 ? 'Добрый вечер' : 'Доброй ночи';
   const name = (document.querySelector('.header-hello h1')?.textContent.split(',')[1] || '').trim();
   title.textContent = name ? `${hello}, ${name}!` : `${hello}!`;
-  const facts = tdFacts(data);
-  const parts = [!data.main ? 'План дня ещё не собран' : data.main.known ? `Сделано ${facts.tasks}` : 'Статус главных дел сейчас не узнать'];
-  if (data.talk && data.talk.waiting) parts.push(`${data.talk.waiting} ${mmPlural(data.talk.waiting, 'чат ждёт', 'чата ждут', 'чатов ждут')} ответа`);
-  line.hidden = false;
-  line.textContent = `${parts.join('. ')}.`;
+  // Строка под приветствием повторяла подписи кругов; в тёплом виде её нет.
+  line.hidden = true;
+  line.textContent = '';
   const w = data.weather;
   pill.hidden = !w;
   if (!w) { pill.replaceChildren(); return; }
@@ -21240,20 +21247,20 @@ function tdChecks(items, stateOf) {
 function tdMain(data) {
   const main = data.main;
   const head = '<header class="td-card-head"><h3 id="td-main-title">Главные дела дня</h3></header>';
-  if (!main) return `${head}<p class="td-empty">План дня ещё не собран. Jarvis присылает его утром, три главных дела появятся здесь.</p>`;
+  if (!main) return `${head}<p class="td-empty">План дня ещё не собран. Jarvis присылает его утром.</p>`;
   const length = 2 * Math.PI * 26;
   const part = main.known ? main.done / main.total : 0;
   return `${head}<div class="td-ring-row">
       <svg class="td-ring" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle class="td-ring-track" cx="32" cy="32" r="26"/>${part ? `<circle class="td-ring-fill" cx="32" cy="32" r="26" stroke-dasharray="${(part * length).toFixed(1)} ${length.toFixed(1)}" transform="rotate(-90 32 32)"/>` : ''}</svg>
       <p class="td-big">${main.known ? `${main.done} из ${main.total}` : `${main.total} ${mmPlural(main.total, 'дело', 'дела', 'дел')}`}<small>${main.known ? 'сделано' : 'статус сейчас не узнать'}</small></p></div>
     ${tdChecks(main.items, item => item.done === true ? 'done' : item.done === false ? 'open' : 'unknown')}
-    ${data.jarvis.seen ? `<p class="td-foot">Jarvis обновил план в ${mmEsc(data.jarvis.seen)}</p>` : ''}`;
+    ${data.week ? '' : '<p class="td-foot">Результаты недели не выбраны: ответь Jarvis «Да» на воскресный обзор.</p>'}`;
 }
 
 function tdWeek(data) {
   const week = data.week;
   const head = '<header class="td-card-head"><h3 id="td-week-title">Результаты недели</h3></header>';
-  if (!week) return `${head}<p class="td-empty">Результаты этой недели ещё не выбраны. Jarvis предлагает их в воскресном обзоре.</p>`;
+  if (!week) return '';
   const open = week.items.filter(item => item.mark === 'unknown').length;
   return `${head}<p class="td-big">${week.done} из ${week.total}<small>${open ? `${open} ${mmPlural(open, 'не отмечен', 'не отмечены', 'не отмечены')}` : 'отмечены все'}</small></p>
     <div class="td-segs" aria-hidden="true">${week.items.map(item => `<i${item.mark === 'done' ? ' class="is-done"' : ''}></i>`).join('')}</div>
@@ -21280,14 +21287,11 @@ function tdSport(data, note) {
 }
 
 function tdJarvis(data) {
-  const { talk, jarvis } = data;
+  const { jarvis } = data;
   const kinds = { created: 'Завёл дело', closed: 'Закрыл дело' };
-  const waits = !talk ? '' : talk.waiting
-    ? `<p class="td-talk">Читает личные чаты: <b>${talk.waiting} из ${talk.active}</b> ждут твоего ответа дольше суток${talk.oldest_days ? `, самый давний ${talk.oldest_days} ${mmPlural(talk.oldest_days, 'день', 'дня', 'дней')}` : ''}.</p>`
-    : '<p class="td-talk">Читает личные чаты: никто не ждёт твоего ответа дольше суток.</p>';
   const rows = jarvis.actions.map(act => `<li><time>${mmEsc(act.time)}</time><span><small>${kinds[act.kind] || 'Сделал'}</small>${mmEsc(act.title)}</span></li>`).join('');
   return `<header class="td-card-head"><h3 id="td-jarvis-title">Jarvis сегодня</h3>${jarvis.seen ? `<span class="td-chip">на связи в ${mmEsc(jarvis.seen)}</span>` : ''}</header>
-    ${waits}${rows ? `<ul class="td-acts">${rows}</ul>` : '<p class="td-empty">Сегодня Jarvis дел не заводил и не закрывал.</p>'}`;
+    ${rows ? `<ul class="td-acts">${rows}</ul>` : '<p class="td-empty">Сегодня Jarvis дел не заводил и не закрывал.</p>'}`;
 }
 
 function tdRender(data, sportNote) {
@@ -21295,8 +21299,10 @@ function tdRender(data, sportNote) {
   if (!root) return;
   const was = Boolean(tdData);
   tdData = data;
-  if (data) root.dataset.td = 'on'; else delete root.dataset.td;
-  ['td-hero', 'td-mid', 'td-jarvis'].forEach(id => { document.getElementById(id).hidden = !data; });
+  const home = document.getElementById('mm-home');
+  if (data) { root.dataset.td = 'on'; home.dataset.td = 'on'; } else { delete root.dataset.td; delete home.dataset.td; }
+  ['td-hero', 'td-mid', 'td-jarvis', 'td-more'].forEach(id => { document.getElementById(id).hidden = !data; });
+  document.getElementById('td-week').hidden = !data || !data.week;
   tdRenderHello(data);
   if (!data) {
     ['td-hero', 'td-main', 'td-week', 'td-sport', 'td-jarvis'].forEach(id => document.getElementById(id).replaceChildren());
@@ -21328,10 +21334,26 @@ async function tdMarkSport(button) {
   }
 }
 
+// «Ещё»: календарь, проекты и «Личное». Выбор запоминается на этом устройстве.
+const TD_MORE_KEY = 'command-center.today-more.v1';
+function tdSetMore(open) {
+  const home = document.getElementById('mm-home');
+  if (open) home.dataset.more = 'open'; else delete home.dataset.more;
+  document.getElementById('td-more').setAttribute('aria-expanded', String(open));
+}
+
 function tdInit() {
   document.getElementById('td-sport').addEventListener('click', event => {
     const button = event.target.closest('button[data-td-day]');
     if (button) tdMarkSport(button);
+  });
+  let open = false;
+  try { open = localStorage.getItem(TD_MORE_KEY) === '1'; } catch (_) {}
+  tdSetMore(open);
+  document.getElementById('td-more').addEventListener('click', event => {
+    const next = event.currentTarget.getAttribute('aria-expanded') !== 'true';
+    tdSetMore(next);
+    try { localStorage.setItem(TD_MORE_KEY, next ? '1' : '0'); } catch (_) {}
   });
   tdLoad();
 }
