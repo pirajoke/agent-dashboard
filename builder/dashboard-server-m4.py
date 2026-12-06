@@ -26,6 +26,7 @@ from dashboard_builder.cloudflare_access import AccessGate, configured_access_ap
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
 from dashboard_builder import money as money_view
+from dashboard_builder import today as today_view
 from dashboard_builder import assistant as cc_assistant
 from dashboard_builder import telephony as telephony_view
 from dashboard_builder.manager_events import project_manager_event
@@ -2210,6 +2211,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except OSError:
                 self._json_response(503, {'error': 'telephony_unavailable'})
             return
+        if parsed.path == '/api/today/sport':
+            # Отметка «тренировка была» за день. Owner only; пишет один файл today-sport.json.
+            body = self._platform_owner_body(today_view.MAX_BODY_BYTES)
+            if body is None:
+                return
+            try:
+                self._json_response(200, today_view.mark_sport(body))
+            except ValueError as error:
+                self._json_response(400, {'error': 'invalid_sport_mark', 'reason': str(error)})
+            except OSError:
+                self._json_response(503, {'error': 'today_unavailable'})
+            return
         if parsed.path == '/api/assistant':
             # «Спросить» (Max 2026-12-06): a question about the Command Center. Owner only; the model only answers.
             body = self._platform_owner_body(cc_assistant.MAX_BODY_BYTES)
@@ -3576,6 +3589,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return
             job = CC_ASSISTANT.get(parse_qs(parsed.query).get('id', [''])[0])
             self._json_response(200 if job else 404, job or {'error': 'unknown_question'})
+            return
+        if parsed.path == '/api/today':
+            # Max 2026-12-06: «Сегодня» — погода, главные дела, уровни Тело · Дела · Общение из данных Jarvis.
+            # Owner only; читает файлы Jarvis и ничего в них не меняет.
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            self._json_response(200, today_view.overview())
             return
         if parsed.path == '/api/money':
             # Max 2026-12-03: подписки из почты и траты из SMS банков. Owner only, read only.

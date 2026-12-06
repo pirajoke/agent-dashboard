@@ -6144,6 +6144,129 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 .mm-done-side i { color: var(--mm-success); font-style: normal; font-weight: 650; }
 .mm-done-go { flex: none; color: var(--mm-muted); font-size: 20px; }
 .mm-done-empty { margin: 0; padding: 16px 18px; color: var(--mm-muted); font-size: 14px; }
+/* «Сегодня» в тёплом стиле (Max 2026-12-06, выбрал макет «1 · Тёплый с пузырями»): приветствие, погода, уровни
+   Тело · Дела · Общение из данных Jarvis. Пока данных владельца нет, обёртки растворяются (display: contents)
+   и страница выглядит как раньше. Цвета пузырей проверены валидатором палитр для светлой и тёмной подложки. */
+.td, .td-row, .td-need { display: contents; }
+.td[data-td] { display: grid; gap: 18px; min-width: 0;
+  --td-hero: #cfc6b7; --td-hero-ink: #1c1c1f; --td-hero-muted: #4a463f; --td-night: #1f2029; --td-night-ink: #f4f1ec; --td-night-muted: #a9a6b3;
+  --td-night-cell: #2c2d39; --td-sun: #f5d547; --td-body: #e0a800; --td-tasks: #3f5fb5; --td-talk: #e8604c; --td-on-tasks: #fff; }
+.td[data-td] .td-row { display: grid; gap: 18px; min-width: 0; }
+.td[data-td] .td-top { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.td[data-td] .td-mid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.td[data-td] .td-low { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+.td[data-td] .td-row[hidden] { display: none; }
+.td[data-td] .td-need { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 20px 22px 10px; background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 28px; box-shadow: var(--mm-shadow-soft); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+.td[data-td] .td-need > a.mm-home-head { position: absolute; top: 21px; right: 22px; margin: 0; font-size: 12px; }
+.td[data-td] .td-need .mm-todo-slot { min-width: 0; }
+/* Единые карточки ниже по файлу красят .mm-todo-card и .mm-home-card с !important; внутри тёплой карточки второй слой не нужен. */
+.td[data-td] .mm-todo-slot .mm-todo-card { padding: 0; background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.td-card { min-width: 0; padding: 20px 22px; color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 28px; box-shadow: var(--mm-shadow-soft); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+.td-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+.td-card h3 { margin: 0; color: inherit; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.td-chip { flex: none; padding: 4px 10px; color: var(--mm-muted); font-size: 12.5px; font-weight: 600; background: var(--mm-surface-hover); border-radius: 999px; }
+.td-foot { margin: 12px 0 0; color: var(--mm-muted); font-size: 12.5px; line-height: 1.4; }
+.td-empty { margin: 0; color: var(--mm-muted); font-size: 14px; line-height: 1.45; }
+.td-weather { display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 12px; color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 999px; box-shadow: var(--mm-shadow-soft); }
+.td-weather svg { flex: none; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.td-weather b { display: block; font-size: 15px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.td-weather small { display: block; color: var(--mm-muted); font-size: 12px; line-height: 1.3; white-space: nowrap; }
+.td-hero { display: flex; flex-direction: column; padding: 22px 24px; color: var(--td-hero-ink); background: var(--td-hero); border-color: transparent; border-radius: 30px; }
+.td-hero .td-card-head { align-items: flex-start; margin-bottom: 0; }
+.td-hero h3 { font-size: 17px; }
+.td-hero-note { margin: 2px 0 0; color: var(--td-hero-muted); font-size: 13px; }
+.td-day { font-size: 44px; font-weight: 800; line-height: 1; letter-spacing: -.03em; }
+.td-day small { margin-left: 2px; font-size: 20px; font-weight: 700; }
+.td-bubbles { display: flex; flex: 1; align-items: center; justify-content: center; min-height: 176px; margin: 10px 0 8px; }
+.td-bubble { display: grid; flex: none; place-content: center; width: max(64px, calc(var(--d) * var(--td-k, 1))); height: max(64px, calc(var(--d) * var(--td-k, 1))); margin: 0 -7px; text-align: center; line-height: 1.15; border-radius: 50%; box-shadow: 0 0 0 2px var(--td-hero), 0 14px 26px -12px rgb(40 30 10 / .45); }
+.td-bubble b { font-size: clamp(15px, calc(var(--d) * var(--td-k, 1) / 5.4), 26px); font-weight: 800; letter-spacing: -.02em; }
+.td-bubble span { font-size: 12.5px; font-weight: 600; }
+.td-b-body { color: #1c1c1f; background: var(--td-body); }
+.td-b-tasks { color: var(--td-on-tasks); background: var(--td-tasks); z-index: 1; }
+.td-b-talk { color: #1c1c1f; background: var(--td-talk); }
+.td-bubble.is-unknown { color: var(--td-hero-muted); background: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--td-hero-ink) 35%, transparent); }
+.td-bubble.is-unknown { margin: 0 4px; }
+.td-bubble.is-unknown b { font-size: 15px; }
+.td-legend { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.35; }
+.td-legend li { display: grid; grid-template-columns: 12px 74px minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.td-legend i { width: 10px; height: 10px; border-radius: 50%; transform: translateY(1px); }
+.td-legend b { font-weight: 700; }
+.td-legend span { color: var(--td-hero-muted); }
+.td-ring-row { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.td-ring { flex: none; width: 64px; height: 64px; }
+.td-ring circle { fill: none; stroke-width: 7; }
+.td-ring-track { stroke: var(--mm-surface-hover); }
+.td-ring-fill { stroke: var(--mm-ink); stroke-linecap: round; }
+.td-big { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+.td-big small { display: block; margin-top: 2px; color: var(--mm-muted); font-size: 13px; font-weight: 500; letter-spacing: 0; }
+.td-segs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; margin: 10px 0 14px; }
+.td-segs i { height: 8px; background: var(--mm-surface-hover); border-radius: 999px; }
+.td-segs i.is-done { background: var(--mm-ink); }
+.td-checks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.td-checks li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; font-size: 14px; line-height: 1.35; background: var(--mm-surface-hover); border-radius: 16px; }
+.td-checks li > i { flex: none; display: grid; place-content: center; width: 20px; height: 20px; font-size: 12px; font-style: normal; font-weight: 800; line-height: 1; border: 2px solid var(--mm-control-line); border-radius: 50%; }
+.td-checks li.is-done > i { color: var(--mm-surface); background: var(--mm-ink); border-color: var(--mm-ink); }
+.td-checks li.is-unknown > i { color: var(--mm-muted); border-style: dashed; }
+.td-checks li.is-done > span { color: var(--mm-muted); }
+.td-checks li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.td-checks em { flex: none; color: var(--mm-muted); font-size: 12px; font-style: normal; font-weight: 700; }
+.td-sport { color: var(--td-night-ink); background: var(--td-night); border-color: transparent; }
+.td-sport .td-chip { color: var(--td-night-ink); background: var(--td-night-cell); }
+.td-sport .td-foot { color: var(--td-night-muted); }
+.td-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.td-cal-dow { padding-bottom: 2px; color: var(--td-night-muted); font-size: 11px; font-weight: 600; text-align: center; }
+.td-cal-day { display: grid; place-content: center; width: 100%; min-height: 34px; padding: 0; color: var(--td-night-ink); font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--td-night-cell); border: 0; border-radius: 12px; }
+button.td-cal-day { cursor: pointer; transition: transform .12s ease, background-color .12s ease; }
+button.td-cal-day:hover { background: #3a3b4a; }
+button.td-cal-day:active { transform: scale(.94); }
+button.td-cal-day:focus-visible { outline: 2px solid var(--td-sun); outline-offset: 2px; }
+.td-cal-day.is-done, button.td-cal-day.is-done:hover { color: #1c1c1f; background: var(--td-sun); }
+.td-cal-day.is-today { box-shadow: 0 0 0 2px var(--td-night), 0 0 0 4px var(--td-night-ink); }
+.td-cal-day.is-future { color: var(--td-night-muted); background: none; }
+.td-cal[aria-busy="true"] { opacity: .6; pointer-events: none; }
+.td-talk { margin: 0 0 12px; padding: 10px 12px; font-size: 14px; line-height: 1.4; background: var(--mm-surface-hover); border-radius: 16px; }
+.td-talk b { font-weight: 700; }
+.td-acts { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.td-acts li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 10px; padding: 8px 2px; font-size: 14px; line-height: 1.35; border-top: 1px solid var(--mm-line); }
+.td-acts li:first-child { border-top: 0; }
+.td-acts time { color: var(--mm-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.td-acts small { display: block; color: var(--mm-muted); font-size: 12.5px; }
+.td-acts span { min-width: 0; overflow-wrap: anywhere; }
+.td[data-td] .td-low .mm-done { min-width: 0; padding: 20px 22px 12px; background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); border-radius: 28px; box-shadow: var(--mm-shadow-soft); }
+.td[data-td] .td-low .mm-done .mm-home-label { color: var(--mm-ink); font-size: 16px; font-weight: 700; letter-spacing: -.01em; text-transform: none; }
+.td[data-td] .td-low .mm-done .mm-home-card { margin: 0 -10px; background: none !important; border: 0 !important; border-radius: 16px !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.td[data-td] .td-low .mm-done .mm-done-empty { padding: 4px 10px 10px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .td[data-td] { --td-hero: #3a342b; --td-hero-ink: #f4efe6; --td-hero-muted: #c9c0b1; --td-night: #121218; --td-night-cell: #23242e;
+    --td-sun: #e8c93f; --td-body: #b8961c; --td-tasks: #6687cf; --td-talk: #d66453; --td-on-tasks: #10131c; }
+  :root:not([data-theme="light"]) .td-sport { border-color: var(--mm-line); }
+}
+:root[data-theme="dark"] .td[data-td] { --td-hero: #3a342b; --td-hero-ink: #f4efe6; --td-hero-muted: #c9c0b1; --td-night: #121218; --td-night-cell: #23242e;
+  --td-sun: #e8c93f; --td-body: #b8961c; --td-tasks: #6687cf; --td-talk: #d66453; --td-on-tasks: #10131c; }
+:root[data-theme="dark"] .td-sport { border-color: var(--mm-line); }
+@media (max-width: 1180px) {
+  .td[data-td] .td-mid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .td[data-td] .td-mid .td-sport { grid-column: 1 / -1; }
+  .td[data-td] .td-cal-day { min-height: 38px; }
+}
+@media (max-width: 900px) {
+  .td[data-td] .td-top, .td[data-td] .td-mid, .td[data-td] .td-low { grid-template-columns: minmax(0, 1fr); }
+  .td[data-td] .td-need { order: -1; }
+  .td[data-td] .td-mid .td-sport { grid-column: auto; }
+  .td-card, .td[data-td] .td-need { padding: 18px; border-radius: 24px; }
+  .td[data-td] .td-need { padding-bottom: 8px; }
+  .td[data-td] .td-need > a.mm-home-head { top: 19px; right: 18px; }
+  .td-hero { padding: 20px 18px; border-radius: 26px; }
+  .td-cal-day { min-height: 40px; }
+  .td-weather { order: 3; }
+}
+@media (max-width: 520px) {
+  .td[data-td] { --td-k: .72; }
+  .td-bubbles { min-height: 132px; }
+  .td-bubble span { font-size: 11.5px; }
+  .td-day { font-size: 38px; }
+}
+@media (prefers-reduced-motion: reduce) { button.td-cal-day { transition: none; } button.td-cal-day:active { transform: none; } }
 @media (max-width: 600px) {
   .mm-done-row { padding: 10px 14px; gap: 10px; }
   .mm-tech .mm-health { padding: 10px 14px; }
@@ -7365,6 +7488,7 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
           <p class="cc-page-lede" id="mm-today">Главное за сегодня.</p>
         </div>
         <div class="mm-head-side">
+          <div class="td-weather" id="td-weather" hidden></div>
           <!-- Mark 2026-10-26 «это все мусор»: data sources and «открыть на телефоне» live behind this «i». -->
           <button type="button" class="cc-i" id="mm-about-open" aria-haspopup="dialog" aria-controls="mm-about-dialog" aria-label="Откуда данные и как открыть на телефоне">i</button>
         </div>
@@ -7439,16 +7563,33 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
            big tiles, then a tile per project; «Личное» and the small folders are tiles too.
            The week tile opens «Сводка» in a window. -->
       <div class="mm-home" id="mm-home">
-        <a class="mm-home-label mm-home-head" href="?tab=tasks">Задачи · Канбан</a>
-        <div class="mm-todo-slot" id="mm-owner-todo" hidden></div>
+        <!-- Max 2026-12-06 «тёплый» вид: уровни дня, главные дела, результаты недели, спорт и что сделал Jarvis.
+             Карточки td-* заполняет /api/today и видит только владелец; без данных обёртки не меняют вёрстку. -->
+        <div class="td" id="td">
+          <div class="td-row td-top">
+            <article class="td-card td-hero" id="td-hero" aria-labelledby="td-hero-title" hidden></article>
+            <div class="td-need">
+              <a class="mm-home-label mm-home-head" href="?tab=tasks">Задачи · Канбан</a>
+              <div class="mm-todo-slot" id="mm-owner-todo" hidden></div>
+            </div>
+          </div>
+          <div class="td-row td-mid" id="td-mid" hidden>
+            <article class="td-card" id="td-main" aria-labelledby="td-main-title"></article>
+            <article class="td-card" id="td-week" aria-labelledby="td-week-title"></article>
+            <article class="td-card td-sport" id="td-sport" aria-labelledby="td-sport-title"></article>
+          </div>
+          <div class="td-row td-low">
+            <article class="td-card" id="td-jarvis" aria-labelledby="td-jarvis-title" hidden></article>
+            <!-- What came out today, from the same day feed as the calendar; a click opens the day. -->
+            <section class="mm-done" id="mm-done" aria-labelledby="mm-done-title" hidden></section>
+          </div>
+        </div>
         <!-- Mark 2026-11-06 «что важно сегодня»: whether the computers and services are well, from the same
              checks as Техника and its Медик; one calm line when all is fine, the trouble by name when not. -->
         <section class="mm-tech" id="mm-tech" aria-labelledby="mm-tech-title" hidden>
           <h3 class="mm-home-label mm-home-head" id="mm-tech-title">Техника</h3>
           <button type="button" class="mm-health" id="mm-health" hidden></button>
         </section>
-        <!-- What was done today, from the same day feed as the calendar; a click opens the day. -->
-        <section class="mm-done" id="mm-done" aria-labelledby="mm-done-title" hidden></section>
         <section class="mm-week" id="mm-week" aria-labelledby="mm-week-title" hidden></section>
         <section class="mm-cal" id="mm-cal" aria-labelledby="mm-cal-title" hidden></section>
         <div class="mm-view" data-mm-panel="map">
@@ -20072,6 +20213,7 @@ function mmInit() {
   mmInitOwnerProjects();
   mmInitSummary();
   mmInitCalendar();
+  tdInit();
   // The board refreshes while MAIN MANAGER is on screen.
   setInterval(() => {
     if (document.hidden || !document.getElementById('section-work').classList.contains('active')) return;
@@ -20080,6 +20222,7 @@ function mmInit() {
     mmLoadOwnerProjects();
     mmLoadOwnerTodo();
     mmLoadHealth();
+    tdLoad();
   }, MM_REFRESH_MS);
   window.addEventListener('online', () => { if (mmConn) mmRetry(); });
   document.addEventListener('visibilitychange', () => {
@@ -20441,13 +20584,12 @@ function mmRenderWeek(data) {
   const series = data?.owner_view ? (data.series || []) : [];
   if (!series.length) { tile.hidden = true; tile.replaceChildren(); return; }
   const last7 = series.slice(-7);
-  const minutes = mmSum(last7.map(day => day.total_minutes));
   const prs = mmSum(last7.map(day => day.prs_merged));
   const projects = (data.projects || []).filter(p => p.main && mmWeekMinutes(p) > 0).length;
-  const hours = minutes >= 60 ? `${Math.round(minutes / 60)} ч` : workMinutes(minutes);
   // Mark 2026-10-26: «гигантская балда, уменьши раза в три», so the week is one thin line.
+  // Max 2026-12-06: «мне не важны часы», the line keeps what came out, not how long agents worked.
   tile.innerHTML = `<div class="mm-week-strip" data-mm-summary><h3 class="mm-home-label" id="mm-week-title">Неделя</h3>
-    <span><b>${mmEsc(hours)}</b> работы</span><span><b>${prs}</b> ${mmEsc(mmPlural(prs, 'изменение', 'изменения', 'изменений'))}</span><span><b>${projects}</b> ${mmEsc(mmPlural(projects, 'проект', 'проекта', 'проектов'))}</span>
+    <span><b>${prs}</b> ${mmEsc(mmPlural(prs, 'изменение', 'изменения', 'изменений'))}</span><span><b>${projects}</b> ${mmEsc(mmPlural(projects, 'проект', 'проекта', 'проектов'))}</span>
     <button type="button" class="mm-home-link" data-mm-summary aria-haspopup="dialog" aria-controls="mm-summary-dialog" aria-label="Сводка"><span class="mm-week-more-word">Сводка </span>›</button></div>`;
   tile.hidden = false;
 }
@@ -20733,11 +20875,11 @@ function mmRenderDoneToday() {
     const said = p.bullets && p.bullets.length ? p.bullets[0] : (p.merged || [])[0]?.title || '';
     return `<button type="button" class="mm-done-row" data-cal-day="${idx.today}">${mmArt(p)}
       <span class="mm-done-main"><b>${mmEsc(p.name)}</b>${said ? `<small>${mmEsc(said)}</small>` : ''}</span>
-      <span class="mm-done-side">${p.minutes ? mmEsc(mmCalHours(p.minutes)) : ''}${done ? ` <i>✓ ${done}</i>` : ''}</span>
+      <span class="mm-done-side">${done ? `<i>✓ ${done}</i>` : ''}</span>
       <span class="mm-done-go" aria-hidden="true">›</span></button>`;
   }).join('');
-  tile.innerHTML = `<h3 class="mm-home-label mm-home-head" id="mm-done-title">Сегодня сделано</h3>
-    <div class="mm-home-card mm-done-card">${rows || '<p class="mm-done-empty">Сегодня по проектам пока ничего. Когда агенты поработают, здесь появится что сделано.</p>'}</div>`;
+  tile.innerHTML = `<h3 class="mm-home-label mm-home-head" id="mm-done-title">Вышло сегодня</h3>
+    <div class="mm-home-card mm-done-card">${rows || '<p class="mm-done-empty">Сегодня по проектам пока ничего не вышло.</p>'}</div>`;
   tile.hidden = false;
 }
 
@@ -20853,9 +20995,207 @@ function mmInitCalendar() {
 }
 
 // The line under the title: today's work and what waits for a merge, in plain words.
+// «Сегодня» в тёплом стиле (Max 2026-12-06): приветствие, погода и уровни Тело · Дела · Общение. Числа считает
+// сервер из файлов Jarvis (/api/today, только владельцу); часов работы здесь нет: «мне не важны часы».
+// Нет данных — уровня нет, а не ноль. Единственная запись со страницы: отметка тренировки за день.
+const TODAY_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/today`;
+const TD_MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const TD_MONTH_IN = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
+let tdData = null;
+
+async function tdLoad() {
+  if (!TODAY_API) return;
+  try {
+    const response = await fetch(TODAY_API, { headers: mmHeaders(), cache: 'no-store' });
+    const data = response.ok ? await response.json().catch(() => null) : null;
+    // Отказ в доступе или сломанный ответ убирает блок; обрыв сети оставляет последнее увиденное.
+    tdRender(data && data.state === 'ready' ? data : null);
+  } catch (_) {}
+}
+
+function tdDayLabel(iso) {
+  const [, month, day] = iso.split('-').map(Number);
+  return `${day} ${TD_MONTHS[month - 1]}`;
+}
+
+function tdFacts(data) {
+  const { main, talk, sport } = data;
+  return {
+    body: `${sport.week} из ${sport.goal} ${mmPlural(sport.goal, 'тренировки', 'тренировок', 'тренировок')} на неделе`,
+    tasks: !main ? 'план дня ещё не собран' : !main.known ? 'статус дел сейчас не узнать'
+      : `${main.done} из ${main.total} главных дел`,
+    talk: !talk ? 'переписка сейчас недоступна' : !talk.active ? `за ${talk.window_days} дней чатов не было`
+      : !talk.waiting ? 'никто не ждёт ответа дольше суток'
+      : `${talk.waiting} из ${talk.active} ${mmPlural(talk.active, 'чата', 'чатов', 'чатов')} ждут ответа дольше суток`,
+  };
+}
+
+function tdWeatherIcon(text) {
+  const t = text.toLowerCase();
+  const cloud = '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 11.1 3.5 3.5 0 0 0 7 18z"/>';
+  if (/дожд|ливень|морос|гроз/.test(t)) return `<path d="M7 15h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 8.1 3.5 3.5 0 0 0 7 15z"/><path d="M9 18.5l-.8 2M13 18.5l-.8 2M17 18.5l-.8 2"/>`;
+  if (/снег|метел/.test(t)) return `<path d="M7 15h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 8.1 3.5 3.5 0 0 0 7 15z"/><path d="M8.5 19h.01M12.5 20.5h.01M16.5 19h.01"/>`;
+  if (/ясно|солн/.test(t)) return '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>';
+  return cloud;
+}
+
+function tdRenderHello(data) {
+  const title = document.getElementById('mm-title');
+  const line = document.getElementById('mm-today');
+  const pill = document.getElementById('td-weather');
+  if (!data) {
+    title.textContent = 'Сегодня';
+    pill.hidden = true;
+    pill.replaceChildren();
+    return;
+  }
+  const hour = new Date().getHours();
+  const hello = hour >= 5 && hour < 12 ? 'Доброе утро' : hour >= 12 && hour < 18 ? 'Добрый день' : hour >= 18 && hour < 23 ? 'Добрый вечер' : 'Доброй ночи';
+  const name = (document.querySelector('.header-hello h1')?.textContent.split(',')[1] || '').trim();
+  title.textContent = name ? `${hello}, ${name}!` : `${hello}!`;
+  const facts = tdFacts(data);
+  const parts = [!data.main ? 'План дня ещё не собран' : data.main.known ? `Сделано ${facts.tasks}` : 'Статус главных дел сейчас не узнать'];
+  if (data.talk && data.talk.waiting) parts.push(`${data.talk.waiting} ${mmPlural(data.talk.waiting, 'чат ждёт', 'чата ждут', 'чатов ждут')} ответа`);
+  line.hidden = false;
+  line.textContent = `${parts.join('. ')}.`;
+  const w = data.weather;
+  pill.hidden = !w;
+  if (!w) { pill.replaceChildren(); return; }
+  const range = w.min !== null && w.max !== null ? `${w.min}…${w.max}°` : '';
+  const extra = [range, w.sunset ? `закат ${w.sunset}` : ''].filter(Boolean).join(' · ');
+  pill.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${tdWeatherIcon(w.text)}</svg>
+    <span><b>${w.now}°${w.text ? ` · ${mmEsc(w.text)}` : ''}</b>${extra ? `<small>${mmEsc(extra)}</small>` : ''}</span>`;
+  pill.setAttribute('aria-label', `Погода: ${w.now}°${w.text ? `, ${w.text}` : ''}`);
+}
+
+function tdHero(data) {
+  const facts = tdFacts(data);
+  const names = [['body', 'Тело'], ['tasks', 'Дела'], ['talk', 'Общение']];
+  const bubbles = names.map(([key, name]) => {
+    const value = data.levels[key];
+    // Площадь круга пропорциональна уровню; меньше 72 px подпись не помещается.
+    const size = value === null ? 72 : Math.max(72, Math.round(150 * Math.sqrt(value / 100)));
+    return `<div class="td-bubble td-b-${key}${value === null ? ' is-unknown' : ''}" style="--d:${size}px" title="${mmEsc(`${name}: ${facts[key]}`)}"><b>${value === null ? '—' : `${value}%`}</b><span>${name}</span></div>`;
+  }).join('');
+  const spoken = names.map(([key, name]) => `${name}: ${data.levels[key] === null ? 'нет данных' : `${data.levels[key]} %`}`).join(', ');
+  const day = data.levels.day;
+  const known = names.filter(([key]) => data.levels[key] !== null).length;
+  return `<header class="td-card-head"><div><h3 id="td-hero-title">Твой день</h3><p class="td-hero-note">${day === null ? 'для среднего уровня пока мало данных' : known < 3 ? `средний по ${known} из трёх уровней` : 'средний уровень из трёх'}</p></div>
+      ${day === null ? '' : `<span class="td-day">${day}<small>%</small></span>`}</header>
+    <div class="td-bubbles" role="img" aria-label="${mmEsc(spoken)}">${bubbles}</div>
+    <ul class="td-legend">${names.map(([key, name]) => `<li><i class="td-b-${key}" aria-hidden="true"></i><b>${name}</b><span>${mmEsc(facts[key])}</span></li>`).join('')}</ul>`;
+}
+
+function tdChecks(items, stateOf) {
+  const marks = { done: ['✓', 'Сделано'], open: ['', 'Не сделано'], unknown: ['?', 'Статус неизвестен'] };
+  return `<ul class="td-checks">${items.map(item => {
+    const state = stateOf(item);
+    return `<li class="is-${state}"><i aria-hidden="true">${marks[state][0]}</i><span><span class="cc-visually-hidden">${marks[state][1]}: </span>${mmEsc(item.text)}</span>${item.goal ? `<em>${mmEsc(item.goal)}</em>` : ''}</li>`;
+  }).join('')}</ul>`;
+}
+
+function tdMain(data) {
+  const main = data.main;
+  const head = '<header class="td-card-head"><h3 id="td-main-title">Главные дела дня</h3></header>';
+  if (!main) return `${head}<p class="td-empty">План дня ещё не собран. Jarvis присылает его утром, три главных дела появятся здесь.</p>`;
+  const length = 2 * Math.PI * 26;
+  const part = main.known ? main.done / main.total : 0;
+  return `${head}<div class="td-ring-row">
+      <svg class="td-ring" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle class="td-ring-track" cx="32" cy="32" r="26"/>${part ? `<circle class="td-ring-fill" cx="32" cy="32" r="26" stroke-dasharray="${(part * length).toFixed(1)} ${length.toFixed(1)}" transform="rotate(-90 32 32)"/>` : ''}</svg>
+      <p class="td-big">${main.known ? `${main.done} из ${main.total}` : `${main.total} ${mmPlural(main.total, 'дело', 'дела', 'дел')}`}<small>${main.known ? 'сделано' : 'статус сейчас не узнать'}</small></p></div>
+    ${tdChecks(main.items, item => item.done === true ? 'done' : item.done === false ? 'open' : 'unknown')}
+    ${data.jarvis.seen ? `<p class="td-foot">Jarvis обновил план в ${mmEsc(data.jarvis.seen)}</p>` : ''}`;
+}
+
+function tdWeek(data) {
+  const week = data.week;
+  const head = '<header class="td-card-head"><h3 id="td-week-title">Результаты недели</h3></header>';
+  if (!week) return `${head}<p class="td-empty">Результаты этой недели ещё не выбраны. Jarvis предлагает их в воскресном обзоре.</p>`;
+  const open = week.items.filter(item => item.mark === 'unknown').length;
+  return `${head}<p class="td-big">${week.done} из ${week.total}<small>${open ? `${open} ${mmPlural(open, 'не отмечен', 'не отмечены', 'не отмечены')}` : 'отмечены все'}</small></p>
+    <div class="td-segs" aria-hidden="true">${week.items.map(item => `<i${item.mark === 'done' ? ' class="is-done"' : ''}></i>`).join('')}</div>
+    ${tdChecks(week.items, item => item.mark)}
+    <p class="td-foot">Неделя до ${mmEsc(tdDayLabel(week.to))}</p>`;
+}
+
+function tdSport(data, note) {
+  const sport = data.sport;
+  const [year, month, today] = data.date.split('-').map(Number);
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const lead = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const done = new Set(sport.days);
+  let cells = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => `<span class="td-cal-dow" aria-hidden="true">${d}</span>`).join('') + '<span></span>'.repeat(lead);
+  for (let day = 1; day <= days; day += 1) {
+    const iso = `${data.date.slice(0, 8)}${String(day).padStart(2, '0')}`;
+    if (day > today) { cells += `<span class="td-cal-day is-future">${day}</span>`; continue; }
+    const was = done.has(iso);
+    cells += `<button type="button" class="td-cal-day${was ? ' is-done' : ''}${day === today ? ' is-today' : ''}" data-td-day="${iso}" aria-pressed="${was}" aria-label="${mmEsc(`${tdDayLabel(iso)}: ${was ? 'тренировка была' : 'тренировки не было'}`)}">${day}</button>`;
+  }
+  return `<header class="td-card-head"><h3 id="td-sport-title">Спорт</h3><span class="td-chip">${sport.week} из ${sport.goal} на неделе</span></header>
+    <div class="td-cal" role="group" aria-label="Тренировки в ${TD_MONTH_IN[month - 1]}">${cells}</div>
+    <p class="td-foot" role="status">${mmEsc(note || 'Нажми на день тренировки.')}</p>`;
+}
+
+function tdJarvis(data) {
+  const { talk, jarvis } = data;
+  const kinds = { created: 'Завёл дело', closed: 'Закрыл дело' };
+  const waits = !talk ? '' : talk.waiting
+    ? `<p class="td-talk">Читает личные чаты: <b>${talk.waiting} из ${talk.active}</b> ждут твоего ответа дольше суток${talk.oldest_days ? `, самый давний ${talk.oldest_days} ${mmPlural(talk.oldest_days, 'день', 'дня', 'дней')}` : ''}.</p>`
+    : '<p class="td-talk">Читает личные чаты: никто не ждёт твоего ответа дольше суток.</p>';
+  const rows = jarvis.actions.map(act => `<li><time>${mmEsc(act.time)}</time><span><small>${kinds[act.kind] || 'Сделал'}</small>${mmEsc(act.title)}</span></li>`).join('');
+  return `<header class="td-card-head"><h3 id="td-jarvis-title">Jarvis сегодня</h3>${jarvis.seen ? `<span class="td-chip">на связи в ${mmEsc(jarvis.seen)}</span>` : ''}</header>
+    ${waits}${rows ? `<ul class="td-acts">${rows}</ul>` : '<p class="td-empty">Сегодня Jarvis дел не заводил и не закрывал.</p>'}`;
+}
+
+function tdRender(data, sportNote) {
+  const root = document.getElementById('td');
+  if (!root) return;
+  const was = Boolean(tdData);
+  tdData = data;
+  if (data) root.dataset.td = 'on'; else delete root.dataset.td;
+  ['td-hero', 'td-mid', 'td-jarvis'].forEach(id => { document.getElementById(id).hidden = !data; });
+  tdRenderHello(data);
+  if (!data) {
+    ['td-hero', 'td-main', 'td-week', 'td-sport', 'td-jarvis'].forEach(id => document.getElementById(id).replaceChildren());
+    if (was) { const line = document.getElementById('mm-today'); line.hidden = false; line.textContent = 'Главное за сегодня.'; }
+    return;
+  }
+  const focused = document.activeElement?.dataset?.tdDay;
+  document.getElementById('td-hero').innerHTML = tdHero(data);
+  document.getElementById('td-main').innerHTML = tdMain(data);
+  document.getElementById('td-week').innerHTML = tdWeek(data);
+  document.getElementById('td-sport').innerHTML = tdSport(data, sportNote);
+  document.getElementById('td-jarvis').innerHTML = tdJarvis(data);
+  if (focused) document.querySelector(`[data-td-day="${focused}"]`)?.focus();
+}
+
+async function tdMarkSport(button) {
+  const grid = button.closest('.td-cal');
+  if (!TODAY_API || !tdData || grid.getAttribute('aria-busy') === 'true') return;
+  grid.setAttribute('aria-busy', 'true');
+  try {
+    const response = await fetch(`${TODAY_API}/sport`, { method: 'POST', cache: 'no-store',
+      headers: { ...mmHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ day: button.dataset.tdDay, done: button.getAttribute('aria-pressed') !== 'true' }) });
+    const data = response.ok ? await response.json().catch(() => null) : null;
+    if (!data || data.state !== 'ready') throw new Error(`HTTP ${response.status}`);
+    tdRender(data);
+  } catch (_) {
+    tdRender(tdData, 'Не сохранилось. Попробуй ещё раз.');
+  }
+}
+
+function tdInit() {
+  document.getElementById('td-sport').addEventListener('click', event => {
+    const button = event.target.closest('button[data-td-day]');
+    if (button) tdMarkSport(button);
+  });
+  tdLoad();
+}
+
 function mmRenderToday(day, prsToMerge) {
   const line = document.getElementById('mm-today');
-  if (!line) return;
+  if (!line || tdData) return;  // С данными «Сегодня» строку под приветствием пишет tdRenderHello.
   if (!day) {
     line.hidden = false;
     line.textContent = 'Главное за сегодня.';
