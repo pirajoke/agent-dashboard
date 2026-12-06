@@ -26,6 +26,7 @@ from dashboard_builder.cloudflare_access import AccessGate, configured_access_ap
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
 from dashboard_builder import money as money_view
+from dashboard_builder import assistant as cc_assistant
 from dashboard_builder import telephony as telephony_view
 from dashboard_builder.manager_events import project_manager_event
 from dashboard_builder.owner_decisions import (
@@ -1882,6 +1883,19 @@ _ARCHITECTURE_CACHE: dict = {}
 _ARCHITECTURE_LOCK = threading.Lock()
 
 
+def _assistant_runner(system: str, prompt: str) -> str:
+    """One «Спросить» answer from the Claude Code CLI on this Mac: no tools, no MCP, like the day summaries."""
+    import daily_work_summarizer as summarizer  # Next to this file in ~/scripts (deploy_to_scripts.sh copies it).
+    cli = summarizer.find_cli(os.environ.get("CC_ASSISTANT_CLAUDE"))
+    if not cli:
+        raise RuntimeError("claude_not_found")
+    model = os.environ.get("CC_ASSISTANT_MODEL", "claude-sonnet-5-5")
+    return summarizer.call_claude(cli, model, system, prompt, summarizer.DEFAULT_OUT / summarizer.WORKDIR_NAME)
+
+
+CC_ASSISTANT = cc_assistant.Assistant(_assistant_runner)
+
+
 def _architecture_payload() -> dict:
     # Anonymous visitors may open the tab too: one projection per 20 seconds is enough.
     with _ARCHITECTURE_LOCK:
@@ -2195,6 +2209,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(400, {'error': 'invalid_sim', 'reason': str(error)})
             except OSError:
                 self._json_response(503, {'error': 'telephony_unavailable'})
+            return
+        if parsed.path == '/api/assistant':
+            # «Спросить» (Max 2026-12-06): a question about the Command Center. Owner only; the model only answers.
+            body = self._platform_owner_body(cc_assistant.MAX_BODY_BYTES)
+            if body is None:
+                return
+            try:
+                request = cc_assistant.parse_request(body)
+                now = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z')
+                job_id = CC_ASSISTANT.ask(request, cc_assistant.build_prompt(request, _architecture_payload(), now))
+            except ValueError:
+                self._json_response(400, {'error': 'invalid_question'})
+            except cc_assistant.AssistantBusy:
+                self._json_response(429, {'error': 'busy'})
+            else:
+                self._json_response(202, {'id': job_id, 'state': 'thinking'})
             return
         if parsed.path == '/api/weekly/build':
             self._handle_weekly_build()
@@ -3539,6 +3569,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
                 return
             self._json_response(200, telephony_view.overview())
+            return
+        if parsed.path == '/api/assistant':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            job = CC_ASSISTANT.get(parse_qs(parsed.query).get('id', [''])[0])
+            self._json_response(200 if job else 404, job or {'error': 'unknown_question'})
             return
         if parsed.path == '/api/money':
             # Max 2026-12-03: подписки из почты и траты из SMS банков. Owner only, read only.

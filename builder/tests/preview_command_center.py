@@ -194,7 +194,7 @@ class PreviewHandler(SERVER.Handler):
             SERVER.AUTO_DEPLOY_STATE_FILE.write_text(json.dumps({"deployed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}))
             self._json_response(200, {"deployed": True})
             return
-        if parsed.path == "/api/site-version":
+        if parsed.path in {"/api/site-version", "/api/assistant"}:
             super().do_GET()
             return
         if parsed.path.startswith('/fixture/'):
@@ -451,8 +451,21 @@ class PreviewHandler(SERVER.Handler):
             self._handle_owner_todo_save()  # Writes only to the isolated fixture state.
         elif urlsplit(self.path).path == "/api/manager/campus-archive":
             self._handle_campus_archive_change()  # Writes only to the isolated fixture state.
+        elif urlsplit(self.path).path == "/api/assistant":
+            super().do_POST()  # «Спросить»: the synthetic runner below answers; no model is called.
         else:
             self._json_response(403, {"error": "fixture_read_only"})
+
+
+def fixture_assistant_answer(_system, prompt):
+    """Synthetic «Спросить» answer: shows the formatting the page supports, never calls a model."""
+    import time as _time
+    _time.sleep(1.2)
+    if "сломал" in prompt:
+        raise RuntimeError("claude_limit: synthetic")
+    return ("**Synthetic answer.** На этой странице видно, как устроены агенты.\n"
+            "- **Штаб** решает, кому отдать задачу\n- Отделы делают работу\n"
+            "Подробнее про службы — на вкладке [Техника](?tab=machines).")
 
 
 def prepare_docxx_sorting():
@@ -559,6 +572,7 @@ if __name__ == "__main__":
         SERVER.AUTO_DEPLOY_STATE_FILE.write_text(json.dumps({"deployed_at": (STARTED - timedelta(minutes=7)).strftime("%Y-%m-%dT%H:%M:%SZ")}))
         prepare_navigation_fixture()
         prepare_live_sessions()
+        SERVER.CC_ASSISTANT = SERVER.cc_assistant.Assistant(fixture_assistant_answer)
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), PreviewHandler) as server:
             print(f"http://127.0.0.1:{server.server_port}/", flush=True)
             try:

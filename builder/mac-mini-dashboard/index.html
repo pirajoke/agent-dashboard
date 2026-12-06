@@ -6318,6 +6318,69 @@ button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .site-update { background: rgb(30 25 21 / .9) !important; }
   @media (max-width: 760px) { :root:not([data-theme="light"]) .cc-main-nav { background: rgb(30 25 21 / .88) !important; } } }
 .cc-main .cc-page-lede { color: var(--mm-muted); }
+/* «Спросить» (Max 2026-12-06): a chat about the Command Center, like Gen AI. Owner only; the model only answers. */
+.cc-ask-open { position: fixed; right: 22px; bottom: 22px; z-index: 35; display: inline-flex; align-items: center; gap: 8px;
+  min-height: 48px; padding: 0 18px 0 14px; border: 1px solid var(--mm-line); border-radius: 999px;
+  background: color-mix(in srgb, var(--mm-surface) 86%, transparent); color: var(--mm-ink); font: 600 14px/1 var(--cc-font);
+  box-shadow: var(--mm-shadow); cursor: pointer; -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%);
+  transition: border-color .2s ease, transform .2s ease; }
+.cc-ask-open svg { width: 20px; height: 20px; color: var(--mm-accent); }
+.cc-ask-open:hover { border-color: var(--mm-accent); transform: translateY(-1px); }
+.cc-ask-open:focus-visible, .cc-ask-panel button:focus-visible, .cc-ask-input:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.cc-ask-open[aria-expanded="true"] { display: none; }
+.cc-ask-panel { position: fixed; inset: auto 22px 22px auto; z-index: 60; width: min(420px, calc(100vw - 44px)); height: min(620px, calc(100vh - 44px));
+  margin: 0; padding: 0; display: none; flex-direction: column; border: 1px solid var(--mm-line); border-radius: 20px;
+  background: color-mix(in srgb, var(--mm-background) 94%, transparent); color: var(--mm-ink); box-shadow: var(--mm-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); overflow: hidden; }
+.cc-ask-panel[open] { display: flex; }
+.cc-ask-panel::backdrop { background: rgba(20, 16, 10, .35); }
+.cc-ask-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 12px 18px; border-bottom: 1px solid var(--mm-line); }
+.cc-ask-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.cc-ask-head p { margin: 2px 0 0; font-size: 12px; color: var(--mm-muted); }
+.cc-ask-head-text { flex: 1; min-width: 0; }
+.cc-ask-icon-btn { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--mm-control-line);
+  border-radius: 10px; background: transparent; color: var(--mm-ink); font: 600 17px/1 var(--cc-font); cursor: pointer; }
+.cc-ask-icon-btn:hover { color: var(--mm-accent); border-color: var(--mm-accent); }
+.cc-ask-icon-btn svg { width: 17px; height: 17px; }
+.cc-ask-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px 8px; display: flex; flex-direction: column; gap: 10px; }
+.cc-ask-msg { max-width: 88%; padding: 10px 13px; border-radius: 16px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.cc-ask-msg p { margin: 0; }
+.cc-ask-msg p + p, .cc-ask-msg ul + p, .cc-ask-msg p + ul { margin-top: 6px; }
+.cc-ask-msg ul { margin: 0; padding-left: 18px; }
+.cc-ask-msg[data-role="user"] { align-self: flex-end; background: var(--mm-accent); color: #fff; border-bottom-right-radius: 6px; white-space: pre-wrap; }
+:root[data-theme="dark"] .cc-ask-msg[data-role="user"] { color: #0d1f22; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cc-ask-msg[data-role="user"] { color: #0d1f22; } }
+.cc-ask-msg[data-role="assistant"] { align-self: flex-start; background: var(--mm-surface); border: 1px solid var(--mm-line); border-bottom-left-radius: 6px; }
+.cc-ask-msg[data-role="note"] { align-self: stretch; max-width: none; background: var(--mm-warning-soft); color: var(--mm-ink); font-size: 13px; }
+.cc-ask-tablink { display: inline; padding: 0; border: 0; background: none; color: var(--mm-accent); font: inherit; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.cc-ask-thinking { display: inline-flex; align-items: center; gap: 8px; color: var(--mm-muted); }
+.cc-ask-dots { display: inline-flex; gap: 3px; }
+.cc-ask-dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: cc-ask-dot 1.2s infinite ease-in-out; }
+.cc-ask-dots i:nth-child(2) { animation-delay: .15s; } .cc-ask-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes cc-ask-dot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cc-ask-dots i { animation: none; opacity: .6; } .cc-ask-open { transition: none; } }
+.cc-ask-empty { margin: auto 0 4px; display: grid; gap: 8px; }
+.cc-ask-empty p { margin: 0 0 2px; font-size: 13px; color: var(--mm-muted); }
+.cc-ask-chip { justify-self: start; min-height: 36px; padding: 7px 12px; border: 1px solid var(--mm-line); border-radius: 12px;
+  background: var(--mm-surface); color: var(--mm-ink); font: 500 13px/1.3 var(--cc-font); text-align: left; cursor: pointer; }
+.cc-ask-chip:hover { border-color: var(--mm-accent); color: var(--mm-accent); }
+.cc-ask-form { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--mm-line); }
+.cc-ask-input { flex: 1; min-height: 44px; max-height: 140px; padding: 11px 13px; resize: none; border: 1px solid var(--mm-control-line);
+  border-radius: 14px; background: var(--mm-surface); color: var(--mm-ink); font: 14px/1.4 var(--cc-font); }
+.cc-ask-send { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 14px;
+  background: var(--mm-accent); color: #fff; cursor: pointer; }
+.cc-ask-send:disabled { opacity: .45; cursor: default; }
+.cc-ask-send svg { width: 19px; height: 19px; }
+html:has(.cc-ask-panel[open]) .site-update { display: none; }
+@media (max-width: 760px) {
+  .cc-ask-open { right: 14px; bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 14px); min-height: 46px; padding: 0 13px; }
+  .cc-ask-open span { display: none; }
+  .cc-ask-panel { inset: auto 0 0 0; width: 100vw; max-width: none; height: min(86vh, 720px); border-radius: 20px 20px 0 0; border-bottom: 0; }
+  .cc-ask-form { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  html:has(.cc-ask-panel[open]) { overflow: hidden; }
+}
+@media (max-width: 760px) { body:has(#section-platforms.active) .cc-ask-open { bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 74px); } }
 </style>
 </head>
 <body>
@@ -6706,6 +6769,21 @@ button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
     <p class="site-version" id="site-version"></p>
   </div>
   </aside>
+  <!-- Max 2026-12-06: «ассистента, которого могу спросить по командному центру, как в Gen AI». Owner only, answers only. -->
+  <button type="button" class="cc-ask-open" id="cc-ask-open" aria-haspopup="dialog" aria-controls="cc-ask-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M9.5 10a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4"/><path d="M12 16.5h.01"/></svg><span>Спросить</span></button>
+  <dialog class="cc-ask-panel" id="cc-ask-panel" aria-labelledby="cc-ask-title">
+    <div class="cc-ask-head">
+      <div class="cc-ask-head-text"><h2 id="cc-ask-title">Спросить</h2><p>про Командный центр и эту страницу</p></div>
+      <button type="button" class="cc-ask-icon-btn" id="cc-ask-new" aria-label="Новый разговор" title="Новый разговор"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+      <button type="button" class="cc-ask-icon-btn" id="cc-ask-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="cc-ask-log" id="cc-ask-log" role="log" aria-live="polite"></div>
+    <form class="cc-ask-form" id="cc-ask-form">
+      <label class="cc-visually-hidden" for="cc-ask-input">Вопрос</label>
+      <textarea class="cc-ask-input" id="cc-ask-input" rows="1" maxlength="1200" placeholder="Например: что сейчас не работает?"></textarea>
+      <button type="submit" class="cc-ask-send" id="cc-ask-send" aria-label="Спросить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button>
+    </form>
+  </dialog>
   <!-- Mark 2026-10-20: tab names open as their own window and close after Сохранить / Отмена / × / Esc / a click outside. -->
   <dialog class="tab-name-dialog" id="tab-name-dialog" aria-labelledby="tab-name-editor-title">
     <form class="tab-name-editor" id="tab-name-editor">
@@ -22759,6 +22837,180 @@ document.getElementById('docxx-help-toggle').addEventListener('click',()=>{
 window.addEventListener('docxx-lock',ccDocxxClear);
 document.addEventListener('visibilitychange',()=>{ if(ccDocxxVisible()) ccLoadDocxx(); else ccDocxxClear(); });
 
+
+/* ── «Спросить» (Max 2026-12-06): a chat about the Command Center. The server asks Claude on the Mac mini with the
+   text of the open page; the model only answers. ── */
+const ASK_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/assistant`;
+const ASK_TABS = new Set(CC_GROUPS.flatMap(group => group.tabs.map(([route]) => route)));
+const ASK_HINTS = ['Что показывает эта страница?', 'Что сейчас не работает или ждёт меня?', 'Как устроены агенты и кто чем управляет?'];
+const ASK_FAILED = {
+  limit: 'Лимит Claude на Mac mini закончился. Спроси чуть позже.',
+  auth: 'Claude на Mac mini вышел из аккаунта, поэтому ответить не могу.',
+  timeout: 'Claude думал слишком долго. Спроси короче или ещё раз.',
+  no_cli: 'На Mac mini не нашёлся Claude Code, ответить не могу.',
+};
+let askHistory = [];
+let askBusy = false;
+
+function askEscape(text) {
+  return String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function askInline(text) {
+  return askEscape(text)
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]{1,80})\]\(\?tab=([a-z-]+)\)/g, (all, label, tab) =>
+      ASK_TABS.has(tab) ? `<button type="button" class="cc-ask-tablink" data-ask-tab="${tab}">${label}</button>` : label);
+}
+
+function askFormat(text) {
+  const out = [];
+  let list = null;
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim();
+    const item = line.match(/^(?:[-•*]|\d+[.)])\s+(.*)$/);
+    if (item) { (list = list || []).push(`<li>${askInline(item[1])}</li>`); continue; }
+    if (list) { out.push(`<ul>${list.join('')}</ul>`); list = null; }
+    if (line) out.push(`<p>${askInline(line)}</p>`);
+  }
+  if (list) out.push(`<ul>${list.join('')}</ul>`);
+  return out.join('');
+}
+
+function askLog() { return document.getElementById('cc-ask-log'); }
+
+function askAdd(role, text) {
+  const log = askLog();
+  log.querySelector('.cc-ask-empty')?.remove();
+  const bubble = document.createElement('div');
+  bubble.className = 'cc-ask-msg';
+  bubble.dataset.role = role;
+  if (role === 'assistant') bubble.innerHTML = askFormat(text);
+  else bubble.textContent = text;
+  log.append(bubble);
+  log.scrollTop = log.scrollHeight;
+  return bubble;
+}
+
+function askEmpty() {
+  const log = askLog();
+  log.replaceChildren();
+  const box = document.createElement('div');
+  box.className = 'cc-ask-empty';
+  const lead = document.createElement('p');
+  lead.textContent = 'Спроси что угодно про Командный центр. Я вижу открытую страницу и схему системы, но ничего не меняю.';
+  box.append(lead, ...ASK_HINTS.map(hint => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'cc-ask-chip';
+    chip.textContent = hint;
+    chip.addEventListener('click', () => askSend(hint));
+    return chip;
+  }));
+  log.append(box);
+}
+
+function askOpenTab() {
+  const active = [...document.querySelectorAll('.section.active')].map(s => s.id.replace('section-', ''));
+  return active.find(id => ASK_TABS.has(id)) || active[0] || '';
+}
+
+function askPageText() {
+  const parts = [...document.querySelectorAll('.section.active')].map(s => s.innerText || '');
+  return parts.join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 12000);
+}
+
+function askSetBusy(busy) {
+  askBusy = busy;
+  document.getElementById('cc-ask-send').disabled = busy;
+}
+
+async function askSend(question) {
+  const text = String(question || '').trim().slice(0, 1200);
+  if (!text || askBusy) return;
+  const input = document.getElementById('cc-ask-input');
+  input.value = '';
+  input.style.height = '';
+  askAdd('user', text);
+  const thinking = askAdd('assistant', '');
+  thinking.innerHTML = '<span class="cc-ask-thinking">Думаю <span class="cc-ask-dots" aria-hidden="true"><i></i><i></i><i></i></span></span>';
+  askSetBusy(true);
+  const finish = (answer, role = 'assistant') => {
+    thinking.dataset.role = role;
+    thinking.innerHTML = role === 'assistant' ? askFormat(answer) : askEscape(answer);
+    askLog().scrollTop = askLog().scrollHeight;
+    askSetBusy(false);
+  };
+  if (!ASK_API) { finish('Спросить можно только на сайте, не из сохранённого файла.', 'note'); return; }
+  try {
+    const response = await fetch(ASK_API, {
+      method: 'POST', cache: 'no-store',
+      headers: { ...mmHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: text, page: askOpenTab(), page_text: askPageText(), history: askHistory.slice(-6) }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) { finish('Спрашивать может только владелец. Войди как владелец и спроси снова.', 'note'); return; }
+    if (response.status === 429) { finish('Слишком много вопросов подряд. Подожди минуту.', 'note'); return; }
+    if (!response.ok || !data.id) throw new Error(`HTTP ${response.status}`);
+    const started = Date.now();
+    while (Date.now() - started < 6 * 60 * 1000) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const poll = await fetch(`${ASK_API}?id=${encodeURIComponent(data.id)}`, { headers: mmHeaders(), cache: 'no-store' });
+      const job = await poll.json().catch(() => ({}));
+      if (job.state === 'done') {
+        askHistory.push({ role: 'user', text }, { role: 'assistant', text: job.answer });
+        finish(job.answer);
+        return;
+      }
+      if (job.state === 'failed') { finish(ASK_FAILED[job.reason] || 'Не получилось ответить. Попробуй ещё раз.', 'note'); return; }
+      if (!poll.ok && poll.status !== 404) throw new Error(`HTTP ${poll.status}`);
+      if (poll.status === 404) break;
+    }
+    finish('Ответ потерялся. Спроси ещё раз.', 'note');
+  } catch (_) {
+    finish('Нет связи с Mac mini. Проверь интернет и спроси ещё раз.', 'note');
+  }
+}
+
+function askToggle(open) {
+  const panel = document.getElementById('cc-ask-panel');
+  const opener = document.getElementById('cc-ask-open');
+  if (!panel || !opener) return;
+  const phone = window.matchMedia('(max-width: 760px)').matches;
+  if (open) {
+    if (!panel.open) { if (phone && panel.showModal) panel.showModal(); else if (panel.show) panel.show(); else panel.setAttribute('open', ''); }
+    opener.setAttribute('aria-expanded', 'true');
+    if (!askLog().children.length) askEmpty();
+    setTimeout(() => document.getElementById('cc-ask-input').focus(), 0);
+  } else {
+    if (panel.open) { if (panel.close) panel.close(); else panel.removeAttribute('open'); }
+    opener.setAttribute('aria-expanded', 'false');
+    opener.focus();
+  }
+}
+
+(function askInit() {
+  const panel = document.getElementById('cc-ask-panel');
+  if (!panel) return;
+  document.getElementById('cc-ask-open').addEventListener('click', () => askToggle(true));
+  document.getElementById('cc-ask-close').addEventListener('click', () => askToggle(false));
+  document.getElementById('cc-ask-new').addEventListener('click', () => { if (!askBusy) { askHistory = []; askEmpty(); } });
+  panel.addEventListener('close', () => document.getElementById('cc-ask-open').setAttribute('aria-expanded', 'false'));
+  panel.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); askToggle(false); } });
+  panel.addEventListener('click', event => {
+    if (event.target === panel && panel.matches(':modal')) { askToggle(false); return; }
+    const link = event.target.closest('[data-ask-tab]');
+    if (!link) return;
+    showSection(link.dataset.askTab);
+    if (window.matchMedia('(max-width: 760px)').matches) askToggle(false);
+  });
+  const input = document.getElementById('cc-ask-input');
+  input.addEventListener('input', () => { input.style.height = ''; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); askSend(input.value); }
+  });
+  document.getElementById('cc-ask-form').addEventListener('submit', event => { event.preventDefault(); askSend(input.value); });
+})();
 </script>
 <script>
 /* QR codes for «Открыть на телефоне»: qrcode-generator 2.0.4, Copyright (c) 2009 Kazuhiko Arase,
