@@ -6438,6 +6438,62 @@ button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
 .site-update { background: rgb(250 243 234 / .9) !important; }
 :root[data-theme="dark"] .site-update { background: rgb(30 25 21 / .9) !important; }
 @media (max-width: 760px) { :root[data-theme="dark"] .cc-main-nav { background: rgb(30 25 21 / .88) !important; } }
+/* «Точки роста» (Mark 2026-12-06): warm cards like «Сегодня» — results as a chart by year, the newest year as a dark
+   card, goals as rings. Lists and proofs only in windows. */
+#section-growth { --gr-hero: #d9cfbf; --gr-hero-ink: #1c1c1f; --gr-hero-muted: #4a463f; --gr-night: #1f2029; --gr-night-ink: #f4f1ec; --gr-night-muted: #a9a6b3; --gr-night-cell: #2c2d38; }
+:root[data-theme="dark"] #section-growth { --gr-hero: #3a342b; --gr-hero-ink: #f4efe6; --gr-hero-muted: #c9c0b1; --gr-night: #121218; --gr-night-cell: #23242e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #section-growth { --gr-hero: #3a342b; --gr-hero-ink: #f4efe6; --gr-hero-muted: #c9c0b1; --gr-night: #121218; --gr-night-cell: #23242e; } }
+#section-growth .growth-traction { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; margin-bottom: 26px; }
+#section-growth .growth-traction > .growth-empty { grid-column: 1 / -1; }
+.gr-card { display: flex; flex-direction: column; min-width: 0; padding: 22px 24px; border-radius: 30px; box-shadow: var(--mm-shadow-soft); }
+.gr-card h3 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.gr-hero { color: var(--gr-hero-ink); background: var(--gr-hero); }
+.gr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.gr-head p { margin: 2px 0 0; color: var(--gr-hero-muted); font-size: 13px; }
+.gr-big { font-size: 52px; font-weight: 800; line-height: .9; letter-spacing: -.03em; }
+.gr-cols { display: flex; align-items: stretch; gap: clamp(10px, 3vw, 28px); height: 210px; margin: 8px 0 14px; }
+.gr-col { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; padding: 4px 0 0; color: inherit; font: inherit; background: none; border: 0; border-radius: 16px; cursor: pointer; }
+.gr-col b { font-size: 20px; font-weight: 800; }
+.gr-col small { color: var(--gr-hero-muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.gr-stack { display: flex; flex-direction: column-reverse; width: 100%; max-width: 88px; height: calc(var(--h) * 1.45px); min-height: 8px; overflow: hidden; border-radius: 14px; transition: transform .2s ease; }
+.gr-stack i { display: block; min-height: 3px; }
+.gr-col:hover .gr-stack { transform: translateY(-3px); }
+.gr-col.is-plan .gr-stack { background: none; border: 2px dashed color-mix(in srgb, var(--gr-hero-ink) 45%, transparent); }
+.gr-col:focus-visible, .gr-link:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 3px; }
+.gr-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: auto; }
+.gr-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.gr-legend li, .gr-chips li, .gr-year-group h4 { display: flex; align-items: center; gap: 6px; }
+.gr-legend i, .gr-chips i, .gr-year-group h4 i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.gr-link { padding: 6px 2px; color: inherit; font: inherit; font-size: 13.5px; font-weight: 700; background: none; border: 0; cursor: pointer; }
+.gr-hero .gr-link { color: var(--gr-hero-muted); }
+.gr-night { color: var(--gr-night-ink); background: var(--gr-night); }
+.gr-night-num { margin: 14px 0 0; font-size: 46px; font-weight: 800; line-height: 1; letter-spacing: -.03em; }
+.gr-night-num small { font-size: 18px; font-weight: 700; letter-spacing: 0; }
+.gr-night-note { margin: 6px 0 0; color: var(--gr-night-muted); font-size: 13px; }
+.gr-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 14px; padding: 0; list-style: none; }
+.gr-chips li { padding: 7px 12px; font-size: 13.5px; background: var(--gr-night-cell); border-radius: 999px; }
+.gr-night .gr-link { align-self: flex-start; margin-top: auto; color: #e8c93f; }
+.gr-section-title { margin: 0 0 12px; color: var(--mm-ink); font-size: 17px; font-weight: 700; }
+#section-growth .growth-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); align-items: stretch; }
+#section-growth .growth-card { grid-template-columns: 60px minmax(0, 1fr); align-items: center; padding: 16px 18px !important; border-radius: 24px !important; }
+#section-growth .growth-card .growth-title { font-size: 15.5px; }
+#section-growth .growth-card .growth-tag { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.gr-ring { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--mm-line) 0); }
+.gr-ring > span { display: grid; place-items: center; width: 47px; height: 47px; color: var(--mm-ink); font-size: 13px; font-weight: 750; background: var(--mm-surface-solid, var(--mm-background)); border-radius: 50%; }
+.gr-ring.is-empty > span { color: var(--mm-muted); }
+.gr-year-group { margin-bottom: 16px; }
+.gr-year-group h4 { margin: 0 0 8px; color: var(--mm-muted); font-size: 12px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+.gr-year-group ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.gr-year-group li { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--mm-ink); font-size: 14.5px; line-height: 1.45; }
+.gr-year-group li > span { flex: 1 1 200px; min-width: 0; }
+.gr-proof summary { display: grid; place-items: center; width: 24px; height: 24px; color: var(--mm-muted); font-size: 12px; font-style: italic; font-weight: 700; border: 1px solid var(--mm-line); border-radius: 50%; cursor: pointer; list-style: none; }
+.gr-proof summary::-webkit-details-marker { display: none; }
+.gr-proof[open] { flex-basis: 100%; }
+.gr-proof[open] summary { display: none; }
+.gr-proof p { margin: 0; padding: 8px 10px; color: var(--mm-muted); font-size: 13px; background: var(--mm-background); border-radius: 10px; }
+@media (max-width: 900px) { #section-growth .growth-traction { grid-template-columns: minmax(0, 1fr); } .gr-cols { height: 180px; } .gr-stack { height: calc(var(--h) * 1.15px); } }
+@media (max-width: 600px) { .gr-card { padding: 18px; border-radius: 24px; } .gr-big { font-size: 40px; } .gr-col b { font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) { .gr-stack { transition: none; } .gr-col:hover .gr-stack { transform: none; } }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .site-update { background: rgb(30 25 21 / .9) !important; }
   @media (max-width: 760px) { :root:not([data-theme="light"]) .cc-main-nav { background: rgb(30 25 21 / .88) !important; } } }
 .cc-main .cc-page-lede { color: var(--mm-muted); }
@@ -7628,9 +7684,9 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
     <header class="cc-page-head">
       <div>
         <h2 class="cc-page-title" id="growth-title">Мои точки роста</h2>
-        <p class="cc-page-lede">Что уже сделано и что хочу развить дальше. <button type="button" class="cc-i" data-cc-info="growth" aria-label="Откуда список и сколько сделано">i</button></p>
+        <p class="cc-page-lede"><span id="growth-lede-text">Что уже сделано и что хочу развить дальше.</span> <button type="button" class="cc-i" data-cc-info="growth" aria-label="Откуда список и сколько сделано">i</button></p>
       </div>
-      <button class="platform-archive-open" id="growth-new-area" type="button" aria-haspopup="dialog" aria-controls="growth-edit-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-plus"/></svg><span>Новая точка роста</span></button>
+      <button class="platform-archive-open" id="growth-new-area" type="button" aria-haspopup="dialog" aria-controls="growth-edit-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-plus"/></svg><span>Новая цель</span></button>
     </header>
     <!-- Mark 2026-10-22: add a step or an area on the site; the window writes into the same Obsidian note. -->
     <dialog class="platform-archive-dialog platform-edit-dialog" id="growth-edit-dialog" aria-labelledby="growth-edit-title">
@@ -7663,6 +7719,14 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
       </header>
       <div class="platform-archive-body" id="growth-area-body"></div>
     </dialog>
+    <dialog class="platform-archive-dialog growth-window" id="growth-year-dialog" aria-labelledby="growth-year-title">
+      <header class="platform-archive-head">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-growth"/></svg>
+        <h3 id="growth-year-title">Год</h3>
+        <button class="platform-archive-close" id="growth-year-close" type="button" aria-label="Закрыть">✕</button>
+      </header>
+      <div class="platform-archive-body" id="growth-year-body"></div>
+    </dialog>
     <dialog class="traction-story" id="traction-story" aria-labelledby="ts-title">
       <div class="ts-top">
         <div class="ts-brand"><i aria-hidden="true"></i><div><h2 id="ts-title">Трекшн</h2><p id="ts-sub">Только подтверждённое. Планы пунктиром</p></div></div>
@@ -7687,6 +7751,7 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
     <p class="mm-notice" id="growth-state" role="status" aria-live="polite">Загружаю точки роста…</p>
     <div class="growth-summary" id="growth-summary"></div>
     <div class="growth-traction" id="growth-traction" aria-labelledby="growth-traction-title"></div>
+    <h3 class="gr-section-title" id="growth-grid-title" hidden>Над чем расту сейчас</h3>
     <div class="growth-grid" id="growth-grid"></div>
   </section>
 
@@ -19677,38 +19742,116 @@ async function weeklyBuild(send) {
 document.getElementById('weekly-build').addEventListener('click', () => weeklyBuild(false));
 document.getElementById('weekly-send').addEventListener('click', () => weeklyBuild(true));
 
-function growthYearsNewestFirst(years) {
-  // A note may list years in any order; the newest results come first on the page.
-  return [...years].sort((a, b) => (parseInt(b.title, 10) || 0) - (parseInt(a.title, 10) || 0));
+// Mark 2026-12-06 «тут хрень переделай»: no wall of text. Results become a chart by year plus one card with the
+// newest year's highlights; every list and proof lives in a window. Areas take colours in order of first appearance.
+const GROWTH_AREA_COLORS = ['#3f5fb5', '#e8604c', '#e0a800', '#2f9e77', '#9b6bd1', '#d9822b', '#4aa3c7', '#c2577f'];
+let growthYearOpen = null;
+
+function growthAreaColor(title) {
+  const areas = [...new Set(tsYears().flatMap(year => (year.groups || []).map(group => group.title || '')))];
+  return GROWTH_AREA_COLORS[Math.max(0, areas.indexOf(title || '')) % GROWTH_AREA_COLORS.length];
+}
+
+function growthShort(text) {
+  // «Диплом SKEMA, Mastère … (02.06.2026)» → «Диплом SKEMA»: the chip names the result, the window has the rest.
+  const first = String(text).split(/\s*(?:\(|:|,|\s—\s|;)\s*/)[0];
+  const head = first && first.length >= 8 ? first : String(text);
+  return head.length > 38 ? head.slice(0, 37).trimEnd() + '…' : head;
+}
+
+function growthPlural(n) {
+  return tsPlural(n, 'результат', 'результата', 'результатов');
 }
 
 function renderTraction(data) {
   const box = document.getElementById('growth-traction');
   const traction = data.traction || {state: 'empty', years: [], count: 0};
-  const story = data.owner_view && (traction.years || []).length
-    ? '<button type="button" class="ts-open" data-ts-open aria-haspopup="dialog" aria-controls="traction-story"><i aria-hidden="true"></i>Смотреть трекшн</button>'
-    : '';
-  const head = (lede) => `<div class="growth-traction-head"><h3 id="growth-traction-title">🚀 Трекшн: что уже сделано</h3><p>${lede}</p>${story}</div>`;
   if (!data.owner_view) {
-    box.innerHTML = traction.count ? head(`Результатов: ${traction.count}. Сами результаты видны только после входа владельца.`) : '';
+    box.innerHTML = traction.count ? `<p class="growth-empty">Результатов: ${traction.count}. Сами результаты видны только после входа владельца.</p>` : '';
     return;
   }
-  const ticked = (data.areas || []).map(area => ({title: area.title, items: area.steps.filter(step => step.done).map(step => ({text: step.text, proof: ''}))}))
-    .filter(group => group.items.length);
-  const tickedCount = ticked.reduce((sum, group) => sum + group.items.length, 0);
-  const list = items => `<ul class="growth-results">${items.map(item => `<li><span>${mmEsc(item.text)}${item.proof ? `<span class="growth-proof">Пруф: ${mmEsc(item.proof)}</span>` : ''}</span></li>`).join('')}</ul>`;
-  const groups = groups => `<div class="growth-year-groups">${groups.map(group => `<div class="growth-year-group">${group.title ? `<h4>${mmEsc(group.title)}</h4>` : ''}${list(group.items)}</div>`).join('')}</div>`;
-  const plural = n => (n % 10 === 1 && n % 100 !== 11) ? 'результат' : ([2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100)) ? 'результата' : 'результатов';
-  const years = growthYearsNewestFirst((traction.years || []).filter(year => year.count));
-  const blocks = years.map((year, index) => `<details class="growth-year"${index < 2 ? ' open' : ''}><summary>${mmEsc(year.title)} <span>${year.count} ${plural(year.count)}</span></summary>${groups(year.groups)}</details>`);
-  if (tickedCount) blocks.push(`<details class="growth-year" open><summary>Сделано в точках роста <span>${tickedCount} ${plural(tickedCount)}</span></summary>${groups(ticked)}</details>`);
-  const lede = traction.state === 'unavailable'
-    ? 'Заметку «ТРЕКШН» не удалось прочитать. Ничего не выдумываю.'
-    : traction.state === 'empty'
-      ? 'Заметки «ТРЕКШН» в Obsidian пока нет: добавьте AMBITIONS-DREAMS/ТРЕКШН.md.'
-      : 'Только то, что реально сделано. Источник: заметка «ТРЕКШН» в Obsidian и отмеченные шаги точек роста ниже.';
-  box.innerHTML = head(lede) + blocks.join('');
+  const years = tsYears();
+  const facts = years.filter(year => year.count);
+  if (!facts.length) {
+    box.innerHTML = traction.state === 'unavailable'
+      ? '<p class="growth-empty">Заметку «ТРЕКШН» не удалось прочитать. Ничего не выдумываю.</p>'
+      : '<p class="growth-empty">Сделанного пока нет: добавьте заметку AMBITIONS-DREAMS/ТРЕКШН.md.</p>';
+    return;
+  }
+  // Plan years (no results yet) stand as a dashed column with their plan count, never added to the total.
+  const shown = years.filter(year => year.count || (year.plans || []).length).slice(-6);
+  const max = Math.max(1, ...shown.map(year => year.count || (year.plans || []).length));
+  const columns = shown.map(year => {
+    const plan = !year.count;
+    const n = plan ? year.plans.length : year.count;
+    const label = plan ? `${year.title}: в планах ${n}` : `${year.title}: ${n} ${growthPlural(n)}, открыть список`;
+    const parts = plan ? '' : year.groups.map(group => `<i style="flex:${group.items.length};background:${growthAreaColor(group.title)}"></i>`).join('');
+    return `<button type="button" class="gr-col${plan ? ' is-plan' : ''}" data-growth-year="${mmEsc(year.title)}" aria-label="${mmEsc(label)}">
+      <b>${n}</b><span class="gr-stack" style="--h:${Math.max(6, Math.round(n / max * 100))}">${parts}</span><small>${mmEsc(year.title)}${plan ? ' · план' : ''}</small></button>`;
+  }).join('');
+  const areas = [...new Set(facts.flatMap(year => year.groups.map(group => group.title || '')))].filter(Boolean);
+  const legend = areas.length ? `<ul class="gr-legend">${areas.map(area => `<li><i style="background:${growthAreaColor(area)}"></i>${mmEsc(area)}</li>`).join('')}</ul>` : '';
+  const total = facts.reduce((sum, year) => sum + year.count, 0);
+  const last = facts[facts.length - 1];
+  const prev = facts[facts.length - 2];
+  const delta = prev ? last.count - prev.count : null;
+  // One highlight per area first, so the card shows the breadth of the year, not four results of one area.
+  const items = [];
+  for (let round = 0; items.length < 4 && last.groups.some(group => group.items[round]); round += 1) {
+    last.groups.forEach(group => { if (items.length < 4 && group.items[round]) items.push({...group.items[round], area: group.title}); });
+  }
+  const chips = items.map(item => `<li><i style="background:${growthAreaColor(item.area)}"></i>${mmEsc(growthShort(item.text))}</li>`).join('');
+  box.innerHTML = `
+    <section class="gr-card gr-hero" aria-labelledby="gr-hero-title">
+      <div class="gr-head"><div><h3 id="gr-hero-title">Сделано по годам</h3><p>Нажми на год, чтобы увидеть список</p></div><span class="gr-big">${total}</span></div>
+      <div class="gr-cols">${columns}</div>
+      <div class="gr-foot">${legend}<button type="button" class="gr-link" data-ts-open aria-haspopup="dialog" aria-controls="traction-story">История ▸</button></div>
+    </section>
+    <section class="gr-card gr-night" aria-labelledby="gr-night-title">
+      <h3 id="gr-night-title">${mmEsc(last.title)}: главное</h3>
+      <p class="gr-night-num">${last.count} <small>${growthPlural(last.count)}</small></p>
+      ${delta !== null ? `<p class="gr-night-note">${delta > 0 ? `на ${delta} больше, чем в ${mmEsc(prev.title)}` : delta < 0 ? `на ${-delta} меньше, чем в ${mmEsc(prev.title)}` : `столько же, сколько в ${mmEsc(prev.title)}`}</p>` : ''}
+      <ul class="gr-chips">${chips}</ul>
+      <button type="button" class="gr-link" data-growth-year="${mmEsc(last.title)}">Все ${last.count} →</button>
+    </section>`;
 }
+
+function renderGrowthYear() {
+  const dialog = document.getElementById('growth-year-dialog');
+  const year = tsYears().find(item => item.title === growthYearOpen);
+  if (!year) { if (dialog.open) dialog.close(); return; }
+  document.getElementById('growth-year-title').textContent = year.count ? `${year.title}: ${year.count} ${growthPlural(year.count)}` : `${year.title}: планы`;
+  const groups = year.count
+    ? year.groups.map(group => `<section class="gr-year-group"><h4><i style="background:${growthAreaColor(group.title)}"></i>${mmEsc(group.title || 'Разное')}</h4><ul>${group.items.map(item =>
+      `<li><span>${mmEsc(item.text)}</span>${item.proof ? `<details class="gr-proof"><summary aria-label="Где пруф">i</summary><p>${mmEsc(item.proof)}</p></details>` : ''}</li>`).join('')}</ul></section>`).join('')
+    : `<section class="gr-year-group"><ul>${(year.plans || []).map(plan => `<li><span>${mmEsc(plan)}</span></li>`).join('')}</ul></section>`;
+  document.getElementById('growth-year-body').innerHTML = groups;
+}
+
+function openGrowthYear(title) {
+  const dialog = document.getElementById('growth-year-dialog');
+  growthYearOpen = title;
+  renderGrowthYear();
+  if (!dialog.open) {
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+}
+
+(function initGrowthYear() {
+  const dialog = document.getElementById('growth-year-dialog');
+  const close = () => { if (dialog.open) dialog.close(); else dialog.removeAttribute('open'); };
+  document.getElementById('growth-traction').addEventListener('click', event => {
+    const target = event.target.closest('[data-growth-year]');
+    if (target) openGrowthYear(target.dataset.growthYear);
+  });
+  document.getElementById('growth-year-close').addEventListener('click', close);
+  dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+  dialog.addEventListener('close', () => {
+    [...document.querySelectorAll('#growth-traction [data-growth-year]')].find(item => item.dataset.growthYear === growthYearOpen)?.focus();
+    growthYearOpen = null;
+  });
+})();
 
 // ── «Трекшн» story (Mark 2026-11-05, «как Nothing OS»): each year is a column of lit dots, one dot per confirmed
 // result; the plan year is drawn as hollow red rings and never counted. A click on a year opens its widgets.
@@ -20033,15 +20176,10 @@ function renderGrowth(data) {
     return;
   }
   const updated = data.note_updated_at ? mmDayShort(data.note_updated_at.slice(0, 10)) : null;
-  if (data.state === 'stale') {
-    state.className = 'mm-notice stale';
-    state.textContent = `Заметка не менялась ${data.note_age_days} дн.: отметки шагов могут быть устаревшими.`;
-  } else {
-    // Mark 2026-10-24: the source line moved into «i».
-    state.className = 'mm-notice live';
-    state.textContent = '';
-  }
-  state.hidden = data.state !== 'stale';
+  // Mark 2026-12-06: no warning banner on the page; how old the note is lives in «i».
+  state.className = 'mm-notice live';
+  state.textContent = '';
+  state.hidden = true;
   const areas = data.areas || [];
   const steps = areas.reduce((sum, area) => sum + area.progress.total, 0);
   const done = areas.reduce((sum, area) => sum + area.progress.done, 0);
@@ -20058,24 +20196,29 @@ function renderGrowth(data) {
   ccInfoSources.growth = () => ({
     title: 'Точки роста',
     lines: ['Тот же список, что в заметке Obsidian. Время считается по работе Claude и Codex в связанных проектах.'],
-    rows: [['Заметка', data.source], ['Обновлена', updated], ['Направлений', String(areas.length)], ['Шагов сделано', steps ? `${done} из ${steps}` : ''], [`Время за ${data.window_days || 30} дней`, timeStat.value === '—' ? '' : timeStat.value]],
+    rows: [['Заметка', data.source], ['Обновлена', data.state === 'stale' ? `${updated}, ${data.note_age_days} дн. назад: отметки могут быть устаревшими` : updated], ['Направлений', String(areas.length)], ['Шагов сделано', steps ? `${done} из ${steps}` : ''], [`Время за ${data.window_days || 30} дней`, timeStat.value === '—' ? '' : timeStat.value]],
   });
+  const results = (data.traction?.years || []).filter(year => year.count);
+  const resultCount = results.reduce((sum, year) => sum + year.count, 0);
+  const lede = [resultCount ? `${resultCount} ${growthPlural(resultCount)} за ${results.length} ${tsPlural(results.length, 'год', 'года', 'лет')}` : '',
+    areas.length ? `${areas.length} ${tsPlural(areas.length, 'цель', 'цели', 'целей')} в работе` : ''].filter(Boolean).join(' · ');
+  document.getElementById('growth-lede-text').textContent = lede || 'Что уже сделано и что хочу развить дальше.';
+  document.getElementById('growth-grid-title').hidden = !areas.length;
   if (!areas.length) {
     grid.innerHTML = '<p class="growth-empty">В заметке пока нет направлений. Добавьте раздел «## Название» со списком шагов.</p>';
     return;
   }
-  grid.innerHTML = areas.map(area => {
+  grid.innerHTML = areas.map((area, index) => {
     const picture = growthPicture(area);
     const {done, total} = area.progress;
-    const tag = !total ? 'Шагов пока нет' : done === total ? 'Готово' : `${done} из ${total} шагов`;
-    const bar = total ? `<span class="growth-bar" aria-hidden="true"><span style="--p:${growthPercent(area)}"></span></span>` : '';
+    const tag = !total ? 'шагов пока нет' : done === total ? 'готово' : `${done} из ${total} шагов`;
+    const color = GROWTH_AREA_COLORS[index % GROWTH_AREA_COLORS.length];
+    // No steps, no denominator: the ring stays empty and says nothing, never «0%».
     return `<button type="button" class="growth-card${total && done === total ? ' is-done' : ''}" data-picture="${picture}" data-growth-open="${mmEsc(area.id)}" aria-haspopup="dialog" aria-controls="growth-area-dialog">
-      <span class="growth-icon" aria-hidden="true"><svg viewBox="0 0 120 120" aria-hidden="true" focusable="false"><use href="#cc-growth-${picture}"/></svg></span>
+      <span class="gr-ring${total ? '' : ' is-empty'}" style="--p:${growthPercent(area)};--c:${color}" aria-hidden="true"><span>${total ? `${growthPercent(area)}%` : '—'}</span></span>
       <span class="growth-card-text">
-        <span class="growth-tag">${tag}</span>
         <span class="growth-title">${mmEsc(area.title)}</span>
-        ${area.why ? `<span class="growth-why">${mmEsc(area.why)}</span>` : ''}
-        ${bar}
+        <span class="growth-tag">${tag}</span>
       </span>
     </button>`;
   }).join('');
