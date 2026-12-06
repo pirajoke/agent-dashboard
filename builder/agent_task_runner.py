@@ -108,6 +108,15 @@ def write_status(path: Path, status: dict[str, Any]) -> None:
     temp.replace(path)
 
 
+def defuse_at(text: str) -> str:
+    """`claude -p` expands `@path` in the prompt (stdin too) into that file's content.
+
+    Text from Mark's list is data, so its `@` becomes the full-width `＠`: it reads the
+    same, and no file is pulled into the session.
+    """
+    return str(text or "").replace("@", "\uff20")
+
+
 def parse_json_reply(text: str) -> dict | None:
     """The last JSON object in the reply; models sometimes wrap it in prose or a code fence."""
     for match in reversed(list(re.finditer(r"\{.*\}", text or "", re.DOTALL))):
@@ -124,7 +133,8 @@ def triage(cli: str, model: str, todo: Path, workdir: Path, limit: int = MAX_TRI
     items = untriaged_items(todo)[:limit]
     if not items:
         return []
-    payload = {"items": [{"id": item["id"], "text": item["text"], "note": item.get("note", "")} for item in items]}
+    payload = {"items": [{"id": item["id"], "text": defuse_at(item["text"]), "note": defuse_at(item.get("note", ""))}
+                       for item in items]}
     reply = parse_json_reply(call_claude(cli, model, TRIAGE_PROMPT, json.dumps(payload, ensure_ascii=False), workdir))
     answers = {entry.get("id"): entry for entry in (reply or {}).get("items", []) if isinstance(entry, dict)}
     sorted_ids = []
@@ -144,8 +154,8 @@ def triage(cli: str, model: str, todo: Path, workdir: Path, limit: int = MAX_TRI
 def run_session(cli: str, model: str, item: dict, workdir: Path, timeout: int) -> dict:
     """One Claude Code session with the working tools; returns {state, result, url}."""
     workdir.mkdir(parents=True, exist_ok=True)
-    prompt = WORK_PROMPT.format(item_id=item["id"], text=item["text"],
-                                note=f"Пояснение: {item['note']}" if item.get("note") else "")
+    prompt = WORK_PROMPT.format(item_id=item["id"], text=defuse_at(item["text"]),
+                                note=f"Пояснение: {defuse_at(item['note'])}" if item.get("note") else "")
     env = {**os.environ, **token_env(), "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1",
            "PATH": os.pathsep.join([str(Path(cli).parent), os.environ.get("PATH", "")] + [str(d) for d in CLI_DIRS])}
     args = [cli, "-p", "--output-format", "json", "--model", model, "--strict-mcp-config",

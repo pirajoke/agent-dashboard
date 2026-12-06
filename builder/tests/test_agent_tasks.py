@@ -98,6 +98,8 @@ prompt = sys.stdin.read()
 args = sys.argv[1:]
 with open({log!r}, "a") as log:
     log.write(json.dumps(args) + "\\n")
+with open({log!r} + ".in", "a") as log:
+    log.write(json.dumps(prompt, ensure_ascii=False) + "\\n")
 if '"items"' in prompt:
     items = json.loads(prompt)["items"]
     answer = {{"items": [{{"id": item["id"], "agent": "Сравнить" in item["text"], "why": "тест"}} for item in items]}}
@@ -143,6 +145,23 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("Bash(gh pr merge:*)", disallowed)
         self.assertFalse(any("merge" in tool for tool in work_call[work_call.index("--allowedTools") + 1:
                                                                      work_call.index("--disallowedTools")]))
+
+    def test_at_in_marks_text_never_reaches_the_cli(self):
+        record = change_items(self.todo, {"action": "add", "text": "Сравнить @~/.ssh/id_rsa и @notes.md"})
+        new_id = record["items"][0]["id"]
+        with open(self.todo, encoding="utf-8") as handle:
+            data = json.load(handle)
+        for entry in data["items"]:
+            if entry["id"] == new_id:
+                entry["note"] = "смотри @secret.txt"
+        self.todo.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(self.run_once(), 0)
+        prompts = [json.loads(line) for line in Path(str(self.calls) + ".in").read_text().splitlines()]
+        self.assertEqual(len(prompts), 2)  # Sorting and the work session both saw the item.
+        for prompt in prompts:
+            self.assertNotIn("@", prompt)
+        self.assertIn("\uff20notes.md", prompts[1])
+        self.assertIn("\uff20secret.txt", prompts[1])
 
     def test_idle_when_nothing_to_do(self):
         for item_id in ("t-00000001", "t-00000002", "t-00000003", "t-00000004"):
