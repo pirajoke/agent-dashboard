@@ -139,6 +139,8 @@ class WeekWeatherJarvis(TodayCase):
         week = today.overview(NOW, no_cards)["week"]
         self.assertEqual(week, {"items": [{"text": "Первый", "mark": "done"}, {"text": "Второй", "mark": "open"},
                                           {"text": "Третий", "mark": "unknown"}], "done": 1, "total": 3, "to": "2026-12-06"})
+        self.write("HQ/hq/jarvis-topics/week-marks.json", {"1": ["✅"], "2": 7})  # кривые отметки = «не отмечено»
+        self.assertEqual([i["mark"] for i in today.overview(NOW, no_cards)["week"]["items"]], ["unknown"] * 3)
         self.write("HQ/hq/jarvis-topics/week.md", "# 📆 Неделя 23.11 – 29.11.2026\n\n1. Прошлая неделя\n")
         self.assertIsNone(today.overview(NOW, no_cards)["week"])
 

@@ -175,7 +175,7 @@ def _week(home: Path, today: str) -> dict | None:
     for line in lines[1:]:
         row = _WEEK_ROW.match(line.strip())
         if row and len(rows) < MAX_WEEK and _plain(row[2], 160):
-            rows.append({"text": _plain(row[2], 160), "mark": WEEK_MARKS.get(marks.get(row[1]), "unknown")})
+            rows.append({"text": _plain(row[2], 160), "mark": WEEK_MARKS.get(str(marks.get(row[1])), "unknown")})
     if not rows:
         return None
     return {"items": rows, "done": sum(r["mark"] == "done" for r in rows), "total": len(rows), "to": end.isoformat()}
