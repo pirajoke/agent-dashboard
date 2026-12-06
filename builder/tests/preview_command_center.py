@@ -29,6 +29,43 @@ MODE = "waiting"
 
 FIXTURE_STATE = None
 
+# Synthetic «Точки роста» notes: example wording only, shaped like the real Obsidian notes.
+GROWTH_FIXTURE_NOTE = """# Точки роста
+
+## Пример: покупка бизнеса
+- Картинка: pe
+- Зачем: Пример причины.
+- [x] Пример шага один
+- [x] Пример шага два
+- [ ] Пример шага три
+- [ ] Пример шага четыре
+- [ ] Пример шага пять
+
+## Пример: свой digital-продукт
+- [x] Пример шага
+- [x] Пример шага
+- [x] Пример шага
+- [x] Пример шага
+- [ ] Пример шага
+- [ ] Пример шага
+
+## Пример: сертификат
+- [x] Пример шага
+- [ ] Пример шага
+- [ ] Пример шага
+- [ ] Пример шага
+
+## Пример: подкаст
+"""
+GROWTH_FIXTURE_TRACTION = "# Трекшн\n\n" + "".join(
+    f"## {year}\n- Тема: Пример темы года\n" + "".join(
+        f"### {area}\n" + "".join(f"- Пример: {area.lower()} {n + 1} (01.0{n + 1}.{year}), подробности\n  - Пруф: Пример/папка/{n + 1}\n" for n in range(count))
+        for area, count in areas)
+    for year, areas in (("2024", (("Учёба", 3), ("Карьера", 4), ("Недвижимость", 3), ("Проекты", 2), ("Франция", 1))),
+                        ("2025", (("Карьера", 2), ("Учёба", 2), ("Недвижимость", 2), ("Проекты", 3), ("Франция", 2))),
+                        ("2026", (("Учёба", 1), ("Карьера", 1), ("Франция", 3), ("Проекты", 4), ("Недвижимость", 1))))
+) + "## 2027\n- План: Пример плана один\n- План: Пример плана два\n- План: Пример плана три\n"
+
 # Synthetic service list shaped like the Mac mini health API (names only, no owner data).
 FIXTURE_SERVICES = [
     {"name": "Lexi Admin", "label": "fixture.lexi-admin", "desc": "Lexi / MyDictionary admin", "status": "running", "runtime": "Docker", "port": 8791, "port_ok": True, "cat": "core"},
@@ -622,8 +659,8 @@ if __name__ == "__main__":
         SERVER.DAILY_WORK_DIR = FIXTURE_STATE / "daily-work"
         SERVER.GROWTH_NOTE_FILE = FIXTURE_STATE / "growth-note.md"
         SERVER.GROWTH_EDITS_JOURNAL = FIXTURE_STATE / "growth-edits.jsonl"
-        SERVER.GROWTH_NOTE_FILE.write_text("# Точки роста\n\n## Synthetic research area\n- Зачем: Synthetic reason.\n- [x] Synthetic first step\n- [ ] Synthetic second step\n\n## Synthetic design area\n", encoding="utf-8")
-        (FIXTURE_STATE / "ТРЕКШН.md").write_text("# Трекшн\n\n## 2024\n- Тема: Synthetic first year\n- Цифра: 22.04 | synthetic date\n- Цифра: 1,17 млн ₽ | synthetic amount\n- План: Synthetic chess plan\n- Отложено: Synthetic chess plan\n- Интерес: Synthetic interest\n### Synthetic area\n- Synthetic early result\n\n## 2025\n- Тема: Synthetic second year\n- Цифра: ≈45 000 € | synthetic invested\n- Цифра: 2 | synthetic count\n- План: Synthetic chess again\n- Отложено: Synthetic chess again\n- Мечта: Synthetic dream\n- Где был: Synthetic city\n### Synthetic area\n- Synthetic result\n  - Пруф: synthetic proof\n- Synthetic result without proof\n### Synthetic other\n- Synthetic other result\n\n## 2026\n- Тема: Synthetic third year\n### Synthetic area\n- Synthetic newest result\n  - Пруф: synthetic document\n### Synthetic new\n- Synthetic new area result\n- Synthetic new area second\n\n## 2027\n- План: Synthetic future plan\n- План: Synthetic second plan\n", encoding="utf-8")
+        SERVER.GROWTH_NOTE_FILE.write_text(GROWTH_FIXTURE_NOTE, encoding="utf-8")
+        (FIXTURE_STATE / "ТРЕКШН.md").write_text(GROWTH_FIXTURE_TRACTION, encoding="utf-8")
         SERVER.AUTO_DEPLOY_STATE_FILE = FIXTURE_STATE / "auto-deploy-state.json"
         SERVER.AUTO_DEPLOY_STATE_FILE.write_text(json.dumps({"deployed_at": (STARTED - timedelta(minutes=7)).strftime("%Y-%m-%dT%H:%M:%SZ")}))
         prepare_navigation_fixture()
