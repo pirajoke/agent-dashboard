@@ -4984,39 +4984,34 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .oa-switch { display:inline-flex; gap:4px; padding:4px; margin:4px 0 16px; background:var(--mm-surface); border:1px solid var(--mm-line); border-radius:12px; }
 .oa-switch button { font:inherit; font-size:14px; font-weight:600; color:var(--mm-muted); background:transparent; border:0; border-radius:9px; padding:8px 14px; min-height:40px; cursor:pointer; }
 .oa-switch button[aria-selected="true"] { color:var(--mm-ink); background:var(--oa-soft); }
-.oa-switch button:focus-visible, .oa-row:focus-visible, .oa-tabs button:focus-visible, .oa-back:focus-visible, .oa-sourcepick button:focus-visible { outline:3px solid var(--mm-info); outline-offset:2px; }
-.oa { --oa: #e8711a; --oa-soft: #fde9d6; --oa-ink: #9a4307; display:grid; grid-template-columns:minmax(260px, 340px) minmax(0, 1fr); gap:20px; align-items:start; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .oa, :root:not([data-theme="light"]) .oa-switch { --oa: #ff9a4d; --oa-soft: #3a2414; --oa-ink: #ffc08f; } }
-:root[data-theme="dark"] .oa, :root[data-theme="dark"] .oa-switch { --oa: #ff9a4d; --oa-soft: #3a2414; --oa-ink: #ffc08f; }
+.oa-switch button:focus-visible, .oa-tabs button:focus-visible, .oa-sourcepick button:focus-visible { outline:3px solid var(--mm-info); outline-offset:2px; }
+.oa { --oa: #e8711a; --oa-soft: #fde9d6; --oa-ink: #9a4307; display:flex; flex-direction:column; gap:10px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .oa, :root:not([data-theme="light"]) .oa-switch, :root:not([data-theme="light"]) .oa-dialog { --oa: #ff9a4d; --oa-soft: #3a2414; --oa-ink: #ffc08f; } }
+:root[data-theme="dark"] .oa, :root[data-theme="dark"] .oa-switch, :root[data-theme="dark"] .oa-dialog { --oa: #ff9a4d; --oa-soft: #3a2414; --oa-ink: #ffc08f; }
 .oa-switch { --oa-soft: #fde9d6; }
-.oa-side { position:sticky; top:12px; display:flex; flex-direction:column; gap:8px; max-height:calc(100vh - 140px); background:var(--mm-surface); border:1px solid var(--mm-line); border-radius:16px; padding:12px; box-shadow:var(--mm-shadow-soft); }
-.oa-search { position:relative; display:block; }
+.oa-dialog { --oa: #e8711a; --oa-soft: #fde9d6; --oa-ink: #9a4307; }
+.oa[hidden] { display:none; }
+.oa-search { position:relative; display:block; max-width:520px; }
 .oa-search svg { position:absolute; left:12px; top:50%; width:17px; height:17px; transform:translateY(-50%); color:var(--mm-muted); pointer-events:none; }
-.oa-search input { width:100%; box-sizing:border-box; font:inherit; font-size:14px; color:var(--mm-ink); background:var(--mm-background); border:1px solid var(--mm-control-line); border-radius:10px; padding:9px 12px 9px 38px; min-height:42px; }
-.oa-status { margin:0 4px; color:var(--mm-muted); font-size:12.5px; }
+.oa-search input { width:100%; box-sizing:border-box; font:inherit; font-size:14px; color:var(--mm-ink); background:var(--mm-surface); border:1px solid var(--mm-control-line); border-radius:12px; padding:9px 12px 9px 38px; min-height:44px; }
+.oa-status { margin:0 2px; color:var(--mm-muted); font-size:13px; }
 .oa-status:empty { display:none; }
-.oa-list { overflow-y:auto; margin:0 -4px; padding:0 4px; }
-.oa-day { position:sticky; top:0; z-index:1; margin:10px 0 4px; padding:4px 8px; font-size:12px; font-weight:700; letter-spacing:.02em; color:var(--mm-muted); background:var(--mm-surface); }
-.oa-row { display:grid; grid-template-columns:auto minmax(0,1fr); gap:3px 10px; width:100%; text-align:left; font:inherit; color:var(--mm-ink); background:transparent; border:0; border-radius:10px; padding:9px 8px; cursor:pointer; }
-.oa-row:hover { background:var(--mm-surface-hover); }
-.oa-row[aria-current="true"] { background:var(--oa-soft); }
-.oa-dot { grid-row:1 / span 2; align-self:start; margin-top:5px; width:9px; height:9px; border-radius:50%; background:var(--oa); }
-.oa-dot.is-granola { background:#3aa76d; }
-.oa-dot.is-other { background:var(--mm-info); }
-.oa-row strong { font-size:14px; font-weight:650; line-height:1.35; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.oa-row small { grid-column:2; color:var(--mm-muted); font-size:12px; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.oa-note, .oa-empty { min-width:0; background:var(--mm-surface); border:1px solid var(--mm-line); border-radius:16px; padding:24px 28px 32px; box-shadow:var(--mm-shadow-soft); }
-.oa[hidden], .oa-note[hidden], .oa-empty[hidden] { display:none; }
-.oa-empty { display:grid; place-items:center; gap:8px; min-height:320px; color:var(--mm-muted); text-align:center; }
-.oa-empty p { margin:0; }
-.oa-mascot { width:64px; height:56px; border-radius:50% 50% 46% 46%; background:radial-gradient(circle at 35% 42%, #2b1a0e 0 4px, transparent 5px), radial-gradient(circle at 65% 42%, #2b1a0e 0 4px, transparent 5px), linear-gradient(180deg, #ffb066, #ec6b10); box-shadow:inset 0 -6px 0 rgb(0 0 0 / .08); position:relative; }
-.oa-mascot::before { content:""; position:absolute; inset:-8px 2px auto; height:26px; border:5px solid #2b1a0e; border-bottom:0; border-radius:30px 30px 0 0; }
-.oa-back { display:none; font:inherit; font-size:14px; color:var(--mm-accent); background:none; border:0; padding:8px 0; min-height:40px; cursor:pointer; }
-.oa-title { margin:0 0 10px; font-size:26px; line-height:1.25; font-weight:700; overflow-wrap:anywhere; }
-.oa-meta { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:18px; }
-.oa-chip { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--mm-muted); background:var(--mm-background); border:1px solid var(--mm-line); border-radius:999px; padding:4px 10px; }
-.oa-chip.is-orange { color:var(--oa-ink); background:var(--oa-soft); border-color:transparent; font-weight:650; }
-.oa-chip.is-granola { color:#1f7a4d; background:#e1f3e8; border-color:transparent; font-weight:650; }
+.oa-list { display:flex; flex-direction:column; gap:6px; }
+.oa-day { margin:14px 2px 2px; font-size:13px; font-weight:700; color:var(--mm-muted); }
+.oa-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; }
+.oa-card { display:flex; flex-direction:column; gap:6px; min-height:96px; text-align:left; font:inherit; color:var(--mm-ink); background:var(--mm-surface); border:1px solid var(--mm-line); border-radius:14px; padding:14px 16px; box-shadow:var(--mm-shadow-soft); cursor:pointer; transition:border-color .15s ease, transform .15s ease; }
+.oa-card:hover { border-color:var(--oa); transform:translateY(-1px); }
+.oa-card:focus-visible { outline:3px solid var(--mm-info); outline-offset:2px; }
+.oa-card strong { font-size:15px; font-weight:650; line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.oa-card p { margin:0; color:var(--mm-muted); font-size:13px; line-height:1.45; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.oa-card small { margin-top:auto; color:var(--mm-muted); font-size:12.5px; }
+.oa-card small b { color:var(--oa-ink); font-weight:650; }
+@media (prefers-reduced-motion: reduce) { .oa-card { transition:none; } .oa-card:hover { transform:none; } }
+.oa-dialog { width:min(820px, calc(100vw - 32px)); }
+.oa-head { align-items:flex-start; }
+.oa-head-text { min-width:0; flex:1; }
+.oa-title { margin:0; font-size:20px; line-height:1.3; font-weight:700; overflow-wrap:anywhere; }
+.platform-archive-head p.oa-meta { margin:4px 0 0; font-size:13px; }
 .oa-tabs { display:flex; gap:18px; border-bottom:1px solid var(--mm-line); margin-bottom:16px; }
 .oa-tabs button { font:inherit; font-size:14px; font-weight:650; color:var(--mm-muted); background:none; border:0; border-bottom:2px solid transparent; padding:8px 0; min-height:40px; cursor:pointer; }
 .oa-tabs button[aria-selected="true"] { color:var(--mm-ink); border-bottom-color:var(--oa); }
@@ -5032,14 +5027,12 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .oa-turn.is-me b { color:var(--oa-ink); }
 .oa-turn p { margin:0; white-space:normal; }
 .oa-nosummary { color:var(--mm-muted); }
-@media (max-width: 820px) {
-  .oa { grid-template-columns:minmax(0,1fr); }
-  .oa-side { position:static; max-height:none; }
-  .oa.is-reading .oa-side, .oa.is-reading .oa-empty { display:none; }
-  .oa:not(.is-reading) .oa-note, .oa:not(.is-reading) .oa-empty { display:none; }
-  .oa-back { display:inline-block; }
-  .oa-note { padding:16px 16px 24px; }
-  .oa-title { font-size:22px; }
+@media (max-width: 600px) {
+  .oa-dialog { width:100vw; }
+  .oa-grid { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .oa-card { min-height:0; padding:12px 14px; }
+  .platform-archive-head p.oa-meta { display:block; }
+  .oa-title { font-size:18px; }
 }
 /* Private context library: compact list, same typography and theme as the workspace. */
 .context-controls { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin:20px 0; }
@@ -6437,7 +6430,7 @@ button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
   font-size: 14px !important; font-weight: 650 !important; letter-spacing: -.01em; }
 /* Плавающие элементы поверх ленты: стекло плотнее, чтобы текст под ними не просвечивал */
 @media (max-width: 760px) { .cc-main-nav { background: rgb(250 243 234 / .86) !important; -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); } }
-.site-update, .rules-nav, .oa-side, .oa-day { -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+.site-update, .rules-nav { -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
 .site-update { background: rgb(250 243 234 / .9) !important; }
 :root[data-theme="dark"] .site-update { background: rgb(30 25 21 / .9) !important; }
 @media (max-width: 760px) { :root[data-theme="dark"] .cc-main-nav { background: rgb(30 25 21 / .88) !important; } }
@@ -7180,32 +7173,33 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
 
   <section id="section-context" class="section" aria-labelledby="context-title">
     <header class="cc-page-head"><div><h2 class="cc-page-title" id="context-title">Встречи и контекст</h2>
-    <p class="cc-page-lede">Созвоны из Orange Audio и Granola: резюме и расшифровка. Обновления проектов — во второй вкладке.</p></div></header>
+    <p class="cc-page-lede">Все твои созвоны. Нажми на карточку — откроется коротко о встрече и расшифровка.</p></div></header>
     <!-- Mark 2026-11-23: «функционал гранолы … в командный центр … своя гранола, назовём её Orange Audio». -->
     <div class="oa-switch" role="tablist" aria-label="Что показать">
       <button type="button" role="tab" id="oa-tab-meetings" aria-selected="true" aria-controls="oa-view">Встречи</button>
       <button type="button" role="tab" id="oa-tab-archive" aria-selected="false" aria-controls="context-archive">Обновления и архив</button>
     </div>
     <div id="oa-view" class="oa" role="tabpanel" aria-labelledby="oa-tab-meetings">
-      <aside class="oa-side" aria-label="Список встреч">
-        <label class="oa-search"><span class="cc-visually-hidden">Найти во встречах</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="oa-search" type="search" maxlength="1000" placeholder="Найти: человек, тема, фраза" autocomplete="off"></label>
-        <p id="oa-status" class="oa-status" role="status" aria-live="polite">Встречи видны только владельцу.</p>
-        <div id="oa-list" class="oa-list"></div>
-      </aside>
-      <article id="oa-note" class="oa-note" tabindex="-1" aria-label="Встреча" hidden>
-        <button type="button" class="oa-back" id="oa-back">← Все встречи</button>
-        <h3 id="oa-title" class="oa-title"></h3>
-        <div id="oa-meta" class="oa-meta"></div>
+      <!-- Mark 2026-12-07 «тут тоже не понятно»: no list + empty pane; meetings are cards, a card opens a window. -->
+      <label class="oa-search"><span class="cc-visually-hidden">Найти во встречах</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="oa-search" type="search" maxlength="1000" placeholder="Найти: человек, тема, фраза" autocomplete="off"></label>
+      <p id="oa-status" class="oa-status" role="status" aria-live="polite">Встречи видны только владельцу.</p>
+      <div id="oa-list" class="oa-list" aria-label="Встречи"></div>
+    </div>
+    <dialog class="platform-archive-dialog oa-dialog" id="oa-note" aria-labelledby="oa-title">
+      <header class="platform-archive-head oa-head">
+        <div class="oa-head-text"><h3 id="oa-title" class="oa-title"></h3><p id="oa-meta" class="oa-meta"></p></div>
+        <button class="platform-archive-close" id="oa-close" type="button" aria-label="Закрыть встречу">✕</button>
+      </header>
+      <div class="platform-archive-body oa-dialog-body">
         <div id="oa-tasks" class="ct-in-meeting" hidden></div>
         <div class="oa-tabs" role="tablist" aria-label="Что открыть">
-          <button type="button" role="tab" id="oa-show-summary" aria-selected="true">Резюме</button>
+          <button type="button" role="tab" id="oa-show-summary" aria-selected="true">Коротко</button>
           <button type="button" role="tab" id="oa-show-transcript" aria-selected="false">Расшифровка</button>
         </div>
         <div id="oa-sourcepick" class="oa-sourcepick" hidden></div>
         <div id="oa-body" class="oa-body context-body"></div>
-      </article>
-      <div id="oa-empty" class="oa-empty"><span class="oa-mascot" aria-hidden="true"></span><p>Выбери встречу слева.</p></div>
-    </div>
+      </div>
+    </dialog>
     <div id="context-archive" role="tabpanel" aria-labelledby="oa-tab-archive" hidden>
     <form class="context-controls" id="context-filters" role="search">
       <label class="context-search-field"><span class="cc-visually-hidden">Найти в записях</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="context-search" type="search" maxlength="1000" placeholder="Найти: тема, решение или проект" autocomplete="off"></label>
@@ -12415,7 +12409,6 @@ function oaDayLabel(date) {
 }
 function oaTime(date) { return date.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'}); }
 function oaMinutes(m) { return Number.isInteger(m) ? (m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60 ? (m % 60) + ' мин' : ''}`.trim() : `${m} мин`) : ''; }
-function oaChip(text, cls = '') { const c = document.createElement('span'); c.className = `oa-chip ${cls}`.trim(); c.textContent = text; return c; }
 function oaShowSwitch(which) {
   const meetings = which !== 'archive';
   document.getElementById('oa-tab-meetings').setAttribute('aria-selected', String(meetings));
@@ -12425,11 +12418,10 @@ function oaShowSwitch(which) {
   if (meetings) oaLoad(); else ccLoadContext();
 }
 function oaCloseNote() {
-  oaOpenId = null; oaMeeting = null;
-  document.getElementById('oa-note').hidden = true;
-  document.getElementById('oa-empty').hidden = false;
-  document.getElementById('oa-view').classList.remove('is-reading');
-  for (const row of document.querySelectorAll('.oa-row[aria-current="true"]')) row.removeAttribute('aria-current');
+  const dialog = document.getElementById('oa-note');
+  const id = oaOpenId; oaOpenId = null; oaMeeting = null;
+  if (dialog.open) dialog.close();
+  if (id) document.querySelector(`.oa-card[data-id="${id}"]`)?.focus({preventScroll: true});
 }
 function oaClear(message) {
   oaGeneration++; oaController?.abort(); oaController = null;
@@ -12458,21 +12450,24 @@ async function oaLoad() {
     if (!['ready', 'partial', 'stale'].includes(data.state) || !Array.isArray(data.meetings)) throw new Error('unavailable');
     oaStatus(data.state === 'stale' ? 'Данные устарели: Mac mini давно не обновлял каталог.' : data.state === 'partial' ? 'Granola сейчас не ответила, показаны сохранённые встречи.' : '');
     const list = document.getElementById('oa-list'); list.replaceChildren();
-    let lastDay = '';
+    let lastDay = '', grid = null;
     for (const m of data.meetings) {
       if (!/^[a-f0-9]{32}$/.test(m.id)) continue;
       const start = new Date(m.start); if (Number.isNaN(start.valueOf())) continue;
       const day = oaDayLabel(start);
-      if (day !== lastDay) { const h = document.createElement('div'); h.className = 'oa-day'; h.textContent = day; list.append(h); lastDay = day; }
-      const row = document.createElement('button'); row.type = 'button'; row.className = 'oa-row'; row.dataset.id = m.id;
-      const dot = document.createElement('span'); dot.className = `oa-dot${m.primary === 'granola' ? ' is-granola' : ''}`; dot.setAttribute('aria-hidden', 'true');
+      if (day !== lastDay) {
+        const h = document.createElement('h3'); h.className = 'oa-day'; h.textContent = day;
+        grid = document.createElement('div'); grid.className = 'oa-grid';
+        list.append(h, grid); lastDay = day;
+      }
+      // Whole card is the button: title, one line of what it was about, when.
+      const card = document.createElement('button'); card.type = 'button'; card.className = 'oa-card'; card.dataset.id = m.id;
+      card.setAttribute('aria-haspopup', 'dialog');
       const title = document.createElement('strong'); title.textContent = m.title || 'Встреча';
-      const meta = document.createElement('small');
-      meta.textContent = [oaTime(start), oaMinutes(m.duration_min), (m.people || []).slice(0, 2).join(', ') || (m.sources || []).map(s => oaNames[s]).join(' + ')].filter(Boolean).join(' · ');
-      row.title = m.preview || '';
-      row.setAttribute('aria-label', `${title.textContent}, ${day}, ${meta.textContent}`);
-      if (m.id === oaOpenId) row.setAttribute('aria-current', 'true');
-      row.append(dot, title, meta); row.addEventListener('click', () => oaOpen(m.id)); list.append(row);
+      const about = document.createElement('p'); about.textContent = m.preview || (m.has_summary === false ? 'Резюме ещё нет — есть расшифровка.' : '');
+      const when = document.createElement('small'); when.textContent = [oaTime(start), oaMinutes(m.duration_min), (m.people || []).slice(0, 2).join(', ')].filter(Boolean).join(' · ');
+      card.append(title); if (about.textContent) card.append(about); card.append(when);
+      card.addEventListener('click', () => oaOpen(m.id)); grid.append(card);
     }
     if (!list.childElementCount) oaStatus(document.getElementById('oa-search').value ? 'Ничего не нашлось.' : 'Пока нет встреч: после первого созвона они появятся здесь.');
     if (oaPendingOpen) { const id = oaPendingOpen; oaPendingOpen = null; oaOpen(id); }
@@ -12492,7 +12487,7 @@ function oaRender() {
   pick.hidden = oaView !== 'transcript' || available.length < 2;
   if (oaView === 'summary') {
     if (m.summary) ccContextParagraphs(body, ccContextClean(m.summary), new Map());
-    else { const p = document.createElement('p'); p.className = 'oa-nosummary'; p.textContent = 'Резюме ещё готовится (несколько минут после созвона). Расшифровка уже есть во второй вкладке.'; body.append(p); }
+    else { const p = document.createElement('p'); p.className = 'oa-nosummary'; p.textContent = 'Резюме ещё готовится (несколько минут после созвона). Расшифровка уже есть: «Расшифровка» выше.'; body.append(p); }
     return;
   }
   if (!available.includes(oaSource)) oaSource = available.includes(m.primary) ? m.primary : available[0];
@@ -12514,7 +12509,6 @@ function oaRender() {
 }
 async function oaOpen(id) {
   oaOpenId = id; oaView = 'summary'; oaSource = null;
-  for (const row of document.querySelectorAll('.oa-row')) { if (row.dataset.id === id) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current'); }
   const generation = ++oaGeneration;
   try {
     const data = await oaFetch(new URLSearchParams({id}));
@@ -12523,19 +12517,13 @@ async function oaOpen(id) {
     const m = data.meeting; if (!m || m.id !== id) throw new Error('unavailable');
     oaMeeting = m;
     document.getElementById('oa-title').textContent = m.title || 'Встреча';
-    const meta = document.getElementById('oa-meta'); meta.replaceChildren();
     const start = new Date(m.start);
-    meta.append(oaChip(`${oaDayLabel(start)}, ${oaTime(start)}`));
-    if (m.duration_min) meta.append(oaChip(oaMinutes(m.duration_min)));
-    if (m.app) meta.append(oaChip(m.app));
-    for (const person of m.people || []) meta.append(oaChip(person));
-    for (const s of m.sources || []) meta.append(oaChip(oaNames[s] || s, s === 'granola' ? 'is-granola' : 'is-orange'));
-    document.getElementById('oa-empty').hidden = true;
-    const note = document.getElementById('oa-note'); note.hidden = false;
-    document.getElementById('oa-view').classList.add('is-reading');
-    oaRender(); note.focus({preventScroll: true});
+    document.getElementById('oa-meta').textContent = [`${oaDayLabel(start)}, ${oaTime(start)}`, oaMinutes(m.duration_min), ...(m.people || [])].filter(Boolean).join(' · ');
+    const note = document.getElementById('oa-note');
+    oaRender();
     ccCallTasks.renderMeeting(m.id, document.getElementById('oa-tasks'));
-    if (window.matchMedia('(max-width: 820px)').matches) window.scrollTo({top: 0});
+    if (!note.open) { if (typeof note.showModal === 'function') note.showModal(); else note.setAttribute('open', ''); }
+    note.querySelector('.oa-dialog-body').scrollTop = 0;
   } catch (error) {
     if (generation !== oaGeneration || error.name === 'AbortError') return;
     oaCloseNote(); oaStatus(error.message === 'owner_required' ? 'Сайт пока не узнал тебя: обнови страницу.' : 'Эта встреча сейчас недоступна.');
@@ -12545,7 +12533,9 @@ document.getElementById('oa-tab-meetings').addEventListener('click', () => oaSho
 document.getElementById('oa-tab-archive').addEventListener('click', () => oaShowSwitch('archive'));
 document.getElementById('oa-show-summary').addEventListener('click', () => { oaView = 'summary'; oaRender(); });
 document.getElementById('oa-show-transcript').addEventListener('click', () => { oaView = 'transcript'; oaRender(); });
-document.getElementById('oa-back').addEventListener('click', () => { oaCloseNote(); document.getElementById('oa-list').querySelector('.oa-row')?.focus(); });
+document.getElementById('oa-close').addEventListener('click', oaCloseNote);
+document.getElementById('oa-note').addEventListener('close', () => { if (oaOpenId) oaCloseNote(); });
+document.getElementById('oa-note').addEventListener('click', event => { if (event.target === event.currentTarget) oaCloseNote(); });
 document.getElementById('oa-search').addEventListener('input', () => { clearTimeout(oaTimer); oaTimer = setTimeout(oaLoad, 300); });
 window.addEventListener('context-lock', () => oaClear('Встречи видны только владельцу.'));
 document.addEventListener('visibilitychange', () => { if (!oaVisible()) return; if (oaOpenId) oaRefreshOpen(); else oaLoad(); });
