@@ -42,6 +42,15 @@ class RulesLibraryTests(unittest.TestCase):
         self.assertFalse(any(".bak" in p or "permissions" in p or p.endswith(".json") for p in paths))
         self.assertTrue(all(p.startswith("~/") for p in paths))
 
+    def test_each_file_has_a_short_plain_lede(self):
+        write(self.home, "HQ/hq/docs/max-words.md", "# Слова\n\n- список\n\nЭто **главные** слова Макса, [ссылка](https://example.com) и `код`, " + "очень длинно " * 20 + "\n")
+        files = {f["title"]: f for g in RULES.collect(self.home)["groups"] for f in g["files"]}
+        lede = files["Слова Макса"]["lede"]
+        self.assertTrue(lede.startswith("Это главные слова Макса, ссылка и код,"))
+        self.assertLessEqual(len(lede), 141)
+        self.assertTrue(lede.endswith("…"))
+        self.assertEqual(files["Правила Джарвиса"]["lede"], "")  # only a list: no lede, the card shows the title
+
     def test_skills_registry_has_its_own_group(self):
         write(self.home, "HQ/hq/skills-registry.md", "# Реестр скиллов штаба\n\n| Скилл | Статус |\n|---|---|\n| `redaktura` | включён |\n")
         data = RULES.collect(self.home)
