@@ -17,8 +17,8 @@ NOW = datetime(2026, 12, 2, 19, 30, tzinfo=today.PARIS)  # среда; неде�
 PAGE = (Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html").read_text(encoding="utf-8")
 
 
-def no_cards(pages):
-    raise AssertionError(f"card lookup not expected: {pages}")
+def no_cards(day):
+    return None  # доска задач не ответила
 
 
 class TodayCase(unittest.TestCase):
@@ -35,11 +35,6 @@ class TodayCase(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return path
-
-    def plan(self, items, day="2026-12-02"):
-        self.write(f"hermes-jarvis/day-plan-live/plans/{day}.json",
-                   {"date": day, "blocks": [{"kind": "time", "items": [{"text": "не главное"}]},
-                                            {"kind": "main", "items": items}]})
 
     def chats(self, rows):
         path = self.home / "HQ" / "corp-crm" / "telegram" / "messages.db"
@@ -69,7 +64,6 @@ class EmptyDay(TodayCase):
         self.assertEqual(view["levels"], {"body": 0, "tasks": None, "talk": None, "day": None})
 
     def test_broken_files_are_ignored(self):
-        self.write("hermes-jarvis/day-plan-live/plans/2026-12-02.json", "{not json")
         self.write("hermes-jarvis/day-plan-live/state/summary-cache.json", "[]")
         self.write("hermes-jarvis/state/close-journal.jsonl", "oops\n[1]\n{\"at\": \"x\"}\n")
         self.write("HQ/corp-crm/telegram/messages.db", "not a database")
@@ -81,55 +75,81 @@ class EmptyDay(TodayCase):
 
 
 class MainTasks(TodayCase):
-    def test_done_comes_from_the_plan_and_from_the_board_card(self):
-        self.plan([{"n": 1, "text": " <b>Первое</b>  **дело** ", "goal": "Н1", "page": "cc101"},
-                   {"n": 2, "text": "Второе дело", "goal": "Н2", "page": None, "done": True},
-                   {"n": 3, "text": "Третье дело", "page": "cc102"},
-                   {"n": 4, "text": "Четвёртое не входит"}])
+    def test_day_tasks_come_from_the_board_and_not_from_the_jarvis_plan(self):
+        # План Jarvis 07.12: в «главном» стояли результаты недели, а не дела. Страница его больше не читает.
+        self.write("hermes-jarvis/day-plan-live/plans/2026-12-02.json", {"date": "2026-12-02", "blocks": [
+            {"kind": "main", "items": [{"n": 1, "text": "Н1: результат недели", "page": ""}]}]})
         asked = []
 
-        def cards(pages):
-            asked.extend(pages)
-            return {"cc101": True, "cc102": False}
+        def cards(day):
+            asked.append(day)
+            return [{"text": " <b>Первое</b>  **дело** ", "done": False}, {"text": "Второе дело", "done": True},
+                    {"text": "", "done": True}, "мусор", {"text": "Третье дело", "done": "да"}]
 
-        main = today.overview(NOW, cards)["main"]
-        self.assertEqual(asked, ["cc101", "cc102"])
-        self.assertEqual(main["items"], [{"text": "Первое дело", "goal": "Н1", "done": True},
-                                         {"text": "Второе дело", "goal": "Н2", "done": True},
-                                         {"text": "Третье дело", "goal": "", "done": False}])
-        self.assertEqual((main["done"], main["total"], main["known"]), (2, 3, True))
-        self.assertEqual(today.overview(NOW, cards)["levels"]["tasks"], 67)
+        view = today.overview(NOW, cards)
+        self.assertEqual(asked, ["2026-12-02"])
+        self.assertEqual(view["main"], {"items": [{"text": "Первое дело", "done": False},
+                                                  {"text": "Второе дело", "done": True},
+                                                  {"text": "Третье дело", "done": False}],
+                                        "more": 0, "done": 1, "total": 3})
+        self.assertEqual(view["levels"]["tasks"], 33)
 
-    def test_unknown_card_status_gives_no_level(self):
-        self.plan([{"text": "Дело с карточкой", "page": "cc7"}, {"text": "Старая страница", "page": "a" * 32}])
-        view = today.overview(NOW, lambda pages: {"cc7": None})
-        self.assertEqual([i["done"] for i in view["main"]["items"]], [None, None])
-        self.assertFalse(view["main"]["known"])
+    def test_nothing_planned_is_an_empty_day_without_a_level(self):
+        view = today.overview(NOW, lambda day: [])
+        self.assertEqual(view["main"], {"items": [], "more": 0, "done": 0, "total": 0})
         self.assertIsNone(view["levels"]["tasks"])
 
-    def test_plan_of_another_day_is_not_shown(self):
-        self.plan([{"text": "Вчерашнее"}], day="2026-12-01")
-        self.write("hermes-jarvis/day-plan-live/plans/2026-12-02.json", {"date": "2026-12-01", "blocks": []})
-        self.assertIsNone(today.overview(NOW, no_cards)["main"])
+    def test_long_day_shows_the_first_cards_and_counts_all(self):
+        rows = [{"text": f"Дело {n}", "done": n > 5} for n in range(1, 8)]
+        main = today.overview(NOW, lambda day: rows)["main"]
+        self.assertEqual([item["text"] for item in main["items"]], [f"Дело {n}" for n in range(1, 6)])
+        self.assertEqual((main["more"], main["done"], main["total"]), (2, 2, 7))
 
-    def test_card_states_cache_and_github_failure(self):
+    def board(self, calls, fail=False):
+        from dashboard_builder import personal_kanban
+
+        def card(number, lane, plan="", due="", state="open"):
+            meta = {"project": "Личное", "lane": lane, "plan": plan, "due": due}
+            return {"number": number, "title": f"Карточка {number}", "state": state, "updated_at": "x",
+                    "body": f"текст\n{personal_kanban.marker(meta)}"}
+
+        def api(method, path, payload=None):
+            if path == "repos/x/HQ":
+                return {"private": True}
+            calls.append(path)
+            if fail:
+                raise RuntimeError("GitHub недоступен")
+            if "state=closed" in path:
+                return [card(4, "todo", plan="2026-12-02", state="closed"),
+                        card(5, "todo", plan="2026-12-01", state="closed")]
+            return [card(1, "todo", plan="2026-12-02"), card(2, "doing", due="2026-12-02"),
+                    card(3, "todo", plan="2026-12-03"), {"number": 9, "title": "Не карточка", "state": "open", "body": ""}]
+
+        real = personal_kanban.Board  # до подмены, иначе подмена вызовет саму себя
+        return lambda: real(api=api, repo="x/HQ")
+
+    def test_board_cards_planned_or_due_today_open_and_closed_today(self):
         calls = []
-
-        class Board:
-            root = "repos/x/HQ"
-
-            def api(self, method, path):
-                calls.append(path)
-                if path.endswith("/9"):
-                    raise RuntimeError("GitHub недоступен")
-                return {"state": "closed" if path.endswith("/5") else "open"}
-
         today._CARDS.clear()
-        with mock.patch("dashboard_builder.personal_kanban.Board", Board):
-            self.assertEqual(today.card_states(["cc5", "cc6", "cc9"]), {"cc5": True, "cc6": False, "cc9": None})
-            self.assertEqual(today.card_states(["cc5", "cc6"]), {"cc5": True, "cc6": False})
-        self.assertEqual(sorted(calls), ["repos/x/HQ/issues/5", "repos/x/HQ/issues/6", "repos/x/HQ/issues/9"])
+        self.addCleanup(today._CARDS.clear)
+        with mock.patch("dashboard_builder.personal_kanban.Board", self.board(calls)):
+            rows = today.day_cards("2026-12-02")
+            self.assertEqual(rows, [{"text": "Карточка 2", "done": False}, {"text": "Карточка 1", "done": False},
+                                    {"text": "Карточка 4", "done": True}])
+            seen = len(calls)
+            self.assertEqual(today.day_cards("2026-12-02"), rows)
+            self.assertEqual(len(calls), seen, "second read within a minute comes from the cache")
+        # Закрытые берутся только те, что менялись с полуночи по Парижу (23:00 UTC накануне).
+        self.assertTrue(any("state=closed" in path and "since=2026-12-01T23%3A00%3A00Z" in path for path in calls))
+
+    def test_board_failure_is_unknown_and_not_an_empty_day(self):
         today._CARDS.clear()
+        self.addCleanup(today._CARDS.clear)
+        with mock.patch("dashboard_builder.personal_kanban.Board", self.board([], fail=True)):
+            self.assertIsNone(today.day_cards("2026-12-02"))
+            view = today.overview(NOW)
+        self.assertIsNone(view["main"])
+        self.assertIsNone(view["levels"]["tasks"])
 
 
 class WeekWeatherJarvis(TodayCase):
@@ -241,7 +261,7 @@ class ServerAndPage(TodayCase):
         handler._json_response = lambda status, payload: out.update(status=status, payload=payload)
         with (mock.patch.object(server, "_dashboard_run_token", return_value="fixture-owner"),
               mock.patch.object(server.Handler, "_cloudflare_access_owner", return_value=False),
-              mock.patch.object(server.today_view, "card_states", no_cards)):
+              mock.patch.object(server.today_view, "day_cards", no_cards)):
             handler.do_POST() if method == "POST" else handler.do_GET()
         return out
 

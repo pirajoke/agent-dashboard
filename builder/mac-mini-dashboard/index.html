@@ -6156,6 +6156,12 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 /* Пустые карточки скрыты (нет результатов недели, сегодня ничего не вышло), оставшиеся делят ряд поровну. */
 .td[data-td] .td-mid, .td[data-td] .td-low { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .td[data-td] .td-card[hidden], .td[data-td] .td-low .mm-done[data-empty] { display: none; }
+/* На сегодня нет ни дел, ни результатов недели: «Спорт» не растягивается на весь ряд, а встаёт слева от Jarvis. */
+@media (min-width: 901px) {
+  .td[data-td]:has(#td-main[hidden]):has(#td-week[hidden]) { grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
+  .td[data-td]:has(#td-main[hidden]):has(#td-week[hidden]) > .td-top { grid-column: 1 / -1; }
+  .td[data-td]:has(#td-main[hidden]):has(#td-week[hidden]) > .td-row:not(.td-top) { grid-template-columns: minmax(0, 1fr); }
+}
 /* Max 2026-12-06 «упрости как можно проще»: один экран с главным. Техника видна, только когда что-то не так;
    календарь, проекты и «Личное» раскрывает кнопка «Ещё». */
 .td-rest { display: contents; }
@@ -6220,7 +6226,6 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 .td-checks li.is-unknown > i { color: var(--mm-muted); border-style: dashed; }
 .td-checks li.is-done > span { color: var(--mm-muted); }
 .td-checks li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.td-checks em { flex: none; color: var(--mm-muted); font-size: 12px; font-style: normal; font-weight: 700; }
 .td-sport { color: var(--td-night-ink); background: var(--td-night); border-color: transparent; }
 .td-sport .td-chip { color: var(--td-night-ink); background: var(--td-night-cell); }
 .td-sport .td-foot { color: var(--td-night-muted); }
@@ -21174,8 +21179,8 @@ function tdFacts(data) {
   const { main, talk, sport } = data;
   return {
     body: `${sport.week} из ${sport.goal} ${mmPlural(sport.goal, 'тренировки', 'тренировок', 'тренировок')} на неделе`,
-    tasks: !main ? 'план дня ещё не собран' : !main.known ? 'статус дел сейчас не узнать'
-      : `${main.done} из ${main.total} главных дел`,
+    tasks: !main ? 'доска задач сейчас недоступна' : !main.total ? 'на сегодня дел в Канбане нет'
+      : `${main.done} из ${main.total} ${mmPlural(main.total, 'дела', 'дел', 'дел')} на сегодня`,
     talk: !talk ? 'переписка сейчас недоступна' : !talk.active ? `за ${talk.window_days} дней чатов не было`
       : !talk.waiting ? 'никто не ждёт ответа дольше суток'
       : `${talk.waiting} из ${talk.active} ${mmPlural(talk.active, 'чата', 'чатов', 'чатов')} ждут ответа дольше суток`,
@@ -21240,21 +21245,21 @@ function tdChecks(items, stateOf) {
   const marks = { done: ['✓', 'Сделано'], open: ['', 'Не сделано'], unknown: ['?', 'Статус неизвестен'] };
   return `<ul class="td-checks">${items.map(item => {
     const state = stateOf(item);
-    return `<li class="is-${state}"><i aria-hidden="true">${marks[state][0]}</i><span><span class="cc-visually-hidden">${marks[state][1]}: </span>${mmEsc(item.text)}</span>${item.goal ? `<em>${mmEsc(item.goal)}</em>` : ''}</li>`;
+    return `<li class="is-${state}"><i aria-hidden="true">${marks[state][0]}</i><span><span class="cc-visually-hidden">${marks[state][1]}: </span>${mmEsc(item.text)}</span></li>`;
   }).join('')}</ul>`;
 }
 
 function tdMain(data) {
+  // Дела дня — карточки Канбана с планом или сроком на сегодня. Нет таких — карточки нет совсем.
   const main = data.main;
-  const head = '<header class="td-card-head"><h3 id="td-main-title">Главные дела дня</h3></header>';
-  if (!main) return `${head}<p class="td-empty">План дня ещё не собран. Jarvis присылает его утром.</p>`;
+  if (!main || !main.total) return '';
   const length = 2 * Math.PI * 26;
-  const part = main.known ? main.done / main.total : 0;
-  return `${head}<div class="td-ring-row">
+  const part = main.done / main.total;
+  return `<header class="td-card-head"><h3 id="td-main-title">Дела на сегодня</h3></header><div class="td-ring-row">
       <svg class="td-ring" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle class="td-ring-track" cx="32" cy="32" r="26"/>${part ? `<circle class="td-ring-fill" cx="32" cy="32" r="26" stroke-dasharray="${(part * length).toFixed(1)} ${length.toFixed(1)}" transform="rotate(-90 32 32)"/>` : ''}</svg>
-      <p class="td-big">${main.known ? `${main.done} из ${main.total}` : `${main.total} ${mmPlural(main.total, 'дело', 'дела', 'дел')}`}<small>${main.known ? 'сделано' : 'статус сейчас не узнать'}</small></p></div>
-    ${tdChecks(main.items, item => item.done === true ? 'done' : item.done === false ? 'open' : 'unknown')}
-    ${data.week ? '' : '<p class="td-foot">Результаты недели не выбраны: ответь Jarvis «Да» на воскресный обзор.</p>'}`;
+      <p class="td-big">${main.done} из ${main.total}<small>сделано</small></p></div>
+    ${tdChecks(main.items, item => item.done ? 'done' : 'open')}
+    ${main.more ? `<p class="td-foot">И ещё ${main.more} в Канбане.</p>` : ''}`;
 }
 
 function tdWeek(data) {
@@ -21303,6 +21308,7 @@ function tdRender(data, sportNote) {
   if (data) { root.dataset.td = 'on'; home.dataset.td = 'on'; } else { delete root.dataset.td; delete home.dataset.td; }
   ['td-hero', 'td-mid', 'td-jarvis', 'td-more'].forEach(id => { document.getElementById(id).hidden = !data; });
   document.getElementById('td-week').hidden = !data || !data.week;
+  document.getElementById('td-main').hidden = !data || !data.main || !data.main.total;
   tdRenderHello(data);
   if (!data) {
     ['td-hero', 'td-main', 'td-week', 'td-sport', 'td-jarvis'].forEach(id => document.getElementById(id).replaceChildren());

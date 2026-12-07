@@ -514,20 +514,16 @@ def fixture_assistant_answer(_system, prompt):
 
 
 def prepare_today_fixture():
-    """Synthetic Jarvis files for «Сегодня»: a day plan, weather, week results, chats (counts only), sport days."""
+    """Synthetic Jarvis files for «Сегодня»: weather, week results, chats (counts only), sport days."""
     import sqlite3
     from zoneinfo import ZoneInfo
     now = datetime.now(ZoneInfo("Europe/Paris"))
     today, home = now.date(), FIXTURE_STATE / "today-home"
     (FIXTURE_STATE / "today-empty").mkdir()
-    plan, state = home / "hermes-jarvis" / "day-plan-live" / "plans", home / "hermes-jarvis" / "day-plan-live" / "state"
+    state = home / "hermes-jarvis" / "day-plan-live" / "state"
     topics, chats, bridge = home / "HQ" / "hq" / "jarvis-topics", home / "HQ" / "corp-crm" / "telegram", home / ".agent-bridge"
-    for folder in (plan, state, topics, chats, bridge):
+    for folder in (state, topics, chats, bridge):
         folder.mkdir(parents=True)
-    (plan / f"{today}.json").write_text(json.dumps({"date": str(today), "blocks": [{"kind": "main", "items": [
-        {"n": 1, "text": "Пример: отправить оффер первым клиентам", "goal": "Н1", "page": "cc101"},
-        {"n": 2, "text": "Пример: созвон с юристом по договору", "goal": "Н2", "page": None, "done": True},
-        {"n": 3, "text": "Пример: собрать демо для воскресного обзора", "goal": "Н3", "page": "cc102"}]}]}), encoding="utf-8")
     stamp = now.replace(hour=max(now.hour - 1, 0), minute=40).timestamp() if now.hour else now.timestamp()
     (state / "summary-cache.json").write_text(json.dumps({"day": str(today), "at": stamp, "weather": {
         "city": "Париже", "now": 4, "min": 2, "max": 5, "rain": 15, "text": "небольшой дождь",
@@ -558,7 +554,11 @@ def prepare_today_fixture():
     db.close()
     days = [str(today - timedelta(days=n)) for n in (1, 3, 6, 8, 11, 14) if (today - timedelta(days=n)).month == today.month]
     (bridge / "today-sport.json").write_text(json.dumps({"days": days}), encoding="utf-8")
-    SERVER.today_view.card_states = lambda pages: {page: page == "cc101" for page in pages}  # No GitHub call.
+    # Board cards planned for today, without a GitHub call; the empty fixture has none.
+    SERVER.today_view.day_cards = lambda day: [] if os.environ.get("DASHBOARD_TODAY_HOME", "").endswith("today-empty") else [
+        {"text": "Пример: отправить оффер первым клиентам", "done": False},
+        {"text": "Пример: собрать демо для воскресного обзора", "done": False},
+        {"text": "Пример: созвон с юристом по договору", "done": True}]
 
 
 def prepare_docxx_sorting():
