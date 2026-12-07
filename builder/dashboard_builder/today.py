@@ -5,16 +5,18 @@
 Сервер живёт на том же Mac mini и под тем же пользователем, что и Jarvis, поэтому читает его файлы напрямую и
 ничего в них не меняет:
 
-  ~/hermes-jarvis/day-plan-live/plans/<день>.json        план дня: блок kind "main" — до трёх главных дел
   ~/hermes-jarvis/day-plan-live/state/summary-cache.json погода (раз в день) и время последнего прохода плана
   ~/hermes-jarvis/state/close-journal.jsonl              какие дела Jarvis завёл и закрыл
   ~/HQ/hq/jarvis-topics/week.md (+ week-marks.json)      три результата недели и ручные отметки
   ~/HQ/corp-crm/telegram/messages.db                     личные чаты: только счёт, текст и имена не читаются
   ~/.agent-bridge/today-sport.json                       дни тренировок; единственный файл, куда пишет страница
 
-Проценты считаются только там, где есть знаменатель: дела — сделано из главных дел дня; общение — доля личных
+Дела дня — карточки доски «Задачи» (Канбан) с планом или сроком на сегодня, а не план Jarvis: тот добивал
+«главное» результатами недели (Max 07.12 «откуда ты эту хрень берёшь?»).
+
+Проценты считаются только там, где есть знаменатель: дела — сделано из дел, запланированных на сегодня; общение — доля личных
 чатов за окно, где собеседник не ждёт ответа дольше суток; тело — тренировки недели из цели. Нет данных — уровня
-нет, а не 0. План, погода и результаты недели за чужой день или неделю не показываются.
+нет, а не 0. Погода и результаты недели за чужой день или неделю не показываются.
 """
 from __future__ import annotations
 
@@ -25,7 +27,6 @@ import sqlite3
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -35,7 +36,7 @@ from zoneinfo import ZoneInfo
 PARIS = ZoneInfo("Europe/Paris")  # день Jarvis и доски задач считается по Парижу
 SPORT_GOAL = 3  # тренировок в неделю = 100 %
 TALK_WINDOW_DAYS = 14
-MAX_MAIN = 3
+MAX_MAIN = 5  # столько дел дня видно в карточке; счёт идёт по всем
 MAX_WEEK = 3
 MAX_ACTIONS = 8
 MAX_SPORT_DAYS = 800
@@ -47,10 +48,9 @@ ACTION_KINDS = {"cc_create": "created", "cc_create_tax": "created", "cc_close": 
 WEEK_MARKS = {"✅": "done", "✖": "open"}
 _WEEK_HEAD = re.compile(r"(\d{1,2})\.(\d{1,2})\s*[–—-]\s*(\d{1,2})\.(\d{1,2})\.(\d{4})")
 _WEEK_ROW = re.compile(r"^(\d)[.)]\s+(.+)$")
-_CARD = re.compile(r"cc(\d{1,7})")
 _MARKUP = re.compile(r"</?[a-zA-Z][^<>]{0,60}>|\*\*|__|`")
 _SPORT_LOCK = threading.Lock()
-_CARDS: dict[str, tuple[bool, float]] = {}
+_CARDS: dict[str, tuple[list, float]] = {}
 
 
 def _home() -> Path:
@@ -99,58 +99,43 @@ def _stamp(value: Any) -> datetime | None:
     return datetime.fromtimestamp(value, PARIS)
 
 
-def card_states(pages: list[str]) -> dict[str, bool | None]:
-    """Закрыта ли карточка Канбана ccNNN. Ответ живёт минуту; GitHub молчит — статус неизвестен (None)."""
+def day_cards(today: str) -> list[dict] | None:
+    """Дела дня с доски «Задачи»: карточки с планом или сроком на сегодня, открытые и закрытые сегодня.
+
+    None — доска не ответила. Max 2026-12-07: «откуда ты эту хрень берёшь?» — утренний план Jarvis, когда дел
+    меньше трёх, добивал «главное» результатами недели (Н1–Н3) из устаревшего week.md.
+    """
     from dashboard_builder.personal_kanban import Board
 
-    fresh = {p: _CARDS[p][0] for p in pages if p in _CARDS and time.monotonic() - _CARDS[p][1] < CARD_TTL_S}
-    missing = [p for p in pages if p not in fresh]
-    if not missing:
-        return fresh
+    cached = _CARDS.get(today)
+    if cached and time.monotonic() - cached[1] < CARD_TTL_S:
+        return cached[0]
+    midnight = datetime.combine(date.fromisoformat(today), datetime.min.time(), PARIS).astimezone(timezone.utc)
     try:
         board = Board()
+        closed = board.api("GET", f"{board.root}/issues?labels=command-center&state=closed&per_page=100"
+                                  f"&since={quote(midnight.strftime('%Y-%m-%dT%H:%M:%SZ'))}")
+        cards = [card for card in map(board.task, [*board.issues("open"), *closed])
+                 if card and today in (card["plan"], card["due"])]
     except Exception:
-        return {**{p: None for p in missing}, **fresh}
-
-    def one(page: str) -> bool | None:
-        try:
-            issue = board.api("GET", f"{board.root}/issues/{int(_CARD.fullmatch(page)[1])}")
-        except Exception:
-            return None
-        return issue.get("state") == "closed" if isinstance(issue, dict) else None
-
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        for page, done in zip(missing, pool.map(one, missing)):
-            fresh[page] = done
-            if done is not None:
-                _CARDS[page] = (done, time.monotonic())
-    return fresh
-
-
-def _main(home: Path, today: str, cards: Callable[[list[str]], dict]) -> dict | None:
-    plan = _read(home / "hermes-jarvis" / "day-plan-live" / "plans" / f"{today}.json")
-    if _day(plan.get("date")) != today:
         return None
-    blocks = plan.get("blocks") if isinstance(plan.get("blocks"), list) else []
-    items = next((b.get("items") for b in blocks if isinstance(b, dict) and b.get("kind") == "main"), None)
-    rows = []
-    for item in items if isinstance(items, list) else []:
-        text = _plain(item.get("text"), 160) if isinstance(item, dict) else ""
-        if text and len(rows) < MAX_MAIN:
-            page = item.get("page") if isinstance(item.get("page"), str) and _CARD.fullmatch(item["page"]) else ""
-            # У пункта без карточки отметку ставит сам Jarvis; у старой страницы Notion статус отсюда не узнать.
-            done = True if item.get("done") is True else None if item.get("page") else False
-            rows.append({"text": text, "goal": _text(item.get("goal"), 12), "done": done, "page": page})
-    if not rows:
+    lanes = {"doing": 0, "todo": 1, "done": 2}  # сначала то, что в работе; сделанное в конце
+    cards.sort(key=lambda card: lanes.get(card["status"], 1))
+    rows = [{"text": card["title"], "done": card["status"] == "done"} for card in cards]
+    _CARDS.clear()
+    _CARDS[today] = (rows, time.monotonic())
+    return rows
+
+
+def _main(today: str, cards: Callable[[str], list | None]) -> dict | None:
+    """None — доска недоступна; total 0 — на сегодня ничего не запланировано. Блока нет в обоих случаях."""
+    rows = cards(today)
+    if not isinstance(rows, list):
         return None
-    pages = [r["page"] for r in rows if r["page"] and r["done"] is not True]
-    states = cards(pages) if pages else {}
-    for row in rows:
-        page = row.pop("page")
-        if page and row["done"] is not True:
-            row["done"] = states.get(page)
-    known = all(r["done"] is not None for r in rows)
-    return {"items": rows, "done": sum(r["done"] is True for r in rows), "total": len(rows), "known": known}
+    items = [{"text": _plain(row.get("text"), 160), "done": row.get("done") is True}
+             for row in rows if isinstance(row, dict) and _plain(row.get("text"), 160)]
+    return {"items": items[:MAX_MAIN], "more": max(0, len(items) - MAX_MAIN),
+            "done": sum(item["done"] for item in items), "total": len(items)}
 
 
 def _week(home: Path, today: str) -> dict | None:
@@ -257,15 +242,15 @@ def _percent(part: int, whole: int) -> int | None:
     return round(100 * min(part, whole) / whole) if whole > 0 else None
 
 
-def overview(now: datetime | None = None, cards: Callable[[list[str]], dict] | None = None) -> dict:
+def overview(now: datetime | None = None, cards: Callable[[str], list | None] | None = None) -> dict:
     home, now = _home(), (now or datetime.now(PARIS)).astimezone(PARIS)
     today = now.date().isoformat()
     cache = _read(home / "hermes-jarvis" / "day-plan-live" / "state" / "summary-cache.json")
     seen = _stamp(cache.get("at"))
-    main, talk, sport = _main(home, today, cards or card_states), _talk(home, now), _sport(home, now.date())
+    main, talk, sport = _main(today, cards or day_cards), _talk(home, now), _sport(home, now.date())
     levels = {
         "body": _percent(sport["week"], sport["goal"]),
-        "tasks": _percent(main["done"], main["total"]) if main and main["known"] else None,
+        "tasks": _percent(main["done"], main["total"]) if main else None,
         "talk": _percent(talk["active"] - talk["waiting"], talk["active"]) if talk else None,
     }
     known = [value for value in levels.values() if value is not None]
@@ -280,7 +265,7 @@ def overview(now: datetime | None = None, cards: Callable[[list[str]], dict] | N
     }
 
 
-def mark_sport(body: Any, now: datetime | None = None, cards: Callable[[list[str]], dict] | None = None) -> dict:
+def mark_sport(body: Any, now: datetime | None = None, cards: Callable[[str], list | None] | None = None) -> dict:
     """Отметка «тренировка была» / «не было» за день не позже сегодня. Пишет только today-sport.json."""
     if not isinstance(body, dict) or not isinstance(body.get("done"), bool):
         raise ValueError("day_and_done_required")
