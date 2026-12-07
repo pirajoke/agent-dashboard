@@ -37,7 +37,7 @@ class RulesLibraryTests(unittest.TestCase):
         data = RULES.collect(self.home)
         groups = {g["id"]: [f["title"] for f in g["files"]] for g in data["groups"]}
         self.assertEqual(groups["jarvis"], ["Правила Джарвиса", "Тема: 💰 Финансы"])
-        self.assertEqual(groups["agents"], ["Общие правила (установлены на Mac mini)", "Правила штаба"])  # CLAUDE.md symlink is the same file
+        self.assertEqual(groups["agents"], ["Общие правила", "Правила штаба"])  # CLAUDE.md symlink is the same file
         paths = [f["path"] for g in data["groups"] for f in g["files"]]
         self.assertFalse(any(".bak" in p or "permissions" in p or p.endswith(".json") for p in paths))
         self.assertTrue(all(p.startswith("~/") for p in paths))
@@ -57,6 +57,27 @@ class RulesLibraryTests(unittest.TestCase):
         skills = [g for g in data["groups"] if g["id"] == "skills"]
         self.assertEqual([f["title"] for f in skills[0]["files"]], ["Реестр скиллов"])
         self.assertIn("<code>redaktura</code>", skills[0]["files"][0]["html"])
+
+    def test_duplicates_are_shown_once_and_files_sit_in_project_folders(self):
+        write(self.home, "HQ/hq/global/AGENTS.md", "# Общие\n")  # same text as the installed copy
+        write(self.home, "HQ/hq/global/CLAUDE.md", "@../AGENTS.md\n")  # only includes AGENTS.md
+        write(self.home, "HQ/hq/jarvis-topics/jobradar.md", "# 🎯 Job Radar → Offrys\n\nтекст про поиск\n")
+        write(self.home, "HQ/hq/jarvis-topics/week.md", "# 📆 Неделя\n\nплан\n")
+        write(self.home, "HQ/hq/jarvis-topics/newproj.md", "# 🚀 Новый проект\n\nновое\n")
+        files = [f for g in RULES.collect(self.home)["groups"] for f in g["files"]]
+        titles = [f["title"] for f in files]
+        self.assertEqual([t for t in titles if t.startswith("Общие правила")], ["Общие правила"])
+        folders = {f["title"]: f["folder"] for f in files}
+        self.assertEqual(folders["Правила Джарвиса"], ["Проекты", "Джарвис"])
+        self.assertEqual(folders["Тема: 🎯 Job Radar → Offrys"], ["Проекты", "Offrys"])
+        self.assertEqual(folders["Тема: 📆 Неделя"], ["Планы"])
+        self.assertEqual(folders["Тема: 🚀 Новый проект"], ["Проекты", "Новый проект"])
+        self.assertEqual(folders["Правила штаба"], ["Агенты"])
+
+    def test_the_hq_source_of_shared_rules_is_not_a_second_card(self):
+        write(self.home, "HQ/hq/global/AGENTS.md", "# Общие\n\nстарее установленных\n")
+        titles = [f["title"] for g in RULES.collect(self.home)["groups"] for f in g["files"]]
+        self.assertEqual([t for t in titles if t.startswith("Общие правила")], ["Общие правила"])
 
     def test_public_sees_only_a_count(self):
         data = RULES.projection(self.home, owner=False)

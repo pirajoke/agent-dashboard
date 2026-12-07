@@ -125,6 +125,18 @@ class ClaudeStateTests(unittest.TestCase):
     def test_headless_runs_are_left_out(self):
         record = {**claude_user(1, "summarise"), "entrypoint": "sdk-cli"}
         self.assertIsNone(self.parse([record]))
+        self.assertIsNone(self.parse([record], {}))
+
+    def test_remote_control_and_project_threads_are_kept_although_they_start_as_sdk(self):
+        start = {**claude_user(3, "Почини сессии"), "entrypoint": "sdk-cli"}
+        link = {"type": "attachment", "attachment": {"text": "https://claude.ai/code/session_01ThreadABCdef"}}
+        reply = {**claude_assistant(1, [{"type": "text", "text": "Работаю"}], stop=None), "entrypoint": "sdk-cli"}
+        reply["message"]["content"] = TOOL_USE
+        for links in (None, {}):
+            session = self.parse([start, link, reply], links)
+            self.assertIsNotNone(session)
+            self.assertEqual(session["link"], "https://claude.ai/code/session_01ThreadABCdef")
+            self.assertEqual(session["app"], "Тред проекта")
 
 
 class CodexStateTests(unittest.TestCase):

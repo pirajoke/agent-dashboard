@@ -31,9 +31,9 @@ GROUPS = (
         (".hermes/profiles/jarvis/SOUL.md", "Характер Джарвиса (SOUL)"),
     )),
     ("agents", "Агенты HQ", (
-        ("AGENTS.md", "Общие правила (установлены на Mac mini)"),
-        ("HQ/hq/global/AGENTS.md", "Общие правила: исходник в HQ"),
-        ("HQ/hq/global/CLAUDE.md", "Общие правила: CLAUDE.md"),
+        # Mark 2026-12-07 «убери дубли»: the HQ source of the shared rules (global/AGENTS.md, global/CLAUDE.md) is
+        # the same rules as the installed ~/AGENTS.md, only sometimes behind it; the installed copy is what works.
+        ("AGENTS.md", "Общие правила"),
         ("HQ/hq/AGENTS.md", "Правила штаба"),
         ("HQ/hq/CLAUDE.md", "Штаб: CLAUDE.md"),
     )),
@@ -47,6 +47,28 @@ GROUPS = (
         ("HQ/hq/skills-registry.md", "Реестр скиллов"),
     )),
 )
+
+# Mark 2026-12-07 «убери дубли, сделай папку в папке по проектам»: every file sits in a folder path.
+# Jarvis topic files go to their project; unknown new topics get a project folder of their own.
+TOPIC_FOLDERS = {
+    "jarvis": ("Проекты", "Джарвис"),
+    "jobradar": ("Проекты", "Offrys"),
+    "property": ("Проекты", "Property OS"),
+    "talent": ("Проекты", "Talent"),
+    "finance": ("Проекты", "Финансы и налоги"),
+    "glavnoe": ("Проекты", "Штаб"),
+    "ideas": ("Проекты", "Штаб"),
+    "den": ("Планы",),
+    "week": ("Планы",),
+    "quarter": ("Планы",),
+}
+GROUP_FOLDERS = {"jarvis": ("Проекты", "Джарвис"), "agents": ("Агенты",), "docs": ("Справка",), "skills": ("Справка",)}
+FOLDER_ICONS = {
+    "Агенты": "🧭", "Проекты": "📂", "Планы": "📆", "Справка": "📚",
+    "Проекты/Джарвис": "🤖", "Проекты/Offrys": "🎯", "Проекты/Property OS": "🏢", "Проекты/Talent": "👥",
+    "Проекты/Финансы и налоги": "💰", "Проекты/Штаб": "🏠",
+}
+FOLDER_ORDER = ("Агенты", "Проекты", "Планы", "Справка")
 
 _BLOCKED_PARTS = {"permissions", "secrets", ".env", "config.yaml"}
 _cache: dict = {}
@@ -278,8 +300,31 @@ def _file_id(home: Path, path: Path) -> str:
     return re.sub(r"[^a-z0-9_]+", "-", str(rel).lower()).strip("-")
 
 
+_EMOJI = re.compile(r"^[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]+\s*")
+
+
+def _plain(title: str) -> str:
+    return _EMOJI.sub("", title).strip()
+
+
+def _folder(group: str, path: Path, topic_title: str | None) -> tuple:
+    if topic_title is not None:
+        known = TOPIC_FOLDERS.get(path.stem)
+        if known:
+            return known
+        return ("Проекты", _plain(topic_title) or path.stem)
+    return GROUP_FOLDERS.get(group, ("Справка",))
+
+
+def _is_pointer(text: str) -> bool:
+    """A file that only includes another one (``@../AGENTS.md``) is the same rules, not a second copy."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return bool(lines) and all(line.startswith("@") for line in lines)
+
+
 def collect(home: Path) -> dict:
     groups: dict = {}
+    seen_text: set = set()
     for group, group_title, path, title in _entries(home):
         try:
             if not path.is_file():
@@ -290,8 +335,15 @@ def collect(home: Path) -> dict:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        normal = re.sub(r"\s+", " ", text).strip()
+        if not normal or _is_pointer(text) or normal in seen_text:
+            continue  # duplicates of a file already shown (installed copy, include-only CLAUDE.md)
+        seen_text.add(normal)
+        topic_title = None
         if title is None:
-            title = f"Тема: {_first_heading(text) or path.stem}"
+            topic_title = _first_heading(text) or path.stem
+            title = f"Тема: {topic_title}"
+        folder = _folder(group, path, topic_title)
         shown = str(path).replace(str(home), "~", 1)
         entry = {
             "id": _file_id(home, path),
@@ -299,11 +351,12 @@ def collect(home: Path) -> dict:
             "path": shown,
             "modified": datetime.fromtimestamp(stat.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "lede": _lede(text),
+            "folder": list(folder),
             "html": _safe_render(text),
         }
         groups.setdefault(group, {"id": group, "title": group_title, "files": []})["files"].append(entry)
     ordered = [groups[g] for g, _, _ in GROUPS if g in groups]
-    return {"ok": True, "groups": ordered, "read_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return {"ok": True, "groups": ordered, "folder_icons": FOLDER_ICONS, "folder_order": list(FOLDER_ORDER), "read_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
 def projection(home: Path, *, owner: bool, now: float | None = None) -> dict:

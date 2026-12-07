@@ -211,9 +211,9 @@ def parse_claude(path: Path, now: datetime, links: dict[str, str | None] | None 
             if not results and not text.lstrip().startswith(WRAPPER_PREFIXES):
                 topic = topic or redact_topic(text)
             last_kind = "step"
-    if last_at is None or (entry or "").startswith("sdk"):
-        # Headless runs (day summaries, the agent task runner) are not sessions Mark talks to.
+    if last_at is None:
         return None
+    headless = (entry or "").startswith("sdk")
     if link is None and links is not None:
         # The link sits in the middle of a long log: a found link is kept, and a log without one is
         # searched again only once it has grown (Remote Control can be switched on mid-session).
@@ -225,7 +225,17 @@ def parse_claude(path: Path, now: datetime, links: dict[str, str | None] | None 
             if not isinstance(known, dict) or known.get("size") != size:
                 link = find_claude_link(path)
                 links[session_id] = link or {"size": size}
-    app = "Claude в облаке" if (entry or "").startswith("remote") else CLAUDE_APPS.get(entry or "", "Терминал")
+    if headless and link is None and links is None:
+        link = find_claude_link(path)
+    if headless and link is None:
+        # Headless runs (day summaries, the agent task runner) are not sessions Mark talks to. Mark 2026-12-07
+        # «тут ничего не работает»: Remote Control sessions and project threads also start as ``sdk-cli``, but
+        # they carry their claude.ai address, so those stay.
+        return None
+    if headless:
+        app = "Тред проекта"
+    else:
+        app = "Claude в облаке" if (entry or "").startswith("remote") else CLAUDE_APPS.get(entry or "", "Терминал")
     state = _state(last_kind, last_at, now, bool(pending))
     approval = next((asks[use] for use in pending if asks.get(use)), None) if state == "approve" else None
     return _session("claude", session_id, custom or title or topic, cwd, branch, app,
