@@ -30,14 +30,17 @@ let ccDocxxData={records:[]};
         result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_completed_import_shows_name_location_date_and_source_without_mutation_controls(self):
+    def test_completed_import_row_is_quiet_and_keeps_source_behind_info(self):
         self.run_dom('''
 ccDocxxData.records=[{key:'done',name:'Birth certificate — Example — RU-FR.pdf',original_name:'scan.pdf',source:'gmail',source_account:'owner@example.com',status:'verified',label:'Проверено',at:'2026-10-28T14:00:00Z',destination:'40 — Family/Grandparents/Example/Certificates',url:'https://drive.google.com/file/d/abcdefghijklmnop/view',source_url:'https://mail.google.com/mail/#all/0123456789abcdef'}];
 ccDocxxRenderRecords(); const card=list.children[0], summary=card.children[0];
 assert.match(flatten(summary),/Birth certificate — Example — RU-FR/);
 assert.match(flatten(summary),/Example › Certificates/);
 assert.match(flatten(card),/Family › Grandparents › Example › Certificates/);
-assert.match(flatten(summary),/28/); assert.match(flatten(summary),/owner@example\.com/);
+assert.match(flatten(summary),/28/);
+// Mark 2026-12-07 «много суеты»: the mailbox stays one tap away behind «i», not on the row.
+assert.doesNotMatch(flatten(summary),/owner@example\.com|Проверено/); assert.match(flatten(card.children[1]),/owner@example\.com/);
+assert.equal(summary.dataset.link,'1');
 assert.ok(nodes(card).some(e=>e.tag==='a'&&e.href==='https://drive.google.com/file/d/abcdefghijklmnop/view'));
 assert.ok(nodes(card).some(e=>e.tag==='a'&&e.href==='https://mail.google.com/mail/#all/0123456789abcdef'));
 assert.equal(nodes(card).some(e=>e.role==='checkbox'),false);

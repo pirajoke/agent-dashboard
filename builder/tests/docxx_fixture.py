@@ -13,9 +13,9 @@ def fixture(mode):
             'links':{'library':'https://drive.google.com/drive/folders/synthetic_library_123','review':'https://drive.google.com/drive/folders/synthetic_review_123'},
             'records_total':0 if mode=='empty' else 3,
             'records':[] if mode=='empty' else [
-             {'key':'1','name':'Пример: Bulletin de paie - 2026-09.pdf','original_name':'Scan001.pdf','destination':'France / Emploi / Bulletins de paie','source':'drive','status':'verified','label':'Проверено в Google Drive','at':now.isoformat(),'historical':True,'kind':'file'},
+             {'key':'1','name':'Пример: Bulletin de paie - 2026-09.pdf','original_name':'Scan001.pdf','destination':'France / Emploi / Bulletins de paie','source':'gmail','source_account':'owner@example.com','url':'https://drive.google.com/file/d/synthetic_payslip_123/view','source_url':'https://mail.google.com/mail/#all/0123456789abcdef','status':'verified','label':'Проверено в Google Drive','at':now.isoformat(),'historical':True,'kind':'file'},
              {'key':'2','name':'Пример: документы для проверки.pdf','original_name':'DOC002.pdf','destination':'Разобрать позже / Проверить документы','source':'review','status':'needs_review','label':'Нужен разбор','reason':'Назначение документа не определено однозначно.','at':now.isoformat(),'historical':state!='attention','kind':'file'},
-             {'key':'3','name':'Пример: комплект для учёбы','original_name':'New folder','destination':'Образование / Комплекты документов','source':'drive','status':'verified','label':'Проверено в Google Drive','at':now.isoformat(),'historical':True,'kind':'folder'}]}
+             {'key':'3','name':'Пример: комплект для учёбы','original_name':'New folder','destination':'Образование / Комплекты документов','source':'drive','url':'https://drive.google.com/drive/folders/synthetic_study_123','status':'verified','label':'Проверено в Google Drive','at':now.isoformat(),'historical':True,'kind':'folder'}]}
     if mode == 'gmail':
         result['gmail'] = {'state':'ready','automatic':True,'checked_at':now.isoformat(),'pending':0,'error':None}
         result['records'] = [dict(row, source='gmail', kind='file', status='verified',
