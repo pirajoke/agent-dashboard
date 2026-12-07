@@ -5527,6 +5527,54 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .docxx-stage-hint, #docxx-content-help, #docxx-results-note { display: none !important; }
 .platforms-legend, .platform-index, .platform-note { display: none !important; }
 .context-status:empty { display: none; }
+/* Mark 2026-12-07 «много суеты, сделай понятно»: one search, one chip, quiet rows; the whole row opens the document, details behind «i». */
+.docxx-list-title { margin:32px 0 12px; font-size:18px; font-weight:650; letter-spacing:-.01em; }
+.docxx-find { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 14px; }
+.docxx-find-icon { position:absolute; left:14px; top:50%; width:18px; height:18px; margin-top:-9px; color:var(--mm-muted); pointer-events:none; }
+.docxx-find-field { position:relative; flex:1 1 260px; min-width:0; display:flex; }
+.docxx-find input { flex:1; width:100%; min-width:0; box-sizing:border-box; height:46px; padding:0 14px 0 42px; border:1px solid var(--mm-control-line); border-radius:14px; background:var(--mm-surface); color:var(--mm-ink); font:inherit; font-size:15px; }
+.docxx-find input::placeholder { color:var(--mm-muted); }
+.docxx-find input:focus-visible { outline:2px solid var(--mm-accent); outline-offset:1px; }
+.docxx-chip { display:inline-flex; align-items:center; gap:8px; height:46px; padding:0 16px; border:1px solid var(--mm-control-line); border-radius:999px; background:var(--mm-surface); color:var(--mm-warning); font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+.docxx-chip b { min-width:22px; height:22px; padding:0 6px; box-sizing:border-box; display:inline-grid; place-items:center; border-radius:999px; background:var(--mm-warning-soft); font-size:12px; }
+.docxx-chip[aria-pressed="true"] { background:var(--mm-warning-soft); border-color:var(--mm-warning); }
+.docxx-chip:focus-visible { outline:2px solid var(--mm-accent); outline-offset:2px; }
+.docxx-chip[hidden] { display:none; }
+#docxx-operations { border:0; padding:0; margin:28px 0 0; }
+#docxx-operations > summary { display:inline-block; padding:6px 0; color:var(--mm-muted); font-size:13px; font-weight:500; }
+#docxx-operations > summary:hover { color:var(--mm-ink); }
+#docxx-content-state:empty { display:none; }
+#docxx-content-state { margin:0 0 10px; }
+.docxx-search-results:empty { display:none; }
+.docxx-table .docxx-record summary { position:relative; grid-template-columns:28px minmax(0,1fr) max-content 56px 28px; column-gap:14px; min-height:60px; }
+.docxx-table .docxx-record summary > .docxx-record-icon { grid-column:1; grid-row:1; }
+.docxx-table .docxx-record summary > .docxx-record-name { grid-column:2; grid-row:1; }
+.docxx-table .docxx-record summary > .docxx-record-state { grid-column:3; grid-row:1; }
+.docxx-table .docxx-record summary > .docxx-record-meta { grid-column:4; grid-row:1; display:block; text-align:right; }
+.docxx-table .docxx-record summary > .docxx-record-actions { grid-column:5; grid-row:1; }
+.docxx-table .docxx-record-state[data-tone="done"] { display:none; }
+.docxx-table .docxx-record-when { display:block; font-size:13px; }
+.docxx-table .docxx-record-actions .docxx-record-source { position:static; width:auto; min-width:0; height:auto; min-height:0; padding:0; border:0; background:none; font-size:0; }
+.docxx-table .docxx-record-actions .docxx-record-source::after { content:''; position:absolute; inset:0; z-index:1; }
+.docxx-table .docxx-record-actions .docxx-record-source:focus-visible { outline:none; }
+.docxx-table .docxx-record-actions .docxx-record-source:focus-visible::after { outline:2px solid var(--mm-accent); outline-offset:-3px; border-radius:inherit; }
+.docxx-table .docxx-record-i { position:relative; z-index:2; width:26px; height:26px; font-size:13px; }
+.docxx-table .docxx-record[open] .docxx-record-i { color:var(--mm-accent); border-color:var(--mm-accent); }
+.docxx-table .docxx-record summary[data-link] { cursor:pointer; }
+.docxx-table .docxx-record-links a,.docxx-table .docxx-record-body .docxx-record-links .docxx-record-source { display:inline-flex; align-items:center; min-height:36px; padding:0; border:0; background:none; color:var(--mm-accent); font-size:14px; font-weight:600; text-decoration:none; }
+.docxx-table .docxx-record-links a:hover { text-decoration:underline; }
+@container (max-width:760px) {
+  .docxx-table .docxx-record summary { grid-template-columns:28px minmax(0,1fr) auto; row-gap:4px; padding:12px 14px; }
+  .docxx-table .docxx-record summary > .docxx-record-icon { grid-row:1 / 3; }
+  .docxx-table .docxx-record summary > .docxx-record-state { grid-column:2; grid-row:2; justify-self:start; }
+  .docxx-table .docxx-record summary > .docxx-record-meta { grid-column:2; grid-row:2; justify-self:end; display:block; overflow:visible; }
+  .docxx-table .docxx-record summary > .docxx-record-actions { grid-column:3; grid-row:1 / 3; justify-self:end; align-self:center; }
+  .docxx-table .docxx-record summary:not(:has(.docxx-record-state[data-tone="attention"], .docxx-record-state[data-tone="neutral"]:not(:empty))) > .docxx-record-meta { justify-self:start; }
+  .docxx-table .docxx-record-state:empty { display:none; }
+  .docxx-table .docxx-record-when::before,.docxx-table .docxx-record-when:not(:empty)::before { content:none; }
+  .docxx-table .docxx-record-actions .docxx-record-source { width:auto; min-width:0; height:auto; border:0; }
+  .docxx-table .docxx-record-i { width:30px; height:30px; }
+}
 .docxx-facts[hidden], .machine-gauges[hidden], .growth-summary[hidden], .mm-filter-tabs[hidden], .mm-section-heading[hidden], .svc-count:empty { display: none !important; }
 .docxx-statusbar > .cc-i { flex: 0 0 auto !important; width: 24px !important; margin: 0 auto 0 0 !important; }
 #mm-todo-count, #mm-todo-total { display: none !important; }
@@ -7214,27 +7262,20 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
     </div>
     <div class="docxx-explainer" id="docxx-explainer" hidden><span class="docxx-detail-mark" aria-hidden="true">↳</span><div><h3 id="docxx-step-title">Mac mini — точка обработки</h3><p id="docxx-step-description">Нажми на любой узел, чтобы узнать, что в нём происходит. Схема показывает общий маршрут; точный внутренний шаг обработчик пока не сообщает.</p></div><a id="docxx-step-link" hidden target="_blank" rel="noopener noreferrer">Открыть ↗</a></div>
     <div class="docxx-facts" hidden aria-label="Последний снимок обработки файлов из iCloud и Google Drive"><span>Очередь файлов <b id="docxx-pending">—</b></span><span>Нужен разбор <b id="docxx-review">—</b></span><span>В каталоге <b id="docxx-catalog-count">—</b></span><span>Вызовы модели за проход <b id="docxx-model">—</b></span></div>
-    <details class="docxx-unified" id="docxx-operations">
-      <summary>Общая история обработки</summary>
-      <p id="docxx-operations-state" class="docxx-footnote">Общая история ещё не подтверждена.</p>
-      <div id="docxx-operation-counts" class="docxx-facts" aria-label="Все операции по состояниям"></div>
-      <ol id="docxx-operation-timeline" class="docxx-timeline" aria-label="Последние операции"></ol>
-    </details>
-    <form id="docxx-content-search-form" class="docxx-content-search" role="search" aria-label="Поиск в документах">
-      <label class="docxx-search" for="docxx-content-query"><input id="docxx-content-query" type="search" maxlength="500" autocomplete="off" placeholder="Найти в тексте документов" aria-label="Найти в тексте документов" aria-describedby="docxx-content-help"></label>
-      <button id="docxx-content-submit" class="docxx-button" type="submit">Найти</button>
-    </form>
-    <p id="docxx-content-help" class="docxx-footnote">Приватный поиск по зарегистрированным версиям. Результат поиска не подтверждает текущее состояние файла в облаке.</p>
-    <p id="docxx-content-state" class="docxx-footnote" role="status" aria-live="polite"></p>
-    <ol id="docxx-content-results" class="docxx-search-results" aria-label="Результаты поиска документов"></ol>
     <div id="docxx-help" class="docxx-help" hidden>
       <h3>Сохрани документ. Остальное начнёт Mini.</h3>
       <ol><li><strong>На iPhone:</strong> «Поделиться» → «Сохранить в Файлы» → iCloud Drive → DOCXX Inbox. Подходит для отдельных файлов.</li><li><strong>На компьютере:</strong> добавь новый файл или комплект прямо в корень DOCXXx в Google Drive. Постоянные разделы остаются на месте.</li><li><strong>Из Gmail:</strong> попроси в чате разобрать письмо или вложения. Содержимое проверяется перед выбором имени и папки. Фоновая проверка почты показана отдельно в узле Gmail; подключение чата само по себе её не включает.</li><li><strong>Дождись синхронизации.</strong> Новый файл должен полностью загрузиться и перестать меняться. Папки проверяются как единый комплект.</li><li><strong>Проверь результат ниже.</strong> Если нет уверенного назначения, открой «Разобрать позже».</li></ol>
       <p>MacBook можно закрыть. Mini должен быть включён, пользователь — в системе, iCloud и Google Drive — доступны. Эта панель читает статус и ничего не переносит.</p>
       <div class="docxx-links" id="docxx-guide-links"></div>
     </div>
-    <div class="docxx-results-head"><div><h3>История импорта документов</h3><p id="docxx-results-note">Последний проход и ограниченная история обработчика.</p></div><label class="docxx-search"><input id="docxx-search" type="search" placeholder="Найти в списке" aria-label="Найти в списке" autocomplete="off" maxlength="200"></label></div>
-    <div class="docxx-filters" role="group" aria-label="Показать операции"><button type="button" data-docxx-filter="all" aria-pressed="true">Все</button><button type="button" data-docxx-filter="attention" aria-pressed="false">Нужно внимание</button><button type="button" data-docxx-filter="complete" aria-pressed="false">Обработанные</button></div>
+    <!-- Mark 2026-12-07 «много суеты, сделай понятно»: one search (name as you type, Enter = inside the text), one «Нужен разбор» chip, no table header. -->
+    <h3 class="docxx-list-title" id="docxx-list-title">Последние документы</h3>
+    <form id="docxx-content-search-form" class="docxx-find" role="search" aria-labelledby="docxx-list-title">
+      <span class="docxx-find-field"><svg class="docxx-find-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="docxx-search" type="search" placeholder="Найти документ" aria-label="Найти документ. Enter — искать и внутри текста" autocomplete="off" maxlength="200" enterkeyhint="search"></span>
+      <button type="button" id="docxx-attention" class="docxx-chip" aria-pressed="false" hidden>Нужен разбор <b id="docxx-attention-count"></b></button>
+    </form>
+    <p id="docxx-content-state" class="docxx-footnote" role="status" aria-live="polite"></p>
+    <ol id="docxx-content-results" class="docxx-search-results" aria-label="Найдено внутри документов"></ol>
     <div class="docxx-sort-bar" id="docxx-sort-bar" hidden>
       <strong id="docxx-sort-count"></strong>
       <div class="docxx-sort-actions">
@@ -7249,9 +7290,14 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
       <p class="docxx-sort-note" id="docxx-sort-note" role="status" aria-live="polite"></p>
     </div>
     <div class="docxx-table">
-      <div class="docxx-table-head" aria-hidden="true"><span>Документ</span><span>Откуда</span><span>Дата</span><span>Статус</span></div>
       <div id="docxx-records" class="docxx-records"><p class="docxx-empty">Проверяем доступ к журналу обработки…</p></div>
     </div>
+    <details class="docxx-unified" id="docxx-operations">
+      <summary>Техническая история</summary>
+      <p id="docxx-operations-state" class="docxx-footnote">Общая история ещё не подтверждена.</p>
+      <div id="docxx-operation-counts" class="docxx-facts" aria-label="Все операции по состояниям"></div>
+      <ol id="docxx-operation-timeline" class="docxx-timeline" aria-label="Последние операции"></ol>
+    </details>
     <dialog class="platform-archive-dialog platform-edit-dialog" id="docxx-move-dialog" aria-labelledby="docxx-move-title">
       <header class="platform-archive-head">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
@@ -22797,13 +22843,11 @@ function ccDocxxRenderOperations() {
 function ccDocxxResetSearch() {
   ccDocxxSearchGeneration++; ccDocxxSearchController?.abort(); ccDocxxSearchController=null;
   document.getElementById('docxx-content-results').replaceChildren();
-  document.getElementById('docxx-content-query').value='';
-  document.getElementById('docxx-content-submit').disabled=false;
   ccDocxxText('docxx-content-state','');
 }
 async function ccDocxxSearchContent(event) {
   event.preventDefault();
-  const query=document.getElementById('docxx-content-query').value.trim();
+  const query=document.getElementById('docxx-search').value.trim();
   const generation=++ccDocxxSearchGeneration;
   ccDocxxSearchController?.abort();
   const list=document.getElementById('docxx-content-results'); list.replaceChildren();
@@ -22811,7 +22855,6 @@ async function ccDocxxSearchContent(event) {
   if(!query) { ccDocxxText('docxx-content-state',''); return; }
   const controller=new AbortController(); ccDocxxSearchController=controller;
   const timeout=setTimeout(()=>controller.abort(),8000);
-  const button=document.getElementById('docxx-content-submit'); button.disabled=true;
   ccDocxxText('docxx-content-state','Ищем в зарегистрированных версиях…');
   try {
     const response=await fetch(`${DASHBOARD_API}/api/docxx/search?q=${encodeURIComponent(query)}`,{headers:jarvisRunHeaders(),cache:'no-store',signal:controller.signal});
@@ -22835,7 +22878,7 @@ async function ccDocxxSearchContent(event) {
     if(generation===ccDocxxSearchGeneration && ccDocxxVisible()) ccDocxxText('docxx-content-state','Не удалось выполнить поиск. Повторите позже.');
   } finally {
     clearTimeout(timeout);
-    if(generation===ccDocxxSearchGeneration) { button.disabled=false; ccDocxxSearchController=null; }
+    if(generation===ccDocxxSearchGeneration) ccDocxxSearchController=null;
   }
 }
 function ccDocxxRenderRecords() {
@@ -22850,30 +22893,38 @@ function ccDocxxRenderRecords() {
   // Import history reports outcomes; filing decisions belong to the processor.
   ccDocxxSortVisible=[]; ccDocxxPickable=[]; ccDocxxSelected.clear();
   ccDocxxSortBar();
+  const waiting=(ccDocxxData?.records || []).filter(r=>ccDocxxAttention.has(r.status)).length;
+  const chip=document.getElementById('docxx-attention');
+  chip.hidden=!waiting && ccDocxxFilter!=='attention'; ccDocxxText('docxx-attention-count',waiting?String(waiting):'');
   if(!rows.length) { list.append(ccDocxxEl('p',q||ccDocxxFilter!=='all'?'По выбранному фильтру операций нет.':'В журнале пока нет операций. Добавь документ через один из входов выше.','docxx-empty')); return; }
   for(const row of rows) {
     const details=ccDocxxEl('details',undefined,'docxx-record'); details.dataset.key=row.key; details.open=opened.has(row.key);
     const summary=ccDocxxEl('summary'); const icon=ccDocxxEl('span',undefined,'docxx-record-icon'); icon.innerHTML=row.kind==='folder'?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5Z"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 3h7l4 4v14H7Z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>'; icon.setAttribute('aria-hidden','true');
     const name=ccDocxxEl('span',undefined,'docxx-record-name');
     const title=ccDocxxEl('strong',ccDocxxTitle(row.name)); title.title=row.name; name.append(title);
-    // Mark 2026-11-02 «красивую табличку»: one row per document — Документ · Откуда · Дата · Статус · ↗.
+    // Mark 2026-12-07 «много суеты»: a row is name, folder and date; the whole row opens the document.
+    // Where it came from and the full path sit behind the small «i».
     const from=ccDocxxFrom(row), folder=ccDocxxFolder(row);
     if(folder && !folder.review) name.append(ccDocxxEl('span',folder.short,'docxx-record-folder'));
     if(row.description) name.append(ccDocxxEl('span',row.description,'docxx-record-description'));
     if(row.valid_from && row.valid_until) { const validity=ccDocxxEl('span',undefined,'docxx-record-validity'); validity.append(ccDocxxEl('span','Действует'),ccDocxxEl('strong',ccDocxxRecordDate(row.valid_from)+' — '+ccDocxxRecordDate(row.valid_until))); name.append(validity); }
     const meta=ccDocxxEl('span',undefined,'docxx-record-meta');
-    const who=ccDocxxEl('span',undefined,'docxx-record-from'); who.dataset.source=row.source||'';
-    if(from) { if(from.account) { who.append(ccDocxxEl('span',from.account,'docxx-record-account')); who.title=from.via+' '+from.account; } else who.append(ccDocxxEl('span',from.via.replace(/^Из /,'').replace(/^почты$/,'Почта'),'docxx-record-account')); }
-    meta.append(who,ccDocxxEl('span',ccDocxxShortDate(row.at),'docxx-record-when'));
-    const badge=ccDocxxEl('span',row.label,'docxx-record-state'); badge.dataset.tone=ccDocxxAttention.has(row.status)?'attention':'neutral';
+    meta.append(ccDocxxEl('span',ccDocxxShortDate(row.at),'docxx-record-when'));
+    // A filed document needs no label: only what is still waiting or went wrong says so.
+    const done=['verified','copied','already_present','sorted'].includes(row.status);
+    const badge=ccDocxxEl('span',done?'':row.label,'docxx-record-state'); badge.dataset.tone=ccDocxxAttention.has(row.status)?'attention':(done?'done':'neutral');
     summary.append(icon,name,meta);
     const openLink=ccDocxxLink(row.kind==='folder'?'Открыть папку':'Открыть документ',row.url) || ccDocxxSourceLink('Открыть письмо',row.source_url);
     const acts=ccDocxxEl('span',undefined,'docxx-record-actions');
-    if(openLink) { openLink.setAttribute('aria-label',openLink.textContent); openLink.title=openLink.textContent; openLink.textContent='↗'; openLink.className='docxx-record-source'; acts.append(openLink); }
+    if(openLink) { openLink.setAttribute('aria-label',ccDocxxTitle(row.name)+' — '+openLink.textContent.toLocaleLowerCase('ru')); openLink.textContent='↗'; openLink.className='docxx-record-source'; acts.append(openLink); summary.dataset.link='1'; }
+    const info=ccDocxxEl('span','i','cc-i docxx-record-i'); info.title='Подробнее'; info.setAttribute('aria-hidden','true'); acts.append(info);
     summary.append(badge,acts);
     const body=ccDocxxEl('div',undefined,'docxx-record-body');
     const dl=ccDocxxEl('dl');
-    const facts=[['Папка',folder && !folder.review?folder.full:''],
+    const facts=[['Откуда',from?(from.account?from.via+' · '+from.account:from.via):''],
+      ['Добавлен',row.at?ccDocxxRecordDate(row.at):''],
+      ['Состояние',row.label],
+      ['Папка',folder && !folder.review?folder.full:''],
       ['Имя в письме',row.original_name && row.original_name!==row.name?row.original_name:''],
       [ccDocxxAttention.has(row.status)?'Почему на разборе':'Заметка',row.reason]];
     for(const [label,value] of facts) if(value) dl.append(ccDocxxEl('dt',label),ccDocxxEl('dd',value));
@@ -23051,7 +23102,6 @@ function ccDocxxRender(data) {
   ccDocxxWarnings=messages;
   const links=document.getElementById('docxx-guide-links'); links.replaceChildren();
   for(const [label,key] of [['Инструкция в Google Drive ↗','guide'],['Библиотека DOCXXx ↗','library'],['Разобрать позже ↗','review'],['Полный каталог ↗','catalog'],['Текстовый статус ↗','status']]) { const a=ccDocxxLink(label,data.links?.[key]); if(a) links.append(a); }
-  ccDocxxText('docxx-results-note',`Показано до 100 операций. В доступном журнале: ${Number.isInteger(data.records_total)?data.records_total:'—'}. Обновление панели каждые 5 секунд, пока она открыта.`);
   ccDocxxRenderGmail(); ccDocxxExplain(); ccDocxxRenderRecords(); ccDocxxRenderOperations();
 }
 let ccDocxxFoldersAsked=false, ccDocxxReviewKeys='';
@@ -23766,13 +23816,18 @@ ccInfoSources['watch-off'] = () => ({ title: 'Выключенные помощ�
     requestAnimationFrame(frame);
   }).catch(() => { /* The list below stays as it is. */ });
 })();
-for(const button of document.querySelectorAll('[data-docxx-filter]')) button.addEventListener('click',()=>{
-  ccDocxxFilter=button.dataset.docxxFilter;
-  document.querySelectorAll('[data-docxx-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+document.getElementById('docxx-attention').addEventListener('click',()=>{
+  ccDocxxFilter=ccDocxxFilter==='attention'?'all':'attention';
+  document.getElementById('docxx-attention').setAttribute('aria-pressed',String(ccDocxxFilter==='attention'));
   ccDocxxRenderRecords();
 });
 document.getElementById('docxx-refresh').addEventListener('click',ccLoadDocxx);
-document.getElementById('docxx-search').addEventListener('input',ccDocxxRenderRecords);
+document.getElementById('docxx-search').addEventListener('input',()=>{
+  // Typing filters by name; the inside-the-text answer belongs to the query that was sent with Enter.
+  ccDocxxSearchGeneration++; ccDocxxSearchController?.abort(); ccDocxxSearchController=null;
+  document.getElementById('docxx-content-results').replaceChildren(); ccDocxxText('docxx-content-state','');
+  ccDocxxRenderRecords();
+});
 document.getElementById('docxx-content-search-form').addEventListener('submit',ccDocxxSearchContent);
 document.getElementById('docxx-help-toggle').addEventListener('click',()=>{
   const help=document.getElementById('docxx-help'); help.hidden=!help.hidden;
