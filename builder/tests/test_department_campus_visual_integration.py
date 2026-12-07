@@ -235,7 +235,7 @@ class DepartmentCampusVisualIntegrationTests(unittest.TestCase):
         allowed = re.findall(r"['\"]([^'\"]+)['\"]", initial_guard.group(1))
         self.assertEqual(
             allowed,
-            ["mac-mini", "air", "pro", "machines", "agents", "architecture", "platforms", "media", "documents", "context", "work", "tasks", "growth", "weekly", "rules", "money", "telephony"],
+            ["mac-mini", "air", "pro", "machines", "agents", "architecture", "platforms", "media", "documents", "context", "work", "tasks", "growth", "weekly", "rules", "money", "telephony", "decisions"],
         )
         # Агенты opens on «Сессии» since 2026-10-25; the campus is one tap away.
         self.assertIn(
@@ -246,12 +246,10 @@ class DepartmentCampusVisualIntegrationTests(unittest.TestCase):
             'aria-controls="agents-campus" aria-pressed="false"',
             self.dashboard_html,
         )
+        # Mark 2026-12-07: «Решения» is its own tab of «Система», no longer a view inside «Агенты».
+        self.assertNotIn('aria-controls="agents-decisions"', self.dashboard_html)
         self.assertIn(
-            'aria-controls="agents-decisions" aria-pressed="false"',
-            self.dashboard_html,
-        )
-        self.assertIn(
-            '<section id="agents-decisions" aria-labelledby="decisions-title" lang="ru" hidden>',
+            '<div id="section-decisions" class="section">\n    <section id="agents-decisions" aria-labelledby="decisions-title" lang="ru">',
             self.dashboard_html,
         )
         self.assertIn('<div id="agents-campus" hidden>', self.dashboard_html)
