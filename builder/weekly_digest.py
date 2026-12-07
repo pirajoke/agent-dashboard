@@ -19,7 +19,7 @@ week so far (the page button and Jarvis use it) without marking the week as sent
 
 Mark 2026-12-07 («как это изменить?»): the message follows his format — bold title with an emoji, one line of
 gist, «what really moved» as a quote with an emoji per project (Claude's line about the week or the merged PRs,
-people names instead of folder names), the rest named in one «Ещё работали» line, hours at the bottom. Temp
+readable names instead of folder names), the rest named in one «Ещё работали» line, hours at the bottom. Temp
 folders, probes and screenshot sorters are left out. Telegram gets HTML; the saved file, the page and Jarvis
 ``--text`` get the same layout as plain text.
 """
@@ -55,11 +55,11 @@ QUIET_MINUTES = 60  # a project without a line and without PRs is named in «Е�
 # Folders that are not projects: temp dirs, probes, screenshot sorters, sessions outside any project.
 JUNK = re.compile(r"^(?:.|tmp.*|ss-?sorter.*|sstest|claude-probe.*|grilltest.*|без проекта|before|after|escaped|branch|cwd)$"
                   r"|\.[A-Za-z0-9_]{5,}$", re.IGNORECASE)
-# Mark 2026-12-07: «Итоги недели» in his format, people names instead of folder names, an emoji per project.
+# Mark 2026-12-07: «Итоги недели» in his format, readable names instead of folder names, an emoji per project.
 NAMES = {"obsidian-vault": "Заметки Obsidian", "hermes-nikita": "Бот Никиты", "genai-caller": "Звонилка",
          "corp-crm": "CRM", "corp-it": "IT", "corp-ai": "Агенты", "day-plan-live": "План дня",
-         "chatgpt · docxx drive commun": "Документы на Drive", "jobradar / financial os": "Job Radar",
-         "offrys / financial os": "Offrys", "offrys": "Offrys", "agent-dashboard": "Command Center", "hq": "HQ",
+         "chatgpt · docxx drive commun": "Документы на Drive",
+         "offrys": "Offrys", "agent-dashboard": "Command Center", "hq": "HQ",
          "jarvis": "Jarvis", "ai-hub": "EmployUs", "grachev-ai-studio": "Grachev AI Studio",
          "scripts": "Скрипты Mac mini"}
 EMOJI = [("command center", "🧭"), ("hq", "🏛"), ("jarvis", "🤖"), ("бот", "🤖"), ("агент", "🤖"),
@@ -209,8 +209,8 @@ def blocks(data: dict[str, Any], rich: bool) -> list[str]:
     if rest:
         out.append("➕ Ещё работали: " + e(", ".join(rest[:6]) + (f" и ещё {len(rest) - 6}" if len(rest) > 6 else "")))
     if data["directions"]:
-        lines = [line for line in direction_lines(data["directions"])[1:]]
-        out.append(b("🗂 По направлениям") + "\n" + "\n".join(e(line) for line in lines if line))
+        lines = direction_lines(data["directions"])[1:]
+        out.append(b("🗂 По направлениям") + "\n" + "\n".join(e(line) for line in lines))
     if numbers["claude_minutes"] or numbers["codex_minutes"]:
         split = " · ".join(part for part in (
             f"Claude Code {hours(numbers['claude_minutes'])}" if numbers["claude_minutes"] else "",
@@ -248,8 +248,21 @@ def html_chunks(data: dict[str, Any], limit: int = TELEGRAM_LIMIT) -> list[str]:
             parts.append(current)
         current = block if len(block) <= limit else ""
         if not current:
-            parts.extend(chunks(re.sub(r"</?(?:b|blockquote)>", "", block), limit))
+            plain = html.unescape(re.sub(r"</?(?:b|blockquote)>", "", block))
+            parts.extend(chunks("\n".join(piece for line in plain.split("\n") for piece in escaped_slices(line, limit)), limit))
     return parts + [current] if current else parts
+
+
+def escaped_slices(line: str, limit: int) -> list[str]:
+    """Escape a plain line and cut it so no piece is over ``limit`` and no «&amp;» is cut in half."""
+    pieces, current = [], ""
+    for char in line:
+        mark = html.escape(char, quote=False)
+        if len(current) + len(mark) > limit:
+            pieces.append(current)
+            current = ""
+        current += mark
+    return pieces + [current]
 
 
 def compose(projection: dict[str, Any], todo: list[dict[str, Any]], today: date,

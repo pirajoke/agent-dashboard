@@ -79,6 +79,22 @@ class ComposeTests(unittest.TestCase):
             self.assertLessEqual(len(part), 1500)
             self.assertEqual(part.count("<blockquote>"), part.count("</blockquote>"))
             self.assertEqual(part.count("<b>"), part.count("</b>"))
+        huge = {"name": "N", "projects": ["N"], "done": ["&" * 3000], "waiting": [], "next": []}
+        data = DIGEST.digest_data({"traction": {}, "projects": []}, [], date(2026, 10, 26), [huge])
+        parts = DIGEST.html_chunks(data, limit=1000)
+        self.assertTrue(all(len(part) <= 1000 for part in parts))
+        self.assertTrue(all(not part.rstrip().endswith(("&", "&a", "&am")) for part in parts))
+        self.assertEqual("".join(parts).count("&amp;"), 3000)
+
+    def test_shared_financial_folder_is_not_called_offrys(self):
+        text = DIGEST.compose({"traction": {}, "projects": [project("Offrys / Financial OS", 60, 0, 1, bullet="Аренда")]},
+                              [], date(2026, 10, 26))
+        self.assertIn("💼 Offrys / Financial OS: Аренда (1 PR)", text)
+
+    def test_directions_keep_a_gap_between_them(self):
+        blocks = [{"name": n, "projects": [n], "done": ["x"], "waiting": [], "next": []} for n in ("A", "B")]
+        text = DIGEST.compose({"traction": {}, "projects": []}, [], date(2026, 10, 26), blocks)
+        self.assertIn("• x\n\n▸ B", text)
 
     def test_an_empty_week_says_so(self):
         text = DIGEST.compose({"traction": {}, "projects": []}, [], date(2026, 10, 26))
