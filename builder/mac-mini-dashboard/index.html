@@ -4344,7 +4344,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 /* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
 .tel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 /* A SIM looks like a bank card: operator colour, logo, chip, number. */
-.tel-card { --tel-a: #5b5f6b; --tel-b: #2e3038; --tel-ink: #fff; position: relative; display: grid; grid-template-rows: auto auto 1fr auto; gap: 10px; width: 100%; aspect-ratio: 1.586; min-width: 0; padding: 18px 20px;
+.tel-card { --tel-a: #5b5f6b; --tel-b: #2e3038; --tel-ink: #fff; position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: 10px; width: 100%; aspect-ratio: 1.586; min-width: 0; padding: 18px 20px;
   color: var(--tel-ink); font: inherit; text-align: left; background: linear-gradient(135deg, var(--tel-a), var(--tel-b)); border: 0; border-radius: 20px;
   box-shadow: 0 18px 34px -18px rgb(40 30 10 / .55); cursor: pointer; overflow: hidden; transition: transform .2s ease, box-shadow .2s ease; }
 .tel-card::after { content: ""; position: absolute; inset: auto -30% -60% 35%; height: 120%; background: radial-gradient(closest-side, rgb(255 255 255 / .16), transparent); pointer-events: none; }
@@ -4357,11 +4357,15 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .tel-card[data-status="archived"] { filter: grayscale(.8); opacity: .65; }
 .tel-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tel-top b { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-.tel-logo { display: grid; flex: none; place-items: center; min-width: 34px; height: 34px; padding: 0 6px; font-size: 12px; font-weight: 800; letter-spacing: -.02em; color: var(--tel-b); background: rgb(255 255 255 / .92); border-radius: 10px; }
-.tel-card[data-operator="beeline"] .tel-logo { color: #1b1b1b; }
+.tel-logo { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 36px; padding: 0 10px; background: #fff; border-radius: 11px; box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
+.tel-logo svg { width: 22px; height: 22px; }
+.tel-word { font-size: 17px; font-weight: 800; letter-spacing: -.02em; line-height: 1; }
+.tel-word-megafon { color: #00b956; }
+.tel-word-beeline { color: #1b1b1b; font-weight: 700; text-transform: lowercase; }
+.tel-top { justify-content: space-between; }
+.tel-top b.tel-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tel-badge { flex: none; padding: 4px 10px; font-size: 12px; font-weight: 650; white-space: nowrap; color: #1b1b1b; background: rgb(255 255 255 / .9); border: 0; border-radius: 999px; }
 .tel-card[data-status="blocked"] .tel-badge { color: #fff; background: #c0392b; }
-.tel-chip { width: 40px; height: 30px; border-radius: 7px; background: linear-gradient(135deg, #f1d58a, #c9a54a); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
 .tel-number { align-self: end; font-size: clamp(19px, 2vw, 23px); font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tel-bottom { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .85; }
 .tel-bottom span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -13648,7 +13652,15 @@ function telDay(iso) {
 }
 // Mark 2026-12-07: «сделай карточку как банка с названием, лого, внутри вся структурированная инфа».
 // The face shows only the operator, the number and the status; everything else is in the SIM window.
-const TEL_MARKS = { megafon: 'МФ', beeline: 'Б', t2: 'Т2', mts: 'МТС', other: 'SIM' };
+// Mark 2026-12-07 «норм лого»: drawn marks in each operator's own colours (no images from outside the site).
+// A wordmark already names the operator, so the name next to it is left out.
+const TEL_LOGOS = {
+  megafon: { word: true, html: '<span class="tel-word tel-word-megafon">МегаФон</span>' },
+  beeline: { word: true, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="tel-bee"><circle cx="12" cy="12" r="10"/></clipPath></defs><g clip-path="url(#tel-bee)"><rect width="24" height="24" fill="#ffc800"/><rect y="5" width="24" height="2.6" fill="#1b1b1b"/><rect y="10.7" width="24" height="2.6" fill="#1b1b1b"/><rect y="16.4" width="24" height="2.6" fill="#1b1b1b"/></g></svg><span class="tel-word tel-word-beeline">билайн</span>' },
+  mts: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#e30611"/><ellipse cx="12" cy="13.2" rx="5.2" ry="6.6" fill="#fff"/></svg>' },
+  t2: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#0b0b0b"/><text x="12" y="16.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#fff">t2</text></svg>' },
+  other: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#5b5f6b"/><path d="M8 5h6l3 3v11H8z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>' },
+};
 function telNumber(number) {
   const digits = String(number || '').replace(/[^0-9]/g, '');
   return /^\+7\d{10}$/.test(String(number || '').replace(/[\s()-]/g, ''))
@@ -13660,9 +13672,9 @@ function telBalance(sim) {
 function telCard(sim) {
   const e = mediaEsc;
   const status = TEL_STATUS[sim.status] || sim.status;
+  const logo = TEL_LOGOS[sim.operator] || TEL_LOGOS.other;
   return `<li><button type="button" class="tel-card" data-status="${e(sim.status)}" data-operator="${e(sim.operator)}" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
-    + `<span class="tel-top"><span class="tel-logo" aria-hidden="true">${e(TEL_MARKS[sim.operator] || 'SIM')}</span><b>${e(sim.operator_name)}</b><span class="tel-badge">${e(status)}</span></span>`
-    + `<span class="tel-chip" aria-hidden="true"></span>`
+    + `<span class="tel-top"><span class="tel-logo" aria-hidden="true">${logo.html}</span>${logo.word ? `<b class="tel-sr">${e(sim.operator_name)}</b>` : `<b>${e(sim.operator_name)}</b>`}<span class="tel-badge">${e(status)}</span></span>`
     + `<span class="tel-number">${e(telNumber(sim.number))}</span>`
     + `<span class="tel-bottom"><span>${e(sim.label || (sim.kind === 'esim' ? 'eSIM' : 'SIM'))}</span><span>${sim.kind === 'esim' ? 'eSIM' : 'SIM'} · ${e(telBalance(sim))}</span></span>`
     + `</button></li>`;
