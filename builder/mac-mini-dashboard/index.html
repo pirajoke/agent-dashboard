@@ -4342,20 +4342,46 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   .money-subs-list li { grid-template-columns: 30px 1fr; } .money-subs-list .money-pill { grid-column: 2; justify-self: start; }
   .money-donut-wrap { grid-template-columns: 1fr; justify-items: center; } .money-legend { width: 100%; } }
 /* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
-.tel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
-.tel-card { display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-surface); min-width: 0; }
-.tel-card[data-status="blocked"] { border-color: #c0392b; }
-.tel-card[data-status="cooling"], .tel-card[data-status="no_sms"] { border-color: #d4a017; }
-.tel-card[data-status="archived"] { opacity: .6; }
-.tel-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.tel-head b { font-size: 15px; }
-.tel-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--mm-line); white-space: nowrap; }
-.tel-number { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.tel-meta { margin: 0; color: var(--mm-muted); font-size: 13px; }
-.tel-hints { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.tel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+/* A SIM looks like a bank card: operator colour, logo, chip, number. */
+.tel-card { --tel-a: #5b5f6b; --tel-b: #2e3038; --tel-ink: #fff; position: relative; display: grid; grid-template-rows: auto auto 1fr auto; gap: 10px; width: 100%; aspect-ratio: 1.586; min-width: 0; padding: 18px 20px;
+  color: var(--tel-ink); font: inherit; text-align: left; background: linear-gradient(135deg, var(--tel-a), var(--tel-b)); border: 0; border-radius: 20px;
+  box-shadow: 0 18px 34px -18px rgb(40 30 10 / .55); cursor: pointer; overflow: hidden; transition: transform .2s ease, box-shadow .2s ease; }
+.tel-card::after { content: ""; position: absolute; inset: auto -30% -60% 35%; height: 120%; background: radial-gradient(closest-side, rgb(255 255 255 / .16), transparent); pointer-events: none; }
+.tel-card:hover { transform: translateY(-3px); box-shadow: 0 24px 40px -18px rgb(40 30 10 / .6); }
+.tel-card:focus-visible { outline: 3px solid var(--mm-accent); outline-offset: 3px; }
+.tel-card[data-operator="megafon"] { --tel-a: #00b956; --tel-b: #6b2f8c; }
+.tel-card[data-operator="beeline"] { --tel-a: #ffc800; --tel-b: #e3a100; --tel-ink: #1b1b1b; }
+.tel-card[data-operator="t2"] { --tel-a: #262626; --tel-b: #0b0b0b; }
+.tel-card[data-operator="mts"] { --tel-a: #e30611; --tel-b: #8d0a10; }
+.tel-card[data-status="archived"] { filter: grayscale(.8); opacity: .65; }
+.tel-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tel-top b { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.tel-logo { display: grid; flex: none; place-items: center; min-width: 34px; height: 34px; padding: 0 6px; font-size: 12px; font-weight: 800; letter-spacing: -.02em; color: var(--tel-b); background: rgb(255 255 255 / .92); border-radius: 10px; }
+.tel-card[data-operator="beeline"] .tel-logo { color: #1b1b1b; }
+.tel-badge { flex: none; padding: 4px 10px; font-size: 12px; font-weight: 650; white-space: nowrap; color: #1b1b1b; background: rgb(255 255 255 / .9); border: 0; border-radius: 999px; }
+.tel-card[data-status="blocked"] .tel-badge { color: #fff; background: #c0392b; }
+.tel-chip { width: 40px; height: 30px; border-radius: 7px; background: linear-gradient(135deg, #f1d58a, #c9a54a); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
+.tel-number { align-self: end; font-size: clamp(19px, 2vw, 23px); font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tel-bottom { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .85; }
+.tel-bottom span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.platform-archive-dialog.tel-dialog { width: min(480px, calc(100vw - 32px)); }
+.tel-dialog .platform-archive-close { margin-left: auto; }
+.tel-rows { display: grid; gap: 0; margin: 0; }
+.tel-rows div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--mm-line); }
+.tel-rows dt { color: var(--mm-muted); font-size: 13.5px; }
+.tel-rows dd { margin: 0; color: var(--mm-ink); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.tel-sub { margin: 18px 0 8px; color: var(--mm-muted); font-size: 12px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+.tel-hints { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.45; }
+.tel-hints li { padding: 8px 10px; color: var(--mm-ink); background: var(--mm-surface-hover, var(--mm-surface)); border: 1px solid var(--mm-line); border-radius: 10px; }
 .tel-hints li[data-level="bad"] { color: #c0392b; font-weight: 650; }
-.tel-help { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; }
-.tel-actions { display: flex; gap: 8px; align-items: center; }
+.tel-contact { display: grid; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 14px; }
+.tel-contact li { display: flex; justify-content: space-between; gap: 12px; }
+.tel-contact span { color: var(--mm-muted); }
+.tel-help { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; font-weight: 600; }
+.tel-help a, .tel-contact a { color: var(--mm-accent); text-decoration: none; }
+@media (prefers-reduced-motion: reduce) { .tel-card { transition: none; } .tel-card:hover { transform: none; } }
+.tel-actions { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
 .tel-actions button, .tel-form button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--mm-line); background: transparent; color: inherit; cursor: pointer; min-height: 36px; }
 .tel-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; padding: 16px 18px; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-surface); }
 .tel-form[hidden] { display: none; }
@@ -6477,13 +6503,15 @@ button, .platform-archive-open, .weekly-send { border-radius: var(--ui-r-ctl); }
 .gr-chips li { padding: 7px 12px; font-size: 13.5px; background: var(--gr-night-cell); border-radius: 999px; }
 .gr-night .gr-link { align-self: flex-start; margin-top: auto; color: #e8c93f; }
 .gr-section-title { margin: 0 0 12px; color: var(--mm-ink); font-size: 17px; font-weight: 700; }
-#section-growth .growth-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); align-items: stretch; }
-#section-growth .growth-card { grid-template-columns: 60px minmax(0, 1fr); align-items: center; padding: 16px 18px !important; border-radius: 24px !important; }
-#section-growth .growth-card .growth-title { font-size: 15.5px; }
-#section-growth .growth-card .growth-tag { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.gr-ring { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--mm-line) 0); }
-.gr-ring > span { display: grid; place-items: center; width: 47px; height: 47px; color: var(--mm-ink); font-size: 13px; font-weight: 750; background: var(--mm-surface-solid, var(--mm-background)); border-radius: 50%; }
-.gr-ring.is-empty > span { color: var(--mm-muted); }
+#section-growth .growth-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); align-items: stretch; gap: 12px; }
+#section-growth .growth-card { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: start; padding: 14px 14px 14px 12px !important; }
+#section-growth .growth-icon { width: 44px; height: 44px; border-radius: 12px; }
+#section-growth .growth-icon svg { width: 36px; height: 36px; }
+#section-growth .growth-card-text { gap: 2px; }
+#section-growth .growth-tag { font-size: 9.5px; letter-spacing: .5px; }
+#section-growth .growth-title { font-size: 15px; }
+#section-growth .growth-card .growth-why { -webkit-line-clamp: 1; font-size: 12.5px; }
+#section-growth .growth-bar { margin-top: 8px; }
 .gr-year-group { margin-bottom: 16px; }
 .gr-year-group h4 { margin: 0 0 8px; color: var(--mm-muted); font-size: 12px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
 .gr-year-group ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -7827,6 +7855,13 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
       </div>
     </form>
     <ul class="tel-list" id="tel-list"></ul>
+    <dialog class="platform-archive-dialog tel-dialog" id="tel-dialog" aria-labelledby="tel-dialog-title">
+      <header class="platform-archive-head">
+        <h3 id="tel-dialog-title">SIM</h3>
+        <button class="platform-archive-close" id="tel-dialog-close" type="button" aria-label="Закрыть">✕</button>
+      </header>
+      <div class="platform-archive-body" id="tel-dialog-body"></div>
+    </dialog>
   </section>
 
   <!-- Max 2026-12-03: «Деньги» — подписки из обеих почт и траты из SMS банков. Только чтение, только владелец:
@@ -13220,26 +13255,66 @@ function telDay(iso) {
   const when = new Date(`${iso}T12:00:00Z`);
   return Number.isNaN(when.getTime()) ? '' : when.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
 }
+// Mark 2026-12-07: «сделай карточку как банка с названием, лого, внутри вся структурированная инфа».
+// The face shows only the operator, the number and the status; everything else is in the SIM window.
+const TEL_MARKS = { megafon: 'МФ', beeline: 'Б', t2: 'Т2', mts: 'МТС', other: 'SIM' };
+function telNumber(number) {
+  const digits = String(number || '').replace(/[^0-9]/g, '');
+  return /^\+7\d{10}$/.test(String(number || '').replace(/[\s()-]/g, ''))
+    ? `+7 ${digits.slice(1, 4)} ${digits.slice(4, 7)}-${digits.slice(7, 9)}-${digits.slice(9, 11)}` : (number || 'номер не указан');
+}
+function telBalance(sim) {
+  return typeof sim.balance === 'number' ? moneyFmt(sim.balance, sim.currency) : 'неизвестен';
+}
 function telCard(sim) {
   const e = mediaEsc;
-  const balance = typeof sim.balance === 'number'
-    ? `Баланс ${e(moneyFmt(sim.balance, sim.currency))}${sim.balance_on ? ` на ${e(telDay(sim.balance_on))}` : ''}` : 'Баланс неизвестен';
-  const meta = [sim.kind === 'esim' ? 'eSIM' : 'SIM', sim.country, sim.last_activity_on ? `активность ${telDay(sim.last_activity_on)}` : '']
-    .filter(Boolean).map(e).join(' · ');
+  const status = TEL_STATUS[sim.status] || sim.status;
+  return `<li><button type="button" class="tel-card" data-status="${e(sim.status)}" data-operator="${e(sim.operator)}" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
+    + `<span class="tel-top"><span class="tel-logo" aria-hidden="true">${e(TEL_MARKS[sim.operator] || 'SIM')}</span><b>${e(sim.operator_name)}</b><span class="tel-badge">${e(status)}</span></span>`
+    + `<span class="tel-chip" aria-hidden="true"></span>`
+    + `<span class="tel-number">${e(telNumber(sim.number))}</span>`
+    + `<span class="tel-bottom"><span>${e(sim.label || (sim.kind === 'esim' ? 'eSIM' : 'SIM'))}</span><span>${sim.kind === 'esim' ? 'eSIM' : 'SIM'} · ${e(telBalance(sim))}</span></span>`
+    + `</button></li>`;
+}
+function telWindow(sim) {
+  const e = mediaEsc;
   const help = sim.help || {};
-  const links = [
-    help.balance_ussd ? `<span>Баланс: <b>${e(help.balance_ussd)}</b></span>` : '',
-    help.support ? `<span>Поддержка: <a href="tel:${e(help.support)}">${e(help.support)}</a>${help.support_intl ? ` / <a href="tel:${e(help.support_intl.replace(/[^+0-9]/g, ''))}">${e(help.support_intl)}</a>` : ''}</span>` : '',
-    help.unlock_url ? `<a href="${e(help.unlock_url)}" target="_blank" rel="noopener noreferrer">Снять ограничение ↗</a>` : '',
-    help.cabinet_url ? `<a href="${e(help.cabinet_url)}" target="_blank" rel="noopener noreferrer">Кабинет ↗</a>` : '',
-  ].filter(Boolean).join('');
+  const rows = [
+    ['Статус', TEL_STATUS[sim.status] || sim.status],
+    ['Номер', telNumber(sim.number)],
+    ['Тип', sim.kind === 'esim' ? 'eSIM' : 'SIM-карта'],
+    ['Баланс', `${telBalance(sim)}${typeof sim.balance === 'number' && sim.balance_on ? ` на ${telDay(sim.balance_on)}` : ''}`],
+    ['Пользовался', sim.last_activity_on ? telDay(sim.last_activity_on) : ''],
+    ['Заметка', sim.note],
+  ].filter(row => row[1]);
   const hints = (sim.hints || []).map(h => `<li data-level="${e(h.level)}">${e(h.text)}</li>`).join('');
-  return `<li class="tel-card" data-status="${e(sim.status)}"><div class="tel-head"><b>${e(sim.operator_name)}${sim.label ? ` · ${e(sim.label)}` : ''}</b>`
-    + `<span class="tel-badge">${e(TEL_STATUS[sim.status] || sim.status)}</span></div>`
-    + `<div class="tel-number">${e(sim.number || 'номер не указан')}</div><p class="tel-meta">${balance}${meta ? ` · ${meta}` : ''}</p>`
-    + `${sim.note ? `<p class="tel-meta">${e(sim.note)}</p>` : ''}${hints ? `<ul class="tel-hints">${hints}</ul>` : ''}`
-    + `${links ? `<div class="tel-help">${links}</div>` : ''}`
-    + `<div class="tel-actions"><button type="button" data-tel-edit="${e(sim.id)}">Изменить</button><button type="button" data-tel-delete="${e(sim.id)}">Убрать</button></div></li>`;
+  const contact = [
+    help.balance_ussd ? `<li><span>Узнать баланс</span><b>${e(help.balance_ussd)}</b></li>` : '',
+    help.support ? `<li><span>Поддержка</span><a href="tel:${e(help.support)}">${e(help.support)}</a></li>` : '',
+    help.support_intl ? `<li><span>Из-за границы</span><a href="tel:${e(help.support_intl.replace(/[^+0-9]/g, ''))}">${e(help.support_intl)}</a></li>` : '',
+  ].filter(Boolean).join('');
+  const links = [
+    help.unlock_url ? `<a href="${e(help.unlock_url)}" target="_blank" rel="noopener noreferrer">Снять ограничение ↗</a>` : '',
+    help.cabinet_url ? `<a href="${e(help.cabinet_url)}" target="_blank" rel="noopener noreferrer">Личный кабинет ↗</a>` : '',
+  ].filter(Boolean).join('');
+  return `<dl class="tel-rows">${rows.map(([k, v]) => `<div><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join('')}</dl>`
+    + (hints ? `<h4 class="tel-sub">Что делать</h4><ul class="tel-hints">${hints}</ul>` : '')
+    + (contact || links ? `<h4 class="tel-sub">Оператор</h4>${contact ? `<ul class="tel-contact">${contact}</ul>` : ''}${links ? `<div class="tel-help">${links}</div>` : ''}` : '')
+    + `<div class="tel-actions"><button type="button" data-tel-edit="${e(sim.id)}">Изменить</button><button type="button" data-tel-delete="${e(sim.id)}">Убрать</button></div>`;
+}
+let telOpenId = null;
+function telShow(id) {
+  const sim = ((telData && telData.sims) || []).find(item => item.id === id);
+  const dialog = document.getElementById('tel-dialog');
+  if (!sim) { if (dialog.open) dialog.close(); return; }
+  telOpenId = id;
+  document.getElementById('tel-dialog-title').textContent = `${sim.operator_name}${sim.label ? ` · ${sim.label}` : ''}`;
+  document.getElementById('tel-dialog-body').innerHTML = telWindow(sim);
+  if (!dialog.open) { if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', ''); }
+}
+function telClose() {
+  const dialog = document.getElementById('tel-dialog');
+  if (dialog.open) dialog.close(); else dialog.removeAttribute('open');
 }
 function telRender(data) {
   telData = data;
@@ -13252,12 +13327,12 @@ function telRender(data) {
     form.operator.innerHTML = Object.entries(data.operators || {}).map(([k, v]) => `<option value="${mediaEsc(k)}">${mediaEsc(v)}</option>`).join('');
     form.status.innerHTML = (data.statuses || []).map(k => `<option value="${mediaEsc(k)}">${mediaEsc(TEL_STATUS[k] || k)}</option>`).join('');
   }
-  state.hidden = false;
+  // Mark 2026-12-07: no counters line; a notice only when there is nothing to show.
+  state.hidden = Boolean(sims.length);
   state.className = 'mm-notice';
-  state.textContent = sims.length
-    ? (data.problems ? `SIM-карт: ${sims.length}. С проблемами: ${data.problems}.` : `SIM-карт: ${sims.length}. Проблем не видно.`)
-    : 'Пока ни одной SIM. Нажми «Добавить SIM».';
+  state.textContent = sims.length ? '' : 'Пока ни одной SIM. Нажми «Добавить SIM».';
   list.innerHTML = sims.map(telCard).join('');
+  if (telOpenId) telShow(telOpenId);
 }
 function telSlug(operator) {
   const used = new Set(((telData && telData.sims) || []).map(s => s.id));
@@ -13280,6 +13355,7 @@ async function telSend(body) {
   const response = await fetch(TEL_API, { method: 'POST', headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.state !== 'ready') {
+    state.hidden = false;
     state.className = 'mm-notice error';
     state.textContent = response.status === 401 ? 'Менять список может только владелец.' : 'Не сохранилось. Проверь номер и поля и попробуй ещё раз.';
     return false;
@@ -13299,12 +13375,26 @@ document.getElementById('tel-form')?.addEventListener('submit', async event => {
     last_activity_on: form.last_activity_on.value || null, note: form.note.value.trim() };
   if (await telSend({ action: 'save', sim })) form.hidden = true;
 });
-document.getElementById('tel-list')?.addEventListener('click', async event => {
+document.getElementById('tel-list')?.addEventListener('click', event => {
+  const card = event.target.closest('[data-tel-open]');
+  if (card) telShow(card.dataset.telOpen);
+});
+document.getElementById('tel-dialog-body')?.addEventListener('click', async event => {
   const edit = event.target.closest('[data-tel-edit]');
   const drop = event.target.closest('[data-tel-delete]');
   const sims = (telData && telData.sims) || [];
-  if (edit) telOpenForm(sims.find(s => s.id === edit.dataset.telEdit));
-  if (drop && window.confirm('Убрать эту SIM из списка? Сам номер у оператора это не трогает.')) await telSend({ action: 'delete', id: drop.dataset.telDelete });
+  if (edit) { telClose(); telOpenForm(sims.find(s => s.id === edit.dataset.telEdit)); }
+  if (drop && window.confirm('Убрать эту SIM из списка? Сам номер у оператора это не трогает.')) {
+    telClose();
+    await telSend({ action: 'delete', id: drop.dataset.telDelete });
+  }
+});
+document.getElementById('tel-dialog-close')?.addEventListener('click', telClose);
+document.getElementById('tel-dialog')?.addEventListener('click', event => { if (event.target === event.currentTarget) telClose(); });
+document.getElementById('tel-dialog')?.addEventListener('close', () => {
+  const id = telOpenId;
+  telOpenId = null;
+  [...document.querySelectorAll('#tel-list [data-tel-open]')].find(item => item.dataset.telOpen === id)?.focus();
 });
 async function telLoad() {
   const state = document.getElementById('tel-state');
@@ -20216,17 +20306,20 @@ function renderGrowth(data) {
     grid.innerHTML = '<p class="growth-empty">В заметке пока нет направлений. Добавьте раздел «## Название» со списком шагов.</p>';
     return;
   }
+  // Mark 2026-12-07: «в пример бери platforms» — the same card as Платформы: picture tile, small status line,
+  // name, one line of «зачем», a thin bar for steps. The whole card opens the steps window.
   grid.innerHTML = areas.map((area, index) => {
     const picture = growthPicture(area);
     const {done, total} = area.progress;
-    const tag = !total ? 'шагов пока нет' : done === total ? 'готово' : `${done} из ${total} шагов`;
+    const tag = !total ? 'Шагов пока нет' : done === total ? 'Готово' : `${done} из ${total} шагов`;
     const color = GROWTH_AREA_COLORS[index % GROWTH_AREA_COLORS.length];
-    // No steps, no denominator: the ring stays empty and says nothing, never «0%».
     return `<button type="button" class="growth-card${total && done === total ? ' is-done' : ''}" data-picture="${picture}" data-growth-open="${mmEsc(area.id)}" aria-haspopup="dialog" aria-controls="growth-area-dialog">
-      <span class="gr-ring${total ? '' : ' is-empty'}" style="--p:${growthPercent(area)};--c:${color}" aria-hidden="true"><span>${total ? `${growthPercent(area)}%` : '—'}</span></span>
+      <span class="growth-icon" aria-hidden="true"><svg viewBox="0 0 120 120" aria-hidden="true" focusable="false"><use href="#cc-growth-${picture}"/></svg></span>
       <span class="growth-card-text">
-        <span class="growth-title">${mmEsc(area.title)}</span>
         <span class="growth-tag">${tag}</span>
+        <span class="growth-title">${mmEsc(area.title)}</span>
+        ${area.why ? `<span class="growth-why">${mmEsc(area.why)}</span>` : ''}
+        ${total ? `<span class="growth-bar" aria-hidden="true"><span style="--p:${growthPercent(area)};background:${color}"></span></span>` : ''}
       </span>
     </button>`;
   }).join('');

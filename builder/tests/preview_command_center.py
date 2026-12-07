@@ -42,6 +42,7 @@ GROWTH_FIXTURE_NOTE = """# Точки роста
 - [ ] Пример шага пять
 
 ## Пример: свой digital-продукт
+- Зачем: Пример причины одной строкой.
 - [x] Пример шага
 - [x] Пример шага
 - [x] Пример шага
@@ -50,6 +51,7 @@ GROWTH_FIXTURE_NOTE = """# Точки роста
 - [ ] Пример шага
 
 ## Пример: сертификат
+- Зачем: Пример причины.
 - [x] Пример шага
 - [ ] Пример шага
 - [ ] Пример шага
@@ -232,7 +234,7 @@ class PreviewHandler(SERVER.Handler):
             SERVER.AUTO_DEPLOY_STATE_FILE.write_text(json.dumps({"deployed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}))
             self._json_response(200, {"deployed": True})
             return
-        if parsed.path in {"/api/site-version", "/api/assistant"}:
+        if parsed.path in {"/api/site-version", "/api/assistant", "/api/telephony"}:
             super().do_GET()
             return
         if parsed.path == "/api/today":
@@ -659,6 +661,13 @@ if __name__ == "__main__":
         SERVER.DAILY_WORK_DIR = FIXTURE_STATE / "daily-work"
         SERVER.GROWTH_NOTE_FILE = FIXTURE_STATE / "growth-note.md"
         SERVER.GROWTH_EDITS_JOURNAL = FIXTURE_STATE / "growth-edits.jsonl"
+        # Synthetic SIM cards for «Телефония» (made-up numbers).
+        os.environ["DASHBOARD_TELEPHONY_FILE"] = str(FIXTURE_STATE / "telephony.json")
+        (FIXTURE_STATE / "telephony.json").write_text(json.dumps({"sims": [
+            {"id": "megafon", "operator": "megafon", "number": "+79990000001", "label": "основной", "kind": "esim", "status": "no_sms", "note": "Пример заметки."},
+            {"id": "beeline", "operator": "beeline", "number": "+79990000002", "label": "для банков", "kind": "sim", "status": "active", "balance": 240, "currency": "RUB", "balance_on": "2026-12-01"},
+            {"id": "mts", "operator": "mts", "number": "+79990000003", "label": "запасной", "kind": "sim", "status": "unknown"},
+            {"id": "t2", "operator": "t2", "number": "+79990000004", "label": "старый", "kind": "sim", "status": "archived"}]}), encoding="utf-8")
         SERVER.GROWTH_NOTE_FILE.write_text(GROWTH_FIXTURE_NOTE, encoding="utf-8")
         (FIXTURE_STATE / "ТРЕКШН.md").write_text(GROWTH_FIXTURE_TRACTION, encoding="utf-8")
         SERVER.AUTO_DEPLOY_STATE_FILE = FIXTURE_STATE / "auto-deploy-state.json"
