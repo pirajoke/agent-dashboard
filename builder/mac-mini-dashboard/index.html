@@ -6306,48 +6306,129 @@ button.td-cal-day:focus-visible { outline: 2px solid var(--td-sun); outline-offs
 html[data-links-hidden] body a[href]:not([href^="#"]) { display: none !important; }
 .cc-eye-slash { display: none; }
 html[data-links-hidden] .cc-eye-slash { display: inline; }
-/* Task board in the Command Center shell. */
-#section-tasks { max-width: 1440px; color: var(--mm-ink); }
-#section-tasks [hidden] { display: none !important; }
-.kb-head, .kb-toolbar, .kb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.kb-head { justify-content: space-between; }
-.kb-toolbar { align-items: end; padding: 0 0 18px; border-bottom: 1px solid var(--mm-line); }
-.kb-field { display: grid; min-width: 0; gap: 5px; font-size: 13px; font-weight: 600; color: var(--mm-muted); }
-.kb-field :is(input, select), .kb-button { min-height: 44px; max-width: 100%; padding: 8px 13px; border: 1px solid var(--mm-control-line); border-radius: 10px; font: inherit; color: var(--mm-ink); background: var(--mm-surface); }
-.kb-field :is(input, select) { min-width: 0; font-size: 15px; }
-.kb-button { font-size: 14px; font-weight: 600; cursor: pointer; }
-.kb-button:hover { background: var(--mm-selection); }
-.kb-button.kb-primary { background: var(--mm-ink); color: var(--mm-surface); border-color: var(--mm-ink); }
+/* Task board, Linear style (Mark 2026-12-07 «тут ужас сделай канбан как линеар»): four columns, compact cards,
+   a status circle on each card, details in a side window. Warm glass tokens from the shell below. */
+#section-tasks { max-width: none; color: var(--mm-ink); --kb-doing: #c9861f; }
+:root[data-theme="dark"] #section-tasks { --kb-doing: #e6a640; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #section-tasks { --kb-doing: #e6a640; } }
+#section-tasks [hidden], .kb-peek [hidden] { display: none !important; }
+.kb-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 0 0 18px; }
+.kb-head .cc-page-title { margin: 0; }
+.kb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kb-views { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--ui-glass-edge); border-radius: 12px; background: var(--mm-surface); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+.kb-views button { min-height: 34px; padding: 4px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--mm-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.kb-views button[aria-pressed=true] { background: var(--mm-surface-hover); color: var(--mm-ink); box-shadow: 0 1px 3px rgb(0 0 0 / .1); }
+.kb-chip-select select { min-height: 42px; max-width: 220px; padding: 6px 12px; border: 1px solid var(--ui-glass-edge); border-radius: 12px; background-color: var(--mm-surface); color: var(--mm-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.kb-icon { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--ui-glass-edge); border-radius: 12px; background: var(--mm-surface); color: var(--mm-muted); cursor: pointer; }
+.kb-icon:hover { color: var(--mm-ink); background: var(--mm-surface-hover); }
+.kb-icon svg { width: 17px; height: 17px; }
+.kb-new { min-height: 42px; padding: 6px 16px; border: 0; border-radius: 12px; background: var(--mm-ink); color: var(--mm-background); font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; }
+.kb-new:disabled { opacity: .5; cursor: default; }
+.kb-form { display: grid; grid-template-columns: minmax(0, 2.2fr) repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 10px; margin: 0 0 16px; padding: 14px; border: 1px solid var(--ui-glass-edge); border-radius: var(--ui-r-card); background: var(--mm-surface); box-shadow: var(--mm-shadow-soft); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+.kb-field { display: grid; min-width: 0; gap: 5px; font-size: 12px; font-weight: 600; color: var(--mm-muted); }
+.kb-field input { min-width: 0; min-height: 42px; padding: 7px 11px; border: 1px solid var(--mm-control-line); border-radius: 10px; background: var(--mm-surface-hover); color: var(--mm-ink); font: inherit; font-size: 14px; }
+.kb-form-actions { display: flex; gap: 8px; }
+.kb-button { min-height: 42px; padding: 7px 14px; border: 1px solid var(--mm-control-line); border-radius: 10px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.kb-button.kb-primary { border-color: var(--mm-ink); background: var(--mm-ink); color: var(--mm-background); }
 .kb-button:disabled { opacity: .55; cursor: default; }
-#section-tasks :focus-visible { outline: 3px solid var(--mm-accent); outline-offset: 3px; }
-.kb-form, .kb-lane, .kb-archive { border: 1px solid var(--mm-line); border-radius: 16px; padding: clamp(12px, 2vw, 22px); }
-.kb-form { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; margin-bottom: 18px; background: var(--mm-surface); }
-.kb-wide { grid-column: 1 / -1; }
-#kb-message { margin: 12px 0; color: var(--mm-muted); }
+#kb-message { margin: 0 0 12px; font-size: 14px; color: var(--mm-muted); }
 #kb-message:empty { margin: 0; }
-.kb-lanes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; gap: 16px; margin: 18px 0; }
-.kb-lane { min-width: 0; background: color-mix(in srgb, var(--mm-line) 20%, var(--mm-background)); }
-.kb-lane[data-state=doing] { background: color-mix(in srgb, var(--mm-selection) 42%, var(--mm-background)); }
-.kb-lane h3 { display: flex; gap: 9px; align-items: center; margin: 0 0 14px; font-size: 18px; color: var(--mm-ink); }
-.kb-lane h3::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--mm-muted); }
-.kb-lane[data-state=doing] h3::before { background: var(--mm-accent); }
-.kb-count, .kb-tag { display: inline-block; border-radius: 8px; padding: 3px 8px; font-size: 12px; line-height: 1.4; font-weight: 600; color: var(--mm-muted); background: var(--mm-surface); }
-.kb-stack { display: grid; gap: 9px; }
-.kb-card { min-width: 0; display: grid; grid-template-columns: 44px minmax(0,1fr); align-items: start; padding: 9px 12px 9px 3px; border: 1px solid var(--mm-line); border-radius: 12px; background: var(--mm-surface); }
-.kb-check { display: grid; place-items: center; height: 44px; cursor: pointer; }
-.kb-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--mm-accent); cursor: pointer; }
-.kb-card-body { padding-top: 9px; overflow-wrap: anywhere; }
-.kb-card-title { font-size: 16px; line-height: 1.35; font-weight: 650; color: var(--mm-ink); text-decoration: none; }
-a.kb-card-title:hover { text-decoration: underline; }
-.kb-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
-.kb-tag { background: var(--mm-background); }
-.kb-tag.is-late { color: var(--mm-warning); }
-.kb-card .kb-actions { gap: 12px; }
-.kb-action { padding: 0; min-height: 44px; color: var(--mm-accent); background: transparent; border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .kb-switch { display: none; }
-.kb-archive summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 600; }
-.kb-archive .kb-card-title { text-decoration: line-through; color: var(--mm-muted); }
-.kb-empty { margin: 3px 0; color: var(--mm-muted); font-size: 14px; }
+.kb-lanes { display: grid; grid-template-columns: repeat(4, minmax(250px, 1fr)); align-items: start; gap: 14px; overflow-x: auto; padding: 2px 2px 10px; }
+.kb-lane { display: flex; flex-direction: column; min-width: 0; gap: 8px; padding: 8px; border: 1px dashed transparent; border-radius: var(--ui-r-card); background: color-mix(in srgb, var(--mm-surface) 42%, transparent); transition: border-color .15s, background-color .15s; }
+.kb-lane.is-drop { border-color: var(--mm-accent); background: color-mix(in srgb, var(--mm-accent) 12%, transparent); }
+.kb-lane-head { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 2px 4px 2px 6px; }
+.kb-lane-head h3 { margin: 0; font-size: 14px; font-weight: 650; color: var(--mm-ink); }
+.kb-lane-head .kb-count { font-size: 13px; font-weight: 600; color: var(--mm-muted); }
+.kb-lane-add { display: grid; place-items: center; width: 30px; height: 30px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--mm-muted); font: inherit; font-size: 19px; line-height: 1; cursor: pointer; }
+.kb-lane-add:hover { background: var(--mm-surface-hover); color: var(--mm-ink); }
+.kb-lane-note { margin: 0 6px; font-size: 12.5px; line-height: 1.4; color: var(--mm-muted); }
+.kb-stack { display: grid; gap: 8px; }
+.kb-ico { flex: none; width: 16px; height: 16px; }
+.kb-ico[data-s=calls], .kb-ico[data-s=todo] { color: var(--mm-muted); }
+.kb-ico[data-s=doing] { color: var(--kb-doing); }
+.kb-ico[data-s=done] { color: var(--mm-success); }
+#section-tasks .kb-card { position: relative; display: grid; gap: 6px; min-width: 0; padding: 10px 12px 11px; border-radius: 12px !important; cursor: pointer; transition: opacity .2s, background-color .12s; }
+#section-tasks .kb-card:hover { background: var(--mm-surface-hover) !important; }
+.kb-card.is-busy { opacity: .55; }
+.kb-card.is-dragging { opacity: .35; }
+.kb-card.is-target { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.kb-card-top { display: flex; align-items: center; min-width: 0; gap: 6px; font-size: 12px; color: var(--mm-muted); }
+.kb-ref { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kb-card-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 6px; }
+.kb-tick { display: grid; place-items: center; width: 24px; height: 24px; margin: -1px 0 0 -4px; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+.kb-tick:hover { background: var(--mm-selection); }
+.kb-tick:hover .kb-ico:is([data-s=todo], [data-s=calls], [data-s=doing]) { color: var(--mm-success); }
+.kb-card-title { display: -webkit-box; padding: 0; overflow: hidden; border: 0; background: none; color: var(--mm-ink); font: inherit; font-size: 14px; font-weight: 550; line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: pointer; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.kb-card[data-lane=done] .kb-card-title { color: var(--mm-muted); }
+.kb-tags { display: flex; flex-wrap: wrap; gap: 5px; padding-left: 26px; }
+.kb-tag, .kb-proj { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; max-width: 100%; padding: 1px 8px; border: 1px solid var(--mm-line); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--mm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kb-proj i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.kb-tag.is-late { color: var(--mm-danger, var(--mm-warning)); border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.kb-tag.is-today { color: var(--mm-ink); }
+.kb-card-note { margin: 0; padding-left: 26px; font-size: 12.5px; color: var(--mm-muted); }
+.kb-card-note:empty { display: none; }
+.kb-card-note.is-error { color: var(--mm-warning); font-weight: 600; }
+.kb-empty { margin: 0; padding: 14px 8px; border: 1px dashed var(--mm-line); border-radius: 12px; font-size: 13px; text-align: center; color: var(--mm-muted); }
+.kb-more { min-height: 38px; padding: 4px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--mm-muted); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.kb-more:hover { background: var(--mm-surface-hover); color: var(--mm-ink); }
+.kb-toast { position: fixed; z-index: 60; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 14px; align-items: center; max-width: min(560px, calc(100vw - 32px)); padding: 6px 8px 6px 16px; border-radius: 12px; color: var(--mm-background); background: var(--mm-ink); box-shadow: 0 8px 24px rgb(0 0 0 / .18); font-size: 14px; font-weight: 600; }
+.kb-toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.kb-toast button { flex: none; min-height: 40px; padding: 0 8px; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+/* Side window with the details of one card. */
+.kb-peek { position: fixed; inset: 12px 12px 12px auto; width: min(460px, calc(100vw - 24px)); height: auto; max-width: none; max-height: none; margin: 0; padding: 0; overflow: auto; border: 1px solid var(--ui-glass-edge); border-radius: 20px; color: var(--mm-ink); background: var(--mm-background); box-shadow: 0 30px 80px -30px rgb(0 0 0 / .55); }
+.kb-peek::backdrop { background: rgb(20 16 10 / .3); }
+.kb-peek-in { display: grid; gap: 18px; padding: 16px 20px 24px; }
+.kb-peek-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--mm-muted); }
+.kb-peek-close { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--mm-muted); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+.kb-peek-close:hover { background: var(--mm-surface-hover); color: var(--mm-ink); }
+.kb-peek h3 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.kb-seg { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--mm-line); border-radius: 12px; background: var(--mm-surface); }
+.kb-seg button { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 4px 6px; border: 0; border-radius: 9px; background: transparent; color: var(--mm-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.kb-seg button[aria-pressed=true] { background: var(--mm-surface-hover); color: var(--mm-ink); box-shadow: 0 1px 3px rgb(0 0 0 / .1); }
+.kb-seg button:disabled { cursor: default; }
+.kb-props { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 10px 12px; margin: 0; font-size: 14px; }
+.kb-props dt { font-size: 13px; color: var(--mm-muted); }
+.kb-props dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.kb-props input[type=date] { min-height: 38px; padding: 4px 10px; border: 1px solid var(--mm-control-line); border-radius: 10px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; font-size: 14px; }
+.kb-chip-btn { min-height: 36px; padding: 4px 12px; border: 1px solid var(--mm-control-line); border-radius: 999px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.kb-chip-btn:hover { background: var(--mm-surface-hover); }
+.kb-peek-sec h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 650; color: var(--mm-muted); }
+.kb-peek-sec ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.4; }
+.kb-peek-sec li { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.kb-peek-sec li .kb-ico { margin-top: 2px; }
+.kb-peek-sec li small { display: block; color: var(--mm-muted); font-size: 12.5px; }
+.kb-peek-sec p { margin: 0; font-size: 14px; line-height: 1.4; }
+.kb-peek-link { justify-self: start; padding: 0; border: 0; background: none; color: var(--mm-accent); font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.kb-peek-link:hover { text-decoration: underline; }
+.kb-peek-note { margin: 0; font-size: 13px; color: var(--mm-muted); }
+.kb-peek-note:empty { display: none; }
+.kb-peek-note.is-error { color: var(--mm-warning); font-weight: 600; }
+#section-tasks :is(button, select, input):focus-visible, .kb-peek :is(button, input, a):focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .kb-head { align-items: stretch; }
+  .kb-bar { width: 100%; }
+  .kb-views { flex: 1 1 100%; }
+  .kb-views button { flex: 1; padding: 4px 6px; }
+  .kb-chip-select { flex: 1; }
+  .kb-chip-select select { width: 100%; max-width: none; }
+  .kb-new { flex: 1; }
+  .kb-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .kb-form .kb-wide, .kb-form-actions { grid-column: 1 / -1; }
+  .kb-switch { display: flex; gap: 2px; margin: 0 0 12px; padding: 3px; border: 1px solid var(--ui-glass-edge); border-radius: 14px; background: var(--mm-surface); }
+  .kb-switch button { flex: 1; min-width: 0; min-height: 44px; padding: 3px 2px; border: 0; border-radius: 11px; background: transparent; color: var(--mm-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .kb-switch button .kb-count { display: block; font-size: 12px; font-weight: 600; opacity: .8; }
+  .kb-switch button[aria-pressed=true] { color: var(--mm-ink); background: var(--mm-surface-hover); box-shadow: 0 1px 3px rgb(0 0 0 / .1); }
+  .kb-lanes { grid-template-columns: minmax(0, 1fr); overflow: visible; padding: 0; }
+  .kb-lane { display: none; padding: 0; background: transparent; }
+  .kb-lane-head { display: none; }
+  #kb-board[data-mobile-lane=calls] .kb-lane[data-state=calls], #kb-board[data-mobile-lane=todo] .kb-lane[data-state=todo],
+  #kb-board[data-mobile-lane=doing] .kb-lane[data-state=doing], #kb-board[data-mobile-lane=done] .kb-lane[data-state=done] { display: flex; }
+  .kb-peek { inset: auto 0 0 0; width: 100%; max-height: 90vh; border-radius: 22px 22px 0 0; }
+  .kb-peek-in { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { #section-tasks .kb-card, .kb-lane { transition: none; } }
+/* Call steps inside a meeting window («Встречи»). */
 .ct { margin: 18px 0 0; padding: clamp(12px, 2vw, 22px); border: 1px solid var(--mm-line); border-radius: 16px; background: var(--mm-surface); }
 .ct-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .ct-head h3 { display: flex; gap: 9px; align-items: center; margin: 0; font-size: 18px; color: var(--mm-ink); }
@@ -6378,25 +6459,6 @@ a.kb-card-title:hover { text-decoration: underline; }
 .ct-links { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 4px; }
 .ct-in-meeting { margin: 0 0 18px; }
 .ct-in-meeting h4 { margin: 0; font-size: 15px; }
-.kb-card { transition: opacity .2s; }
-.kb-card.is-busy { opacity: .6; }
-.kb-card-note { margin: 4px 0 0; font-size: 13px; color: var(--mm-muted); }
-.kb-card-note:empty { display: none; }
-.kb-card-note.is-error { color: var(--mm-warning); font-weight: 600; }
-.kb-toast { position: fixed; z-index: 60; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 14px; align-items: center; max-width: min(560px, calc(100vw - 32px)); padding: 6px 8px 6px 16px; border-radius: 12px; color: var(--mm-surface); background: var(--mm-ink); box-shadow: 0 8px 24px rgb(0 0 0 / .18); font-size: 14px; font-weight: 600; }
-.kb-toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.kb-toast .kb-action { color: var(--mm-surface); text-decoration: underline; flex: none; }
-@media (prefers-reduced-motion: reduce) { .kb-card { transition: none; } }
-@media (max-width: 760px) {
-  .kb-lanes, .kb-form { grid-template-columns: minmax(0,1fr); }
-  .kb-toolbar .kb-field { flex: 1 1 125px; }
-  .kb-lanes { margin-top: 8px; }
-  .kb-switch { display: flex; gap: 4px; margin-top: 14px; padding: 3px; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-background); }
-  .kb-switch button { flex: 1; min-height: 44px; padding: 3px; color: var(--mm-muted); background: transparent; border: 1px solid transparent; border-radius: 11px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-  .kb-switch button[aria-pressed=true] { color: var(--mm-ink); background: var(--mm-surface); border-color: var(--mm-control-line); }
-  #kb-board[data-mobile-lane=todo] .kb-lane[data-state=doing],
-  #kb-board[data-mobile-lane=doing] .kb-lane[data-state=todo] { display: none; }
-}
 /* Тёплое стекло для всего Command Center (Макс 03.12: «используй такой стиль для всей платформы», «унифицируй платформу»,
    макет — «супер погнали»). Один слой поверх старых токенов: палитра, фон, единые карточки (18px), переключатели и меню. */
 :root {
@@ -7046,47 +7108,47 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
 
   <main class="cc-main">
   <div class="cc-subnav cc-group-subnav" id="cc-group-subnav" role="group" aria-label="Вкладки раздела"></div>
+  <!-- Mark 2026-12-07 «тут ужас сделай канбан как линеар»: one board with four columns (calls, to do, in progress,
+       done), compact cards, details in a side window instead of long lists on the page. -->
   <section id="section-tasks" class="section" aria-labelledby="kb-title">
-    <header class="cc-page-head kb-head">
+    <header class="kb-head">
       <h2 class="cc-page-title" id="kb-title">Задачи</h2>
-      <button type="button" class="kb-button kb-primary" id="kb-add" aria-controls="kb-form" aria-expanded="false" disabled>Добавить задачу</button>
+      <div class="kb-bar">
+        <div class="kb-views" role="group" aria-label="Какие задачи показать">
+          <button type="button" data-view="all" aria-pressed="true">Все</button>
+          <button type="button" data-view="day" aria-pressed="false">План дня</button>
+          <button type="button" data-view="overdue" aria-pressed="false">Просрочено</button>
+        </div>
+        <label class="kb-chip-select"><span class="cc-visually-hidden">Проект</span><select id="kb-filter"><option value="">Все проекты</option></select></label>
+        <button class="kb-icon" type="button" id="kb-refresh" aria-label="Обновить" title="Обновить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+        <button type="button" class="kb-new" id="kb-add" aria-controls="kb-form" aria-expanded="false" disabled>+ Новая задача</button>
+      </div>
     </header>
     <form id="kb-form" class="kb-form" hidden>
-      <label class="kb-field kb-wide">Название задачи<input name="title" required maxlength="250" autocomplete="off"></label>
-      <label class="kb-field">Проект<input name="project" list="kb-projects" maxlength="120" autocomplete="off"></label>
+      <label class="kb-field kb-wide">Название<input name="title" required maxlength="250" autocomplete="off" placeholder="Что нужно сделать"></label>
+      <label class="kb-field">Проект<input name="project" list="kb-projects" maxlength="120" autocomplete="off" placeholder="Личное"></label>
       <datalist id="kb-projects"></datalist>
       <label class="kb-field">В план на<input type="date" name="plan"></label>
       <label class="kb-field">Срок<input type="date" name="due"></label>
-      <div class="kb-actions kb-wide"><button class="kb-button kb-primary" type="submit">Сохранить</button><button type="button" class="kb-button" id="kb-cancel">Отмена</button></div>
+      <div class="kb-form-actions"><button class="kb-button kb-primary" type="submit">Создать</button><button type="button" class="kb-button" id="kb-cancel">Отмена</button></div>
     </form>
-    <div class="kb-toolbar">
-      <label class="kb-field">Проект<select id="kb-filter"><option value="">Все проекты</option></select></label>
-      <label class="kb-field">Показать<select id="kb-view"><option value="all">Все задачи</option><option value="day">План дня</option><option value="overdue">Просроченные</option></select></label>
-      <button class="kb-button" type="button" id="kb-refresh">Обновить</button>
-    </div>
-    <!-- Mark 2026-11-25: «задачи из call … не вижу куда они уходят … когда сделаны … в каком контексте». -->
-    <section id="ct-calls" class="ct" aria-labelledby="ct-title" hidden>
-      <div class="ct-head">
-        <h3 id="ct-title">📞 Из звонков <span class="kb-count" id="ct-count">0</span></h3>
-        <label class="ct-toggle"><input type="checkbox" id="ct-show-done"> Показать закрытые звонки</label>
-      </div>
-      <p class="ct-lede">Задачи, которые записались из созвонов. Галочка закрывает шаг в карточке встречи и в плане дня Jarvis.</p>
-      <p id="ct-status" class="ct-status" role="status" aria-live="polite"></p>
-      <div id="ct-list" class="ct-list"></div>
-    </section>
     <p id="kb-message" role="status" aria-live="polite"></p>
     <div id="kb-toast" class="kb-toast" role="status" aria-live="polite" hidden></div>
     <div id="kb-board" data-mobile-lane="todo" hidden>
       <div class="kb-switch" role="group" aria-label="Колонка доски">
-        <button type="button" aria-pressed="true" aria-controls="kb-todo" data-lane="todo">Сделать <span class="kb-count">0</span></button>
-        <button type="button" aria-pressed="false" aria-controls="kb-doing" data-lane="doing">В процессе <span class="kb-count">0</span></button>
+        <button type="button" aria-pressed="false" data-lane="calls">Звонки <span class="kb-count">0</span></button>
+        <button type="button" aria-pressed="true" data-lane="todo">Сделать <span class="kb-count">0</span></button>
+        <button type="button" aria-pressed="false" data-lane="doing">В работе <span class="kb-count">0</span></button>
+        <button type="button" aria-pressed="false" data-lane="done">Готово <span class="kb-count">0</span></button>
       </div>
       <div class="kb-lanes">
-        <div class="kb-lane" data-state="todo"><h3><span>Сделать</span><span class="kb-count" id="kb-todo-count">0</span></h3><div id="kb-todo" class="kb-stack"></div></div>
-        <div class="kb-lane" data-state="doing"><h3><span>В процессе</span><span class="kb-count" id="kb-doing-count">0</span></h3><div id="kb-doing" class="kb-stack"></div></div>
+        <section class="kb-lane" data-state="calls" aria-labelledby="kb-calls-title"><header class="kb-lane-head"><span class="kb-lane-ico"></span><h3 id="kb-calls-title">Из звонков</h3><span class="kb-count" id="kb-calls-count">0</span></header><p class="kb-lane-note" id="kb-calls-note" hidden></p><div id="kb-calls" class="kb-stack"></div><button type="button" class="kb-more" id="kb-others" hidden></button></section>
+        <section class="kb-lane" data-state="todo" aria-labelledby="kb-todo-title"><header class="kb-lane-head"><span class="kb-lane-ico"></span><h3 id="kb-todo-title">Сделать</h3><span class="kb-count" id="kb-todo-count">0</span><button type="button" class="kb-lane-add" data-add="todo" aria-label="Новая задача в «Сделать»" title="Новая задача">+</button></header><div id="kb-todo" class="kb-stack"></div></section>
+        <section class="kb-lane" data-state="doing" aria-labelledby="kb-doing-title"><header class="kb-lane-head"><span class="kb-lane-ico"></span><h3 id="kb-doing-title">В процессе</h3><span class="kb-count" id="kb-doing-count">0</span><button type="button" class="kb-lane-add" data-add="doing" aria-label="Новая задача в «В процессе»" title="Новая задача">+</button></header><div id="kb-doing" class="kb-stack"></div></section>
+        <section class="kb-lane" data-state="done" aria-labelledby="kb-done-title"><header class="kb-lane-head"><span class="kb-lane-ico"></span><h3 id="kb-done-title">Готово</h3><span class="kb-count" id="kb-done-count">0</span></header><div id="kb-done" class="kb-stack"></div><button type="button" class="kb-more" id="kb-done-more" hidden></button></section>
       </div>
-      <details class="kb-archive" id="kb-archive"><summary>Готово <span class="kb-count" id="kb-done-count">0</span></summary><div class="kb-stack" id="kb-done"></div></details>
     </div>
+    <dialog class="kb-peek" id="kb-peek" aria-labelledby="kb-peek-title"><div class="kb-peek-in" id="kb-peek-body"></div></dialog>
   </section>
 
   <section id="section-documents" class="section" aria-labelledby="docxx-title">
@@ -11008,24 +11070,58 @@ ccSyncThemeButton();
 // Navigation
 // Department names in plain Russian on every screen (the data keeps the English labels).
 const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разработка', Design: 'Дизайн', Infrastructure: 'Инфраструктура', Internal: 'Знания', Finance: 'Финансы' };
-// The section reads the same owner board used by task capture and MCP.
+// The section reads the same owner board used by task capture and MCP, plus the steps from calls
+// (window.ccCallTasksApi below). Mark 2026-12-07 «тут ужас сделай канбан как линеар»: four columns, compact
+// cards with a status circle, drag between columns on a computer, details and status in a side window.
 (() => {
   const byId = id => document.getElementById('kb-' + id);
-  const form = byId('form'), add = byId('add'), board = byId('board');
-  const project = byId('filter'), view = byId('view'), message = byId('message');
-  const dateFormat = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+  const form = byId('form'), add = byId('add'), board = byId('board'), peek = byId('peek'), peekBody = byId('peek-body');
+  const project = byId('filter'), message = byId('message');
+  const dateFormat = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'short', timeZone:'UTC'});
+  const callDay = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'short'});
   const parisDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Paris', year:'numeric', month:'2-digit', day:'2-digit'});
-  let cards = [], generation = 0, pending = false, draft = null;
+  const LANES = ['calls','todo','doing','done'];
+  const LANE_NAMES = {calls:'Из звонков', todo:'Сделать', doing:'В процессе', done:'Готово'};
+  const DONE_SHOWN = 8;
+  const HUES = ['#d98f4e','#5b8def','#3fa776','#c26aa6','#8f78e0','#c9a227','#4aa3b5'];
+  const ICONS = {
+    calls:'<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.3 2.1"/>',
+    todo:'<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+    doing:'<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.2a3.8 3.8 0 0 1 0 7.6z" fill="currentColor"/>',
+    done:'<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="m5 8.2 2 2 4-4.3" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'};
+  let cards = [], generation = 0, pending = false, draft = null, newLane = 'todo';
+  let viewMode = 'all', showAllDone = false, peekKey = null, peekReturn = null, dragKey = null;
   const busy = new Set();
+  const calls = () => window.ccCallTasksApi || null;
   function node(tag, className, value) {
     const el = document.createElement(tag);
-    el.className = className;
+    if (className) el.className = className;
     if (value !== undefined) el.textContent = value;
     return el;
   }
-  function setForm(open) {
+  function icon(state) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'kb-ico');
+    svg.dataset.s = state;
+    svg.innerHTML = ICONS[state];
+    return svg;
+  }
+  board.querySelectorAll('.kb-lane-ico').forEach(slot => slot.replaceWith(icon(slot.closest('.kb-lane').dataset.state)));
+  function hue(name) {
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return HUES[h % HUES.length];
+  }
+  function niceDate(value) {
+    const date = new Date(value + 'T12:00:00Z');
+    return Number.isFinite(date.valueOf()) ? dateFormat.format(date) : value;
+  }
+  function setForm(open, lane) {
     form.hidden = !open;
     add.setAttribute('aria-expanded', String(open));
+    if (lane) newLane = lane;
     if (open) form.elements.title.focus();
   }
   function lock() {
@@ -11038,10 +11134,10 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     add.disabled = true;
     form.reset();
     setForm(false);
+    if (peek.open) peek.close();
     project.replaceChildren(new Option('Все проекты', ''));
     byId('projects').replaceChildren();
-    for (const lane of ['todo','doing','done']) byId(lane).replaceChildren();
-    byId('archive').open = false;
+    for (const lane of LANES) byId(lane).replaceChildren();
     message.textContent = '';
   }
   async function api(payload) {
@@ -11060,50 +11156,89 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     }
     return response.json();
   }
-  function cardRow(card, today) {
-    const done = card.status === 'done', row = node('article','kb-card');
-    const label = node('label','kb-check'), check = document.createElement('input');
-    check.type = 'checkbox';
-    check.checked = done;
-    check.setAttribute('aria-label', (done ? 'Вернуть задачу ' : 'Завершить задачу ') + card.title);
-    // Mark 2026-11-25 «не тыкаются для завершения кнопки»: the box used to snap back while GitHub answered
-    // (~2 s) with the only status line at the top of the page. Now it stays ticked, the card shows its own
-    // status, and a second click while saving is not lost.
-    check.onchange = () => update(card, {status:done ? 'todo' : 'done'}, row);
-    if (busy.has(card.id)) { row.classList.add('is-busy'); check.disabled = true; check.checked = !done; }
-    label.append(check);
-    const body = node('div','kb-card-body');
-    const validLink = /^https:\/\/github\.com\//i.test(card.url || '');
-    const title = node(validLink ? 'a' : 'span','kb-card-title',card.title);
-    if (validLink) { title.href = card.url; title.target = '_blank'; title.rel = 'noopener'; }
-    body.append(title);
-    const tags = node('div','kb-tags');
-    if (card.project) tags.append(node('span','kb-tag',card.project));
-    for (const [key, prefix] of [['plan','План'],['due','Срок']]) {
-      if (!card[key]) continue;
-      const date = new Date(card[key] + 'T12:00:00Z');
-      const value = Number.isFinite(date.valueOf()) ? dateFormat.format(date) : card[key];
-      tags.append(node('span','kb-tag' + (key === 'due' && !done && card[key] < today ? ' is-late' : ''), prefix + ' · ' + value));
-    }
-    if (tags.childElementCount) body.append(tags);
-    if (!done) {
-      const actions = node('div','kb-actions');
-      function action(text, changes) {
-        const button = node('button','kb-action',text);
-        button.type = 'button';
-        button.onclick = () => update(card,changes,row);
-        actions.append(button);
+  // Tasks and call steps as one list of items. Done call steps stay in «Готово» for two weeks.
+  function allItems() {
+    const items = cards.map(task => ({key:'t:' + task.id, kind:'task', lane:task.status, title:task.title, project:task.project || '', task}));
+    const source = calls(), data = source && source.data();
+    const since = Date.now() - 14 * 864e5;
+    for (const call of (data && Array.isArray(data.calls) ? data.calls : [])) {
+      for (const step of call.steps || []) {
+        if (step.done && !(step.done_at && Date.parse(step.done_at) > since)) continue;
+        items.push({key:'c:' + step.id, kind:'call', lane:step.done ? 'done' : 'calls', title:step.text,
+          project:source.projectName(call.project) || '', call, step});
       }
-      action(card.status === 'todo' ? 'Начать' : 'В список', {status:card.status === 'todo' ? 'doing' : 'todo'});
-      action(card.plan === today ? 'Убрать из дня' : 'В план дня', {plan:card.plan === today ? '' : today});
-      body.append(actions);
     }
-    const note = node('p','kb-card-note');
-    note.setAttribute('role','status');
-    body.append(note);
-    row.dataset.taskId = String(card.id);
-    row.append(label,body);
-    return row;
+    return items;
+  }
+  function visibleItems(today) {
+    return allItems().filter(item => {
+      if (project.value && project.value !== item.project) return false;
+      if (viewMode === 'all') return true;
+      if (item.kind === 'call') return item.lane === 'calls' && viewMode === 'day';
+      const task = item.task;
+      return task.status !== 'done' && (viewMode === 'day' ? task.plan === today : task.due && task.due < today);
+    });
+  }
+  function cardEl(item, today) {
+    const done = item.lane === 'done', el = node('article', 'kb-card');
+    el.dataset.key = item.key;
+    el.dataset.lane = item.lane;
+    const top = node('div', 'kb-card-top');
+    if (item.kind === 'task') top.append(node('span', 'kb-ref', 'CC-' + item.task.id));
+    else top.append(node('span', 'kb-ref', '📞 ' + item.call.title));
+    const row = node('div', 'kb-card-row');
+    const tick = node('button', 'kb-tick');
+    tick.type = 'button';
+    tick.append(icon(item.lane));
+    tick.setAttribute('aria-label', (done ? 'Вернуть в работу: ' : 'Готово: ') + item.title);
+    tick.title = done ? 'Вернуть в работу' : 'Отметить сделанной';
+    tick.onclick = event => { event.stopPropagation(); finish(item, !done); };
+    const title = node('button', 'kb-card-title', item.title);
+    title.type = 'button';
+    title.setAttribute('aria-haspopup', 'dialog');
+    title.onclick = event => { event.stopPropagation(); openPeek(item.key, title); };
+    row.append(tick, title);
+    const tags = node('div', 'kb-tags');
+    if (item.project) {
+      const chip = node('span', 'kb-proj'), dot = node('i');
+      dot.style.background = hue(item.project);
+      chip.append(dot, document.createTextNode(item.project));
+      tags.append(chip);
+    }
+    if (item.kind === 'task') {
+      const task = item.task;
+      if (task.plan && !done) tags.append(node('span', 'kb-tag' + (task.plan === today ? ' is-today' : ''), task.plan === today ? '☀ Сегодня' : 'План · ' + niceDate(task.plan)));
+      if (task.due) tags.append(node('span', 'kb-tag' + (!done && task.due < today ? ' is-late' : ''), '📅 ' + niceDate(task.due)));
+    } else {
+      const when = new Date(item.call.start || (item.call.date + 'T12:00:00Z'));
+      if (!Number.isNaN(when.valueOf())) tags.append(node('span', 'kb-tag', callDay.format(when)));
+    }
+    const note = node('p', 'kb-card-note');
+    note.setAttribute('role', 'status');
+    el.append(top, row);
+    if (tags.childElementCount) el.append(tags);
+    el.append(note);
+    if (busy.has(item.key)) {
+      el.classList.add('is-busy');
+      tick.disabled = true;
+      note.textContent = 'Сохраняю…';
+    }
+    el.onclick = () => openPeek(item.key, title);
+    if (matchMedia('(pointer: fine)').matches && !busy.has(item.key)) {
+      el.draggable = true;
+      el.ondragstart = event => {
+        dragKey = item.key;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', item.key);
+        el.classList.add('is-dragging');
+      };
+      el.ondragend = () => {
+        dragKey = null;
+        el.classList.remove('is-dragging');
+        board.querySelectorAll('.kb-lane.is-drop').forEach(l => l.classList.remove('is-drop'));
+      };
+    }
+    return el;
   }
   const switches = [...board.querySelectorAll('.kb-switch button')];
   function selectLane(lane) {
@@ -11112,23 +11247,56 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
   }
   switches.forEach(b => { b.onclick = () => selectLane(b.dataset.lane); });
   function draw() {
-    const projects = [...new Set(cards.map(card => card.project).filter(Boolean))].sort((a,b) => a.localeCompare(b,'ru'));
-    const selected = project.value;
-    project.replaceChildren(new Option('Все проекты',''), ...projects.map(p => new Option(p,p)));
-    project.value = projects.includes(selected) ? selected : '';
-    byId('projects').replaceChildren(...projects.map(p => new Option(p,p)));
     const today = parisDate.format(new Date());
-    const visible = cards.filter(card => (!project.value || project.value === card.project) &&
-      (view.value === 'all' || (card.status !== 'done' && (view.value === 'day' ? card.plan === today : card.due && card.due < today))));
-    for (const lane of ['todo','doing','done']) {
-      const group = visible.filter(card => card.status === lane);
+    const items = allItems();
+    const projects = [...new Set(items.map(item => item.project).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+    const selected = project.value;
+    project.replaceChildren(new Option('Все проекты', ''), ...projects.map(p => new Option(p, p)));
+    project.value = projects.includes(selected) ? selected : '';
+    byId('projects').replaceChildren(...cards.map(c => c.project).filter((p, i, all) => p && all.indexOf(p) === i).map(p => new Option(p, p)));
+    const visible = visibleItems(today);
+    for (const lane of LANES) {
+      let group = visible.filter(item => item.lane === lane);
       byId(lane + '-count').textContent = String(group.length);
       const toggle = switches.find(b => b.dataset.lane === lane);
-      if (toggle) toggle.querySelector('span').textContent = String(group.length);
-      byId(lane).replaceChildren(...(group.length ? group.map(card => cardRow(card,today)) : [node('p','kb-empty','Задач нет')]));
+      if (toggle) toggle.querySelector('.kb-count').textContent = String(group.length);
+      if (lane === 'done') {
+        const more = byId('done-more');
+        more.hidden = group.length <= DONE_SHOWN;
+        more.textContent = showAllDone ? 'Свернуть' : `Показать все · ${group.length}`;
+        if (!showAllDone) group = group.slice(0, DONE_SHOWN);
+      }
+      const empty = lane === 'calls' ? 'Открытых шагов из звонков нет 🎉' : lane === 'done' ? 'Пока пусто' : 'Задач нет';
+      byId(lane).replaceChildren(...(group.length ? group.map(item => cardEl(item, today)) : [node('p', 'kb-empty', empty)]));
     }
+    drawCallsNote();
     board.hidden = false;
     add.disabled = false;
+    const target = calls() && calls().takeTarget();
+    if (target) {
+      selectLane('calls');
+      const hits = [...board.querySelectorAll('.kb-card')].filter(el => {
+        const item = items.find(i => i.key === el.dataset.key);
+        return item && item.kind === 'call' && item.call.call === target;
+      });
+      hits.forEach(el => el.classList.add('is-target'));
+      if (hits[0]) hits[0].scrollIntoView({block:'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    }
+    if (peek.open) renderPeek();
+  }
+  function drawCallsNote() {
+    const source = calls(), data = source && source.data();
+    const note = byId('calls-note'), others = byId('others');
+    let text = '';
+    if (!data) text = 'Загружаю…';
+    else if (data.state === 'unavailable') text = 'Задачи из звонков сейчас недоступны.';
+    else if (data.state === 'not_installed') text = 'Список ещё не собран на Mac mini: появится в течение 10 минут.';
+    else if (data.state === 'stale') text = 'Mac mini давно не обновлял список: новые звонки могут не попасть.';
+    note.textContent = text;
+    note.hidden = !text;
+    const waiting = (data && Array.isArray(data.calls) ? data.calls : []).reduce((n, c) => n + (c.others || []).length, 0);
+    others.hidden = !waiting;
+    others.textContent = `⏳ Ждём от других · ${waiting}`;
   }
   async function read() {
     const result = await api({action:'list_tasks', include_done:true});
@@ -11157,20 +11325,27 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     } finally { if (active()) pending = false; }
   }
   function refresh() {
-    return perform('Загружаю задачи…', async active => {
+    const source = calls();
+    if (source) source.load().then(() => { if (!board.hidden) draw(); });
+    return perform(cards.length ? '' : 'Загружаю задачи…', async active => {
       const result = await read();
       if (active()) { cards = result; draw(); }
     });
   }
-  function cardNote(row, text, bad) {
-    const note = row && row.querySelector('.kb-card-note');
+  function cardNote(key, text, bad) {
+    const el = [...board.querySelectorAll('.kb-card')].find(r => r.dataset.key === key);
+    const note = el && el.querySelector('.kb-card-note');
     if (note) { note.textContent = text; note.classList.toggle('is-error', Boolean(bad)); }
+    if (peek.open && peekKey === key) {
+      const line = peekBody.querySelector('.kb-peek-note');
+      if (line) { line.textContent = text; line.classList.toggle('is-error', Boolean(bad)); }
+    }
   }
   function toast(text, undo) {
     const box = byId('toast');
-    box.replaceChildren(node('span','',text));
+    box.replaceChildren(node('span', '', text));
     if (undo) {
-      const button = node('button','kb-action','Вернуть');
+      const button = node('button', '', 'Вернуть');
       button.type = 'button';
       button.onclick = () => { box.hidden = true; undo(); };
       box.append(button);
@@ -11179,16 +11354,16 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => { box.hidden = true; }, 6000);
   }
-  // One card at a time per card, not one action for the whole board: a slow GitHub answer for one task
-  // must not swallow a click on another. A stale revision (Jarvis or an agent touched the issue) is
-  // re-read and retried once instead of asking for «Обновить».
-  async function update(card, changes, row) {
-    if (busy.has(card.id)) return;
+  // One save at a time per card, not one for the whole board: a slow GitHub answer for one task must not
+  // swallow a click on another. A stale revision (Jarvis or an agent touched the issue) is re-read and
+  // retried once instead of asking for «Обновить».
+  async function update(card, changes) {
+    const key = 't:' + card.id;
+    if (busy.has(key)) return;
     const current = generation;
     const active = () => generation === current;
-    busy.add(card.id);
-    if (row) { row.classList.add('is-busy'); row.querySelectorAll('input,button').forEach(el => { el.disabled = true; }); }
-    cardNote(row, 'Сохраняю…');
+    busy.add(key);
+    draw();
     const send = base => api({action:'update_task', id:base.id, revision:base.revision, ...changes});
     try {
       let updated;
@@ -11197,59 +11372,246 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
         if (error.status !== 409) throw error;
         const fresh = (await read()).find(item => item.id === card.id);
         if (!fresh) throw error;
-        updated = fresh.status === changes.status && changes.plan === undefined ? fresh : await send(fresh);
+        updated = fresh.status === changes.status && changes.plan === undefined && changes.due === undefined ? fresh : await send(fresh);
       }
       if (!active()) return;
-      busy.delete(card.id);
+      busy.delete(key);
       cards = cards.map(item => item.id === updated.id ? updated : item);
-      if (updated.status !== 'done' && changes.status) selectLane(updated.status);
       draw();
-      if (changes.status === 'done') {
-        toast('✅ Готово: ' + updated.title, () => update(updated, {status:'todo'}));
-      } else if (changes.status) {
-        toast(changes.status === 'doing' ? 'В работе: ' + updated.title : 'Вернул в список: ' + updated.title);
-      } else {
-        toast(changes.plan ? 'В плане дня: ' + updated.title : 'Убрал из плана дня: ' + updated.title);
-      }
-      const next = [...board.querySelectorAll('.kb-card')].find(r => r.dataset.taskId === String(updated.id));
-      const focus = next?.querySelector('input');
-      if (focus && focus.getClientRects().length) focus.focus({preventScroll:true});
+      if (changes.status === 'done') toast('✅ Готово: ' + updated.title, () => update(updated, {status:'todo'}));
+      else if (changes.status) toast(LANE_NAMES[changes.status] + ': ' + updated.title);
+      else if (changes.plan !== undefined) toast(changes.plan ? 'В плане дня: ' + updated.title : 'Убрал из плана дня: ' + updated.title);
+      else if (changes.due !== undefined) toast(changes.due ? 'Срок ' + niceDate(changes.due) + ': ' + updated.title : 'Срок снят: ' + updated.title);
     } catch (error) {
-      busy.delete(card.id);
+      busy.delete(key);
       if (!active()) return;
       if (error.status === 401 || error.status === 403) {
         lock(); message.textContent = 'Войди в Командный центр как владелец и нажми «Обновить».';
         return;
       }
-      // Another card's save may have redrawn the board meanwhile: redraw from the confirmed state and
-      // put the error on the card that is on screen now, not on a detached old row.
       draw();
-      const current = [...board.querySelectorAll('.kb-card')].find(r => r.dataset.taskId === String(card.id));
-      cardNote(current, error.status === 400 ? error.message : 'Не сохранилось. Нажми ещё раз.', true);
+      cardNote(key, error.status === 400 ? error.message : 'Не сохранилось. Нажми ещё раз.', true);
     }
   }
+  async function callStep(item, done) {
+    const source = calls();
+    if (!source || busy.has(item.key)) return;
+    busy.add(item.key);
+    draw();
+    try {
+      await source.setStep(item.call, item.step, done);
+      busy.delete(item.key);
+      draw();
+      toast(done ? '✅ Готово: ' + item.step.text : 'Вернул в «Из звонков»: ' + item.step.text,
+        done ? () => callStep({...item, lane:'done'}, false) : null);
+    } catch (error) {
+      busy.delete(item.key);
+      draw();
+      cardNote(item.key, error.message === '404' ? 'Карточка звонка изменилась, обнови страницу.' : 'Не сохранилось. Нажми ещё раз.', true);
+    }
+  }
+  function finish(item, done) {
+    if (item.kind === 'task') update(item.task, {status:done ? 'done' : 'todo'});
+    else callStep(item, done);
+  }
+  function allowed(item, lane) {
+    if (!item || item.lane === lane) return false;
+    return item.kind === 'task' ? lane !== 'calls' : lane === 'calls' || lane === 'done';
+  }
+  function move(item, lane) {
+    if (!allowed(item, lane)) return;
+    if (item.kind === 'task') update(item.task, {status:lane});
+    else callStep(item, lane === 'done');
+  }
+  board.querySelectorAll('.kb-lane').forEach(laneEl => {
+    const lane = laneEl.dataset.state;
+    laneEl.addEventListener('dragover', event => {
+      if (!allowed(allItems().find(i => i.key === dragKey), lane)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      laneEl.classList.add('is-drop');
+    });
+    laneEl.addEventListener('dragleave', event => { if (!laneEl.contains(event.relatedTarget)) laneEl.classList.remove('is-drop'); });
+    laneEl.addEventListener('drop', event => {
+      event.preventDefault();
+      laneEl.classList.remove('is-drop');
+      move(allItems().find(i => i.key === (dragKey || event.dataTransfer.getData('text/plain'))), lane);
+    });
+  });
+  // ── Side window ──
+  function openPeek(key, from) {
+    peekKey = key;
+    peekReturn = from || document.activeElement;
+    renderPeek();
+    if (!peek.open) peek.showModal();
+    peekBody.querySelector('.kb-peek-close')?.focus();
+  }
+  function section(title, ...children) {
+    const box = node('div', 'kb-peek-sec');
+    box.append(node('h4', '', title), ...children);
+    return box;
+  }
+  function renderPeek() {
+    const head = node('div', 'kb-peek-head'), close = node('button', 'kb-peek-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Закрыть');
+    close.onclick = () => peek.close();
+    if (peekKey === 'others') {
+      head.append(node('span', '', '⏳ Ждём от других'), close);
+      const data = calls() && calls().data();
+      const list = node('div', 'kb-peek-in');
+      const blocks = (data && data.calls || []).filter(c => (c.others || []).length).map(call => {
+        const ul = node('ul');
+        for (const o of call.others) {
+          const li = node('li'), body = node('div');
+          body.append(node('span', '', `${o.who}: ${o.text}`));
+          if (o.due) body.append(node('small', '', o.due));
+          li.append(body);
+          ul.append(li);
+        }
+        return section('📞 ' + call.title, ul);
+      });
+      const title = node('h3', '', 'Что обещали другие');
+      title.id = 'kb-peek-title';
+      peekBody.replaceChildren(head, title, ...blocks);
+      return;
+    }
+    const item = allItems().find(i => i.key === peekKey);
+    if (!item) { head.append(node('span', '', ''), close); peekBody.replaceChildren(head, node('p', 'kb-peek-note', 'Карточки больше нет на доске.')); return; }
+    const isBusy = busy.has(item.key);
+    head.append(node('span', '', item.kind === 'task' ? 'CC-' + item.task.id : '📞 Шаг из звонка'), close);
+    const title = node('h3', '', item.title);
+    title.id = 'kb-peek-title';
+    const seg = node('div', 'kb-seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'Статус');
+    for (const lane of item.kind === 'task' ? ['todo','doing','done'] : ['calls','done']) {
+      const b = node('button');
+      b.type = 'button';
+      b.append(icon(lane), document.createTextNode(lane === 'calls' ? 'Открыт' : lane === 'done' && item.kind === 'call' ? 'Сделано' : LANE_NAMES[lane]));
+      b.setAttribute('aria-pressed', String(item.lane === lane));
+      b.disabled = isBusy;
+      b.onclick = () => move(item, lane);
+      seg.append(b);
+    }
+    const note = node('p', 'kb-peek-note', isBusy ? 'Сохраняю…' : '');
+    note.setAttribute('role', 'status');
+    const parts = [head, title, seg];
+    const props = node('dl', 'kb-props');
+    function prop(label, ...value) {
+      const dd = node('dd');
+      dd.append(...value);
+      props.append(node('dt', '', label), dd);
+    }
+    if (item.kind === 'task') {
+      const task = item.task, today = parisDate.format(new Date());
+      if (task.project) prop('Проект', node('span', '', task.project));
+      if (task.status !== 'done') {
+        const plan = node('button', 'kb-chip-btn', task.plan === today ? '☀ Убрать из плана дня' : '☀ В план дня');
+        plan.type = 'button';
+        plan.disabled = isBusy;
+        plan.onclick = () => update(task, {plan:task.plan === today ? '' : today});
+        const parts = [plan];
+        if (task.plan && task.plan !== today) parts.unshift(node('span', '', niceDate(task.plan)));
+        prop('План', ...parts);
+      }
+      const due = document.createElement('input');
+      due.type = 'date';
+      due.value = task.due || '';
+      due.disabled = isBusy;
+      due.setAttribute('aria-label', 'Срок');
+      due.onchange = () => update(task, {due:due.value});
+      prop('Срок', due);
+      parts.push(props);
+      if (/^https:\/\/github\.com\//i.test(task.url || '')) {
+        const link = node('a', 'kb-peek-link', 'Открыть в GitHub ↗');
+        link.href = task.url; link.target = '_blank'; link.rel = 'noopener';
+        parts.push(link);
+      }
+    } else {
+      const call = item.call, source = calls();
+      const when = new Date(call.start || (call.date + 'T12:00:00Z'));
+      const meta = [Number.isNaN(when.valueOf()) ? '' : callDay.format(when), call.duration_min ? call.duration_min + ' мин' : '']
+        .filter(Boolean).join(' · ');
+      prop('Звонок', node('span', '', call.title));
+      if (meta) prop('Когда', node('span', '', meta));
+      if (item.project) prop('Проект', node('span', '', item.project));
+      if (call.people && call.people.length) prop('Кто был', node('span', '', call.people.join(', ')));
+      if (item.step.done && item.step.pending) prop('Карточка', node('span', '', 'обновится за ~10 мин'));
+      parts.push(props);
+      const steps = (call.steps || []).filter(s => s.id !== item.step.id);
+      if (steps.length) {
+        const ul = node('ul');
+        for (const s of steps) {
+          const li = node('li');
+          li.append(icon(s.done ? 'done' : 'calls'), node('span', '', s.text));
+          ul.append(li);
+        }
+        parts.push(section('Ещё из этого звонка', ul));
+      }
+      if ((call.others || []).length) {
+        const ul = node('ul');
+        for (const o of call.others) {
+          const li = node('li'), body = node('div');
+          body.append(node('span', '', `${o.who}: ${o.text}`));
+          if (o.due) body.append(node('small', '', o.due));
+          li.append(body);
+          ul.append(li);
+        }
+        parts.push(section('⏳ Ждём от других', ul));
+      }
+      if (call.meeting_id && source) {
+        const open = node('button', 'kb-peek-link', 'Открыть звонок: резюме и расшифровка →');
+        open.type = 'button';
+        open.onclick = () => { peekReturn = null; peek.close(); source.openMeeting(call.meeting_id); };
+        parts.push(open);
+      }
+    }
+    parts.push(note);
+    peekBody.replaceChildren(...parts);
+  }
+  peek.addEventListener('click', event => { if (event.target === peek) peek.close(); });
+  peek.addEventListener('close', () => {
+    const back = peekReturn && peekReturn.isConnected ? peekReturn
+      : [...board.querySelectorAll('.kb-card')].find(el => el.dataset.key === peekKey)?.querySelector('.kb-card-title');
+    peekKey = null;
+    if (back && back.getClientRects().length) back.focus({preventScroll:true});
+  });
+  byId('others').onclick = event => openPeek('others', event.currentTarget);
+  byId('done-more').onclick = () => { showAllDone = !showAllDone; draw(); };
+  board.querySelectorAll('.kb-lane-add').forEach(b => { b.onclick = () => setForm(true, b.dataset.add); });
+  document.querySelectorAll('#section-tasks .kb-views button').forEach(b => {
+    b.onclick = () => {
+      viewMode = b.dataset.view;
+      document.querySelectorAll('#section-tasks .kb-views button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      if (!board.hidden) draw();
+    };
+  });
   form.onsubmit = e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(form));
     data.title = data.title.trim();
     if (!data.title) { form.elements.title.focus(); return; }
+    const lane = newLane;
     perform('Сохраняю…', async active => {
       const signature = JSON.stringify(data);
       if (!draft || draft.signature !== signature) draft = {signature, key:'dashboard:' + crypto.randomUUID()};
       const saved = await api({action:'create_task', source_key:draft.key, ...data});
       if (!active()) return;
-      cards = [saved,...cards.filter(card => card.id !== saved.id)];
-      draft = null; form.reset(); setForm(false);
-      project.value = ''; view.value = 'all'; selectLane('todo'); draw(); add.focus();
+      cards = [saved, ...cards.filter(card => card.id !== saved.id)];
+      draft = null; form.reset(); setForm(false); newLane = 'todo';
+      project.value = ''; selectLane(lane === 'doing' ? 'doing' : 'todo'); draw(); add.focus();
+      if (lane === 'doing') update(saved, {status:'doing'});
       return 'Задача добавлена.';
     });
   };
-  add.onclick = () => setForm(form.hidden);
+  add.onclick = () => setForm(form.hidden, 'todo');
   byId('cancel').onclick = () => { setForm(false); add.focus(); };
-  project.onchange = view.onchange = () => { if (!board.hidden) draw(); };
+  project.onchange = () => { if (!board.hidden) draw(); };
   byId('refresh').onclick = refresh;
   window.addEventListener('cc-tasks-open', refresh);
   window.addEventListener('cc-tasks-close', lock);
+  window.addEventListener('cc-call-tasks-changed', () => { if (!board.hidden) draw(); });
   document.addEventListener('visibilitychange', () => {
     if (document.getElementById('section-tasks').classList.contains('active') && !document.hidden) refresh();
   });
@@ -11266,11 +11628,11 @@ const ccCallTasks = (() => {
   const doneFormat = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', timeZone:'Europe/Paris'});
   const PROJECTS = {offrys:'Offrys', employus:'EmployUs', genealogy:'Генеалогия', family:'Семья', studio:'AI Studio'};
   let data = null, loading = null, target = new URLSearchParams(location.search).get('call');
-  const busy = new Set(), touched = new Set();   // a call ticked here stays in view until the page reloads
+  const busy = new Set();
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   function headers() { return {...(typeof jarvisRunHeaders === 'function' ? jarvisRunHeaders() : {}), 'Content-Type':'application/json'}; }
   async function load() {
-    if (!DASHBOARD_API) return null;
+    if (!DASHBOARD_API) { data = {state:'unavailable', calls:[]}; return data; }
     if (loading) return loading;
     loading = (async () => {
       try {
@@ -11308,15 +11670,20 @@ const ccCallTasks = (() => {
     li.append(label, body);
     return li;
   }
+  // One tick, shared by the board («Задачи») and the meeting window. Throws Error('<status>') when not saved.
+  async function setStep(call, step, done) {
+    const r = await fetch(`${DASHBOARD_API}/api/call-tasks`, {method:'POST', headers: headers(), credentials:'same-origin', cache:'no-store',
+      body: JSON.stringify({id: step.id, card: call.card, done})});
+    if (!r.ok || r.redirected) throw new Error(String(r.status));
+    const saved = await r.json();
+    step.done = done; step.done_at = done ? saved.at : ''; step.pending = true;
+    renderAll();
+  }
   async function toggle(call, step, done, note, box) {
     if (busy.has(step.id)) return;
-    busy.add(step.id); touched.add(call.card); box.disabled = true; note.className = ''; note.textContent = 'Сохраняю…';
+    busy.add(step.id); box.disabled = true; note.className = ''; note.textContent = 'Сохраняю…';
     try {
-      const r = await fetch(`${DASHBOARD_API}/api/call-tasks`, {method:'POST', headers: headers(), credentials:'same-origin', cache:'no-store',
-        body: JSON.stringify({id: step.id, card: call.card, done})});
-      if (!r.ok || r.redirected) throw new Error(String(r.status));
-      const saved = await r.json();
-      step.done = done; step.done_at = done ? saved.at : ''; step.pending = true;
+      await setStep(call, step, done);
       busy.delete(step.id);
       renderAll();
     } catch (error) {
@@ -11367,24 +11734,6 @@ const ccCallTasks = (() => {
     if (links.childElementCount) box.append(links);
     return box;
   }
-  function renderList() {
-    const section = $('ct-calls'); if (!section || !data) return;
-    const status = $('ct-status'), list = $('ct-list');
-    if (data.state === 'owner_required' || data.state === 'unavailable' && !data.calls.length) { section.hidden = data.state === 'owner_required'; status.textContent = data.state === 'unavailable' ? 'Задачи из звонков сейчас недоступны.' : ''; list.replaceChildren(); return; }
-    section.hidden = false;
-    if (data.state === 'not_installed') { status.textContent = 'Список ещё не собран на Mac mini: появится в течение 10 минут после обновления.'; list.replaceChildren(); return; }
-    status.textContent = data.state === 'stale' ? 'Mac mini давно не обновлял список: новые звонки могут не попасть.' : '';
-    const showDone = $('ct-show-done').checked;
-    const open = c => c.steps.some(s => !s.done) || (!c.steps.length && c.others.length);
-    const calls = data.calls.filter(c => showDone || open(c) || c.call === target || touched.has(c.card));
-    $('ct-count').textContent = String(data.calls.reduce((n, c) => n + c.steps.filter(s => !s.done).length, 0));
-    list.replaceChildren(...(calls.length ? calls.map(c => callBlock(c, false)) : [el('p', 'kb-empty', 'Открытых задач из звонков нет 🎉')]));
-    if (target) {
-      const node = [...list.querySelectorAll('.ct-call')].find(n => n.dataset.call === target);
-      if (node) { node.classList.add('is-target'); node.scrollIntoView({block:'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); }
-      target = null;
-    }
-  }
   let meetingTarget = null;
   async function renderMeeting(id, container) {
     meetingTarget = {id, container};
@@ -11397,15 +11746,16 @@ const ccCallTasks = (() => {
     container.hidden = false;
   }
   function renderAll() {
-    renderList();
+    window.dispatchEvent(new Event('cc-call-tasks-changed'));
     if (meetingTarget && oaOpenId === meetingTarget.id) {
       const call = (data.calls || []).find(c => c.meeting_id === meetingTarget.id);
       if (call) meetingTarget.container.replaceChildren(callBlock(call, true));
     }
   }
-  $('ct-show-done')?.addEventListener('change', renderList);
-  window.addEventListener('cc-tasks-open', async () => { await load(); renderList(); });
-  return {load, renderList, renderMeeting};
+  // The «Задачи» board reads the calls through this (it is defined earlier in the page than this module).
+  window.ccCallTasksApi = {load, data: () => data, setStep, projectName: project, openMeeting,
+    takeTarget: () => { const t = target; target = null; return t; }};
+  return {load, renderMeeting};
 })();
 
 // Max 2026-11-25 «скомпактуй отделы, чтобы в них были все функции»: the old tabs are grouped into four
