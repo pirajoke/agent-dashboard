@@ -50,6 +50,7 @@ from dashboard_builder.platform_edits import MAX_BODY_BYTES as PLATFORM_EDITS_MA
 from dashboard_builder.machine_layout import MAX_BODY_BYTES as MACHINE_LAYOUT_MAX_BYTES, load_layout, save_layout
 from dashboard_builder.platform_cards import MAX_BODY_BYTES as PLATFORM_CARDS_MAX_BYTES, change_cards, load_cards
 from dashboard_builder.live_sessions import projection as live_sessions_projection
+from dashboard_builder import work_board
 from dashboard_builder.owner_todo import MAX_BODY_BYTES as OWNER_TODO_MAX_BYTES, change_items as change_owner_todo, load_items as load_owner_todo
 import sqlite3
 from dashboard_builder.personal_kanban import Board as PersonalBoard, Conflict as BoardConflict
@@ -3672,6 +3673,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required', 'sessions': []})
                 return
             self._json_response(200, live_sessions_projection(LIVE_SESSIONS_DIR))
+            return
+        if parsed.path == '/api/work/board':
+            # «Решения» as a kanban of sessions and PRs with their history (Mark 2026-12-07). Counts without the owner.
+            self._json_response(200, work_board.projection(LIVE_SESSIONS_DIR, DAILY_WORK_DIR, owner=self._decision_owner_authorized()))
             return
         if parsed.path == '/api/shared-tasks':
             if not self._decision_owner_authorized():

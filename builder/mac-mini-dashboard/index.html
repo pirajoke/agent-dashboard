@@ -3845,10 +3845,23 @@ html:has(.tab-name-dialog[open]) { overflow: hidden; }
 .cm-grid .cm-card { margin: 0; align-content: start; }
 @media (max-width: 560px) { .cm-grid .cm-card { grid-template-columns: minmax(0, 1fr) auto; } .cm-grid .cm-toggle span { display: none; } }
 #section-rules .cm-sub:not(.is-warn) { display: none; }
-.rules-cards { display: grid; gap: 22px; }
+.rules-cards { display: grid; gap: 10px; }
+.rules-folder { background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: var(--ui-r-card, 16px); box-shadow: var(--mm-shadow-soft); }
+.rules-folder .rules-folder { background: var(--mm-surface-hover); box-shadow: none; }
+.rules-folder > summary { display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer; list-style: none; border-radius: inherit; }
+.rules-folder > summary::-webkit-details-marker { display: none; }
+.rules-folder > summary::after { content: '›'; margin-left: auto; color: var(--mm-muted); font-size: 20px; line-height: 1; transition: transform .15s; }
+.rules-folder[open] > summary::after { transform: rotate(90deg); }
+.rules-folder > summary:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.rules-folder > summary b { font-size: 15px; font-weight: 650; }
+.rules-count { min-width: 22px; padding: 1px 8px; color: var(--mm-muted); font-size: 12.5px; text-align: center; background: var(--mm-surface-hover); border-radius: 999px; }
+.rules-folder .rules-folder .rules-count { background: var(--mm-surface); }
+.rules-folder-body { display: grid; gap: 10px; padding: 0 14px 14px; }
+.rules-folder .rules-folder .rules-card { background: var(--mm-surface); }
+@media (prefers-reduced-motion: reduce) { .rules-folder > summary::after { transition: none; } }
 .rules-cards[hidden] { display: none; }
 .rules-cards h4 { margin: 0 0 10px; color: var(--mm-muted); font-size: 13px; font-weight: 650; letter-spacing: .02em; }
-.rules-cards { margin-top: 22px; }
+.rules-cards { margin-top: 18px; }
 .rules-cards ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .rules-card { display: flex; align-items: flex-start; gap: 12px; width: 100%; height: 100%; padding: 14px 16px; color: var(--mm-ink); text-align: left; background: var(--mm-surface);
   border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: var(--ui-r-card, 16px); box-shadow: var(--mm-shadow-soft); font: inherit; cursor: pointer; transition: transform .15s, box-shadow .15s; }
@@ -5841,7 +5854,31 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 #cc-group-subnav #decision-count:not(:empty) { margin-left: 6px; }
 .cc-set-head { margin: 22px 0 10px; font-size: 13px; font-weight: 650; letter-spacing: .02em; color: var(--mm-muted); }
 #section-rules .cc-page-head + .cc-set-head { margin-top: 6px; }
-#section-decisions { max-width: 1180px; }
+#section-decisions { max-width: 1400px; }
+/* Mark 2026-12-07: «Решения» as a kanban of sessions and PRs; «Готово» keeps the history, by day. */
+.wb-state { margin: 8px 0 14px; color: var(--mm-muted); font-size: 14px; }
+.wb-state[hidden], .wb[hidden] { display: none; }
+.wb { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; margin-top: 8px; }
+@media (max-width: 1100px) { .wb { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .wb { grid-template-columns: minmax(0, 1fr); } }
+.wb-col { display: grid; gap: 10px; padding: 12px; background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: var(--ui-r-card, 16px); box-shadow: var(--mm-shadow-soft); }
+.wb-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px 4px; font-size: 15px; font-weight: 650; }
+.wb-count { margin-left: auto; min-width: 22px; padding: 1px 8px; color: var(--mm-muted); font-size: 12.5px; font-weight: 600; text-align: center; background: var(--mm-surface-hover); border-radius: 999px; }
+.wb-list { display: grid; gap: 8px; max-height: 70vh; overflow-y: auto; }
+.wb-col[data-col="done"] .wb-list { max-height: 80vh; }
+.wb-card { display: grid; gap: 4px; padding: 10px 12px; color: var(--mm-ink); text-decoration: none; background: var(--mm-surface-hover); border: 1px solid transparent; border-radius: 12px; }
+a.wb-card:hover { border-color: var(--mm-line); }
+a.wb-card:focus-visible, .wb-more:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.wb-top { display: flex; gap: 8px; justify-content: space-between; color: var(--mm-muted); font-size: 12px; }
+.wb-tag { font-weight: 600; }
+.wb-col[data-col="wait"] .wb-tag { color: #c99a06; }
+.wb-col[data-col="stuck"] .wb-tag { color: #c4622d; }
+.wb-title { font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.wb-need { margin: 0; padding: 6px 8px; font-size: 13px; line-height: 1.35; background: var(--mm-surface); border-radius: 8px; }
+.wb-meta, .wb-empty { margin: 0; color: var(--mm-muted); font-size: 12.5px; }
+.wb-day { margin: 6px 4px 0; color: var(--mm-muted); font-size: 12px; font-weight: 650; text-transform: capitalize; }
+.wb-more { padding: 8px; color: var(--mm-ink); font: inherit; font-size: 13px; background: transparent; border: 1px dashed var(--mm-line); border-radius: 10px; cursor: pointer; }
+
 .cm-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; margin: 0 0 16px; padding: 14px 16px; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: var(--radius); }
 .cm-card[data-mode="bypass"] { border-color: var(--mm-warning); background: linear-gradient(0deg, var(--mm-warning-soft), var(--mm-warning-soft)) padding-box; }
 .cm-title { font-size: 15px; font-weight: 650; margin: 0 0 2px; }
@@ -8610,9 +8647,9 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
       <header class="cc-page-head">
         <div>
           <h2 class="cc-page-title" id="decisions-title">Решения</h2>
-          <p class="cc-page-lede">Что ждёт твоего выбора. Сначала то, что держит следующий шаг.</p>
+          <p class="cc-page-lede">Всё, что происходит: что ждёт тебя, что в работе, что застряло и вся история сделанного.</p>
         </div>
-        <button class="cc-refresh" type="button" onclick="refreshOwnerDecisions(true)">Обновить</button>
+        <button class="cc-refresh" type="button" onclick="refreshOwnerDecisions(true); workBoardLoad(true)">Обновить</button>
       </header>
       <div class="decision-notice" id="decision-notice" role="status" aria-live="polite"></div>
       <div class="decision-state" id="decision-state" role="status">Загрузка решений…</div>
@@ -8623,6 +8660,9 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
         <button class="decision-button" type="button" onclick="saveOwnerDecisionToken()">Сохранить токен</button>
       </details>
       <div id="decision-list"></div>
+      <!-- Mark 2026-12-07 «тут канбан доску сделай из того что происходит, вся история»: sessions + PRs. -->
+      <p class="wb-state" id="work-board-state" role="status" aria-live="polite">Собираю доску…</p>
+      <div class="wb" id="work-board" hidden></div>
       <div class="decision-activity" id="decision-activity"></div>
     </section>
   </div>
@@ -9126,6 +9166,8 @@ function liveSessionsRender(payload) {
   if (working.length) { host.appendChild(heading('Работают', working.length)); host.appendChild(grid(working)); }
   if (quiet.length) {
     const fold = mmEl('details', 'live-quiet');
+    // Mark 2026-12-07 «тут ничего не работает»: with nothing active a closed fold looked like an empty tab.
+    if (!waiting.length && !working.length) fold.open = true;
     fold.appendChild(heading('Готово и затихли', quiet.length, 'summary'));
     fold.appendChild(grid(quiet));
     host.appendChild(fold);
@@ -9491,7 +9533,8 @@ function renderOwnerDecisions(payload) {
     stale: 'Свежих данных пока нет. Обнови решения позже.',
   };
   state.textContent = decisions.length ? '' : (messages[payload.state] || 'Сейчас твоих решений не требуется.');
-  state.hidden = !!decisions.length;
+  // Mark 2026-12-07: the kanban below shows what happens; an old «нет свежих данных» only hid it.
+  state.hidden = !!decisions.length || !['owner_required', 'unavailable'].includes(payload.state);
   document.getElementById('decision-owner-access').hidden = payload.owner === true;
   const activity = document.getElementById('decision-activity');
   activity.replaceChildren();
@@ -9509,7 +9552,114 @@ function renderOwnerDecisions(payload) {
   }
 }
 
+// ─── Решения → канбан ─── Mark 2026-12-07: every session and PR in four columns, «Готово» keeps the history.
+let workBoardBusy = false;
+let workBoardDoneShown = 30;
+let workBoardLast = null;
+const WORK_BOARD_ICONS = { wait: '🟡', work: '🔵', stuck: '🟠', done: '✅' };
+
+function workBoardWhen(iso) {
+  const date = iso ? new Date(iso) : null;
+  if (!date || isNaN(date)) return '';
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(date); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - day) / 86400000);
+  const time = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  if (diff === 0) return `сегодня ${time}`;
+  if (diff === 1) return `вчера ${time}`;
+  return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + ` ${time}`;
+}
+
+function workBoardDay(iso) {
+  const date = iso ? new Date(iso) : null;
+  if (!date || isNaN(date)) return 'Без даты';
+  const text = workBoardWhen(iso);
+  if (text.startsWith('сегодня')) return 'Сегодня';
+  if (text.startsWith('вчера')) return 'Вчера';
+  return date.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function workBoardCard(card) {
+  const node = mmEl(card.url ? 'a' : 'article', 'wb-card');
+  node.dataset.kind = card.kind;
+  if (card.url) { node.href = card.url; node.target = '_blank'; node.rel = 'noopener'; }
+  const top = mmEl('div', 'wb-top');
+  top.appendChild(mmEl('span', 'wb-tag', card.tag || ''));
+  top.appendChild(mmEl('span', 'wb-when', workBoardWhen(card.at)));
+  node.appendChild(top);
+  node.appendChild(mmEl('b', 'wb-title', card.title || ''));
+  if (card.need) node.appendChild(mmEl('p', 'wb-need', card.need));
+  const meta = [card.project, card.where].filter(Boolean).join(' · ');
+  if (meta) node.appendChild(mmEl('p', 'wb-meta', meta));
+  return node;
+}
+
+function workBoardRender(payload) {
+  workBoardLast = payload;
+  const state = document.getElementById('work-board-state');
+  const board = document.getElementById('work-board');
+  if (!payload || payload.state !== 'ready') {
+    board.hidden = true;
+    state.hidden = false;
+    state.textContent = payload?.state === 'owner_required' ? 'Доска видна только тебе, когда ты вошёл на сайт.' : 'Mac mini сейчас не отвечает. Попробую ещё раз через минуту.';
+    return;
+  }
+  const columns = payload.columns || [];
+  const total = columns.reduce((sum, column) => sum + column.cards.length, 0);
+  const gaps = [];
+  if (!payload.sources?.github?.ok) gaps.push('PR с GitHub сейчас не подтянулись');
+  const lost = (payload.sources?.sessions?.machines || []).filter(machine => !machine.fresh).map(machine => machine.label);
+  if (lost.length) gaps.push(`нет связи с ${lost.join(', ')}`);
+  state.hidden = !gaps.length && total > 0;
+  state.textContent = total ? `Не всё видно: ${gaps.join('; ')}.` : 'Пока ни одной сессии и ни одного PR.';
+  board.hidden = !total;
+  board.replaceChildren(...columns.map(column => {
+    const col = mmEl('section', 'wb-col');
+    col.dataset.col = column.id;
+    const head = mmEl('h3', 'wb-head', `${WORK_BOARD_ICONS[column.id] || ''} ${column.title}`);
+    head.appendChild(mmEl('span', 'wb-count', String(column.cards.length)));
+    col.appendChild(head);
+    const list = mmEl('div', 'wb-list');
+    let cards = column.cards;
+    if (column.id === 'done') {
+      cards = cards.slice(0, workBoardDoneShown);
+      let lastDay = '';
+      cards.forEach(card => {
+        const day = workBoardDay(card.at);
+        if (day !== lastDay) { list.appendChild(mmEl('p', 'wb-day', day)); lastDay = day; }
+        list.appendChild(workBoardCard(card));
+      });
+      if (column.cards.length > cards.length) {
+        const more = mmEl('button', 'wb-more', `Показать ещё ${Math.min(30, column.cards.length - cards.length)} из ${column.cards.length - cards.length}`);
+        more.type = 'button';
+        more.addEventListener('click', () => { workBoardDoneShown += 30; workBoardRender(workBoardLast); });
+        list.appendChild(more);
+      }
+    } else {
+      cards.forEach(card => list.appendChild(workBoardCard(card)));
+      if (!cards.length) list.appendChild(mmEl('p', 'wb-empty', column.id === 'wait' ? 'Сейчас ничего не ждёт тебя.' : 'Пусто.'));
+    }
+    col.appendChild(list);
+    return col;
+  }));
+}
+
+async function workBoardLoad(force = false) {
+  if (workBoardBusy || (!force && !ownerDecisionsVisible())) return;
+  if (!DASHBOARD_API) { workBoardRender({ state: 'unavailable' }); return; }
+  workBoardBusy = true;
+  try {
+    const response = await fetch(`${DASHBOARD_API}/api/work/board`, { headers: mmHeaders(), cache: 'no-store' });
+    workBoardRender(response.ok ? await response.json() : { state: 'unavailable' });
+  } catch (_) {
+    workBoardRender({ state: 'unavailable' });
+  } finally {
+    workBoardBusy = false;
+  }
+}
+
 async function refreshOwnerDecisions(force = false) {
+  if (ownerDecisionsVisible()) workBoardLoad();
   if (!ownerDecisionsVisible() || ownerDecisionSubmitting || (ownerDecisionController && !force)) return;
   if (!DASHBOARD_API) { renderOwnerDecisions({ state: 'unavailable' }); return; }
   const generation = ++ownerDecisionGeneration;
@@ -20134,6 +20284,9 @@ const RULES_API = (!IS_FILE_DASHBOARD) ? `${DASHBOARD_API}/api/rules` : 'https:/
 let rulesBusy = false;
 let rulesData = null;
 let rulesCurrent = null;
+// Which rule folders are open, kept between visits.
+const RULES_OPEN_KEY = 'cc.rules.open.v1';
+const rulesOpen = new Set((() => { try { return JSON.parse(localStorage.getItem(RULES_OPEN_KEY) || '["Проекты"]'); } catch (_) { return ['Проекты']; } })());
 
 function rulesWhen(iso) {
   const date = iso ? new Date(iso) : null;
@@ -20194,12 +20347,41 @@ function rulesRender(data) {
   cards.hidden = !groups.length;
   const card = (file, info) => `<li><button type="button" class="rules-card" data-rules-id="${mmEsc(file.id)}"><span class="rules-ico" aria-hidden="true">${mmEsc(info.icon)}</span>`
     + `<span class="rules-card-text"><b>${mmEsc(info.title)}</b>${file.lede ? `<small>${mmEsc(file.lede)}</small>` : ''}</span></button></li>`;
-  const block = (title, items) => items.length ? `<section><h4>${mmEsc(title)}</h4><ul>${items.map(([file, info]) => card(file, info)).join('')}</ul></section>` : '';
-  cards.innerHTML = groups.map(group => {
-    const items = group.files.map(file => [file, rulesCardInfo(file, group)]);
-    if (group.id !== 'jarvis') return block(group.title === 'Агенты HQ' ? 'Агенты' : group.title, items);
-    return block('Джарвис', items.filter(([, info]) => !info.topic)) + block('Темы Джарвиса', items.filter(([, info]) => info.topic));
-  }).join('');
+  // Mark 2026-12-07 «убери дубли, сделай папку в папке по проектам»: the server drops duplicate files and gives each
+  // file a folder path (Агенты · Проекты → Джарвис / Offrys / … · Планы · Справка); folders open in place.
+  const root = { children: new Map(), files: [] };
+  groups.forEach(group => group.files.forEach(file => {
+    let node = root;
+    (file.folder && file.folder.length ? file.folder : [group.title]).forEach(name => {
+      if (!node.children.has(name)) node.children.set(name, { name, path: node.path ? `${node.path}/${name}` : name, children: new Map(), files: [] });
+      node = node.children.get(name);
+    });
+    node.files.push([file, rulesCardInfo(file, group)]);
+  }));
+  // A project's only Telegram topic reads «Тема в Джарвисе» (the folder already names the project).
+  const nameTopics = node => {
+    const topics = node.files.filter(([, info]) => info.topic);
+    if (node.path?.startsWith('Проекты/') && topics.length === 1) topics[0][1].title = 'Тема в Джарвисе';
+    node.children.forEach(nameTopics);
+  };
+  nameTopics(root);
+  const icons = data.folder_icons || {};
+  const order = data.folder_order || [];
+  const count = node => node.files.length + [...node.children.values()].reduce((sum, child) => sum + count(child), 0);
+  const known = Object.keys(icons);
+  const rank = node => { const i = known.indexOf(node.path); return i < 0 ? 999 : i; };
+  const folder = node => {
+    const open = rulesOpen.has(node.path) ? ' open' : '';
+    const inner = [...node.children.values()].sort((a, b) => rank(a) - rank(b)).map(folder).join('')
+      + (node.files.length ? `<ul>${node.files.map(([file, info]) => card(file, info)).join('')}</ul>` : '');
+    return `<details class="rules-folder" data-rules-folder="${mmEsc(node.path)}"${open}><summary><span class="rules-ico" aria-hidden="true">${mmEsc(icons[node.path] || '📁')}</span>`
+      + `<b>${mmEsc(node.name)}</b><span class="rules-count">${count(node)}</span></summary><div class="rules-folder-body">${inner}</div></details>`;
+  };
+  const top = [...root.children.values()].sort((a, b) => {
+    const ia = order.indexOf(a.name), ib = order.indexOf(b.name);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  cards.innerHTML = top.map(folder).join('');
 }
 
 async function rulesLoad() {
@@ -20224,6 +20406,12 @@ document.getElementById('rules-cards').addEventListener('click', event => {
   const button = event.target.closest('.rules-card');
   if (button) rulesShow(button.dataset.rulesId);
 });
+document.getElementById('rules-cards').addEventListener('toggle', event => {
+  const folder = event.target.closest?.('.rules-folder');
+  if (!folder || folder !== event.target) return;
+  if (folder.open) rulesOpen.add(folder.dataset.rulesFolder); else rulesOpen.delete(folder.dataset.rulesFolder);
+  try { localStorage.setItem(RULES_OPEN_KEY, JSON.stringify([...rulesOpen])); } catch (_) {}
+}, true);
 document.getElementById('rules-dialog-close').addEventListener('click', () => document.getElementById('rules-dialog').close());
 document.getElementById('rules-dialog').addEventListener('click', event => { if (event.target === event.currentTarget) event.currentTarget.close(); });
 document.getElementById('rules-dialog-i').addEventListener('click', event => {
