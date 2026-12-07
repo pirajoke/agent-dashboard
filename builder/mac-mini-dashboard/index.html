@@ -3152,7 +3152,7 @@ html:has(.tab-name-dialog[open]) { overflow: hidden; }
 .decision-review h4 { margin:0 0 8px; font-size:16px; }
 .decision-review p { margin:8px 0; white-space:pre-wrap; }
 .decision-review small { display:block; color:var(--text2); }
-.decision-card [hidden], #section-agents [hidden] { display:none !important; }
+.decision-card [hidden], #section-agents [hidden], #section-decisions [hidden] { display:none !important; }
 .decision-activity { margin-top:24px; }
 .decision-activity h3 { font-size:16px; margin-bottom:14px; }
 .decision-activity-item { border-top:1px solid var(--border); padding:16px 0; line-height:1.5; }
@@ -5805,6 +5805,12 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .arch-modes button { min-height: 34px; padding: 4px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--mm-muted); font: 600 13px/1.2 var(--cc-font); cursor: pointer; }
 .arch-modes button[aria-pressed="true"] { background: var(--mm-selection); color: var(--mm-ink); }
 /* Mark 2026-11-17: one switch for the Claude Code permission mode on the Mac mini. */
+/* Mark 2026-12-07: «Система» subnav in pairs, a thin line between them; «Настройки» has two small headings. */
+#cc-group-subnav .cc-subnav-sep { flex: 0 0 1px; align-self: stretch; margin: 8px 4px; background: var(--mm-line); }
+#cc-group-subnav #decision-count:not(:empty) { margin-left: 6px; }
+.cc-set-head { margin: 22px 0 10px; font-size: 13px; font-weight: 650; letter-spacing: .02em; color: var(--mm-muted); }
+#section-rules .cc-page-head + .cc-set-head { margin-top: 6px; }
+#section-decisions { max-width: 1180px; }
 .cm-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; margin: 0 0 16px; padding: 14px 16px; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: var(--radius); }
 .cm-card[data-mode="bypass"] { border-color: var(--mm-warning); background: linear-gradient(0deg, var(--mm-warning-soft), var(--mm-warning-soft)) padding-box; }
 .cm-title { font-size: 15px; font-weight: 650; margin: 0 0 2px; }
@@ -6070,6 +6076,8 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
   .cc-main-nav .cc-tab-label { overflow-wrap: normal; word-break: normal; hyphens: manual; }
   /* Four views of Агенты in a 2 × 2 grid: every one stays on screen. */
   .cc-main .cc-subnav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  #cc-group-subnav .cc-subnav-sep { display: none; }
+  #section-agents > .cc-subnav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cc-main .cc-subnav button { min-width: 0; white-space: normal; text-align: center; }
 }
 /* Campus: one header. The 3D campus has its own camera, so the old move/zoom/pin bar is gone;
@@ -7065,7 +7073,7 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
     <button class="nav-pill active" type="button" aria-controls="section-work" aria-pressed="true" data-group-sections="work weekly growth money" data-group="overview" onclick="showGroup('overview')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-work"/></svg></span><span class="cc-tab-label" data-tab-label="overview">Обзор</span></button>
     <button class="nav-pill" type="button" aria-controls="section-tasks" aria-pressed="false" data-group-sections="tasks context" data-group="tasks" onclick="showGroup('tasks')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-tasks"/></svg></span><span class="cc-tab-label" data-tab-label="tasks">Задачи и встречи</span></button>
     <button class="nav-pill" type="button" aria-controls="section-platforms" aria-pressed="false" data-group-sections="platforms documents media" data-group="projects" onclick="showGroup('projects')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-platforms"/></svg></span><span class="cc-tab-label" data-tab-label="projects">Проекты</span></button>
-    <button class="nav-pill" type="button" aria-controls="section-agents" aria-pressed="false" data-group-sections="agents machines telephony architecture rules" data-group="system" onclick="showGroup('system')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-agents"/></svg></span><span class="cc-tab-label" data-tab-label="system">Система</span></button>
+    <button class="nav-pill" type="button" aria-controls="section-agents" aria-pressed="false" data-group-sections="agents decisions machines telephony architecture rules" data-group="system" onclick="showGroup('system')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-agents"/></svg></span><span class="cc-tab-label" data-tab-label="system">Система</span></button>
   </nav>
   <!-- Mark 2026-11-06 «лучше на телефоне»: the phone bar shows four tabs and «Ещё», like a native app. -->
   <button type="button" class="cc-more-tab" id="cc-more-tab" aria-haspopup="dialog" aria-controls="cc-more-dialog"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" focusable="false"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></span><span class="cc-tab-label">Ещё</span></button>
@@ -7902,10 +7910,38 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
   <section id="section-rules" class="section" aria-labelledby="rules-title">
     <header class="cc-page-head">
       <div>
-        <h2 class="cc-page-title" id="rules-title">Правила</h2>
-        <p class="cc-page-lede">Все правила Джарвиса и агентов HQ в одном месте. Только чтение, файлы берутся с Mac mini при открытии (кеш до минуты).</p>
+        <h2 class="cc-page-title" id="rules-title">Настройки</h2>
+        <p class="cc-page-lede">Переключатели Mac mini и правила, по которым работают Джарвис и агенты.</p>
       </div>
     </header>
+    <!-- Mark 2026-12-07 «распредели логично всё в вкладке система»: the switches lived on top of «Архитектура»;
+         they are settings, so they sit here, above the rules. -->
+    <h3 class="cc-set-head">Переключатели</h3>
+    <!-- Mark 2026-11-17: «переключатель bypass permission и выключить … вернётся наш расширенный список». Owner only. -->
+    <div class="cm-card" id="claude-mode" data-mode="unknown" hidden>
+      <div>
+        <h3 class="cm-title">Права Claude Code на Mac mini</h3>
+        <p class="cm-line" id="claude-mode-line">Смотрю режим…</p>
+        <p class="cm-sub" id="claude-mode-sub" role="status" aria-live="polite"></p>
+      </div>
+      <label class="cm-toggle"><span id="claude-mode-label">Bypass</span>
+        <button type="button" class="cm-switch" id="claude-mode-switch" role="switch" aria-checked="false" aria-labelledby="claude-mode-label" disabled></button>
+      </label>
+      <details class="cm-log"><summary>Журнал переключений</summary><ol id="claude-mode-log"></ol></details>
+    </div>
+    <!-- Mark 2026-12-04: «закинь его в команд центр» — Moscow route for .ru/.su/.рф sites. Owner only. -->
+    <div class="cm-card" id="ru-vpn" data-mode="unknown" hidden>
+      <div>
+        <h3 class="cm-title">Российский VPN на Mac mini</h3>
+        <p class="cm-line" id="ru-vpn-line">Смотрю маршрут…</p>
+        <p class="cm-sub" id="ru-vpn-sub" role="status" aria-live="polite"></p>
+      </div>
+      <label class="cm-toggle"><span id="ru-vpn-label">VPN</span>
+        <button type="button" class="cm-switch" id="ru-vpn-switch" role="switch" aria-checked="false" aria-labelledby="ru-vpn-label" disabled></button>
+      </label>
+      <details class="cm-log"><summary>Журнал переключений</summary><ol id="ru-vpn-log"></ol></details>
+    </div>
+    <h3 class="cc-set-head">Правила агентов</h3>
     <p class="mm-notice" id="rules-state" role="status" aria-live="polite">Загружаю правила…</p>
     <div class="rules-layout" id="rules-layout" hidden>
       <nav class="rules-nav" id="rules-nav" aria-label="Файлы правил"></nav>
@@ -8235,30 +8271,6 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
         <button type="button" id="arch-mode-map" aria-pressed="false">Устройство</button>
       </div>
     </header>
-    <!-- Mark 2026-11-17: «переключатель bypass permission и выключить … вернётся наш расширенный список». Owner only. -->
-    <div class="cm-card" id="claude-mode" data-mode="unknown" hidden>
-      <div>
-        <h3 class="cm-title">Права Claude Code на Mac mini</h3>
-        <p class="cm-line" id="claude-mode-line">Смотрю режим…</p>
-        <p class="cm-sub" id="claude-mode-sub" role="status" aria-live="polite"></p>
-      </div>
-      <label class="cm-toggle"><span id="claude-mode-label">Bypass</span>
-        <button type="button" class="cm-switch" id="claude-mode-switch" role="switch" aria-checked="false" aria-labelledby="claude-mode-label" disabled></button>
-      </label>
-      <details class="cm-log"><summary>Журнал переключений</summary><ol id="claude-mode-log"></ol></details>
-    </div>
-    <!-- Mark 2026-12-04: «закинь его в команд центр» — Moscow route for .ru/.su/.рф sites. Owner only. -->
-    <div class="cm-card" id="ru-vpn" data-mode="unknown" hidden>
-      <div>
-        <h3 class="cm-title">Российский VPN на Mac mini</h3>
-        <p class="cm-line" id="ru-vpn-line">Смотрю маршрут…</p>
-        <p class="cm-sub" id="ru-vpn-sub" role="status" aria-live="polite"></p>
-      </div>
-      <label class="cm-toggle"><span id="ru-vpn-label">VPN</span>
-        <button type="button" class="cm-switch" id="ru-vpn-switch" role="switch" aria-checked="false" aria-labelledby="ru-vpn-label" disabled></button>
-      </label>
-      <details class="cm-log"><summary>Журнал переключений</summary><ol id="ru-vpn-log"></ol></details>
-    </div>
     <p class="mm-notice" id="arch-state" role="status" aria-live="polite">Загружаю устройство системы…</p>
     <div class="arch-kpis" id="arch-kpis"></div>
     <div class="arch-blockers" id="arch-blockers" hidden></div>
@@ -8550,6 +8562,30 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
   </section>
 
   <!-- ═══════════════ AGENTS ═══════════════ -->
+  <!-- Mark 2026-12-07 «распредели логично всё в вкладке система»: «Решения» is its own tab of «Система»,
+       next to «Агенты», instead of the fourth view inside «Агенты». -->
+  <div id="section-decisions" class="section">
+    <section id="agents-decisions" aria-labelledby="decisions-title" lang="ru">
+      <header class="cc-page-head">
+        <div>
+          <h2 class="cc-page-title" id="decisions-title">Решения</h2>
+          <p class="cc-page-lede">Что ждёт твоего выбора. Сначала то, что держит следующий шаг.</p>
+        </div>
+        <button class="cc-refresh" type="button" onclick="refreshOwnerDecisions(true)">Обновить</button>
+      </header>
+      <div class="decision-notice" id="decision-notice" role="status" aria-live="polite"></div>
+      <div class="decision-state" id="decision-state" role="status">Загрузка решений…</div>
+      <details id="decision-owner-access">
+        <summary class="decision-button">Доступ владельца</summary>
+        <label for="decision-owner-token" class="decision-note-label">Токен доступа для этого браузера</label>
+        <input class="decision-note" id="decision-owner-token" type="password" autocomplete="off" spellcheck="false" aria-label="Токен владельца">
+        <button class="decision-button" type="button" onclick="saveOwnerDecisionToken()">Сохранить токен</button>
+      </details>
+      <div id="decision-list"></div>
+      <div class="decision-activity" id="decision-activity"></div>
+    </section>
+  </div>
+
   <div id="section-agents" class="section">
     <header class="cc-page-head">
       <div>
@@ -8561,7 +8597,6 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
       <button type="button" aria-controls="agents-sessions" aria-pressed="true" onclick="showAgentsView('sessions')">Сессии</button>
       <button type="button" aria-controls="agents-campus" aria-pressed="false" onclick="showAgentsView('campus')">Кампус отделов</button>
       <button type="button" aria-controls="agents-watchers" aria-pressed="false" onclick="showAgentsView('watchers')">Кто за чем следит</button>
-      <button type="button" aria-controls="agents-decisions" aria-pressed="false" onclick="showAgentsView('decisions')">Решения <span id="decision-count"></span></button>
     </div>
     <!-- Mark 2026-10-25: every Claude Code and Codex session open on his Macs, in one place. -->
     <section id="agents-sessions" aria-label="Сессии">
@@ -8582,25 +8617,6 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
       </div>
       <div id="watch-groups"></div>
       <p class="watch-off">Старые помощники, которых ты выключил, здесь не показаны: они ни за чем не следят. <button type="button" class="cc-i" data-cc-info="watch-off" aria-label="Какие помощники выключены">i</button></p>
-    </section>
-    <section id="agents-decisions" aria-labelledby="decisions-title" lang="ru" hidden>
-      <div class="decision-head">
-        <div><div class="decision-eyebrow">MAIN MANAGER</div>
-          <h2 id="decisions-title">Что требует твоего решения</h2>
-          <p>Сначала выборы, которые блокируют следующий шаг.</p>
-        </div>
-        <button class="cc-refresh" type="button" onclick="refreshOwnerDecisions(true)">Обновить</button>
-      </div>
-      <div class="decision-notice" id="decision-notice" role="status" aria-live="polite"></div>
-      <div class="decision-state" id="decision-state" role="status">Загрузка решений…</div>
-      <details id="decision-owner-access">
-        <summary class="decision-button">Доступ владельца</summary>
-        <label for="decision-owner-token" class="decision-note-label">Токен доступа для этого браузера</label>
-        <input class="decision-note" id="decision-owner-token" type="password" autocomplete="off" spellcheck="false" aria-label="Токен владельца">
-        <button class="decision-button" type="button" onclick="saveOwnerDecisionToken()">Сохранить токен</button>
-      </details>
-      <div id="decision-list"></div>
-      <div class="decision-activity" id="decision-activity"></div>
     </section>
 
     <div id="agents-campus" hidden>
@@ -9213,15 +9229,14 @@ let ownerDecisionSubmitting = false;
 const ownerDecisionDrafts = new Map();
 
 function showAgentsView(view) {
-  if (!['sessions', 'decisions', 'campus', 'watchers'].includes(view)) return;
+  if (view === 'decisions') { showSection('decisions'); return; }
+  if (!['sessions', 'campus', 'watchers'].includes(view)) return;
   document.getElementById('agents-sessions').hidden = view !== 'sessions';
-  document.getElementById('agents-decisions').hidden = view !== 'decisions';
   document.getElementById('agents-campus').hidden = view !== 'campus';
   document.getElementById('agents-watchers').hidden = view !== 'watchers';
   document.querySelectorAll('#section-agents > .cc-subnav button').forEach(button => {
     button.setAttribute('aria-pressed', String(button.getAttribute('aria-controls') === `agents-${view}`));
   });
-  if (view === 'decisions' && ownerDecisionsReady) refreshOwnerDecisions(true);
   if (view === 'campus') window.dispatchEvent(new Event('resize'));
   if (view === 'sessions') liveSessionsLoad();
 }
@@ -9234,8 +9249,7 @@ function decisionNode(tag, className = '', text = '') {
 }
 
 function ownerDecisionsVisible() {
-  return !document.hidden && document.getElementById('section-agents').classList.contains('active')
-    && !document.getElementById('agents-decisions').hidden;
+  return !document.hidden && document.getElementById('section-decisions').classList.contains('active');
 }
 
 function saveOwnerDecisionToken() {
@@ -9427,7 +9441,9 @@ function renderOwnerDecisions(payload) {
       if (!current.has(taskId)) ownerDecisionDrafts.delete(taskId);
     }
   }
-  document.getElementById('decision-count').textContent = decisions.length ? `· ${decisions.length}` : '';
+  ccDecisionCountText = decisions.length ? String(decisions.length) : '';
+  const decisionCount = document.getElementById('decision-count');
+  if (decisionCount) decisionCount.textContent = ccDecisionCountText;
   const messages = {
     owner_required: 'Решения доступны владельцу. Открой «Доступ владельца» и введи токен.',
     unavailable: 'Не удалось получить решения. Попробуй обновить.',
@@ -11810,28 +11826,45 @@ const CC_GROUPS = Object.freeze([
   { id: 'overview', tabs: [['work', 'Сегодня'], ['weekly', 'Итоги недели'], ['growth', 'Точки роста'], ['money', 'Деньги']] },
   { id: 'tasks', tabs: [['tasks', 'Задачи'], ['context', 'Встречи и контекст']] },
   { id: 'projects', tabs: [['platforms', 'Платформы'], ['documents', 'Документы'], ['media', 'Медиа']] },
-  { id: 'system', tabs: [['agents', 'Агенты'], ['machines', 'Техника'], ['telephony', 'Телефония'], ['architecture', 'Архитектура'], ['rules', 'Правила']] },
+  // Mark 2026-12-07 «распредели логично всё в вкладке система»: three pairs, a thin line between them:
+  // who works (Агенты, Решения) · the hardware (Техника, Телефония) · how it is set up (Архитектура, Настройки).
+  { id: 'system', tabs: [['agents', 'Агенты'], ['decisions', 'Решения'], '|', ['machines', 'Техника'], ['telephony', 'Телефония'], '|', ['architecture', 'Архитектура'], ['rules', 'Настройки']] },
 ]);
+const ccGroupRoutes = group => group.tabs.filter(tab => Array.isArray(tab));
+var ccDecisionCountText; // var: the decisions loader may set it before this line runs.
 const ccGroupLast = {};
 
 function ccGroupOf(section) {
-  return CC_GROUPS.find(group => group.tabs.some(([route]) => route === section)) || null;
+  return CC_GROUPS.find(group => ccGroupRoutes(group).some(([route]) => route === section)) || null;
 }
 
 function showGroup(id) {
   const group = CC_GROUPS.find(item => item.id === id);
   if (!group) return;
-  showSection(ccGroupLast[id] || group.tabs[0][0]);
+  showSection(ccGroupLast[id] || ccGroupRoutes(group)[0][0]);
 }
 
 function renderGroupSubnav(group, active) {
   const bar = document.getElementById('cc-group-subnav');
   if (!bar) return;
-  bar.hidden = group.tabs.length < 2;
-  bar.replaceChildren(...group.tabs.map(([route, label]) => {
+  bar.hidden = ccGroupRoutes(group).length < 2;
+  bar.replaceChildren(...group.tabs.map(tab => {
+    if (!Array.isArray(tab)) {
+      const line = document.createElement('span');
+      line.className = 'cc-subnav-sep';
+      line.setAttribute('aria-hidden', 'true');
+      return line;
+    }
+    const [route, label] = tab;
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
+    if (route === 'decisions') {
+      const count = document.createElement('span');
+      count.id = 'decision-count';
+      count.textContent = ccDecisionCountText || '';
+      button.append(count);
+    }
     button.setAttribute('aria-controls', 'section-' + route);
     button.setAttribute('aria-pressed', route === active ? 'true' : 'false');
     button.addEventListener('click', () => showSection(route));
@@ -11867,15 +11900,15 @@ function showSection(name) {
     machineTrigger.classList.add('active');
     machineTrigger.setAttribute('aria-pressed', 'true');
   }
-  if (parent === 'agents' && ownerDecisionsReady) refreshOwnerDecisions(true);
+  if (parent === 'decisions' && ownerDecisionsReady) refreshOwnerDecisions(true);
   // Deferred: ?tab=work calls showSection before the MAIN MANAGER block is initialised.
   if (name === 'work') setTimeout(openMainManager, 0);
   if (name === 'growth') setTimeout(loadGrowth, 0);
   if (name === 'weekly') setTimeout(weeklyLoad, 0);
   if (name === 'money') setTimeout(moneyLoad, 0);
   if (name === 'telephony') setTimeout(telLoad, 0);
-  if (name === 'rules') setTimeout(rulesLoad, 0);
-  if (name === 'architecture') { setTimeout(archLoad, 0); setTimeout(claudeModeLoad, 0); setTimeout(ruVpnLoad, 0); }
+  if (name === 'rules') { setTimeout(rulesLoad, 0); setTimeout(claudeModeLoad, 0); setTimeout(ruVpnLoad, 0); }
+  if (name === 'architecture') setTimeout(archLoad, 0);
   if (name === 'agents') setTimeout(liveSessionsLoad, 0);
   if (name === 'platforms') { setTimeout(ccLoadPlatformResources, 0); setTimeout(ccLoadWorkTools, 0); }
   if (name === 'media') setTimeout(mediaLoad, 0);
@@ -11891,7 +11924,7 @@ function showSection(name) {
 // «По дням» links (?tab=today) open MAIN MANAGER.
 const INITIAL_TAB = new URLSearchParams(window.location.search).get('tab');
 const INITIAL_SECTION = INITIAL_TAB === 'today' ? 'work' : INITIAL_TAB;
-if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules', 'money', 'telephony'].includes(INITIAL_SECTION)) {
+if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules', 'money', 'telephony', 'decisions'].includes(INITIAL_SECTION)) {
   showSection(INITIAL_SECTION);
   const agentsView = new URLSearchParams(window.location.search).get('view');
   if (INITIAL_SECTION === 'agents' && ['watchers', 'campus', 'decisions'].includes(agentsView)) showAgentsView(agentsView);
@@ -19708,7 +19741,7 @@ async function claudeModeFlip() {
 
 document.getElementById('claude-mode-switch')?.addEventListener('click', claudeModeFlip);
 setInterval(() => {
-  const section = document.getElementById('section-architecture');
+  const section = document.getElementById('section-rules');
   if (!document.hidden && !claudeModeWaiting && section && section.classList.contains('active')) claudeModeLoad();
 }, 60000);
 
@@ -19829,7 +19862,7 @@ async function ruVpnFlip() {
 
 document.getElementById('ru-vpn-switch')?.addEventListener('click', ruVpnFlip);
 setInterval(() => {
-  const section = document.getElementById('section-architecture');
+  const section = document.getElementById('section-rules');
   if (!document.hidden && !ruVpnWaiting && section && section.classList.contains('active')) ruVpnLoad();
 }, 60000);
 
@@ -23840,7 +23873,7 @@ document.addEventListener('visibilitychange',()=>{ if(ccDocxxVisible()) ccLoadDo
 /* ── «Спросить» (Max 2026-12-06): a chat about the Command Center. The server asks Claude on the Mac mini with the
    text of the open page; the model only answers. ── */
 const ASK_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/assistant`;
-const ASK_TABS = new Set(CC_GROUPS.flatMap(group => group.tabs.map(([route]) => route)));
+const ASK_TABS = new Set(CC_GROUPS.flatMap(group => ccGroupRoutes(group).map(([route]) => route)));
 const ASK_HINTS = ['Что показывает эта страница?', 'Что сейчас не работает или ждёт меня?', 'Как устроены агенты и кто чем управляет?'];
 const ASK_FAILED = {
   limit: 'Лимит Claude на Mac mini закончился. Спроси чуть позже.',
