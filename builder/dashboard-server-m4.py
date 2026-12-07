@@ -3676,7 +3676,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/work/board':
             # «Решения» as a kanban of sessions and PRs with their history (Mark 2026-12-07). Counts without the owner.
-            self._json_response(200, work_board.projection(LIVE_SESSIONS_DIR, DAILY_WORK_DIR, owner=self._decision_owner_authorized()))
+            self._json_response(200, work_board.projection(LIVE_SESSIONS_DIR, DAILY_WORK_DIR, owner=self._decision_owner_authorized(),
+                                                                 pr_check=work_board.live_pr_check))
             return
         if parsed.path == '/api/shared-tasks':
             if not self._decision_owner_authorized():
