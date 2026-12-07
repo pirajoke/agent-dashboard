@@ -11418,7 +11418,8 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
       for (const step of call.steps || []) {
         if (step.done && !(step.done_at && Date.parse(step.done_at) > since)) continue;
         items.push({key:'c:' + step.id, kind:'call', lane:step.done ? 'done' : 'calls', title:step.text,
-          project:source.projectName(call.project) || '', call, step});
+          // 07.12: each step carries its own sphere (Jarvis evening sweep), else the call's project
+          project:(typeof step.area === 'string' && step.area) || source.projectName(call.project) || '', call, step});
       }
     }
     return items;

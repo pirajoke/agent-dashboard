@@ -82,7 +82,8 @@ def _call(raw, marks, generated):
         if mark and mark_at and (not generated or mark_at > generated) and mark['done'] != done:
             done, pending = mark['done'], True
             done_at = _s(mark.get('at'), 40) if done else ''
-        steps.append({'id': s['id'], 'text': s['text'][:600], 'done': done, 'done_at': done_at, 'pending': pending})
+        steps.append({'id': s['id'], 'text': s['text'][:600], 'done': done, 'done_at': done_at, 'pending': pending,
+                      'area': _s(s.get('area'), 60)})
     others = [{'who': _s(o.get('who'), 120), 'text': _s(o.get('text'), 600), 'due': _s(o.get('due'), 80)}
               for o in (raw.get('others', [])[:40] if isinstance(raw.get('others'), list) else [])
               if isinstance(o, dict) and isinstance(o.get('text'), str)]
