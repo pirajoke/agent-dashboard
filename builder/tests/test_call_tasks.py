@@ -33,6 +33,15 @@ class CallTasksTest(unittest.TestCase):
         self.assertEqual((call['call'], call['meeting_id'], call['steps'][0]['done']), ('2026-11-25-offrys', 'a' * 32, False))
         self.assertEqual(call_tasks_projection(self.dir / 'nope', owner=True)['state'], 'not_installed')
 
+    def test_step_area(self):
+        out = call_tasks_projection(self.dir, owner=True, now=NOW)
+        self.assertEqual(out['calls'][0]['steps'][0]['area'], '')  # older tasks.json without areas
+        data = json.loads(json.dumps(DATA))
+        data['calls'][0]['steps'][0]['area'] = 'Личное'
+        (self.dir / 'tasks.json').write_text(json.dumps(data))
+        self.assertEqual(call_tasks_projection(self.dir, owner=True, now=NOW)['calls'][0]['steps'][0]['area'], 'Личное')
+        self.assertEqual(call_tasks_projection(self.dir, owner=False), {'state': 'owner_required', 'calls': []})
+
     def test_tick_shows_at_once_until_rebuilt(self):
         mark = record_mark(self.dir, {'id': '1' * 12, 'card': '2026-11-25-offrys.md', 'done': True}, now=NOW)
         self.assertTrue(mark['done'])
