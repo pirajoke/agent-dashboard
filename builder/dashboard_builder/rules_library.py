@@ -87,6 +87,20 @@ def _first_heading(text: str) -> str:
     return ""
 
 
+def _lede(text: str, limit: int = 140) -> str:
+    """The first plain paragraph of a file, as one short line for its card (Mark 2026-12-07 «сделай лучше»)."""
+    for block in re.split(r"\n\s*\n", text):
+        line = " ".join(part.strip() for part in block.strip().splitlines())
+        if not line or line[0] in "#|>`-*0123456789<" or line.startswith("---"):
+            continue
+        line = _LINK.sub(r"\1", line)
+        line = re.sub(r"[*_`]+", "", line).strip()
+        if len(line) < 12:
+            continue
+        return line if len(line) <= limit else line[:limit].rsplit(" ", 1)[0].rstrip(",;:—– ") + "…"
+    return ""
+
+
 def _entries(home: Path):
     """Yield (group, group title, path, fixed title) without duplicates, in display order."""
     seen: set = set()
@@ -284,6 +298,7 @@ def collect(home: Path) -> dict:
             "title": title,
             "path": shown,
             "modified": datetime.fromtimestamp(stat.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "lede": _lede(text),
             "html": _safe_render(text),
         }
         groups.setdefault(group, {"id": group, "title": group_title, "files": []})["files"].append(entry)
