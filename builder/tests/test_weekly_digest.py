@@ -34,24 +34,51 @@ class ComposeTests(unittest.TestCase):
         projection = {"traction": {"last_7": {"total_minutes": 600, "claude_minutes": 420, "codex_minutes": 180, "prs_merged": 7},
                                    "previous_7": {"total_minutes": 300}},
                       "projects": [project("Lexi", 0, 60), project("Command Center", 300, 120, 4, bullet="Сайт сам предлагает обновиться"),
-                                   project("tmp-folder", 30, 0, main=False), project("Idle", 0, 0)]}
+                                   project("tmp-folder", 30, 0, main=False), project("Idle", 0, 0),
+                                   project("hq", 10, 0, 3, main=False),
+                                   project("ss-sorter-ab12cd", 5, 0, main=False, bullet="Скрин разложен"),
+                                   project("hermes-nikita", 20, 0, main=False, bullet="Бот Никиты снова отвечает")]}
         text = DIGEST.compose(projection, [{"text": "Поставить ИБП"}], date(2026, 10, 26))
-        self.assertTrue(text.startswith("Итоги недели · 19 окт – 25 окт"))
-        self.assertIn("Работа агентов: 10 ч (неделей раньше 5 ч)", text)
-        self.assertIn("Claude Code 7 ч · Codex 3 ч", text)
-        self.assertIn("Слито PR: 7", text)
-        lines = text.splitlines()
-        moved = lines[lines.index("Что сдвинулось:") + 1:]
-        self.assertEqual(moved[0], "• Command Center — 7 ч (Claude Code 5 ч / Codex 2 ч), PR: 4")
-        self.assertEqual(moved[1], "  Сайт сам предлагает обновиться")
-        self.assertEqual(moved[2], "• Lexi — 1 ч (Codex 1 ч)")
-        self.assertEqual(moved[3], "• tmp-folder — 30 мин (Claude Code 30 мин)")
-        self.assertNotIn("Idle", text)
+        self.assertTrue(text.startswith("Итоги недели · 19 окт – 25 окт\n\n"))
+        self.assertIn("Агенты работали 10 ч (на 5 ч больше, чем неделей раньше), слито PR: 7.", text)
+        self.assertIn("⏱ Claude Code 7 ч · Codex 3 ч", text)
+        blocks = text.split("\n\n")
+        self.assertEqual(blocks[2].splitlines(), [
+            "🧭 Command Center: Сайт сам предлагает обновиться (4 PR)",
+            "🏛 HQ: слито 3 PR",
+            "🤖 Бот Никиты: Снова отвечает",
+        ])
+        self.assertEqual(blocks[3], "➕ Ещё работали: Lexi")  # an hour without a line or PRs: named only
+        for junk in ("tmp-folder", "ss-sorter", "Скрин", "Idle", "мин"):
+            self.assertNotIn(junk, text)
         today_summary = DIGEST.compose({"traction": {}, "projects": [project("Lexi", 60, 0, bullet="Сегодняшняя строка", day="2026-10-26")]},
                                        [], date(2026, 10, 26))
         self.assertNotIn("Сегодняшняя строка", today_summary)
-        self.assertIn("Ждёт тебя (1):\n• Поставить ИБП", text)
+        self.assertIn("👉 Ждёт тебя (1)\n1. Поставить ИБП", text)
+        self.assertTrue(text.endswith("🔗 Подробно: https://command.meshly.fr/?tab=weekly"))
         self.assertNotIn("999", text)  # today's unfinished day is not counted
+
+    def test_telegram_version_is_html_with_a_quote(self):
+        projection = {"traction": {"last_7": {"total_minutes": 120, "prs_merged": 1}},
+                      "projects": [project("Lexi", 60, 0, 1, bullet="Кнопка <Старт> & меню")]}
+        data = DIGEST.digest_data(projection, [{"text": "Да/нет <b>"}], date(2026, 10, 26))
+        html = DIGEST.render_html(data)
+        self.assertTrue(html.startswith("📊 <b>Итоги недели · 19 окт – 25 окт</b>\n\n"))
+        self.assertIn("<blockquote>📚 Lexi: Кнопка &lt;Старт&gt; &amp; меню (1 PR)</blockquote>", html)
+        self.assertIn("<b>👉 Ждёт тебя (1)</b>\n1. Да/нет &lt;b&gt;", html)
+        self.assertEqual(DIGEST.html_chunks(data), [html])
+
+    def test_long_html_never_cuts_a_tag(self):
+        projects = [project(f"Проект {i}", 60 + i, 0, 1, bullet="длинная строка " * 6) for i in range(10)]
+        blocks = [{"name": f"Направление {i}", "projects": [f"P{i}"], "done": ["x" * 80] * 20, "waiting": [], "next": []}
+                  for i in range(5)]
+        data = DIGEST.digest_data({"traction": {"last_7": {"total_minutes": 600}}, "projects": projects}, [], date(2026, 10, 26), blocks)
+        parts = DIGEST.html_chunks(data, limit=1500)
+        self.assertGreater(len(parts), 1)
+        for part in parts:
+            self.assertLessEqual(len(part), 1500)
+            self.assertEqual(part.count("<blockquote>"), part.count("</blockquote>"))
+            self.assertEqual(part.count("<b>"), part.count("</b>"))
 
     def test_an_empty_week_says_so(self):
         text = DIGEST.compose({"traction": {}, "projects": []}, [], date(2026, 10, 26))
@@ -94,8 +121,8 @@ class RunTests(unittest.TestCase):
         self.assertTrue(self.run_digest()["sent"])
         url, body = self.sent[0]
         self.assertEqual(url, f"https://api.telegram.org/bot{TOKEN}/sendMessage")
-        self.assertEqual(body["chat_id"], "161537")
-        self.assertIn("• Решить по #61", body["text"])
+        self.assertEqual((body["chat_id"], body["parse_mode"]), ("161537", "HTML"))
+        self.assertIn("1. Решить по #61", body["text"])
         self.assertNotIn("Сделано", body["text"])
         self.assertEqual(self.run_digest()["reason"], "already_sent")
         self.assertTrue(self.run_digest(force=True)["sent"])
@@ -189,7 +216,7 @@ week: 2026-11-04
         self.assertEqual(saved["title"], "Итоги недели · 2 ноя – 6 ноя")
         self.assertEqual(saved["directions"][0]["name"], "AI-инфраструктура")
         text = (self.root / "out" / "2026-11-02.md").read_text()
-        self.assertIn("По направлениям:\n▸ AI-инфраструктура (HARDWARE)\nСделано:\n• Mac mini на ИБП", text)
+        self.assertIn("🗂 По направлениям\n▸ AI-инфраструктура (HARDWARE)\nСделано:\n• Mac mini на ИБП", text)
         self.assertIn("Ждёт тебя:\n• Выбрать модель ИБП", text)
         self.assertIn("Дальше:\n• Сетевой бэкап MacBook Pro", text)
         self.assertNotIn("не попадает", text)

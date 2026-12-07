@@ -16,10 +16,17 @@ Mark 2026-11-07 («Итоги недели»): projects drop weekly notes into a
 ``dashboard_builder/weekly_reports.py``); they show up «По направлениям» with «Сделано», «Ждёт тебя» and
 «Дальше». Each week is also saved as ``<monday>.json`` for the «Итоги недели» page. ``--now`` builds the
 week so far (the page button and Jarvis use it) without marking the week as sent.
+
+Mark 2026-12-07 («как это изменить?»): the message follows his format — bold title with an emoji, one line of
+gist, «what really moved» as a quote with an emoji per project (Claude's line about the week or the merged PRs,
+people names instead of folder names), the rest named in one «Ещё работали» line, hours at the bottom. Temp
+folders, probes and screenshot sorters are left out. Telegram gets HTML; the saved file, the page and Jarvis
+``--text`` get the same layout as plain text.
 """
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import re
 import sys
@@ -40,8 +47,26 @@ OWNER_TODO_FILE = HOME / ".agent-bridge" / "owner-todo.json"
 OUT_DIR = HOME / ".agent-bridge" / "weekly-digest"
 CONFIG_FILE = HOME / ".agent-bridge" / "telegram_digest.json"
 SITE = "https://command.meshly.fr/"
-MAX_PROJECTS = 6
+MAX_PROJECTS = 7
 MAX_TODO = 5
+PR_WEIGHT = 20  # minutes a merged PR counts for when ordering projects (cloud work leaves PRs without local hours)
+SUMMARY_MAX = 90
+QUIET_MINUTES = 60  # a project without a line and without PRs is named in «Ещё работали» only from an hour up
+# Folders that are not projects: temp dirs, probes, screenshot sorters, sessions outside any project.
+JUNK = re.compile(r"^(?:.|tmp.*|ss-?sorter.*|sstest|claude-probe.*|grilltest.*|без проекта|before|after|escaped|branch|cwd)$"
+                  r"|\.[A-Za-z0-9_]{5,}$", re.IGNORECASE)
+# Mark 2026-12-07: «Итоги недели» in his format, people names instead of folder names, an emoji per project.
+NAMES = {"obsidian-vault": "Заметки Obsidian", "hermes-nikita": "Бот Никиты", "genai-caller": "Звонилка",
+         "corp-crm": "CRM", "corp-it": "IT", "corp-ai": "Агенты", "day-plan-live": "План дня",
+         "chatgpt · docxx drive commun": "Документы на Drive", "jobradar / financial os": "Job Radar",
+         "offrys / financial os": "Offrys", "offrys": "Offrys", "agent-dashboard": "Command Center", "hq": "HQ",
+         "jarvis": "Jarvis", "ai-hub": "EmployUs", "grachev-ai-studio": "Grachev AI Studio",
+         "scripts": "Скрипты Mac mini"}
+EMOJI = [("command center", "🧭"), ("hq", "🏛"), ("jarvis", "🤖"), ("бот", "🤖"), ("агент", "🤖"),
+         ("offrys", "💼"), ("job radar", "💼"), ("lexi", "📚"), ("obsidian", "📚"), ("gen.ai", "🌳"),
+         ("myheritage", "🌳"), ("звонилка", "📞"), ("crm", "📇"), ("singularity", "📰"), ("news", "📰"),
+         ("health", "🩺"), ("financial", "💰"), ("property", "🏠"), ("drive", "🗂"), ("it", "🖥"),
+         ("план", "🗓"), ("design", "🎨")]
 MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
 TELEGRAM_LIMIT = 4000
 TOKEN = re.compile(r"^\d{5,}:[A-Za-z0-9_-]{20,}$")
@@ -95,42 +120,136 @@ def digest_data(projection: dict[str, Any], todo: list[dict[str, Any]], today: d
             "numbers": numbers, "directions": blocks or [], "moved": moved, "waiting": waiting}
 
 
-def render(data: dict[str, Any]) -> str:
-    """The digest text. Only real numbers: a week without data says so instead of showing zeros."""
-    lines = [data["title"], ""]
+def display_name(raw: object) -> str:
+    name = str(raw or "").strip()
+    if name.lower().startswith("mh-"):
+        return "MyHeritage"
+    return NAMES.get(name.lower(), name)
+
+
+def emoji(name: str) -> str:
+    low = name.lower()
+    for key, mark in EMOJI:
+        if key == low or (len(key) > 2 and key in low):
+            return mark
+    return "🔹"
+
+
+def short(text: str, limit: int = SUMMARY_MAX) -> str:
+    text = " ".join(str(text or "").split()).rstrip(".")
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0].rstrip(",;:—- ")
+    return cut + "…"
+
+
+def highlights(moved: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """What really moved: projects with Claude's line about the week or merged PRs, biggest first, one entry
+    per name. Projects that only took time are named once at the end; temp folders and probes are left out."""
+    told: dict[str, dict[str, Any]] = {}
+    quiet: dict[str, int] = {}
+    for item in moved:
+        if JUNK.search(str(item.get("name") or "").strip()):
+            continue
+        name = display_name(item.get("name"))
+        if item.get("summary") or item.get("prs_merged"):
+            entry = told.setdefault(name, {"name": name, "summary": None, "prs_merged": 0, "minutes": 0})
+            entry["summary"] = entry["summary"] or item.get("summary")
+            entry["prs_merged"] += int(item.get("prs_merged") or 0)
+            entry["minutes"] += int(item.get("minutes") or 0)
+        else:
+            quiet[name] = quiet.get(name, 0) + int(item.get("minutes") or 0)
+    ranked = sorted(told.values(), key=lambda e: -(e["minutes"] + PR_WEIGHT * e["prs_merged"]))
+    rest = [name for name, minutes in sorted(quiet.items(), key=lambda kv: -kv[1])
+            if minutes >= QUIET_MINUTES and name not in told]
+    rest = [entry["name"] for entry in ranked[MAX_PROJECTS:]] + rest
+    return ranked[:MAX_PROJECTS], rest
+
+
+def item_text(entry: dict[str, Any]) -> str:
+    prs = entry["prs_merged"]
+    if not entry["summary"]:
+        return f"слито {prs} PR"
+    text = " ".join(str(entry["summary"]).split())
+    if text.lower().startswith(entry["name"].lower() + " "):  # «Бот Никиты: Бот Никиты снова…»
+        text = text[len(entry["name"]) + 1:]
+    text = text[:1].upper() + text[1:]
+    return short(text) + (f" ({prs} PR)" if prs else "")
+
+
+def gist(numbers: dict[str, Any]) -> str:
+    """The one line on top: how much the agents worked and merged, compared with the week before."""
+    total, before = numbers["total_minutes"], numbers["previous_minutes"]
+    span = " за 7 дней" if numbers.get("last_7_days") else ""
+    trend = ""
+    if before:
+        diff = total - before
+        if abs(diff) < 60:
+            trend = " (как неделей раньше)"
+        else:
+            trend = f" (на {hours(round(abs(diff) / 60) * 60)} {'больше' if diff > 0 else 'меньше'}, чем неделей раньше)"
+    return f"Агенты работали{span} {hours(total)}{trend}, слито PR: {numbers['prs_merged']}."
+
+
+def blocks(data: dict[str, Any], rich: bool) -> list[str]:
+    """The message as blocks separated by an empty line. ``rich`` is Telegram HTML (bold title, quote),
+    otherwise plain text for the saved file, the page and Jarvis /recap."""
+    e = (lambda value: html.escape(str(value), quote=False)) if rich else str
+    b = (lambda value: f"<b>{value}</b>") if rich else (lambda value: value)
+    out = [f"📊 {b(e(data['title']))}" if rich else data["title"]]
     numbers = data["numbers"]
-    total = numbers["total_minutes"]
-    if not total and not numbers["prs_merged"]:
-        lines.append("За неделю работы агентов в данных нет.")
+    if not numbers["total_minutes"] and not numbers["prs_merged"]:
+        out.append("За неделю работы агентов в данных нет.")
     else:
-        trend = f" (неделей раньше {hours(numbers['previous_minutes'])})" if numbers["previous_minutes"] else ""
-        span = " за 7 дней" if numbers.get("last_7_days") else ""
-        lines.append(f"Работа агентов{span}: {hours(total)}{trend}")
-        lines.append(f"Claude Code {hours(numbers['claude_minutes'])} · Codex {hours(numbers['codex_minutes'])}")
-        lines.append(f"Слито PR: {numbers['prs_merged']}")
+        out.append(e(gist(numbers)))
+    top, rest = highlights(data["moved"])
+    if top:
+        lines = [f"{emoji(entry['name'])} {e(entry['name'])}: {e(item_text(entry))}" for entry in top]
+        out.append(f"<blockquote>{chr(10).join(lines)}</blockquote>" if rich else "\n".join(lines))
+    if rest:
+        out.append("➕ Ещё работали: " + e(", ".join(rest[:6]) + (f" и ещё {len(rest) - 6}" if len(rest) > 6 else "")))
     if data["directions"]:
-        lines += ["", "По направлениям:"] + direction_lines(data["directions"])[1:]
-    moved = data["moved"]
-    if moved:
-        lines += ["", "Что сдвинулось:"]
-        for item in moved[:MAX_PROJECTS]:
-            split = " / ".join(part for part in (
-                f"Claude Code {hours(item['claude_minutes'])}" if item["claude_minutes"] else "",
-                f"Codex {hours(item['codex_minutes'])}" if item["codex_minutes"] else "") if part)
-            extra = f", PR: {item['prs_merged']}" if item["prs_merged"] else ""
-            lines.append(f"• {item['name']} — {hours(item['minutes'])}" + (f" ({split})" if split else "") + extra)
-            if item["summary"]:
-                lines.append(f"  {item['summary']}")
-        if len(moved) > MAX_PROJECTS:
-            lines.append(f"• и ещё {len(moved) - MAX_PROJECTS}")
+        lines = [line for line in direction_lines(data["directions"])[1:]]
+        out.append(b("🗂 По направлениям") + "\n" + "\n".join(e(line) for line in lines if line))
+    if numbers["claude_minutes"] or numbers["codex_minutes"]:
+        split = " · ".join(part for part in (
+            f"Claude Code {hours(numbers['claude_minutes'])}" if numbers["claude_minutes"] else "",
+            f"Codex {hours(numbers['codex_minutes'])}" if numbers["codex_minutes"] else "") if part)
+        out.append(f"⏱ {split}")
     waiting = data["waiting"]
     if waiting:
-        lines += ["", f"Ждёт тебя ({len(waiting)}):"]
-        lines += [f"• {text}" for text in waiting[:MAX_TODO]]
+        lines = [b(f"👉 Ждёт тебя ({len(waiting)})")] + [f"{i}. {e(text)}" for i, text in enumerate(waiting[:MAX_TODO], 1)]
         if len(waiting) > MAX_TODO:
-            lines.append(f"• и ещё {len(waiting) - MAX_TODO}")
-    lines += ["", SITE + "?tab=weekly"]
-    return "\n".join(lines)
+            lines.append(f"и ещё {len(waiting) - MAX_TODO}")
+        out.append("\n".join(lines))
+    out.append(f"🔗 Подробно: {SITE}?tab=weekly")
+    return out
+
+
+def render(data: dict[str, Any]) -> str:
+    """The digest as plain text. Only real numbers: a week without data says so instead of showing zeros."""
+    return "\n\n".join(blocks(data, rich=False))
+
+
+def render_html(data: dict[str, Any]) -> str:
+    """The Telegram message (parse_mode HTML)."""
+    return "\n\n".join(blocks(data, rich=True))
+
+
+def html_chunks(data: dict[str, Any], limit: int = TELEGRAM_LIMIT) -> list[str]:
+    """Telegram parts that never cut a tag: whole blocks, and a too-long block line by line."""
+    parts, current = [], ""
+    for block in blocks(data, rich=True):
+        piece = f"{current}\n\n{block}" if current else block
+        if len(piece) <= limit:
+            current = piece
+            continue
+        if current:
+            parts.append(current)
+        current = block if len(block) <= limit else ""
+        if not current:
+            parts.extend(chunks(re.sub(r"</?(?:b|blockquote)>", "", block), limit))
+    return parts + [current] if current else parts
 
 
 def compose(projection: dict[str, Any], todo: list[dict[str, Any]], today: date,
@@ -175,7 +294,8 @@ def load_config(path: Path = CONFIG_FILE) -> dict[str, str] | None:
 
 
 def send(config: dict[str, str], text: str, opener=urllib.request.urlopen) -> None:
-    body = json.dumps({"chat_id": config["chat_id"], "text": text, "disable_web_page_preview": True}).encode()
+    body = json.dumps({"chat_id": config["chat_id"], "text": text, "parse_mode": "HTML",
+                       "disable_web_page_preview": True}).encode()
     request = urllib.request.Request(f"https://api.telegram.org/bot{config['bot_token']}/sendMessage", data=body,
                                      headers={"Content-Type": "application/json"}, method="POST")
     with opener(request, timeout=20) as response:
@@ -235,7 +355,7 @@ def run(*, now: datetime | None = None, root: Path = DAILY_WORK_DIR, todo_file: 
             result.update(ok=False, sent=False, reason="telegram_not_configured")
         else:
             try:
-                for part in chunks(text):
+                for part in html_chunks(data):
                     send(config, part, opener)
                 result.update(ok=True, sent=True)
                 if not manual:
