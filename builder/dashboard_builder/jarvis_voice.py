@@ -90,6 +90,65 @@ def create_live_session(sdp: str) -> dict:
     return {"sdp": transport["sdp"], "session_id": (data.get("session") or {}).get("id")}
 
 
+_BRAIN_CACHE: dict = {}
+
+
+def brain_usage_cached(ttl: float = 60) -> dict:
+    hit = _BRAIN_CACHE.get("v")
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    value = brain_usage()
+    _BRAIN_CACHE["v"] = (time.time(), value)
+    return value
+
+
+def brain_usage(now: float | None = None) -> dict:
+    """Расход «мозга» Jarvis (Claude по API: Telegram, Desktop, голос) из его аналитики `/api/analytics/usage`.
+
+    Hermes считает `estimated_cost` по прайсу провайдера; `actual_cost` пока пустой.
+    """
+    if not _token():
+        raise Unavailable("no_token")
+    data = _http("GET", "/api/analytics/usage?days=31&profile=jarvis", None, timeout=8)
+    now = now if now is not None else time.time()
+    today, month = time.strftime("%Y-%m-%d", time.localtime(now)), time.strftime("%Y-%m", time.localtime(now))
+
+    def cost(row):
+        # A real 0 from the provider stays 0; the estimate is used only when the actual cost is missing.
+        for key in ("actual_cost", "estimated_cost"):
+            value = row.get(key)
+            if value is None or value == "":
+                continue
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                continue
+        return 0.0
+
+    def tokens(row):
+        total = 0
+        for key in ("input_tokens", "output_tokens", "cache_read_tokens", "reasoning_tokens"):
+            try:
+                total += int(row.get(key) or 0)
+            except (TypeError, ValueError):
+                pass
+        return total
+
+    daily = [r for r in (data.get("daily") or []) if isinstance(r, dict)]
+    day_rows = [r for r in daily if str(r.get("day", ""))[:10] == today]
+    month_rows = [r for r in daily if str(r.get("day", ""))[:7] == month]
+    week_days = {time.strftime("%Y-%m-%d", time.localtime(now - i * 86400)) for i in range(7)}
+    week_rows = [r for r in daily if str(r.get("day", ""))[:10] in week_days]
+    models = []
+    for r in (data.get("by_model") or [])[:6]:
+        if isinstance(r, dict):
+            models.append({"model": str(r.get("model") or "?")[:60], "usd": round(cost(r), 2)})
+    return {"today": {"usd": round(sum(map(cost, day_rows)), 2)},
+            "week": {"usd": round(sum(map(cost, week_rows)), 2)},
+            "month": {"usd": round(sum(map(cost, month_rows)), 2)},
+            "tokens_today": sum(map(tokens, day_rows)), "models_31d": models}
+
+
 # ---------- минимальный WebSocket-клиент (только 127.0.0.1, без TLS; stdlib) ----------
 
 class WebSocket:

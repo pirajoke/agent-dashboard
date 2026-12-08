@@ -6,7 +6,7 @@
 """
 
 CSP = ("default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
-       "media-src 'self' blob: mediastream:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+       "media-src 'self' blob: mediastream:; img-src 'self' data:; frame-ancestors 'self'; base-uri 'none'")
 
 PAGE = r"""<!doctype html>
 <html lang="ru">
@@ -45,6 +45,17 @@ PAGE = r"""<!doctype html>
   .msg.j { align-self:flex-start; }
   .msg.sys { align-self:center; background:transparent; color:var(--mute); font-size:13px; padding:2px; }
   .hint { color:var(--mute); font-size:13px; text-align:center; max-width:420px; }
+  body.embed header { display:none; } body.embed #orb { margin-top:2vh; width:150px; height:150px; }
+  body.embed main { padding-top:16px; }
+  #costs { width:100%; max-width:560px; background:var(--card); border-radius:14px; padding:4px 14px; }
+  #costs summary { cursor:pointer; padding:8px 0; color:var(--fg); font-weight:600; }
+  #costs summary:focus-visible { outline:2px solid var(--acc); }
+  #costs table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:8px; }
+  #costs td { padding:4px 0; } #costs td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  #costs .sub { color:var(--mute); font-size:12px; margin:4px 0 10px; }
+  #costs .bars { display:flex; gap:4px; align-items:flex-end; height:44px; margin:6px 0 2px; }
+  #costs .bars div { flex:1; background:#2d5bd8; border-radius:3px 3px 0 0; min-height:2px; }
+  #costs .days { display:flex; gap:4px; font-size:10px; color:var(--mute); } #costs .days span { flex:1; text-align:center; }
 </style>
 </head>
 <body>
@@ -58,6 +69,7 @@ PAGE = r"""<!doctype html>
     <button id="fresh" type="button">🧹 Новый разговор</button>
   </div>
   <div id="log" aria-live="polite"></div>
+  <details id="costs"><summary>💸 Расходы: <span id="costs-head">…</span></summary><div id="costs-body"></div></details>
   <p class="hint">Отвечает Jarvis на Mac mini со всем контекстом: задачи, план, календарь, поиск по HQ и Drive, статус агентов, «поставь агенту задачу». Деньги, ключи, удаление и письма от твоего имени — только в Telegram.</p>
 </main>
 <script>
@@ -76,7 +88,10 @@ PAGE = r"""<!doctype html>
     return data;
   };
   const say = (cls, text) => { const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; log.prepend(d); return d; };
+  const params = new URLSearchParams(location.search), EMBED = params.get('embed') === '1';
+  if (EMBED) document.body.classList.add('embed');
   const setState = (s, text) => { orb.dataset.state = s; if (text !== undefined) statusEl.textContent = text;
+    if (window.parent !== window) try { window.parent.postMessage({ type: 'jarvis-voice-state', state: s }, location.origin); } catch (e) {}
     orb.textContent = { idle: 'Говорить', connecting: '…', listening: 'Слушаю', speaking: 'Говорю', thinking: 'Думаю' }[s] || 'Говорить'; };
   const send = ev => { if (dc && dc.readyState === 'open') { dc.send(JSON.stringify(ev)); return true; } return false; };
   const nextId = p => p + '_' + (++counter);
@@ -152,7 +167,7 @@ PAGE = r"""<!doctype html>
       }
       case 'session.delegation.created': if (ev.delegation && ev.delegation.id) onDelegation(ev.delegation.id); break;
       case 'error': if ((ev.error || {}).code !== 'context_injection_incomplete') say('sys', '⚠️ ' + ((ev.error || {}).message || 'ошибка голоса')); break;
-      case 'session.closed': finish(ev.reason || 'closed'); break;
+      case 'session.closed': if (talk && ev.usage && Number(ev.usage.seconds) > 0) talk.started = Date.now() - Number(ev.usage.seconds) * 1000; finish(ev.reason || 'closed'); break;
     }
   }
 
@@ -186,14 +201,30 @@ PAGE = r"""<!doctype html>
         const t = setTimeout(res, 8000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
       const ans = await api('POST', '/api/jarvis-voice/live', { sdp: pc.localDescription.sdp });
       await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
+      talk = { id: String(ans.session_id || ('t' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8))).slice(0, 80),
+               started: Date.now() };
+      clearInterval(beat); beat = setInterval(report, 30000); report();
+      if (bc) bc.postMessage({ type: 'started', id: talk.id });
       muteBtn.hidden = false; endBtn.hidden = false; setState('listening', 'Слушаю. Говори.');
     } catch (e) {
       const msg = e && e.name === 'NotAllowedError' ? 'нет доступа к микрофону — разреши его в браузере' : (e.message || String(e));
       say('sys', '⚠️ ' + msg); finished = true; cleanup(); setState('idle', 'Не получилось: ' + msg);
     }
   }
-  let finished = true;
+  let finished = true, talk = null, beat = null;
+  const SOURCE = params.get('autostart') === '1' ? 'wake' : (EMBED ? 'dock' : 'page');
+  function report() {
+    if (!talk) return;
+    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000), source: SOURCE });
+    fetch('/api/jarvis-voice/usage', { method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
+  }
+  // Один разговор на браузер: новый (например, по «Hey Jarvis») закрывает старый в другой вкладке.
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('jarvis-voice') : null;
+  if (bc) bc.onmessage = e => { if (e.data && e.data.type === 'started' && talk && e.data.id !== talk.id) stop(); };
+  window.addEventListener('pagehide', () => report());
   function cleanup() {
+    report(); talk = null; clearInterval(beat); beat = null; loadCosts();
     clearInterval(probe); if (probe && probe.ctx) probe.ctx.close().catch(() => {}); probe = null;
     if (mic) mic.getTracks().forEach(t => t.stop()); if (dc) try { dc.close(); } catch (e) {} if (pc) try { pc.close(); } catch (e) {}
     if (audio) { audio.srcObject = null; audio.pause(); }
@@ -209,6 +240,23 @@ PAGE = r"""<!doctype html>
     send({ type: muted ? 'session.input_audio.mute' : 'session.input_audio.unmute', event_id: nextId('mute') });
     muteBtn.textContent = muted ? '🎤 Включить' : '🔇 Микрофон'; });
   freshBtn.addEventListener('click', async () => { transcript = []; activeDelegation = null; try { await api('POST', '/api/jarvis-voice/reset', { fresh: true }); say('sys', 'Новый разговор: Jarvis начнёт с чистого листа.'); } catch (e) { say('sys', '⚠️ ' + e.message); } });
+  const usd = v => '$' + (Number(v) || 0).toFixed(2);
+  function costRow(name, b) { return '<tr><td>' + name + '</td><td>' + (b ? usd(b.usd) + (b.minutes !== undefined ? ' · ' + b.minutes + ' мин' : '') : '—') + '</td></tr>'; }
+  async function loadCosts() {
+    try {
+      const c = await api('GET', '/api/jarvis-voice/costs'); const v = c.voice || {}; const br = c.brain;
+      document.getElementById('costs-head').textContent = 'сегодня ' + usd((v.today || {}).usd + ((br && br.today) ? br.today.usd || 0 : 0)) + ' · месяц ' + usd(c.month_total_usd);
+      const max = Math.max(0.01, ...(v.days || []).map(d => d.usd));
+      let h = '<table>' + costRow('🎙 Голос сегодня', v.today) + costRow('🎙 Голос 7 дней', v.week) + costRow('🎙 Голос месяц', v.month);
+      if (br) { h += costRow('🧠 Jarvis сегодня', br.today) + costRow('🧠 Jarvis месяц', br.month); if (br.tokens_today !== undefined) h += '<tr><td>🧠 Токенов сегодня</td><td>' + Number(br.tokens_today).toLocaleString('ru-RU') + '</td></tr>'; }
+      h += '</table><div class="bars">' + (v.days || []).map(d => '<div title="' + d.day + ': ' + usd(d.usd) + '" style="height:' + Math.round(d.usd / max * 100) + '%"></div>').join('') +
+           '</div><div class="days">' + (v.days || []).map(d => '<span>' + d.day + '</span>').join('') + '</div>' +
+           '<p class="sub">Голос: ' + usd(v.price_per_min) + ' за минуту разговора. ' + (br ? '' : 'Расход «мозга» Jarvis пока недоступен. ') + (c.note || '') + '</p>';
+      document.getElementById('costs-body').innerHTML = h;
+    } catch (e) { document.getElementById('costs-head').textContent = 'недоступно'; }
+  }
+  loadCosts();
+  if (params.get('autostart') === '1') { finished = false; start(); }
   api('GET', '/api/jarvis-voice/status').then(st => { if (st.state !== 'ready') statusEl.textContent = 'Голос недоступен: ' + st.state; })
     .catch(e => { statusEl.textContent = e.message === 'owner_token_required' ? 'Только для Макса: войди через Command Center.' : 'Нет связи с Command Center'; });
 })();
