@@ -114,16 +114,15 @@ def brain_usage(now: float | None = None) -> dict:
     today, month = time.strftime("%Y-%m-%d", time.localtime(now)), time.strftime("%Y-%m", time.localtime(now))
 
     def cost(row):
-        # A real 0 from the provider stays 0; the estimate is used only when the actual cost is missing.
-        for key in ("actual_cost", "estimated_cost"):
-            value = row.get(key)
-            if value is None or value == "":
-                continue
+        # Hermes v0.22 writes actual_cost as COALESCE(..., 0): 0 means "no invoice data", not "free".
+        # So a positive actual cost wins; otherwise the price-list estimate (checked on the Mac mini 08.12).
+        def num(key):
             try:
-                return float(value)
+                return float(row.get(key) or 0)
             except (TypeError, ValueError):
-                continue
-        return 0.0
+                return 0.0
+        actual = num("actual_cost")
+        return actual if actual > 0 else num("estimated_cost")
 
     def tokens(row):
         total = 0
