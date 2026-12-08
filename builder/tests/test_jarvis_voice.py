@@ -274,6 +274,7 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(costs["voice"]["today"], {"talks": 1, "minutes": 2.0, "usd": 0.1})
             self.assertIsNone(costs["brain"])
             self.assertEqual(costs["brain_error"], "Unavailable")
+            self.assertIsNone(costs["month_total_usd"])
 
     def test_dock_script_served_and_injected(self):
         handler = self.server.Handler.__new__(self.server.Handler)

@@ -118,5 +118,6 @@ def summary(brain_loader=None, now: float | None = None) -> dict:
             out["brain_error"] = type(exc).__name__
     voice_m = out["voice"]["month"]["usd"]
     brain_m = ((out["brain"] or {}).get("month") or {}).get("usd")
-    out["month_total_usd"] = round(voice_m + (brain_m or 0), 2)
+    # Unknown brain spend is not $0: without it there is no month total, only the voice part.
+    out["month_total_usd"] = round(voice_m + brain_m, 2) if brain_m is not None else None
     return out

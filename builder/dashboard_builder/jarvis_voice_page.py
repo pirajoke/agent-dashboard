@@ -245,7 +245,9 @@ PAGE = r"""<!doctype html>
   async function loadCosts() {
     try {
       const c = await api('GET', '/api/jarvis-voice/costs'); const v = c.voice || {}; const br = c.brain;
-      document.getElementById('costs-head').textContent = 'сегодня ' + usd((v.today || {}).usd + ((br && br.today) ? br.today.usd || 0 : 0)) + ' · месяц ' + usd(c.month_total_usd);
+      document.getElementById('costs-head').textContent = br
+        ? 'сегодня ' + usd((v.today || {}).usd + ((br.today || {}).usd || 0)) + ' · месяц ' + usd(c.month_total_usd)
+        : 'голос сегодня ' + usd((v.today || {}).usd) + ' · мозг Jarvis неизвестен';
       const max = Math.max(0.01, ...(v.days || []).map(d => d.usd));
       let h = '<table>' + costRow('🎙 Голос сегодня', v.today) + costRow('🎙 Голос 7 дней', v.week) + costRow('🎙 Голос месяц', v.month);
       if (br) { h += costRow('🧠 Jarvis сегодня', br.today) + costRow('🧠 Jarvis месяц', br.month); if (br.tokens_today !== undefined) h += '<tr><td>🧠 Токенов сегодня</td><td>' + Number(br.tokens_today).toLocaleString('ru-RU') + '</td></tr>'; }
