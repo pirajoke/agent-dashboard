@@ -130,7 +130,7 @@ def digest_data(projection: dict[str, Any], todo: list[dict[str, Any]], today: d
         # Only a line written about the reported week, not today's summary.
         if not (bullet and (today - timedelta(days=7)).isoformat() <= str(summary.get("date") or "") <= last.isoformat()):
             bullet = None
-        points = week_points(summaries or {}, project.get("id"), today - timedelta(days=7), last)
+        points = week_points(summaries or {}, project.get("id"), first, last)  # only the reported week
         moved.append({"main": bool(project.get("main")), "id": project.get("id"),
                       "name": project.get("name") or project.get("id"),
                       "minutes": claude + codex, "claude_minutes": claude, "codex_minutes": codex,
@@ -209,13 +209,20 @@ def plural(count: int, one: str, few: str, many: str) -> str:
     return few if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14 else many
 
 
-def gist(top: list[dict[str, Any]], rest: list[str]) -> str:
+def gist(top: list[dict[str, Any]], worked: bool) -> str:
     """The one line on top, in plain words: how many projects moved. No hours, no PRs (Max 2026-12-08)."""
     if not top:
-        return "За неделю заметных результатов в проектах нет." if rest else "За неделю работы в проектах не было."
+        return "Работа шла, но описаний результатов за неделю нет." if worked else "За неделю работы в проектах не было."
     count = len(top)
     verb = "продвинулся" if plural(count, "1", "", "") else "продвинулись"
     return f"За неделю {verb} {count} {plural(count, 'проект', 'проекта', 'проектов')}, главное по каждому ниже."
+
+
+def worked(data: dict[str, Any]) -> bool:
+    """Any work at all in the source numbers, before the notable results are picked."""
+    numbers = data.get("numbers") or {}
+    return bool(numbers.get("total_minutes") or numbers.get("prs_merged")
+                or any(item.get("minutes") or item.get("prs_merged") for item in data.get("moved") or []))
 
 
 def blocks(data: dict[str, Any], rich: bool) -> list[str]:
@@ -225,7 +232,7 @@ def blocks(data: dict[str, Any], rich: bool) -> list[str]:
     b = (lambda value: f"<b>{value}</b>") if rich else (lambda value: value)
     out = [f"📊 {b(e(data['title']))}" if rich else data["title"]]
     top, rest = highlights(data["moved"])
-    out.append(e(gist(top, rest)))
+    out.append(e(gist(top, worked(data))))
     if top:
         lines = [f"{emoji(entry['name'])} {e(entry['name'])}: {e(item_text(entry))}" for entry in top]
         out.append(f"<blockquote>{chr(10).join(lines)}</blockquote>" if rich else "\n".join(lines))
@@ -248,7 +255,7 @@ def story(data: dict[str, Any]) -> dict[str, Any]:
     """The same week as the Telegram message, as fields for the «Итоги недели» page (Max 2026-12-08
     «покажи лучшую версию»): one line of gist, what really moved with an emoji per project, the rest named once."""
     top, rest = highlights(data.get("moved") or [])
-    return {"version": STORY_VERSION, "gist": gist(top, rest),
+    return {"version": STORY_VERSION, "gist": gist(top, worked(data)),
             "items": [{"emoji": emoji(entry["name"]), "name": entry["name"], "text": item_text(entry)} for entry in top],
             "rest": rest, "split": ""}
 
@@ -258,9 +265,9 @@ def saved_story(week: dict[str, Any], root: Path = DAILY_WORK_DIR) -> dict[str, 
     that week from the summaries files (the saved file only kept one line per project)."""
     try:
         last = date.fromisoformat(str(week.get("to")))
+        first = date.fromisoformat(str(week.get("from") or week.get("week") or ""))
     except ValueError:
         return story(week)
-    first = last - timedelta(days=6)
     summaries = load_summaries(root, [(first + timedelta(days=n)).isoformat() for n in range(7)])
     moved = []
     for item in week.get("moved") or []:

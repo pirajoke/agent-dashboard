@@ -125,6 +125,9 @@ class StoryTests(unittest.TestCase):
     def test_empty_week_and_old_json_without_numbers(self):
         story = DIGEST.story({"numbers": {}, "moved": []})
         self.assertEqual(story, {"version": 2, "gist": "За неделю работы в проектах не было.", "items": [], "rest": [], "split": ""})
+        # Work without a plain line is not «no work» (Codex review on #292).
+        quiet = DIGEST.story({"numbers": {"total_minutes": 30, "prs_merged": 1}, "moved": [{"name": "Lexi", "minutes": 30, "prs_merged": 1}]})
+        self.assertEqual(quiet["gist"], "Работа шла, но описаний результатов за неделю нет.")
 
     def test_each_project_says_what_it_got_from_the_day_lines(self):
         summaries = {"2026-10-24": {"projects": {"command-center": ["Раздел «Деньги» в новом дизайне"]}},
@@ -133,6 +136,10 @@ class StoryTests(unittest.TestCase):
         cc = {**project("Command Center", 300, 0, 19), "id": "command-center"}
         data = DIGEST.digest_data({"traction": {}, "projects": [cc]}, [], date(2026, 10, 26), None, summaries)
         self.assertEqual(data["moved"][0]["points"], ["Раздел «Деньги» в новом дизайне", "Все SIM-карты на одной странице"])
+        # Mid-week (Tuesday 27 Oct) only Monday 26 Oct belongs to the week, not Sunday 25 Oct.
+        midweek = DIGEST.digest_data({"traction": {}, "projects": [{**cc, "daily_claude_minutes": [0] * 13 + [60, 0]}]}, [],
+                                     date(2026, 10, 27), None, {**summaries, "2026-10-25": {"projects": {"command-center": ["Воскресенье"]}}})
+        self.assertEqual(midweek["moved"][0]["points"], ["Сегодняшнее не берём"])
         self.assertEqual(DIGEST.story(data)["items"][0]["text"],
                          "Раздел «Деньги» в новом дизайне. Все SIM-карты на одной странице")
 
@@ -142,7 +149,9 @@ class StoryTests(unittest.TestCase):
             (root / "summaries").mkdir()
             (root / "summaries" / "2026-12-03.json").write_text(json.dumps(
                 {"date": "2026-12-03", "projects": {"command-center": ["Плитка «Где сейчас работа»"], "p-hq": ["Знания Jarvis в одном месте"]}}))
-            week = {"to": "2026-12-06", "numbers": {"total_minutes": 60},
+            (root / "summaries" / "2026-11-29.json").write_text(json.dumps(
+                {"date": "2026-11-29", "projects": {"command-center": ["Строка прошлой недели"]}}))
+            week = {"from": "2026-11-30", "to": "2026-12-06", "numbers": {"total_minutes": 60},
                     "moved": [{"name": "Command Center", "minutes": 60, "prs_merged": 19, "summary": None},
                               {"name": "hq", "minutes": 30, "prs_merged": 76, "summary": None}]}
             story = DIGEST.saved_story(week, root)
@@ -354,7 +363,7 @@ class WeeklyEndpointTests(unittest.TestCase):
         with __import__("unittest.mock").mock.patch.object(self.SERVER, "WEEKLY_DIGEST_DIR", self.out), \
              __import__("unittest.mock").mock.patch.object(self.SERVER, "_weekly_digest_module", return_value=DIGEST):
             weeks = self.SERVER._weekly_payload(True)["weeks"]
-        self.assertEqual(weeks[0]["story"]["gist"], "За неделю работы в проектах не было.")
+        self.assertEqual(weeks[0]["story"]["gist"], "Работа шла, но описаний результатов за неделю нет.")
         self.assertNotIn("story", weeks[1])  # a text-only week stays text
 
     def test_owner_reads_the_weeks_others_only_a_count(self):
