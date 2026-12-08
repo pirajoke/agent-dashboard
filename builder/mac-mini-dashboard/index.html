@@ -12104,7 +12104,7 @@ const ccCallTasks = (() => {
     }
   }
   // The «Задачи» board reads the calls through this (it is defined earlier in the page than this module).
-  window.ccCallTasksApi = {load, data: () => data, setStep, projectName: project, openMeeting,
+  window.ccCallTasksApi = {load, data: () => data, setStep, projectName: project, openMeeting, openTasks,
     takeTarget: () => { const t = target; target = null; return t; }};
   return {load, renderMeeting};
 })();
@@ -22547,6 +22547,17 @@ function mmOpenCallSteps() {
       .map(step => ({call, step})));
 }
 
+// Not loaded, not reachable or old: the card must not claim that nothing waits (AGENTS.md: a gap, not a false zero).
+function mmCallStepsNote() {
+  const api = window.ccCallTasksApi;
+  const data = api && api.data();
+  if (!data) return 'Шаги из звонков загружаются…';
+  if (data.state === 'unavailable') return 'Шаги из звонков сейчас недоступны.';
+  if (data.state === 'not_installed') return 'Шаги из звонков ещё не собраны на Mac mini.';
+  if (data.state === 'stale') return 'Mac mini давно не обновлял шаги из звонков: новые могут не попасть.';
+  return '';
+}
+
 function mmCallStepRow({call, step}, showFrom) {
   const row = mmEl('li', 'mm-todo-item mm-call-step');
   const check = mmEl('button', 'mm-todo-check', '✓');
@@ -22618,7 +22629,9 @@ function mmRenderOwnerTodo(payload) {
     }
     card.appendChild(group);
   }
-  if (!total) card.appendChild(mmEl('p', 'mm-todo-empty', 'Ничего не ждёт. Ни дел, ни шагов из звонков.'));
+  const callsNote = mmCallStepsNote();
+  if (callsNote) card.appendChild(mmEl('p', 'mm-todo-empty', callsNote));
+  else if (!total) card.appendChild(mmEl('p', 'mm-todo-empty', 'Ничего не ждёт. Ни дел, ни шагов из звонков.'));
   // Mark 2026-10-23: two items ticked by mistake were hard to find; «Сделано» is a real button that
   // opens a window where each closed item can be put back.
   const foot = mmEl('div', 'mm-todo-foot');
@@ -22915,8 +22928,9 @@ function mmInitOwnerTodo() {
     }
     const callOpen = event.target.closest('[data-call-open]');
     if (callOpen) {
-      // The board opens this call's steps (ccCallTasks keeps the target until «Задачи» draws).
-      return showSection('tasks');
+      // The board opens on this call's steps (ccCallTasks keeps the target until «Задачи» draws).
+      const api = window.ccCallTasksApi;
+      return api?.openTasks ? api.openTasks(callOpen.dataset.callOpen) : showSection('tasks');
     }
     const edit = event.target.closest('[data-todo-edit]');
     if (edit) return mmOpenTodoEdit(mmOwnerTodoItems.find(item => item.id === edit.dataset.todoEdit));
