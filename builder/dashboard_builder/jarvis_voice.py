@@ -1,0 +1,403 @@
+"""🎙 Jarvis голосом с телефона, Mac mini и MacBook (Макс 2026-12-08: «хочу в любой момент через телефон, Mac mini
+и Mac Pro говорить с ним голосом как живой про весь контекст», «давай», «заверши все»).
+
+Command Center становится тем же клиентом Jarvis, что приложение Hermes Desktop:
+- живой голос — GPT-Live (OpenAI, WebRTC). Страница шлёт SDP-предложение сюда, а сюда — в локальный бэкенд Jarvis
+  `hermes -p jarvis serve` (`POST /api/audio/voice-live/session`); ключ OpenAI остаётся в профиле Jarvis на Mac mini;
+- думает Jarvis: на каждое `session.delegation.created` страница присылает сюда, что сказал Макс, а этот модуль
+  отдаёт вопрос бэкенду по его JSON-RPC (`prompt.submit`, `surface: voice-live`) — с теми же правами и
+  инструментами, что голос в Desktop (бэкенд запущен с `HERMES_DESKTOP=1`, проверка `_desktop_owner` в плагинах).
+
+Бэкенд — служба launchd `com.pirajoke.jarvis-voice-backend` (127.0.0.1:9131, токен в
+`~/.config/jarvis-voice/session-token`, 600). Всё здесь только для владельца: проверку делает сервер Command Center.
+Ответ Jarvis долгий (10–60 с), а Cloudflare рвёт запрос через 100 с, поэтому вопрос — задание с номером, а
+страница спрашивает его состояние раз в секунду.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import secrets
+import socket
+import struct
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlsplit
+
+BACKEND = os.environ.get("JARVIS_VOICE_BACKEND", "http://127.0.0.1:9131")
+TOKEN_FILE = Path(os.environ.get("JARVIS_VOICE_TOKEN_FILE", Path.home() / ".config/jarvis-voice/session-token"))
+SDP_MAX = 60_000
+TEXT_MAX = 2_000
+CONTEXT_MAX = 6_000
+TURN_TIMEOUT_S = 240
+JOBS_KEEP = 30
+PING_EVERY_S = 15
+
+
+class Unavailable(RuntimeError):
+    """Бэкенд Jarvis не отвечает или не настроен."""
+
+
+def _token() -> str:
+    try:
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def status() -> dict:
+    """Готов ли голос: есть токен, бэкенд отвечает, режим gpt-live доступен."""
+    if not _token():
+        return {"state": "not_installed"}
+    try:
+        data = _http("GET", "/api/audio/voice-live/status", None, timeout=5)
+    except Unavailable as exc:
+        return {"state": "backend_down", "reason": str(exc)[:120]}
+    ok = bool(data.get("available")) and data.get("mode") == "gpt-live"
+    return {"state": "ready" if ok else "voice_off", "mode": data.get("mode"), "voice": data.get("voice"),
+            "reason": data.get("reason")}
+
+
+def _http(method: str, path: str, body, timeout: float = 45) -> dict:
+    token = _token()
+    if not token:
+        raise Unavailable("no_token")
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(BACKEND + path, data=data, method=method,
+                                 headers={"X-Hermes-Session-Token": token, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        raise Unavailable(f"http_{exc.code}") from None
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise Unavailable(type(exc).__name__) from None
+
+
+def create_live_session(sdp: str) -> dict:
+    """SDP-предложение браузера → ответ GPT-Live. Ключ OpenAI в браузер не попадает."""
+    if not isinstance(sdp, str) or not sdp.strip() or len(sdp) > SDP_MAX:
+        raise ValueError("invalid_sdp")
+    data = _http("POST", "/api/audio/voice-live/session", {"sdp": sdp, "history": []}, timeout=45)
+    transport = data.get("transport") or {}
+    if not data.get("ok") or not transport.get("sdp"):
+        raise Unavailable("no_answer")
+    return {"sdp": transport["sdp"], "session_id": (data.get("session") or {}).get("id")}
+
+
+# ---------- минимальный WebSocket-клиент (только 127.0.0.1, без TLS; stdlib) ----------
+
+class WebSocket:
+    def __init__(self, url: str, timeout: float = 10):
+        u = urlsplit(url)
+        if u.scheme != "ws" or u.hostname not in ("127.0.0.1", "localhost"):
+            raise ValueError("local ws only")
+        self.sock = socket.create_connection((u.hostname, u.port or 80), timeout=timeout)
+        key = base64.b64encode(secrets.token_bytes(16)).decode()
+        path = u.path + ("?" + u.query if u.query else "")
+        self.sock.sendall((f"GET {path} HTTP/1.1\r\nHost: {u.hostname}:{u.port}\r\nUpgrade: websocket\r\n"
+                           f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+                           f"Origin: http://{u.hostname}:{u.port}\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise Unavailable("ws_handshake_closed")
+            head += chunk
+            if len(head) > 65536:
+                raise Unavailable("ws_handshake_too_big")
+        head, self._buf = head.split(b"\r\n\r\n", 1)
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            raise Unavailable("ws_handshake_" + head.split(b"\r\n", 1)[0].decode(errors="replace")[-20:])
+        self.sock.settimeout(None)
+        self._send_lock = threading.Lock()
+
+    def _recv_exact(self, n: int) -> bytes:
+        while len(self._buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise ConnectionError("ws closed")
+            self._buf += chunk
+        out, self._buf = self._buf[:n], self._buf[n:]
+        return out
+
+    def send_text(self, text: str, opcode: int = 1) -> None:
+        payload = text.encode() if isinstance(text, str) else text
+        head = bytes([0x80 | opcode])
+        n = len(payload)
+        if n < 126:
+            head += bytes([0x80 | n])
+        elif n < 65536:
+            head += bytes([0x80 | 126]) + struct.pack(">H", n)
+        else:
+            head += bytes([0x80 | 127]) + struct.pack(">Q", n)
+        mask = secrets.token_bytes(4)
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        with self._send_lock:
+            self.sock.sendall(head + mask + masked)
+
+    def recv_text(self) -> str:
+        """Следующее текстовое сообщение (склеивает фрагменты, отвечает на ping)."""
+        parts = []
+        while True:
+            b1, b2 = self._recv_exact(2)
+            fin, opcode = b1 & 0x80, b1 & 0x0F
+            n = b2 & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", self._recv_exact(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self._recv_exact(8))[0]
+            mask = self._recv_exact(4) if b2 & 0x80 else b""
+            data = self._recv_exact(n)
+            if mask:
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+            if opcode == 8:
+                raise ConnectionError("ws close")
+            if opcode == 9:
+                self.send_text(data, opcode=10)
+                continue
+            if opcode == 10:
+                continue
+            parts.append(data)
+            if fin:
+                return b"".join(parts).decode("utf-8", errors="replace")
+
+    def close(self) -> None:
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+# ---------- мост к JSON-RPC бэкенда ----------
+
+def _text_of(payload) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("text", "delta", "content", "message"):
+        value = payload.get(key)
+        if isinstance(value, str):
+            return value
+    return ""
+
+
+def _default_connect():
+    token = _token()
+    if not token:
+        raise Unavailable("no_token")
+    return WebSocket(BACKEND.replace("http://", "ws://") + "/api/ws?token=" + token)
+
+
+class Bridge:
+    """Одно постоянное соединение с бэкендом: одна сессия Jarvis на весь голосовой разговор."""
+
+    def __init__(self, connect=None):
+        self._connect = connect or _default_connect
+        self._lock = threading.Lock()
+        self._ws = None
+        self._rid = 0
+        self._waiting: dict = {}
+        self._listeners: dict = {}
+        self.session_id = None
+        self._last_used = 0.0
+
+    # соединение
+    def _ensure(self):
+        with self._lock:
+            if self._ws is not None:
+                return self._ws
+            try:
+                ws = self._connect()
+            except Unavailable:
+                raise
+            except (OSError, ValueError) as exc:
+                raise Unavailable(type(exc).__name__) from None
+            self._ws = ws
+            self.session_id = None
+            threading.Thread(target=self._reader, args=(ws,), daemon=True).start()
+            threading.Thread(target=self._pinger, args=(ws,), daemon=True).start()
+            return ws
+
+    def _drop(self, ws):
+        with self._lock:
+            if self._ws is ws:
+                self._ws = None
+                self.session_id = None
+            waiting, self._waiting = self._waiting, {}
+        for slot in waiting.values():
+            slot["error"] = "disconnected"
+            slot["event"].set()
+        for fn in list(self._listeners.values()):
+            fn({"type": "_disconnected"})
+        ws.close()
+
+    def _reader(self, ws):
+        try:
+            while True:
+                raw = ws.recv_text()
+                for line in raw.splitlines() or [raw]:
+                    line = line.strip()
+                    if line:
+                        self._handle(line)
+        except (ConnectionError, OSError, ValueError):
+            self._drop(ws)
+
+    def _pinger(self, ws):
+        while self._ws is ws:
+            time.sleep(PING_EVERY_S)
+            if self._ws is not ws:
+                return
+            try:
+                self._rid += 1
+                ws.send_text(json.dumps({"jsonrpc": "2.0", "id": f"p{self._rid}", "method": "gateway.ping", "params": {}}))
+            except OSError:
+                self._drop(ws)
+                return
+
+    def _handle(self, line: str):
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(msg, dict):
+            return
+        if msg.get("method") == "event":
+            params = msg.get("params") or {}
+            fn = self._listeners.get(params.get("session_id"))
+            if fn:
+                fn({"type": params.get("type") or "", "payload": params.get("payload")})
+            return
+        slot = self._waiting.get(str(msg.get("id")))
+        if slot is not None:
+            slot["reply"] = msg
+            slot["event"].set()
+
+    def rpc(self, method: str, params: dict, timeout: float = 30) -> dict:
+        ws = self._ensure()
+        with self._lock:
+            self._rid += 1
+            rid = str(self._rid)
+            slot = {"event": threading.Event()}
+            self._waiting[rid] = slot
+        ws.send_text(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}))
+        if not slot["event"].wait(timeout):
+            self._waiting.pop(rid, None)
+            raise Unavailable(f"{method}_timeout")
+        self._waiting.pop(rid, None)
+        if slot.get("error"):
+            raise Unavailable(slot["error"])
+        reply = slot["reply"]
+        if reply.get("error"):
+            err = reply["error"]
+            raise Unavailable(f"{method}: {(err.get('message') if isinstance(err, dict) else err) or 'error'}"[:160])
+        return reply.get("result") or {}
+
+    def _session(self) -> str:
+        if self.session_id:
+            return self.session_id
+        result = self.rpc("session.create", {})
+        sid = result.get("session_id")
+        if not sid:
+            raise Unavailable("no_session")
+        self.session_id = sid
+        return sid
+
+    def ask(self, text: str, context: str, on_progress=None) -> str:
+        """Один ход Jarvis. on_progress(text_so_far, tool_label) — для «думаю…» в голосе."""
+        sid = self._session()
+        done = threading.Event()
+        state = {"text": "", "final": None, "error": None}
+
+        def listener(ev):
+            kind, payload = ev.get("type", ""), ev.get("payload")
+            if kind == "message.delta":
+                state["text"] += _text_of(payload)
+                if on_progress:
+                    on_progress(state["text"], None)
+            elif kind == "message.complete":
+                final = _text_of(payload)
+                state["final"] = final if final.strip() else state["text"]
+                done.set()
+            elif kind.startswith("tool.") and on_progress:
+                label = (payload or {}).get("name") or (payload or {}).get("tool") if isinstance(payload, dict) else None
+                on_progress(state["text"], label)
+            elif kind in ("_disconnected",) or kind.endswith(".error") or kind == "error":
+                state["error"] = (_text_of(payload) or kind)[:200]
+                done.set()
+
+        self._listeners[sid] = listener
+        try:
+            self.rpc("prompt.submit", {"session_id": sid, "text": text[:TEXT_MAX], "surface": "voice-live",
+                                       "voice_context": context[:CONTEXT_MAX], "voice_turn": True})
+            if not done.wait(TURN_TIMEOUT_S):
+                raise Unavailable("turn_timeout")
+        finally:
+            self._listeners.pop(sid, None)
+        if state["error"] and state["final"] is None:
+            raise Unavailable(state["error"])
+        self._last_used = time.time()
+        return (state["final"] or state["text"]).strip()
+
+    def reset(self):
+        """Новый разговор: следующая реплика откроет новую сессию Jarvis."""
+        self.session_id = None
+
+
+# ---------- задания для страницы ----------
+
+class Jobs:
+    def __init__(self, bridge: Bridge | None = None):
+        self.bridge = bridge or Bridge()
+        self._jobs: dict = {}
+        self._lock = threading.Lock()
+        self._turn_lock = threading.Lock()  # одна реплика Jarvis за раз, как в Desktop
+
+    def start(self, text: str, context: str = "") -> str:
+        text = " ".join(str(text or "").split())[:TEXT_MAX]
+        if not text:
+            raise ValueError("empty_text")
+        context = str(context or "")[:CONTEXT_MAX]
+        job_id = secrets.token_hex(8)
+        job = {"id": job_id, "state": "running", "text": "", "partial": "", "tool": None, "started": time.time()}
+        with self._lock:
+            self._jobs[job_id] = job
+            for old in sorted(self._jobs.values(), key=lambda j: j["started"])[:-JOBS_KEEP]:
+                self._jobs.pop(old["id"], None)
+        threading.Thread(target=self._run, args=(job, text, context), daemon=True).start()
+        return job_id
+
+    def _run(self, job, text, context):
+        def progress(partial, tool):
+            job["partial"] = partial[-4000:]
+            if tool:
+                job["tool"] = str(tool)[:60]
+        try:
+            with self._turn_lock:
+                job["text"] = self.bridge.ask(text, context, on_progress=progress)
+            job["state"] = "done"
+        except Unavailable as exc:
+            job["state"], job["error"] = "error", str(exc)[:160]
+        except Exception as exc:  # никогда не роняет сервер Command Center
+            job["state"], job["error"] = "error", type(exc).__name__
+
+    def get(self, job_id: str) -> dict | None:
+        job = self._jobs.get(str(job_id or ""))
+        if job is None:
+            return None
+        out = {k: job.get(k) for k in ("id", "state", "text", "partial", "tool", "error")}
+        out["seconds"] = round(time.time() - job["started"], 1)
+        return out
+
+
+_JOBS = None
+
+
+def jobs() -> Jobs:
+    global _JOBS
+    if _JOBS is None:
+        _JOBS = Jobs()
+    return _JOBS

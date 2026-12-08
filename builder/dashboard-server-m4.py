@@ -59,6 +59,8 @@ from dashboard_builder.genealogy import GenealogyUnavailable, load_genealogy
 from dashboard_builder import rules_library
 from dashboard_builder import weekly_reports
 from dashboard_builder import local_owner
+from dashboard_builder import jarvis_voice
+from dashboard_builder.jarvis_voice_page import PAGE as JARVIS_VOICE_PAGE, CSP as JARVIS_VOICE_CSP
 from dashboard_builder.repair_log import MAX_BODY_BYTES as REPAIR_LOG_MAX_BYTES, change_entries as change_repair_log, load_entries as load_repair_log
 from dashboard_builder.infra_changes import infra_projection
 from dashboard_builder.architecture import collect_architecture
@@ -2078,6 +2080,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
         return True
 
+    def _serve_jarvis_voice_page(self) -> None:
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(JARVIS_VOICE_PAGE)))
+        self.send_header('Content-Security-Policy', JARVIS_VOICE_CSP)
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Permissions-Policy', 'microphone=(self)')
+        self.end_headers()
+        self.wfile.write(JARVIS_VOICE_PAGE)
+
     def translate_path(self, path):
         clean_path = urlsplit(path).path
         if clean_path == '/agent-dashboard.html' or clean_path == '/legacy-dashboard.html':
@@ -2149,6 +2162,34 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(503, {'error': 'Не удалось подтвердить результат. Обнови доску.'})
             else:
                 self._json_response(200, result)
+            return
+        if parsed.path == '/api/jarvis-voice/live':
+            # SDP offer → GPT-Live answer through the local Jarvis backend (the OpenAI key stays on the Mac mini).
+            body = self._platform_owner_body(jarvis_voice.SDP_MAX + 2048)
+            if body is None:
+                return
+            try:
+                self._json_response(200, jarvis_voice.create_live_session(body.get('sdp')))
+            except ValueError:
+                self._json_response(400, {'error': 'invalid_sdp'})
+            except jarvis_voice.Unavailable as error:
+                self._json_response(503, {'error': 'jarvis_voice_unavailable', 'reason': str(error)[:120]})
+            return
+        if parsed.path == '/api/jarvis-voice/ask':
+            # What Max said → one Jarvis turn (voice-session rights); the page polls GET ?id= for the answer.
+            body = self._platform_owner_body(jarvis_voice.TEXT_MAX * 4 + jarvis_voice.CONTEXT_MAX * 4 + 512)
+            if body is None:
+                return
+            try:
+                self._json_response(200, {'id': jarvis_voice.jobs().start(body.get('text'), body.get('context') or '')})
+            except ValueError:
+                self._json_response(400, {'error': 'empty_text'})
+            return
+        if parsed.path == '/api/jarvis-voice/reset':
+            if self._platform_owner_body(256) is None:
+                return
+            jarvis_voice.jobs().bridge.reset()
+            self._json_response(200, {'state': 'reset'})
             return
         if parsed.path == '/api/call-tasks':
             # A tick on a task from a call: one line in marks.jsonl; call_tasks.py on this Mac writes it into the
@@ -3472,6 +3513,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header('Location', '/?tab=rules')
             self.send_header('Content-Length', '0')
             self.end_headers()
+            return
+        if parsed.path in ('/voice', '/voice/'):
+            # Макс 2026-12-08: живой голосовой разговор с Jarvis с телефона/Mac mini/MacBook. Страница без данных;
+            # всё рабочее — в /api/jarvis-voice/* только владельцу.
+            self._serve_jarvis_voice_page()
+            return
+        if parsed.path == '/api/jarvis-voice/status':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            self._json_response(200, jarvis_voice.status())
+            return
+        if parsed.path == '/api/jarvis-voice/ask':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            job = jarvis_voice.jobs().get(parse_qs(parsed.query).get('id', [''])[0])
+            self._json_response(200 if job else 404, job or {'error': 'unknown_job'})
             return
         if parsed.path == '/api/rules':
             # Owner sees the files; anyone else only how many there are. Never writes.
