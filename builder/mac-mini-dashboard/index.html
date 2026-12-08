@@ -22,6 +22,11 @@ document.documentElement.dataset.theme = 'light';
 try {
   if (localStorage.getItem('command-center.theme.v3') === 'dark') document.documentElement.dataset.theme = 'dark';
 } catch (error) { /* stays light */ }
+// Max 2026-12-08 «видно старую версию, которая появляется на несколько секунд»: Safari paints this big page
+// in parts, so the static «Сегодня» placeholder showed before the script picked the real tab. Tabs stay hidden
+// until the first tab is chosen (cc-booting is removed there), at most 4 s if a script fails.
+document.documentElement.classList.add('cc-booting');
+setTimeout(() => document.documentElement.classList.remove('cc-booting'), 4000);
 const CC_LINKS_KEY = 'command-center.links-hidden.v1';
 try {
   document.documentElement.toggleAttribute('data-links-hidden', localStorage.getItem(CC_LINKS_KEY) === 'true');
@@ -455,6 +460,7 @@ html:has(.tab-name-dialog[open]) { overflow: hidden; }
 /* Section */
 .section { display: none; }
 .section.active { display: block; }
+html.cc-booting .cc-main .section { visibility: hidden; }
 
 /* Header greeting */
 .header-hello { display: flex; align-items: center; gap: 14px; }
@@ -12190,6 +12196,7 @@ if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms'
   const firstTab = tabOrderButtons()[0];
   showGroup(firstTab ? tabOrderRoute(firstTab) : 'overview');
 }
+document.documentElement.classList.remove('cc-booting');
 
 function initPixelAgentsFrame() {
   const frame = document.querySelector('.pixel-agents-frame');
