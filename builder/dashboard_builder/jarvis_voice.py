@@ -114,13 +114,15 @@ def brain_usage(now: float | None = None) -> dict:
     today, month = time.strftime("%Y-%m-%d", time.localtime(now)), time.strftime("%Y-%m", time.localtime(now))
 
     def cost(row):
+        # A real 0 from the provider stays 0; the estimate is used only when the actual cost is missing.
         for key in ("actual_cost", "estimated_cost"):
+            value = row.get(key)
+            if value is None or value == "":
+                continue
             try:
-                value = float(row.get(key) or 0)
+                return float(value)
             except (TypeError, ValueError):
-                value = 0.0
-            if value:
-                return value
+                continue
         return 0.0
 
     def tokens(row):
