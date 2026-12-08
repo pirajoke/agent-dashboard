@@ -203,7 +203,7 @@ PAGE = r"""<!doctype html>
       await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
       talk = { id: String(ans.session_id || ('t' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8))).slice(0, 80),
                started: Date.now() };
-      clearInterval(beat); beat = setInterval(report, 30000);
+      clearInterval(beat); beat = setInterval(report, 30000); report();
       if (bc) bc.postMessage({ type: 'started', id: talk.id });
       muteBtn.hidden = false; endBtn.hidden = false; setState('listening', 'Слушаю. Говори.');
     } catch (e) {
