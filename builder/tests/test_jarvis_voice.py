@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from dashboard_builder import jarvis_voice as V
+from dashboard_builder import jarvis_voice_usage as U
 from dashboard_builder.jarvis_voice_page import PAGE, CSP
 
 BUILDER = Path(__file__).resolve().parents[1]
@@ -226,7 +227,9 @@ class RouteTests(unittest.TestCase):
             for method, path, body in (("GET", "/api/jarvis-voice/status", None), ("GET", "/api/jarvis-voice/ask?id=x", None),
                                        ("POST", "/api/jarvis-voice/live", {"sdp": "v=0"}),
                                        ("POST", "/api/jarvis-voice/ask", {"text": "привет"}),
-                                       ("POST", "/api/jarvis-voice/reset", {"fresh": True})):
+                                       ("POST", "/api/jarvis-voice/reset", {"fresh": True}),
+                                       ("POST", "/api/jarvis-voice/usage", {"session_id": "a", "seconds": 5}),
+                                       ("GET", "/api/jarvis-voice/costs", None)):
                 self.assertEqual(self.call(method, path, body, token=None)["status"], 401, path)
                 self.assertEqual(self.call(method, path, body, token="wrong")["status"], 401, path)
             live.assert_not_called()
@@ -256,10 +259,75 @@ class RouteTests(unittest.TestCase):
         self.assertIn("/api/jarvis-voice/live", text)
         self.assertIn("session.commentary.append", text)
         self.assertIn("oai-events", text)
-        self.assertNotIn("token", text.lower().replace("owner_token_required", ""))
-        self.assertIn("frame-ancestors 'none'", CSP)
+        self.assertNotIn("token", text.lower().replace("owner_token_required", "").replace("tokens_today", ""))
+        self.assertIn("frame-ancestors 'self'", CSP)
         self.assertNotIn("http", CSP)
 
+    def test_usage_and_costs_owner_flow(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(U, "USAGE_FILE", Path(tmp) / "u.jsonl"), \
+                patch.object(V, "brain_usage_cached", side_effect=V.Unavailable("no_token")):
+            ok = self.call("POST", "/api/jarvis-voice/usage", {"session_id": "s1", "seconds": 120, "source": "dock"})
+            self.assertEqual(ok["status"], 200)
+            self.assertEqual(self.call("POST", "/api/jarvis-voice/usage", {"session_id": "../x", "seconds": 1})["status"], 400)
+            self.assertEqual(self.call("POST", "/api/jarvis-voice/usage", {"session_id": "s1", "seconds": -1})["status"], 400)
+            costs = self.call("GET", "/api/jarvis-voice/costs")["payload"]
+            self.assertEqual(costs["voice"]["today"], {"talks": 1, "minutes": 2.0, "usd": 0.1})
+            self.assertIsNone(costs["brain"])
+            self.assertEqual(costs["brain_error"], "Unavailable")
+
+    def test_dock_script_served_and_injected(self):
+        handler = self.server.Handler.__new__(self.server.Handler)
+        handler.path, handler.command = "/jarvis-dock.js", "GET"
+        handler.headers = {"Host": "localhost:9999"}
+        handler.wfile = io.BytesIO()
+        sent = []
+        handler.send_response = lambda code, *a: sent.append(code)
+        handler.send_header = lambda *a: None
+        handler.end_headers = lambda: None
+        handler.do_GET()
+        self.assertEqual(sent, [200])
+        body = handler.wfile.getvalue().decode()
+        self.assertIn("/voice?embed=1", body)
+        self.assertNotIn("/api/", body)
+        index = (BUILDER / "mac-mini-dashboard" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<script src="/jarvis-dock.js" defer></script>', index)
+
+
+class UsageTests(unittest.TestCase):
+    def test_sessions_take_max_seconds_and_bucket_by_day(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(U, "USAGE_FILE", Path(tmp) / "u.jsonl"):
+            now = time.mktime((2026, 12, 8, 21, 0, 0, 0, 0, -1))
+            U.record("a", 30, now=now - 60)
+            U.record("a", 90, now=now)
+            U.record("b", 600, now=now - 2 * 86400)
+            U.record("c", 60, now=now - 40 * 86400)
+            v = U.voice_summary(now)
+            self.assertEqual(v["today"], {"talks": 1, "minutes": 1.5, "usd": 0.08})
+            self.assertEqual(v["week"]["minutes"], 11.5)
+            self.assertEqual(v["month"]["talks"], 2)
+            self.assertEqual(len(v["days"]), 7)
+            self.assertEqual(v["days"][-1]["minutes"], 1.5)
+            total = U.summary(brain_loader=lambda: {"month": {"usd": 3.0}}, now=now)
+            self.assertEqual(total["month_total_usd"], round(v["month"]["usd"] + 3.0, 2))
+
+    def test_device_of(self):
+        self.assertEqual(U.device_of("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0)"), "phone")
+        self.assertEqual(U.device_of("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0)"), "mac")
+
+    def test_brain_usage_normalizes_hermes_analytics(self):
+        now = time.mktime((2026, 12, 8, 21, 0, 0, 0, 0, -1))
+        data = {"daily": [{"day": "2026-12-08", "estimated_cost": 1.25, "actual_cost": None, "input_tokens": 1000, "output_tokens": 200},
+                          {"day": "2026-12-03", "estimated_cost": 2.0},
+                          {"day": "2026-11-30", "estimated_cost": 9.0}],
+                "by_model": [{"model": "claude-sonnet-5-5", "estimated_cost": 3.1}]}
+        with patch.object(V, "_token", return_value="t"), patch.object(V, "_http", return_value=data) as http:
+            out = V.brain_usage(now)
+        self.assertIn("/api/analytics/usage", http.call_args[0][1])
+        self.assertEqual(out["today"]["usd"], 1.25)
+        self.assertEqual(out["week"]["usd"], 3.25)
+        self.assertEqual(out["month"]["usd"], 3.25)
+        self.assertEqual(out["tokens_today"], 1200)
+        self.assertEqual(out["models_31d"], [{"model": "claude-sonnet-5-5", "usd": 3.1}])
 
 if __name__ == "__main__":
     unittest.main()

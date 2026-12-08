@@ -59,7 +59,8 @@ from dashboard_builder.genealogy import GenealogyUnavailable, load_genealogy
 from dashboard_builder import rules_library
 from dashboard_builder import weekly_reports
 from dashboard_builder import local_owner
-from dashboard_builder import jarvis_voice
+from dashboard_builder import jarvis_voice, jarvis_voice_usage
+from dashboard_builder.jarvis_dock import SCRIPT as JARVIS_DOCK_JS
 from dashboard_builder.jarvis_voice_page import PAGE as JARVIS_VOICE_PAGE, CSP as JARVIS_VOICE_CSP
 from dashboard_builder.repair_log import MAX_BODY_BYTES as REPAIR_LOG_MAX_BYTES, change_entries as change_repair_log, load_entries as load_repair_log
 from dashboard_builder.infra_changes import infra_projection
@@ -2197,6 +2198,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except ValueError:
                 self._json_response(400, {'error': 'empty_text'})
             return
+        if parsed.path == '/api/jarvis-voice/usage':
+            # How long a voice talk lasts (the page reports every 30 s and at the end) → the «💸 Расходы» card.
+            body = self._platform_owner_body(512)
+            if body is None:
+                return
+            try:
+                self._json_response(200, jarvis_voice_usage.record(
+                    body.get('session_id'), body.get('seconds'), source=str(body.get('source') or 'page'),
+                    device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', ''))))
+            except ValueError as error:
+                self._json_response(400, {'error': str(error)})
+            return
         if parsed.path == '/api/jarvis-voice/reset':
             if self._platform_owner_body(256) is None:
                 return
@@ -3530,6 +3543,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # Макс 2026-12-08: живой голосовой разговор с Jarvis с телефона/Mac mini/MacBook. Страница без данных;
             # всё рабочее — в /api/jarvis-voice/* только владельцу.
             self._serve_jarvis_voice_page()
+            return
+        if parsed.path == '/jarvis-dock.js':
+            # The 🎙 Jarvis button on every Command Center page; code only, no data.
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/javascript; charset=utf-8')
+            self.send_header('Content-Length', str(len(JARVIS_DOCK_JS)))
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            self.wfile.write(JARVIS_DOCK_JS)
+            return
+        if parsed.path == '/api/jarvis-voice/costs':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            self._json_response(200, jarvis_voice_usage.summary(brain_loader=jarvis_voice.brain_usage_cached))
             return
         if parsed.path == '/api/jarvis-voice/status':
             if not self._decision_owner_authorized():
