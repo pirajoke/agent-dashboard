@@ -148,13 +148,16 @@ def _weekly_payload(owner: bool) -> dict:
     weeks = weekly_reports.history(WEEKLY_DIGEST_DIR)
     if not owner:
         return {"ok": True, "owner_view": False, "count": len(weeks)}
-    # Weeks saved before the page had «story» get it from the same digest code, so every week reads alike.
-    if any(week.get("numbers") and not week.get("story") for week in weeks):
+    # Weeks saved before the plain-words story (Max 2026-12-08: no hours, no PR counts) get it from the same
+    # digest code, with Claude's day lines for that week, so every week reads alike.
+    def stale(week):
+        return week.get("numbers") and (week.get("story") or {}).get("version", 1) < 2
+    if any(stale(week) for week in weeks):
         try:
             module = _weekly_digest_module()
             for week in weeks:
-                if week.get("numbers") and not week.get("story"):
-                    week["story"] = module.story(week)
+                if stale(week):
+                    week["story"] = module.saved_story(week)
         except Exception:
             traceback.print_exc(file=sys.stderr)
     return {"ok": True, "owner_view": True, "weeks": weeks,

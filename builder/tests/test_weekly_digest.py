@@ -40,16 +40,15 @@ class ComposeTests(unittest.TestCase):
                                    project("hermes-nikita", 20, 0, main=False, bullet="Бот Никиты снова отвечает")]}
         text = DIGEST.compose(projection, [{"text": "Поставить ИБП"}], date(2026, 10, 26))
         self.assertTrue(text.startswith("Итоги недели · 19 окт – 25 окт\n\n"))
-        self.assertIn("Агенты работали 10 ч (на 5 ч больше, чем неделей раньше), слито PR: 7.", text)
-        self.assertIn("⏱ Claude Code 7 ч · Codex 3 ч", text)
+        # Max 2026-12-08 «не говори тех языком», «про часы убери»: plain words, no hours, no PR counts.
+        self.assertIn("За неделю продвинулись 2 проекта, главное по каждому ниже.", text)
         blocks = text.split("\n\n")
         self.assertEqual(blocks[2].splitlines(), [
-            "🧭 Command Center: Сайт сам предлагает обновиться (4 PR)",
-            "🏛 HQ: слито 3 PR",
+            "🧭 Command Center: Сайт сам предлагает обновиться",
             "🤖 Бот Никиты: Снова отвечает",
         ])
-        self.assertEqual(blocks[3], "➕ Ещё работали: Lexi")  # an hour without a line or PRs: named only
-        for junk in ("tmp-folder", "ss-sorter", "Скрин", "Idle", "мин"):
+        self.assertEqual(blocks[3], "➕ Ещё работали: HQ, Lexi")  # PRs or an hour without a plain line: named only
+        for junk in ("tmp-folder", "ss-sorter", "Скрин", "Idle", "мин", "PR", "Claude Code", "Codex", " ч"):
             self.assertNotIn(junk, text)
         today_summary = DIGEST.compose({"traction": {}, "projects": [project("Lexi", 60, 0, bullet="Сегодняшняя строка", day="2026-10-26")]},
                                        [], date(2026, 10, 26))
@@ -64,7 +63,7 @@ class ComposeTests(unittest.TestCase):
         data = DIGEST.digest_data(projection, [{"text": "Да/нет <b>"}], date(2026, 10, 26))
         html = DIGEST.render_html(data)
         self.assertTrue(html.startswith("📊 <b>Итоги недели · 19 окт – 25 окт</b>\n\n"))
-        self.assertIn("<blockquote>📚 Lexi: Кнопка &lt;Старт&gt; &amp; меню (1 PR)</blockquote>", html)
+        self.assertIn("<blockquote>📚 Lexi: Кнопка &lt;Старт&gt; &amp; меню</blockquote>", html)
         self.assertIn("<b>👉 Ждёт тебя (1)</b>\n1. Да/нет &lt;b&gt;", html)
         self.assertEqual(DIGEST.html_chunks(data), [html])
 
@@ -89,7 +88,8 @@ class ComposeTests(unittest.TestCase):
     def test_shared_financial_folder_is_not_called_offrys(self):
         text = DIGEST.compose({"traction": {}, "projects": [project("Offrys / Financial OS", 60, 0, 1, bullet="Аренда")]},
                               [], date(2026, 10, 26))
-        self.assertIn("💼 Offrys / Financial OS: Аренда (1 PR)", text)
+        self.assertIn("💼 Offrys / Financial OS: Аренда", text)
+        self.assertIn("За неделю продвинулся 1 проект", text)
 
     def test_directions_keep_a_gap_between_them(self):
         blocks = [{"name": n, "projects": [n], "done": ["x"], "waiting": [], "next": []} for n in ("A", "B")]
@@ -98,7 +98,7 @@ class ComposeTests(unittest.TestCase):
 
     def test_an_empty_week_says_so(self):
         text = DIGEST.compose({"traction": {}, "projects": []}, [], date(2026, 10, 26))
-        self.assertIn("За неделю работы агентов в данных нет.", text)
+        self.assertIn("За неделю работы в проектах не было.", text)
         self.assertNotIn("0 мин", text)
 
 
@@ -112,19 +112,41 @@ class StoryTests(unittest.TestCase):
                                    project("tmp-folder", 30, 0, main=False), project("hq", 10, 0, 3, main=False)]}
         data = DIGEST.digest_data(projection, [], date(2026, 10, 26))
         story = DIGEST.story(data)
-        self.assertEqual(story["gist"], "Агенты работали 10 ч (на 5 ч больше, чем неделей раньше), слито PR: 7.")
+        self.assertEqual(story["gist"], "За неделю продвинулся 1 проект, главное по каждому ниже.")
         self.assertEqual(story["items"], [
-            {"emoji": "🧭", "name": "Command Center", "text": "Сайт сам предлагает обновиться (4 PR)"},
-            {"emoji": "🏛", "name": "HQ", "text": "слито 3 PR"}])
-        self.assertEqual(story["rest"], ["Lexi"])
-        self.assertEqual(story["split"], "Claude Code 7 ч · Codex 3 ч")
+            {"emoji": "🧭", "name": "Command Center", "text": "Сайт сам предлагает обновиться"}])
+        self.assertEqual(story["rest"], ["HQ", "Lexi"])
+        self.assertEqual(story["split"], "")
+        self.assertEqual(story["version"], 2)
         text = DIGEST.render(data)
         for item in story["items"]:
             self.assertIn(f"{item['emoji']} {item['name']}: {item['text']}", text)
 
     def test_empty_week_and_old_json_without_numbers(self):
         story = DIGEST.story({"numbers": {}, "moved": []})
-        self.assertEqual(story, {"gist": "За неделю работы агентов в данных нет.", "items": [], "rest": [], "split": ""})
+        self.assertEqual(story, {"version": 2, "gist": "За неделю работы в проектах не было.", "items": [], "rest": [], "split": ""})
+
+    def test_each_project_says_what_it_got_from_the_day_lines(self):
+        summaries = {"2026-10-24": {"projects": {"command-center": ["Раздел «Деньги» в новом дизайне"]}},
+                     "2026-10-21": {"projects": {"command-center": ["Все SIM-карты на одной странице", "Раздел «Деньги» в новом дизайне"]}},
+                     "2026-10-26": {"projects": {"command-center": ["Сегодняшнее не берём"]}}}
+        cc = {**project("Command Center", 300, 0, 19), "id": "command-center"}
+        data = DIGEST.digest_data({"traction": {}, "projects": [cc]}, [], date(2026, 10, 26), None, summaries)
+        self.assertEqual(data["moved"][0]["points"], ["Раздел «Деньги» в новом дизайне", "Все SIM-карты на одной странице"])
+        self.assertEqual(DIGEST.story(data)["items"][0]["text"],
+                         "Раздел «Деньги» в новом дизайне. Все SIM-карты на одной странице")
+
+    def test_saved_week_gets_the_day_lines_by_project_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "summaries").mkdir()
+            (root / "summaries" / "2026-12-03.json").write_text(json.dumps(
+                {"date": "2026-12-03", "projects": {"command-center": ["Плитка «Где сейчас работа»"], "p-hq": ["Знания Jarvis в одном месте"]}}))
+            week = {"to": "2026-12-06", "numbers": {"total_minutes": 60},
+                    "moved": [{"name": "Command Center", "minutes": 60, "prs_merged": 19, "summary": None},
+                              {"name": "hq", "minutes": 30, "prs_merged": 76, "summary": None}]}
+            story = DIGEST.saved_story(week, root)
+        self.assertEqual([item["text"] for item in story["items"]], ["Знания Jarvis в одном месте", "Плитка «Где сейчас работа»"])
 
 
 class RunTests(unittest.TestCase):
@@ -332,7 +354,7 @@ class WeeklyEndpointTests(unittest.TestCase):
         with __import__("unittest.mock").mock.patch.object(self.SERVER, "WEEKLY_DIGEST_DIR", self.out), \
              __import__("unittest.mock").mock.patch.object(self.SERVER, "_weekly_digest_module", return_value=DIGEST):
             weeks = self.SERVER._weekly_payload(True)["weeks"]
-        self.assertEqual(weeks[0]["story"]["gist"], "Агенты работали 1 ч, слито PR: 0.")
+        self.assertEqual(weeks[0]["story"]["gist"], "За неделю работы в проектах не было.")
         self.assertNotIn("story", weeks[1])  # a text-only week stays text
 
     def test_owner_reads_the_weeks_others_only_a_count(self):

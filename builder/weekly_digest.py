@@ -22,6 +22,10 @@ gist, «what really moved» as a quote with an emoji per project (Claude's line 
 readable names instead of folder names), the rest named in one «Ещё работали» line, hours at the bottom. Temp
 folders, probes and screenshot sorters are left out. Telegram gets HTML; the saved file, the page and Jarvis
 ``--text`` get the same layout as plain text.
+
+Max 2026-12-08 («слито 19 PR ни о чём не говорит, не говори техническим языком», «про часы убери»): no hours,
+no PR counts, no Claude Code / Codex split. Each project says what it got, in Claude's plain day lines for the
+reported week (up to two); a project without such a line is only named in «Ещё работали».
 """
 from __future__ import annotations
 
@@ -38,7 +42,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from dashboard_builder.daily_work import work_projection  # noqa: E402
+from dashboard_builder.daily_work import load_summaries, product_for, work_projection  # noqa: E402
 from dashboard_builder.weekly_reports import collect_notes, direction_lines, group_by_direction, report_week  # noqa: E402
 
 HOME = Path.home()
@@ -50,7 +54,8 @@ SITE = "https://command.meshly.fr/"
 MAX_PROJECTS = 7
 MAX_TODO = 5
 PR_WEIGHT = 20  # minutes a merged PR counts for when ordering projects (cloud work leaves PRs without local hours)
-SUMMARY_MAX = 90
+SUMMARY_MAX = 140
+STORY_VERSION = 2  # 2: plain words only (Max 2026-12-08); the page rebuilds older stories
 QUIET_MINUTES = 60  # a project without a line and without PRs is named in «Ещё работали» only from an hour up
 # Folders that are not projects: temp dirs, probes, screenshot sorters, sessions outside any project.
 JUNK = re.compile(r"^(?:.|tmp.*|ss-?sorter.*|sstest|claude-probe.*|grilltest.*|без проекта|before|after|escaped|branch|cwd)$"
@@ -85,8 +90,23 @@ def day_label(day: date) -> str:
     return f"{day.day} {MONTHS[day.month - 1]}"
 
 
+def week_points(summaries: dict[str, dict[str, Any]], project_id: object, first: date, last: date) -> list[str]:
+    """Claude's plain lines about one project for the reported week, newest day first, without repeats."""
+    points: list[str] = []
+    day = last
+    while day >= first:
+        bullets = ((summaries.get(day.isoformat()) or {}).get("projects") or {}).get(str(project_id or ""))
+        for bullet in bullets if isinstance(bullets, list) else []:
+            text = " ".join(str(bullet).split())
+            if text and text not in points:
+                points.append(text)
+        day -= timedelta(days=1)
+    return points
+
+
 def digest_data(projection: dict[str, Any], todo: list[dict[str, Any]], today: date,
-                blocks: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                blocks: list[dict[str, Any]] | None = None,
+                summaries: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The week as data: the page shows it, ``render`` turns it into the Telegram text."""
     first, last = report_week(today), today - timedelta(days=1)
     week = (projection.get("traction") or {}).get("last_7") or {}
@@ -110,9 +130,11 @@ def digest_data(projection: dict[str, Any], todo: list[dict[str, Any]], today: d
         # Only a line written about the reported week, not today's summary.
         if not (bullet and (today - timedelta(days=7)).isoformat() <= str(summary.get("date") or "") <= last.isoformat()):
             bullet = None
-        moved.append({"main": bool(project.get("main")), "name": project.get("name") or project.get("id"),
+        points = week_points(summaries or {}, project.get("id"), today - timedelta(days=7), last)
+        moved.append({"main": bool(project.get("main")), "id": project.get("id"),
+                      "name": project.get("name") or project.get("id"),
                       "minutes": claude + codex, "claude_minutes": claude, "codex_minutes": codex,
-                      "prs_merged": merged, "summary": bullet})
+                      "prs_merged": merged, "summary": (points or [bullet])[0], "points": points[:3]})
     moved.sort(key=lambda item: (item["main"], item["minutes"]), reverse=True)
     waiting = [item["text"] for item in todo if not item.get("done")]
     return {"week": first.isoformat(), "from": first.isoformat(), "to": last.isoformat(),
@@ -144,21 +166,23 @@ def short(text: str, limit: int = SUMMARY_MAX) -> str:
 
 
 def highlights(moved: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
-    """What really moved: projects with Claude's line about the week or merged PRs, biggest first, one entry
-    per name. Projects that only took time are named once at the end; temp folders and probes are left out."""
+    """What really moved: projects with Claude's plain line about the week, biggest first, one entry per name.
+    Projects without such a line (only time or only PRs) are named once at the end; temp folders and probes
+    are left out."""
     told: dict[str, dict[str, Any]] = {}
     quiet: dict[str, int] = {}
     for item in moved:
         if JUNK.search(str(item.get("name") or "").strip()):
             continue
         name = display_name(item.get("name"))
-        if item.get("summary") or item.get("prs_merged"):
-            entry = told.setdefault(name, {"name": name, "summary": None, "prs_merged": 0, "minutes": 0})
+        if item.get("summary"):
+            entry = told.setdefault(name, {"name": name, "summary": None, "points": [], "prs_merged": 0, "minutes": 0})
             entry["summary"] = entry["summary"] or item.get("summary")
+            entry["points"] += [point for point in item.get("points") or [] if point not in entry["points"]]
             entry["prs_merged"] += int(item.get("prs_merged") or 0)
             entry["minutes"] += int(item.get("minutes") or 0)
         else:
-            quiet[name] = quiet.get(name, 0) + int(item.get("minutes") or 0)
+            quiet[name] = quiet.get(name, 0) + int(item.get("minutes") or 0) + PR_WEIGHT * int(item.get("prs_merged") or 0)
     ranked = sorted(told.values(), key=lambda e: -(e["minutes"] + PR_WEIGHT * e["prs_merged"]))
     rest = [name for name, minutes in sorted(quiet.items(), key=lambda kv: -kv[1])
             if minutes >= QUIET_MINUTES and name not in told]
@@ -166,29 +190,32 @@ def highlights(moved: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[
     return ranked[:MAX_PROJECTS], rest
 
 
+def _point(name: str, text: str) -> str:
+    text = " ".join(str(text).split())
+    if text.lower().startswith(name.lower() + " "):  # «Бот Никиты: Бот Никиты снова…»
+        text = text[len(name) + 1:]
+    return short(text[:1].upper() + text[1:])
+
+
 def item_text(entry: dict[str, Any]) -> str:
-    prs = entry["prs_merged"]
-    if not entry["summary"]:
-        return f"слито {prs} PR"
-    text = " ".join(str(entry["summary"]).split())
-    if text.lower().startswith(entry["name"].lower() + " "):  # «Бот Никиты: Бот Никиты снова…»
-        text = text[len(entry["name"]) + 1:]
-    text = text[:1].upper() + text[1:]
-    return short(text) + (f" ({prs} PR)" if prs else "")
+    """What the project got this week in plain words: up to two of Claude's day lines, no PR counts."""
+    points = entry.get("points") or ([entry["summary"]] if entry.get("summary") else [])
+    return ". ".join(_point(entry["name"], point) for point in points[:2])
 
 
-def gist(numbers: dict[str, Any]) -> str:
-    """The one line on top: how much the agents worked and merged, compared with the week before."""
-    total, before = numbers["total_minutes"], numbers["previous_minutes"]
-    span = " за 7 дней" if numbers.get("last_7_days") else ""
-    trend = ""
-    if before:
-        diff = total - before
-        if abs(diff) < 60:
-            trend = " (как неделей раньше)"
-        else:
-            trend = f" (на {hours(round(abs(diff) / 60) * 60)} {'больше' if diff > 0 else 'меньше'}, чем неделей раньше)"
-    return f"Агенты работали{span} {hours(total)}{trend}, слито PR: {numbers['prs_merged']}."
+def plural(count: int, one: str, few: str, many: str) -> str:
+    if count % 10 == 1 and count % 100 != 11:
+        return one
+    return few if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14 else many
+
+
+def gist(top: list[dict[str, Any]], rest: list[str]) -> str:
+    """The one line on top, in plain words: how many projects moved. No hours, no PRs (Max 2026-12-08)."""
+    if not top:
+        return "За неделю заметных результатов в проектах нет." if rest else "За неделю работы в проектах не было."
+    count = len(top)
+    verb = "продвинулся" if plural(count, "1", "", "") else "продвинулись"
+    return f"За неделю {verb} {count} {plural(count, 'проект', 'проекта', 'проектов')}, главное по каждому ниже."
 
 
 def blocks(data: dict[str, Any], rich: bool) -> list[str]:
@@ -197,12 +224,8 @@ def blocks(data: dict[str, Any], rich: bool) -> list[str]:
     e = (lambda value: html.escape(str(value), quote=False)) if rich else str
     b = (lambda value: f"<b>{value}</b>") if rich else (lambda value: value)
     out = [f"📊 {b(e(data['title']))}" if rich else data["title"]]
-    numbers = data["numbers"]
-    if not numbers["total_minutes"] and not numbers["prs_merged"]:
-        out.append("За неделю работы агентов в данных нет.")
-    else:
-        out.append(e(gist(numbers)))
     top, rest = highlights(data["moved"])
+    out.append(e(gist(top, rest)))
     if top:
         lines = [f"{emoji(entry['name'])} {e(entry['name'])}: {e(item_text(entry))}" for entry in top]
         out.append(f"<blockquote>{chr(10).join(lines)}</blockquote>" if rich else "\n".join(lines))
@@ -211,11 +234,6 @@ def blocks(data: dict[str, Any], rich: bool) -> list[str]:
     if data["directions"]:
         lines = direction_lines(data["directions"])[1:]
         out.append(b("🗂 По направлениям") + "\n" + "\n".join(e(line) for line in lines))
-    if numbers["claude_minutes"] or numbers["codex_minutes"]:
-        split = " · ".join(part for part in (
-            f"Claude Code {hours(numbers['claude_minutes'])}" if numbers["claude_minutes"] else "",
-            f"Codex {hours(numbers['codex_minutes'])}" if numbers["codex_minutes"] else "") if part)
-        out.append(f"⏱ {split}")
     waiting = data["waiting"]
     if waiting:
         lines = [b(f"👉 Ждёт тебя ({len(waiting)})")] + [f"{i}. {e(text)}" for i, text in enumerate(waiting[:MAX_TODO], 1)]
@@ -229,19 +247,29 @@ def blocks(data: dict[str, Any], rich: bool) -> list[str]:
 def story(data: dict[str, Any]) -> dict[str, Any]:
     """The same week as the Telegram message, as fields for the «Итоги недели» page (Max 2026-12-08
     «покажи лучшую версию»): one line of gist, what really moved with an emoji per project, the rest named once."""
-    numbers = data.get("numbers") or {}
-    empty = not numbers.get("total_minutes") and not numbers.get("prs_merged")
     top, rest = highlights(data.get("moved") or [])
-    split = " · ".join(part for part in (
-        f"Claude Code {hours(numbers.get('claude_minutes') or 0)}" if numbers.get("claude_minutes") else "",
-        f"Codex {hours(numbers.get('codex_minutes') or 0)}" if numbers.get("codex_minutes") else "") if part)
-    return {"gist": "За неделю работы агентов в данных нет." if empty else gist({
-                "total_minutes": int(numbers.get("total_minutes") or 0),
-                "previous_minutes": int(numbers.get("previous_minutes") or 0),
-                "prs_merged": int(numbers.get("prs_merged") or 0),
-                "last_7_days": numbers.get("last_7_days")}),
+    return {"version": STORY_VERSION, "gist": gist(top, rest),
             "items": [{"emoji": emoji(entry["name"]), "name": entry["name"], "text": item_text(entry)} for entry in top],
-            "rest": rest, "split": split}
+            "rest": rest, "split": ""}
+
+
+def saved_story(week: dict[str, Any], root: Path = DAILY_WORK_DIR) -> dict[str, Any]:
+    """The plain-words story for a week saved before STORY_VERSION 2: its projects get Claude's day lines for
+    that week from the summaries files (the saved file only kept one line per project)."""
+    try:
+        last = date.fromisoformat(str(week.get("to")))
+    except ValueError:
+        return story(week)
+    first = last - timedelta(days=6)
+    summaries = load_summaries(root, [(first + timedelta(days=n)).isoformat() for n in range(7)])
+    moved = []
+    for item in week.get("moved") or []:
+        if "points" not in item:
+            project_id = item.get("id") or product_for(item.get("name"), None)["id"]
+            points = week_points(summaries, project_id, first, last)
+            item = {**item, "points": points[:3], "summary": (points or [item.get("summary")])[0]}
+        moved.append(item)
+    return story({**week, "moved": moved})
 
 
 def render(data: dict[str, Any]) -> str:
@@ -365,7 +393,8 @@ def run(*, now: datetime | None = None, root: Path = DAILY_WORK_DIR, todo_file: 
     projection = work_projection(root, now=now, days=15, owner=True)
     todo = load_todo(todo_file)
     blocks = group_by_direction(collect_notes(week_start, inboxes))
-    data = digest_data(projection, todo, today, blocks)
+    summaries = load_summaries(root, [(today - timedelta(days=n)).isoformat() for n in range(1, 8)])
+    data = digest_data(projection, todo, today, blocks, summaries)
     text = render(data)
     stamp = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     write(out / f"{week}.md", text + "\n")
@@ -412,7 +441,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--now", action="store_true", help="build the week so far and save it (Jarvis, the page)")
     parser.add_argument("--send", action="store_true", help="with --now: also send it to Telegram")
     parser.add_argument("--text", action="store_true", help="print only the text (for Jarvis)")
+    parser.add_argument("--rebuild", metavar="MONDAY", action="append", default=[],
+                        help="save a past week again (the Monday after it, YYYY-MM-DD), send nothing")
     args = parser.parse_args(argv)
+    for monday in args.rebuild:
+        when = datetime.combine(date.fromisoformat(monday), datetime.min.time()).replace(hour=10).astimezone()
+        print(json.dumps({key: value for key, value in run(now=when, dry_run=True).items() if key != "text"}, ensure_ascii=False))
+    if args.rebuild:
+        return 0
     result = run(force=args.force, dry_run=args.dry_run, manual=args.now, send_now=args.send)
     if args.text:
         print(result.get("text", ""))

@@ -3842,15 +3842,13 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .weekly-more summary { color: var(--mm-muted); cursor: pointer; }
 .weekly-more ul { margin-top: 6px; }
 .weekly-more .weekly-note { color: var(--mm-muted); }
-.weekly-week > summary .weekly-chips { display: inline-flex; gap: 6px; margin-right: auto; }
-.weekly-chips span { padding: 2px 9px; color: var(--mm-ink); background: var(--mm-background); border-radius: 999px; font-size: 12.5px; font-weight: 600; }
 .weekly-gist { margin: 0 0 12px; font-size: 15.5px; line-height: 1.45; }
 .weekly-highlights { display: grid; gap: 2px; margin: 0 0 12px; padding: 10px 14px; list-style: none; background: var(--mm-background); border-left: 3px solid var(--mm-accent, #c9773d); border-radius: 0 10px 10px 0; }
 .weekly-highlights li { display: flex; gap: 10px; padding: 5px 0; font-size: 14px; line-height: 1.45; }
 .weekly-highlights li + li { border-top: 1px solid var(--mm-line); }
 .weekly-emoji { flex: none; width: 1.4em; text-align: center; }
 .weekly-highlights b { font-weight: 650; }
-.weekly-rest, .weekly-split { margin: 0 0 6px; color: var(--mm-muted); font-size: 13.5px; line-height: 1.45; }
+.weekly-rest { margin: 0 0 6px; color: var(--mm-muted); font-size: 13.5px; line-height: 1.45; }
 .weekly-sub { margin: 16px 0 8px; font-size: 14px; }
 .weekly-text { margin: 0; white-space: pre-wrap; font: inherit; font-size: 13.5px; line-height: 1.5; }
 .weekly-inbox { margin: 16px 0 0; color: var(--mm-muted); font-size: 12.5px; }
@@ -20498,13 +20496,6 @@ document.getElementById('rules-dialog-i').addEventListener('click', event => {
 const WEEKLY_API = (!IS_FILE_DASHBOARD) ? `${DASHBOARD_API}/api/weekly` : 'https://command.meshly.fr/api/weekly';
 let weeklyBusy = false;
 
-function weeklyMinutes(minutes) {
-  minutes = Math.max(0, parseInt(minutes, 10) || 0);
-  if (minutes < 60) return `${minutes} мин`;
-  const value = minutes / 60;
-  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1).replace(/\.0$/, '').replace('.', ',')} ч`;
-}
-
 function weeklyList(items) {
   return `<ul>${items.map(item => `<li>${mmEsc(item)}</li>`).join('')}</ul>`;
 }
@@ -20513,9 +20504,7 @@ function weeklyCard(week, open) {
   const built = week.built_at ? new Date(week.built_at) : null;
   const when = built && !isNaN(built) ? `собрано ${built.toLocaleString('ru-RU', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}` : '';
   const n = week.numbers || null;
-  // Closed weeks still say the main numbers in the header (Max 2026-12-08 «покажи лучшую версию»).
-  const chips = n && (n.total_minutes || n.prs_merged)
-    ? `<span class="weekly-chips"><span>${weeklyMinutes(n.total_minutes)}</span><span>${n.prs_merged} PR</span></span>` : '';
+  // Max 2026-12-08 «не говори тех языком», «про часы убери»: no hours, no PR counts, no Claude Code / Codex split.
   let body = '';
   if (!n) {
     body = `<pre class="weekly-text">${mmEsc((week.text || '').split('\n').slice(1).join('\n').trim())}</pre>`;
@@ -20526,23 +20515,19 @@ function weeklyCard(week, open) {
     const rest = story && (story.rest || []).length
       ? `<p class="weekly-rest"><span aria-hidden="true">➕</span> Ещё работали: ${mmEsc(story.rest.slice(0, 8).join(', '))}${story.rest.length > 8 ? ` и ещё ${story.rest.length - 8}` : ''}</p>` : '';
     const top = story
-      ? `<p class="weekly-gist">${mmEsc(story.gist || '')}</p>${items}${rest}${story.split ? `<p class="weekly-split"><span aria-hidden="true">⏱</span> ${mmEsc(story.split)}</p>` : ''}`
-      : ((n.total_minutes || n.prs_merged)
-        ? `<p class="weekly-numbers"><span>Работа агентов${n.last_7_days ? ' за 7 дней' : ''}: <b>${weeklyMinutes(n.total_minutes)}</b>${n.previous_minutes ? ` (неделей раньше ${weeklyMinutes(n.previous_minutes)})` : ''}</span><span>Claude Code ${weeklyMinutes(n.claude_minutes)} · Codex ${weeklyMinutes(n.codex_minutes)}</span><span>Слито PR: <b>${n.prs_merged}</b></span></p>`
-        : '<p class="weekly-numbers">За неделю работы агентов в данных нет.</p>');
+      ? `<p class="weekly-gist">${mmEsc(story.gist || '')}</p>${items}${rest}`
+      : '<p class="weekly-numbers">Итог этой недели ещё не собран.</p>';
     const dirs = (week.directions || []).map(dir => {
       const others = (dir.projects || []).filter(p => p.toLowerCase() !== String(dir.name).toLowerCase());
       const part = (label, list, cls = '') => list && list.length ? `<h5 class="${cls}">${label}</h5>${weeklyList(list)}` : '';
       return `<article class="weekly-dir"><h4>${mmEsc(dir.name)}</h4>${others.length ? `<p class="weekly-projects">${mmEsc(others.join(', '))}</p>` : ''}`
         + part('Сделано', dir.done) + part('Ждёт тебя', dir.waiting, 'is-waiting') + part('Дальше', dir.next) + '</article>';
     }).join('');
-    const moved = (week.moved || []).map(item => `<li>${mmEsc(item.name)} — ${weeklyMinutes(item.minutes)}${item.prs_merged ? `, PR: ${item.prs_merged}` : ''}${item.summary ? `<br><span class="weekly-note">${mmEsc(item.summary)}</span>` : ''}</li>`).join('');
     body = top
       + (dirs ? `<h4 class="weekly-sub">По направлениям</h4><div class="weekly-dirs">${dirs}</div>` : (story ? '' : '<p class="weekly-numbers">Заметок от проектов за эту неделю нет.</p>'))
-      + ((week.waiting || []).length ? `<details class="weekly-more"><summary>Ждёт тебя (${week.waiting.length})</summary>${weeklyList(week.waiting)}</details>` : '')
-      + (moved ? `<details class="weekly-more"><summary>Все проекты по часам (${week.moved.length})</summary><ul>${moved}</ul></details>` : '');
+      + ((week.waiting || []).length ? `<details class="weekly-more"><summary>Ждёт тебя (${week.waiting.length})</summary>${weeklyList(week.waiting)}</details>` : '');
   }
-  return `<details class="weekly-week"${open ? ' open' : ''}><summary><h3>${mmEsc(week.title || week.week)}</h3>${chips}<small>${mmEsc(when)}</small></summary>${body}</details>`;
+  return `<details class="weekly-week"${open ? ' open' : ''}><summary><h3>${mmEsc(week.title || week.week)}</h3><small>${mmEsc(when)}</small></summary>${body}</details>`;
 }
 
 function weeklyRender(data) {
