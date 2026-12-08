@@ -13,6 +13,33 @@ from pathlib import Path
 
 MARKER = re.compile(r'^<!-- cc-task (.+?) -->$', re.MULTILINE)
 STATES = ('todo', 'doing', 'done')
+# Card types (Max 2026-12-08): a plain card is a «дело»; ideas, goals and «жду» carry a type:* label.
+# The old `idea` label still reads as an idea. Kind lives in labels, not in the marker, so revisions stay stable.
+KINDS = ('task', 'idea', 'goal', 'waiting')
+KIND_LABELS = {'idea': 'type:idea', 'goal': 'type:goal', 'waiting': 'type:waiting'}
+LEGACY_LABELS = {'idea': 'idea'}
+TYPE_LABELS = {*KIND_LABELS.values(), *LEGACY_LABELS}
+
+
+def label_names(issue):
+    return [label.get('name', '') if isinstance(label, dict) else str(label) for label in issue.get('labels') or []]
+
+
+def kind_of(issue):
+    names = set(label_names(issue))
+    for kind, label in KIND_LABELS.items():
+        if label in names:
+            return kind
+    for label, kind in LEGACY_LABELS.items():
+        if label in names:
+            return kind
+    return 'task'
+
+
+def checked_kind(value):
+    if value not in KINDS:
+        raise ValueError('Неизвестный тип карточки')
+    return value
 
 
 class Conflict(ValueError):
@@ -95,7 +122,7 @@ class Board:
                                                issue.get('updated_at')]).encode()).hexdigest()
         return dict(id=issue['number'], title=issue['title'], project=meta['project'],
                     status='done' if issue['state'] == 'closed' else meta['lane'],
-                    plan=meta.get('plan', ''), due=meta.get('due', ''), revision=revision,
+                    plan=meta.get('plan', ''), due=meta.get('due', ''), kind=kind_of(issue), revision=revision,
                     url=f"https://github.com/{self.repo}/issues/{issue['number']}")
 
     def issues(self, state='all'):
@@ -115,8 +142,16 @@ class Board:
             view = fields.get('view', 'all' if fields.get('include_done') is True else 'open')
             if view not in ('all', 'open', 'day', 'overdue'):
                 raise ValueError('Неизвестный вид списка')
+            kind = fields.get('kind')
+            if kind is not None:
+                checked_kind(kind)
             cards = self.list(include_done=view == 'all')
+            if kind is not None:
+                cards = [card for card in cards if card['kind'] == kind]
             today = datetime.now(ZoneInfo('Europe/Paris')).date().isoformat()
+            if view in ('day', 'overdue'):
+                # The day plan and overdue list are about things to do, not ideas, goals or waiting.
+                cards = [card for card in cards if card['kind'] == 'task']
             if view == 'day':
                 return [card for card in cards if card['plan'] == today]
             if view == 'overdue':
@@ -142,9 +177,12 @@ class Board:
         key = short(f['source_key'], 200, required=True)
         title = short(f['title'], 250, required=True)
         project = short(f.get('project') or 'Личное', 120, required=True)
+        kind = checked_kind(f.get('kind', 'task'))
         meta = dict(key=hashlib.sha256(key.encode()).hexdigest(), project=project, lane='todo',
                     plan=checked_date(f.get('plan', '')), due=checked_date(f.get('due', '')))
-        sig = hashlib.sha256(json.dumps([title, meta], sort_keys=True).encode()).hexdigest()
+        # A plain task keeps the old signature, so retries of requests made before types still match.
+        sig = hashlib.sha256(json.dumps([title, meta] if kind == 'task' else [title, meta, kind],
+                                        sort_keys=True).encode()).hexdigest()
         # GitHub issue numbers are unique only within one repository.
         ledger_key = self.repo.casefold() + ':' + meta['key']
         row = db.execute('SELECT signature, number FROM requests WHERE key=?', (ledger_key,)).fetchone()
@@ -163,7 +201,8 @@ class Board:
         db.execute('INSERT INTO requests VALUES (?,?,NULL)', (ledger_key, sig))
         try:
             created = self.api('POST', f'{self.root}/issues',
-                               {'title': title, 'body': marker(meta), 'labels': ['command-center']})
+                               {'title': title, 'body': marker(meta),
+                                'labels': ['command-center'] + ([KIND_LABELS[kind]] if kind != 'task' else [])})
         except (RequestRejected, ConnectionRefusedError, FileNotFoundError):
             db.execute('DELETE FROM requests WHERE key=?', (ledger_key,))
             raise
@@ -192,4 +231,14 @@ class Board:
                 meta[field] = checked_date(f[field])
         change = {'body': body[:m.start()] + marker(meta) + body[m.end():],
                   'state': 'closed' if status == 'done' else 'open'}
+        if 'kind' in f:
+            kind = checked_kind(f['kind'])
+            # PATCH labels replaces the whole set: keep every non-type label (command-center included).
+            labels = [name for name in label_names(issue) if name and name not in TYPE_LABELS]
+            if 'command-center' not in labels:
+                labels.insert(0, 'command-center')
+            labels += [KIND_LABELS[kind]] if kind != 'task' else []
+            # Send labels only when they change: PATCH replaces the set, so a label added meanwhile would be lost.
+            if labels != label_names(issue):
+                change['labels'] = labels
         return self.task(self.api('PATCH', path, change))

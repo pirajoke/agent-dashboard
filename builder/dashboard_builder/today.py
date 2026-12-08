@@ -116,7 +116,7 @@ def day_cards(today: str) -> list[dict] | None:
         closed = board.api("GET", f"{board.root}/issues?labels=command-center&state=closed&per_page=100"
                                   f"&since={quote(midnight.strftime('%Y-%m-%dT%H:%M:%SZ'))}")
         cards = [card for card in map(board.task, [*board.issues("open"), *closed])
-                 if card and today in (card["plan"], card["due"])]
+                 if card and card.get("kind", "task") == "task" and today in (card["plan"], card["due"])]
     except Exception:
         return None
     lanes = {"doing": 0, "todo": 1, "done": 2}  # сначала то, что в работе; сделанное в конце
