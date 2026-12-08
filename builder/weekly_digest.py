@@ -226,6 +226,24 @@ def blocks(data: dict[str, Any], rich: bool) -> list[str]:
     return out
 
 
+def story(data: dict[str, Any]) -> dict[str, Any]:
+    """The same week as the Telegram message, as fields for the «Итоги недели» page (Max 2026-12-08
+    «покажи лучшую версию»): one line of gist, what really moved with an emoji per project, the rest named once."""
+    numbers = data.get("numbers") or {}
+    empty = not numbers.get("total_minutes") and not numbers.get("prs_merged")
+    top, rest = highlights(data.get("moved") or [])
+    split = " · ".join(part for part in (
+        f"Claude Code {hours(numbers.get('claude_minutes') or 0)}" if numbers.get("claude_minutes") else "",
+        f"Codex {hours(numbers.get('codex_minutes') or 0)}" if numbers.get("codex_minutes") else "") if part)
+    return {"gist": "За неделю работы агентов в данных нет." if empty else gist({
+                "total_minutes": int(numbers.get("total_minutes") or 0),
+                "previous_minutes": int(numbers.get("previous_minutes") or 0),
+                "prs_merged": int(numbers.get("prs_merged") or 0),
+                "last_7_days": numbers.get("last_7_days")}),
+            "items": [{"emoji": emoji(entry["name"]), "name": entry["name"], "text": item_text(entry)} for entry in top],
+            "rest": rest, "split": split}
+
+
 def render(data: dict[str, Any]) -> str:
     """The digest as plain text. Only real numbers: a week without data says so instead of showing zeros."""
     return "\n\n".join(blocks(data, rich=False))
@@ -351,7 +369,7 @@ def run(*, now: datetime | None = None, root: Path = DAILY_WORK_DIR, todo_file: 
     text = render(data)
     stamp = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     write(out / f"{week}.md", text + "\n")
-    write(out / f"{week}.json", json.dumps({**data, "text": text, "built_at": stamp}, ensure_ascii=False, indent=2))
+    write(out / f"{week}.json", json.dumps({**data, "text": text, "story": story(data), "built_at": stamp}, ensure_ascii=False, indent=2))
     result: dict[str, Any] = {"week": week, "at": stamp, "file": str(out / f"{week}.md"),
                               "notes": sum(len(block["projects"]) for block in blocks)}
     if dry_run:
