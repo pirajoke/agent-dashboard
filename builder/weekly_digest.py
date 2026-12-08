@@ -64,7 +64,7 @@ JUNK = re.compile(r"^(?:.|tmp.*|ss-?sorter.*|sstest|claude-probe.*|grilltest.*|�
 NAMES = {"obsidian-vault": "Заметки Obsidian", "hermes-nikita": "Бот Никиты", "genai-caller": "Звонилка",
          "corp-crm": "CRM", "corp-it": "IT", "corp-ai": "Агенты", "day-plan-live": "План дня",
          "chatgpt · docxx drive commun": "Документы на Drive",
-         "offrys": "Offrys", "agent-dashboard": "Command Center", "hq": "HQ",
+         "offrys": "Offrys", "jobradar / financial os": "Offrys / Financial OS", "agent-dashboard": "Command Center", "hq": "HQ",
          "jarvis": "Jarvis", "ai-hub": "EmployUs", "grachev-ai-studio": "Grachev AI Studio",
          "scripts": "Скрипты Mac mini"}
 EMOJI = [("command center", "🧭"), ("hq", "🏛"), ("jarvis", "🤖"), ("бот", "🤖"), ("агент", "🤖"),
