@@ -318,15 +318,16 @@ class UsageTests(unittest.TestCase):
         now = time.mktime((2026, 12, 8, 21, 0, 0, 0, 0, -1))
         data = {"daily": [{"day": "2026-12-08", "estimated_cost": 1.25, "actual_cost": None, "input_tokens": 1000, "output_tokens": 200},
                           {"day": "2026-12-03", "estimated_cost": 2.0},
-                          {"day": "2026-12-04", "actual_cost": 0, "estimated_cost": 5.0},
+                          {"day": "2026-12-04", "actual_cost": 0, "estimated_cost": 0.5},
+                          {"day": "2026-12-05", "actual_cost": 0.2, "estimated_cost": 9.0},
                           {"day": "2026-11-30", "estimated_cost": 9.0}],
                 "by_model": [{"model": "claude-sonnet-5-5", "estimated_cost": 3.1}]}
         with patch.object(V, "_token", return_value="t"), patch.object(V, "_http", return_value=data) as http:
             out = V.brain_usage(now)
         self.assertIn("/api/analytics/usage", http.call_args[0][1])
         self.assertEqual(out["today"]["usd"], 1.25)
-        self.assertEqual(out["week"]["usd"], 3.25)
-        self.assertEqual(out["month"]["usd"], 3.25)
+        self.assertEqual(out["week"]["usd"], 3.95)   # 1.25 + 2.0 + 0.5 (actual 0 = no data) + 0.2 (actual wins)
+        self.assertEqual(out["month"]["usd"], 3.95)
         self.assertEqual(out["tokens_today"], 1200)
         self.assertEqual(out["models_31d"], [{"model": "claude-sonnet-5-5", "usd": 3.1}])
 
