@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from dashboard_builder.personal_kanban import Board, Conflict, RequestRejected
 
@@ -127,14 +129,15 @@ class CardKindTests(unittest.TestCase):
         self.assertEqual(card['kind'], 'waiting')
         self.assertEqual(self.issues.rows[1]['labels'], ['command-center', 'type:waiting'])
         self.assertEqual(self.make('w', kind='waiting'), card)
-        with self.assertRaises(Exception):
+        with self.assertRaises(Conflict):
             self.make('w', kind='idea')
-        with self.assertRaises(ValueError):
-            self.make('x', kind='bogus')
+        for bad in ('bogus', '', None):
+            with self.assertRaises(ValueError):
+                self.make('x', kind=bad)
         self.assertEqual(len(self.issues.rows), 1)
 
     def test_list_kind_filter_and_day_overdue_only_tasks(self):
-        today = __import__('datetime').datetime.now(__import__('zoneinfo').ZoneInfo('Europe/Paris')).date().isoformat()
+        today = datetime.now(ZoneInfo('Europe/Paris')).date().isoformat()
         self.make('t', plan=today, due='2020-01-01')
         self.make('i', kind='idea', plan=today, due='2020-01-01')
         self.make('g', kind='goal')
@@ -167,6 +170,18 @@ class CardKindTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.board.apply('update_task', dict(id=1, revision=card['revision'], kind='bogus'))
         self.assertEqual(self.issues.rows[1]['labels'], ['command-center', 'keep'])
+
+    def test_same_kind_does_not_send_labels(self):
+        card = self.make('g', kind='goal')
+        sent = []
+        def spy(method, path, data=None):
+            if method == 'PATCH':
+                sent.append(data)
+            return self.issues(method, path, data)
+        self.board.api = spy
+        self.board.apply('update_task', dict(id=1, revision=card['revision'], kind='goal'))
+        self.assertNotIn('labels', sent[0])
+        self.assertEqual(self.issues.rows[1]['labels'], ['command-center', 'type:goal'])
 
     def test_update_without_kind_leaves_labels_alone(self):
         card = self.make('g', kind='goal')

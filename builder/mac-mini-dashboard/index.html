@@ -11367,6 +11367,7 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
   const KIND_NAMES = {task:'Дело', idea:'💡 Идея', goal:'🎯 Цель', waiting:'⏳ Жду'};
   const KIND_TABS = {task:'Дела', idea:'💡 Идеи', goal:'🎯 Цели', waiting:'⏳ Жду'};
   const KIND_NEW = {task:'+ Новая задача', idea:'+ Новая идея', goal:'+ Новая цель', waiting:'+ Жду от…'};
+  const KIND_HINT = {task:'Что нужно сделать', idea:'Какая идея', goal:'Какая цель', waiting:'Что и от кого жду'};
   const KIND_EMPTY = {task:'Задач нет', idea:'Идей нет', goal:'Целей нет', waiting:'Ничего не ждём'};
   const HUES = ['#d98f4e','#5b8def','#3fa776','#c26aa6','#8f78e0','#c9a227','#4aa3b5'];
   const ICONS = {
@@ -11540,6 +11541,7 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     kindButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
     board.dataset.kind = kind;
     add.textContent = KIND_NEW[kind];
+    form.elements.title.placeholder = KIND_HINT[kind];
     if (kind !== 'task' && board.dataset.mobileLane === 'calls') selectLane('todo');
   }
   kindButtons.forEach(b => { b.onclick = () => { setKind(b.dataset.kind); if (!board.hidden) draw(); }; });

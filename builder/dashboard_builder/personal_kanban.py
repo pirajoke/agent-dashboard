@@ -177,7 +177,7 @@ class Board:
         key = short(f['source_key'], 200, required=True)
         title = short(f['title'], 250, required=True)
         project = short(f.get('project') or 'Личное', 120, required=True)
-        kind = checked_kind(f.get('kind') or 'task')
+        kind = checked_kind(f.get('kind', 'task'))
         meta = dict(key=hashlib.sha256(key.encode()).hexdigest(), project=project, lane='todo',
                     plan=checked_date(f.get('plan', '')), due=checked_date(f.get('due', '')))
         # A plain task keeps the old signature, so retries of requests made before types still match.
@@ -237,5 +237,8 @@ class Board:
             labels = [name for name in label_names(issue) if name and name not in TYPE_LABELS]
             if 'command-center' not in labels:
                 labels.insert(0, 'command-center')
-            change['labels'] = labels + ([KIND_LABELS[kind]] if kind != 'task' else [])
+            labels += [KIND_LABELS[kind]] if kind != 'task' else []
+            # Send labels only when they change: PATCH replaces the set, so a label added meanwhile would be lost.
+            if labels != label_names(issue):
+                change['labels'] = labels
         return self.task(self.api('PATCH', path, change))
