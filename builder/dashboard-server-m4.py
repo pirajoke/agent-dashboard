@@ -148,6 +148,15 @@ def _weekly_payload(owner: bool) -> dict:
     weeks = weekly_reports.history(WEEKLY_DIGEST_DIR)
     if not owner:
         return {"ok": True, "owner_view": False, "count": len(weeks)}
+    # Weeks saved before the page had «story» get it from the same digest code, so every week reads alike.
+    if any(week.get("numbers") and not week.get("story") for week in weeks):
+        try:
+            module = _weekly_digest_module()
+            for week in weeks:
+                if week.get("numbers") and not week.get("story"):
+                    week["story"] = module.story(week)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
     return {"ok": True, "owner_view": True, "weeks": weeks,
             "inboxes": [str(path).replace(str(HOME), "~", 1) for path in weekly_reports.inbox_dirs()]}
 AUTO_DEPLOY_STATE_FILE = HOME / ".agent-bridge" / "auto-deploy" / "state.json"

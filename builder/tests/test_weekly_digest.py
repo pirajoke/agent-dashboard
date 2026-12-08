@@ -102,6 +102,31 @@ class ComposeTests(unittest.TestCase):
         self.assertNotIn("0 мин", text)
 
 
+class StoryTests(unittest.TestCase):
+    """The page shows the same week as the Telegram message (Max 2026-12-08 «покажи лучшую версию»)."""
+
+    def test_story_matches_the_message(self):
+        projection = {"traction": {"last_7": {"total_minutes": 600, "claude_minutes": 420, "codex_minutes": 180, "prs_merged": 7},
+                                   "previous_7": {"total_minutes": 300}},
+                      "projects": [project("Lexi", 0, 60), project("Command Center", 300, 120, 4, bullet="Сайт сам предлагает обновиться"),
+                                   project("tmp-folder", 30, 0, main=False), project("hq", 10, 0, 3, main=False)]}
+        data = DIGEST.digest_data(projection, [], date(2026, 10, 26))
+        story = DIGEST.story(data)
+        self.assertEqual(story["gist"], "Агенты работали 10 ч (на 5 ч больше, чем неделей раньше), слито PR: 7.")
+        self.assertEqual(story["items"], [
+            {"emoji": "🧭", "name": "Command Center", "text": "Сайт сам предлагает обновиться (4 PR)"},
+            {"emoji": "🏛", "name": "HQ", "text": "слито 3 PR"}])
+        self.assertEqual(story["rest"], ["Lexi"])
+        self.assertEqual(story["split"], "Claude Code 7 ч · Codex 3 ч")
+        text = DIGEST.render(data)
+        for item in story["items"]:
+            self.assertIn(f"{item['emoji']} {item['name']}: {item['text']}", text)
+
+    def test_empty_week_and_old_json_without_numbers(self):
+        story = DIGEST.story({"numbers": {}, "moved": []})
+        self.assertEqual(story, {"gist": "За неделю работы агентов в данных нет.", "items": [], "rest": [], "split": ""})
+
+
 class RunTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -301,6 +326,14 @@ class WeeklyEndpointTests(unittest.TestCase):
               patch.object(server.Handler, "_cloudflare_access_owner", return_value=False)):
             getattr(handler, f"do_{method}")()
         return output
+
+    def test_saved_weeks_get_the_story_for_the_page(self):
+        (self.out / "2026-11-02.json").write_text(json.dumps({"week": "2026-11-02", "title": "t", "numbers": {"total_minutes": 60}, "moved": []}))
+        with __import__("unittest.mock").mock.patch.object(self.SERVER, "WEEKLY_DIGEST_DIR", self.out), \
+             __import__("unittest.mock").mock.patch.object(self.SERVER, "_weekly_digest_module", return_value=DIGEST):
+            weeks = self.SERVER._weekly_payload(True)["weeks"]
+        self.assertEqual(weeks[0]["story"]["gist"], "Агенты работали 1 ч, слито PR: 0.")
+        self.assertNotIn("story", weeks[1])  # a text-only week stays text
 
     def test_owner_reads_the_weeks_others_only_a_count(self):
         owner = self.call("GET", "/api/weekly")
