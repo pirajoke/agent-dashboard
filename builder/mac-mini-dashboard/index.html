@@ -6452,6 +6452,13 @@ html[data-links-hidden] .cc-eye-slash { display: inline; }
 .kb-views { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--ui-glass-edge); border-radius: 12px; background: var(--mm-surface); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
 .kb-views button { min-height: 34px; padding: 4px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--mm-muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .kb-views button[aria-pressed=true] { background: var(--mm-surface-hover); color: var(--mm-ink); box-shadow: 0 1px 3px rgb(0 0 0 / .1); }
+.kb-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.kb-kinds button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 14px; border: 1px solid var(--ui-glass-edge); border-radius: 999px; background: var(--mm-surface); color: var(--mm-muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.kb-kinds button:hover { color: var(--mm-ink); background: var(--mm-surface-hover); }
+.kb-kinds button[aria-pressed=true] { border-color: var(--mm-ink); background: var(--mm-ink); color: var(--mm-background); }
+.kb-kinds .kb-count { font-size: 12.5px; opacity: .75; font-variant-numeric: tabular-nums; }
+#kb-board:not([data-kind=task]) .kb-lanes { grid-template-columns: repeat(3, minmax(250px, 1fr)); }
+#kb-board:not([data-kind=task]) .kb-lane[data-state=calls], #kb-board:not([data-kind=task]) .kb-switch button[data-lane=calls] { display: none !important; }
 .kb-chip-select select { min-height: 42px; max-width: 220px; padding: 6px 12px; border: 1px solid var(--ui-glass-edge); border-radius: 12px; background-color: var(--mm-surface); color: var(--mm-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .kb-icon { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--ui-glass-edge); border-radius: 12px; background: var(--mm-surface); color: var(--mm-muted); cursor: pointer; }
 .kb-icon:hover { color: var(--mm-ink); background: var(--mm-surface-hover); }
@@ -6523,6 +6530,7 @@ html[data-links-hidden] .cc-eye-slash { display: inline; }
 .kb-seg button:disabled { cursor: default; }
 .kb-props { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 10px 12px; margin: 0; font-size: 14px; }
 .kb-props dt { font-size: 13px; color: var(--mm-muted); }
+.kb-props dd .kb-seg { flex: 1 1 100%; }
 .kb-props dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .kb-props input[type=date] { min-height: 38px; padding: 4px 10px; border: 1px solid var(--mm-control-line); border-radius: 10px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; font-size: 14px; }
 .kb-chip-btn { min-height: 36px; padding: 4px 12px; border: 1px solid var(--mm-control-line); border-radius: 999px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -6545,6 +6553,8 @@ html[data-links-hidden] .cc-eye-slash { display: inline; }
   .kb-views { flex: 1 1 100%; }
   .kb-views button { flex: 1; padding: 4px 6px; }
   .kb-chip-select { flex: 1; }
+  .kb-kinds button { flex: 1 1 auto; justify-content: center; padding: 4px 10px; }
+  #kb-board:not([data-kind=task]) .kb-lanes { grid-template-columns: minmax(0, 1fr); }
   .kb-chip-select select { width: 100%; max-width: none; }
   .kb-new { flex: 1; }
   .kb-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -7258,6 +7268,12 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
         <button type="button" class="kb-new" id="kb-add" aria-controls="kb-form" aria-expanded="false" disabled>+ Новая задача</button>
       </div>
     </header>
+    <div class="kb-kinds" id="kb-kinds" role="group" aria-label="Тип карточек">
+      <button type="button" data-kind="task" aria-pressed="true">Дела <span class="kb-count">0</span></button>
+      <button type="button" data-kind="idea" aria-pressed="false">💡 Идеи <span class="kb-count">0</span></button>
+      <button type="button" data-kind="goal" aria-pressed="false">🎯 Цели <span class="kb-count">0</span></button>
+      <button type="button" data-kind="waiting" aria-pressed="false">⏳ Жду <span class="kb-count">0</span></button>
+    </div>
     <form id="kb-form" class="kb-form" hidden>
       <label class="kb-field kb-wide">Название<input name="title" required maxlength="250" autocomplete="off" placeholder="Что нужно сделать"></label>
       <label class="kb-field">Проект<input name="project" list="kb-projects" maxlength="120" autocomplete="off" placeholder="Личное"></label>
@@ -7268,7 +7284,7 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
     </form>
     <p id="kb-message" role="status" aria-live="polite"></p>
     <div id="kb-toast" class="kb-toast" role="status" aria-live="polite" hidden></div>
-    <div id="kb-board" data-mobile-lane="todo" hidden>
+    <div id="kb-board" data-mobile-lane="todo" data-kind="task" hidden>
       <div class="kb-switch" role="group" aria-label="Колонка доски">
         <button type="button" aria-pressed="false" data-lane="calls">Звонки <span class="kb-count">0</span></button>
         <button type="button" aria-pressed="true" data-lane="todo">Сделать <span class="kb-count">0</span></button>
@@ -11346,6 +11362,12 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
   const LANES = ['calls','todo','doing','done'];
   const LANE_NAMES = {calls:'Из звонков', todo:'Сделать', doing:'В процессе', done:'Готово'};
   const DONE_SHOWN = 8;
+  // Card types (Max 2026-12-08): the board shows «дела»; ideas, goals and «жду» live in their own tabs.
+  const KINDS = ['task','idea','goal','waiting'];
+  const KIND_NAMES = {task:'Дело', idea:'💡 Идея', goal:'🎯 Цель', waiting:'⏳ Жду'};
+  const KIND_TABS = {task:'Дела', idea:'💡 Идеи', goal:'🎯 Цели', waiting:'⏳ Жду'};
+  const KIND_NEW = {task:'+ Новая задача', idea:'+ Новая идея', goal:'+ Новая цель', waiting:'+ Жду от…'};
+  const KIND_EMPTY = {task:'Задач нет', idea:'Идей нет', goal:'Целей нет', waiting:'Ничего не ждём'};
   const HUES = ['#d98f4e','#5b8def','#3fa776','#c26aa6','#8f78e0','#c9a227','#4aa3b5'];
   const ICONS = {
     calls:'<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.3 2.1"/>',
@@ -11353,7 +11375,7 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     doing:'<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.2a3.8 3.8 0 0 1 0 7.6z" fill="currentColor"/>',
     done:'<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="m5 8.2 2 2 4-4.3" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'};
   let cards = [], generation = 0, pending = false, draft = null, newLane = 'todo';
-  let viewMode = 'all', showAllDone = false, peekKey = null, peekReturn = null, dragKey = null;
+  let kindMode = 'task', viewMode = 'all', showAllDone = false, peekKey = null, peekReturn = null, dragKey = null;
   const busy = new Set();
   const calls = () => window.ccCallTasksApi || null;
   function node(tag, className, value) {
@@ -11421,7 +11443,8 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
   }
   // Tasks and call steps as one list of items. Done call steps stay in «Готово» for two weeks.
   function allItems() {
-    const items = cards.map(task => ({key:'t:' + task.id, kind:'task', lane:task.status, title:task.title, project:task.project || '', task}));
+    const items = cards.map(task => ({key:'t:' + task.id, kind:'task', cardKind:KINDS.includes(task.kind) ? task.kind : 'task',
+      lane:task.status, title:task.title, project:task.project || '', task}));
     const source = calls(), data = source && source.data();
     const since = Date.now() - 14 * 864e5;
     for (const call of (data && Array.isArray(data.calls) ? data.calls : [])) {
@@ -11437,6 +11460,7 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
   function visibleItems(today) {
     return allItems().filter(item => {
       if (project.value && project.value !== item.project) return false;
+      if (item.kind === 'call' ? kindMode !== 'task' : item.cardKind !== kindMode) return false;
       if (viewMode === 'all') return true;
       if (item.kind === 'call') return item.lane === 'calls' && viewMode === 'day';
       const task = item.task;
@@ -11510,8 +11534,19 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     switches.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lane === lane)));
   }
   switches.forEach(b => { b.onclick = () => selectLane(b.dataset.lane); });
+  const kindButtons = [...document.querySelectorAll('#kb-kinds button')];
+  function setKind(kind) {
+    kindMode = kind;
+    kindButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
+    board.dataset.kind = kind;
+    add.textContent = KIND_NEW[kind];
+    if (kind !== 'task' && board.dataset.mobileLane === 'calls') selectLane('todo');
+  }
+  kindButtons.forEach(b => { b.onclick = () => { setKind(b.dataset.kind); if (!board.hidden) draw(); }; });
   function draw() {
     const today = parisDate.format(new Date());
+    const target = calls() && calls().takeTarget();
+    if (target && kindMode !== 'task') setKind('task');
     const items = allItems();
     const projects = [...new Set(items.map(item => item.project).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
     const selected = project.value;
@@ -11519,6 +11554,12 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     project.value = projects.includes(selected) ? selected : '';
     byId('projects').replaceChildren(...cards.map(c => c.project).filter((p, i, all) => p && all.indexOf(p) === i).map(p => new Option(p, p)));
     const visible = visibleItems(today);
+    for (const b of kindButtons) {
+      const open = items.filter(item => item.kind === 'task' && item.cardKind === b.dataset.kind && item.lane !== 'done'
+        && (!project.value || project.value === item.project)).length;
+      b.querySelector('.kb-count').textContent = String(open);
+      b.setAttribute('aria-label', `${KIND_TABS[b.dataset.kind]}: открытых ${open}`);
+    }
     for (const lane of LANES) {
       let group = visible.filter(item => item.lane === lane);
       byId(lane + '-count').textContent = String(group.length);
@@ -11530,13 +11571,12 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
         more.textContent = showAllDone ? 'Свернуть' : `Показать все · ${group.length}`;
         if (!showAllDone) group = group.slice(0, DONE_SHOWN);
       }
-      const empty = lane === 'calls' ? 'Открытых шагов из звонков нет 🎉' : lane === 'done' ? 'Пока пусто' : 'Задач нет';
+      const empty = lane === 'calls' ? 'Открытых шагов из звонков нет 🎉' : lane === 'done' ? 'Пока пусто' : KIND_EMPTY[kindMode];
       byId(lane).replaceChildren(...(group.length ? group.map(item => cardEl(item, today)) : [node('p', 'kb-empty', empty)]));
     }
     drawCallsNote();
     board.hidden = false;
     add.disabled = false;
-    const target = calls() && calls().takeTarget();
     if (target) {
       selectLane('calls');
       const hits = [...board.querySelectorAll('.kb-card')].filter(el => {
@@ -11643,6 +11683,7 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
       cards = cards.map(item => item.id === updated.id ? updated : item);
       draw();
       if (changes.status === 'done') toast('✅ Готово: ' + updated.title, () => update(updated, {status:'todo'}));
+      else if (changes.kind) toast('Теперь «' + KIND_NAMES[updated.kind || 'task'] + '»: ' + updated.title);
       else if (changes.status) toast(LANE_NAMES[changes.status] + ': ' + updated.title);
       else if (changes.plan !== undefined) toast(changes.plan ? 'В плане дня: ' + updated.title : 'Убрал из плана дня: ' + updated.title);
       else if (changes.due !== undefined) toast(changes.due ? 'Срок ' + niceDate(changes.due) + ': ' + updated.title : 'Срок снят: ' + updated.title);
@@ -11770,6 +11811,18 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     if (item.kind === 'task') {
       const task = item.task, today = parisDate.format(new Date());
       if (task.project) prop('Проект', node('span', '', task.project));
+      const kinds = node('div', 'kb-seg');
+      kinds.setAttribute('role', 'group');
+      kinds.setAttribute('aria-label', 'Тип карточки');
+      for (const kind of KINDS) {
+        const b = node('button', '', KIND_NAMES[kind]);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(item.cardKind === kind));
+        b.disabled = isBusy;
+        b.onclick = () => { if (item.cardKind !== kind) update(task, {kind}); };
+        kinds.append(b);
+      }
+      prop('Тип', kinds);
       if (task.status !== 'done') {
         const plan = node('button', 'kb-chip-btn', task.plan === today ? '☀ Убрать из плана дня' : '☀ В план дня');
         plan.type = 'button';
@@ -11856,6 +11909,7 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     const data = Object.fromEntries(new FormData(form));
     data.title = data.title.trim();
     if (!data.title) { form.elements.title.focus(); return; }
+    if (kindMode !== 'task') data.kind = kindMode;
     const lane = newLane;
     perform('Сохраняю…', async active => {
       const signature = JSON.stringify(data);
