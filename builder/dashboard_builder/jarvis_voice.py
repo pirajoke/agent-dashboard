@@ -34,6 +34,7 @@ SDP_MAX = 60_000
 TEXT_MAX = 2_000
 CONTEXT_MAX = 6_000
 TURN_TIMEOUT_S = 240
+FAILED_STATUSES = {"error", "failed", "interrupted", "cancelled", "canceled"}
 JOBS_KEEP = 30
 PING_EVERY_S = 15
 
@@ -321,6 +322,9 @@ class Bridge:
             elif kind == "message.complete":
                 final = _text_of(payload)
                 state["final"] = final if final.strip() else state["text"]
+                status = str((payload or {}).get("status") or "") if isinstance(payload, dict) else ""
+                if status.lower() in FAILED_STATUSES and not state["final"].strip():
+                    state["error"] = "turn_" + status.lower()
                 done.set()
             elif kind.startswith("tool.") and on_progress:
                 label = (payload or {}).get("name") or (payload or {}).get("tool") if isinstance(payload, dict) else None
@@ -337,7 +341,7 @@ class Bridge:
                 raise Unavailable("turn_timeout")
         finally:
             self._listeners.pop(sid, None)
-        if state["error"] and state["final"] is None:
+        if state["error"] and not (state["final"] or "").strip():
             raise Unavailable(state["error"])
         self._last_used = time.time()
         return (state["final"] or state["text"]).strip()

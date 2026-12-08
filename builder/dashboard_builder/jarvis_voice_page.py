@@ -108,10 +108,20 @@ PAGE = r"""<!doctype html>
     let job;
     try { job = await api('POST', '/api/jarvis-voice/ask', { text: prompt, context }); }
     catch (e) { speak(id, 'Не могу достучаться до Jarvis на Mac mini: ' + e.message); activeDelegation = null; setState('listening', 'Ошибка: ' + e.message); return; }
-    const started = Date.now(); let lastThink = Date.now(), lastTool = null;
+    const started = Date.now(); let lastThink = Date.now(), lastTool = null, pollErrors = 0;
     while (activeDelegation === id) {
       await new Promise(r => setTimeout(r, 900));
-      let st; try { st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id)); } catch (e) { continue; }
+      let st;
+      try { st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id)); pollErrors = 0; }
+      catch (e) {
+        pollErrors += 1;
+        const lost = e.message === 'owner_token_required' || e.message === 'unknown_job' || pollErrors >= 8;
+        if (lost || Date.now() - started > 230000) {
+          const why = e.message === 'owner_token_required' ? 'вход в Command Center истёк, обнови страницу' : 'связь с Jarvis потеряна';
+          speak(id, 'Не получил ответ: ' + why + '.'); activeDelegation = null; setState('listening', 'Ошибка: ' + why); return;
+        }
+        continue;
+      }
       if (activeDelegation !== id) return;
       if (st.state === 'done') {
         const text = st.text || 'Готово.';
@@ -179,7 +189,7 @@ PAGE = r"""<!doctype html>
       muteBtn.hidden = false; endBtn.hidden = false; setState('listening', 'Слушаю. Говори.');
     } catch (e) {
       const msg = e && e.name === 'NotAllowedError' ? 'нет доступа к микрофону — разреши его в браузере' : (e.message || String(e));
-      say('sys', '⚠️ ' + msg); cleanup(); setState('idle', 'Не получилось: ' + msg);
+      say('sys', '⚠️ ' + msg); finished = true; cleanup(); setState('idle', 'Не получилось: ' + msg);
     }
   }
   let finished = true;
@@ -198,7 +208,7 @@ PAGE = r"""<!doctype html>
   muteBtn.addEventListener('click', () => { muted = !muted; if (mic) mic.getAudioTracks().forEach(t => t.enabled = !muted);
     send({ type: muted ? 'session.input_audio.mute' : 'session.input_audio.unmute', event_id: nextId('mute') });
     muteBtn.textContent = muted ? '🎤 Включить' : '🔇 Микрофон'; });
-  freshBtn.addEventListener('click', async () => { try { await api('POST', '/api/jarvis-voice/reset', { fresh: true }); say('sys', 'Новый разговор: Jarvis начнёт с чистого листа.'); } catch (e) { say('sys', '⚠️ ' + e.message); } });
+  freshBtn.addEventListener('click', async () => { transcript = []; activeDelegation = null; try { await api('POST', '/api/jarvis-voice/reset', { fresh: true }); say('sys', 'Новый разговор: Jarvis начнёт с чистого листа.'); } catch (e) { say('sys', '⚠️ ' + e.message); } });
   api('GET', '/api/jarvis-voice/status').then(st => { if (st.state !== 'ready') statusEl.textContent = 'Голос недоступен: ' + st.state; })
     .catch(e => { statusEl.textContent = e.message === 'owner_token_required' ? 'Только для Макса: войди через Command Center.' : 'Нет связи с Command Center'; });
 })();

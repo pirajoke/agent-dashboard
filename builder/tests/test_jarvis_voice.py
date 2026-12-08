@@ -89,6 +89,13 @@ class BridgeTests(unittest.TestCase):
                             ("message.complete", {"usage": {}})])
         self.assertEqual(V.Bridge(connect=lambda: ws).ask("привет", ""), "Привет, Макс.")
 
+    def test_failed_status_without_text_is_error(self):
+        ws = FakeWS(events=[("message.complete", {"text": "", "status": "error"})])
+        with self.assertRaises(V.Unavailable):
+            V.Bridge(connect=lambda: ws).ask("x", "")
+        ok = FakeWS(events=[("message.complete", {"text": "Готово.", "status": "complete"})])
+        self.assertEqual(V.Bridge(connect=lambda: ok).ask("x", ""), "Готово.")
+
     def test_rpc_error_and_turn_error(self):
         with self.assertRaises(V.Unavailable):
             V.Bridge(connect=lambda: FakeWS(fail_submit=True)).ask("x", "")
