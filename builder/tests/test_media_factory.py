@@ -87,6 +87,48 @@ class MathAndRepoTests(unittest.TestCase):
         self.assertIn("'=cmd|' /C calc'!A0", csv_text)
         self.assertIn(",-100,", csv_text)
 
+    def test_manual_post_with_same_canonical_url_merges_instead_of_duplicating(self):
+        first = media_factory.create_publication(
+            {
+                "platform": "telegram",
+                "external_id": "technoosingularity/10",
+                "title": "TG пост",
+                "url": "https://t.me/technoosingularity/10",
+                "source_kind": "telegram-live",
+                "views": 100,
+                "captured_at": "2026-12-08T10:00:00Z",
+            },
+            db_path=self.db,
+        )
+        second = media_factory.create_publication(
+            {
+                "platform": "telegram",
+                "title": "TG пост",
+                "url": "https://t.me/s/technoosingularity/10/",
+                "views": 200,
+                "captured_at": "2026-12-09T10:00:00Z",
+            },
+            db_path=self.db,
+        )
+        self.assertEqual(first["id"], second["id"])
+        self.assertFalse(second["created"])
+        tg_pubs = media_factory.overview(platform="telegram", db_path=self.db)["publications"]
+        self.assertEqual(len(tg_pubs), 1)
+        self.assertEqual(tg_pubs[0]["views"], 200)
+        self.assertEqual(tg_pubs[0]["delta"], 100)
+        self.assertEqual(tg_pubs[0]["source_kind"], "telegram-live")
+
+        li1 = media_factory.create_publication(
+            {"platform": "linkedin", "external_id": "linkedin:c1", "title": "LI", "url": "https://www.linkedin.com/feed/update/1", "views": 50},
+            db_path=self.db,
+        )
+        li2 = media_factory.create_publication(
+            {"platform": "linkedin", "title": "LI", "url": "https://www.linkedin.com/feed/update/1/", "views": 90},
+            db_path=self.db,
+        )
+        self.assertEqual(li1["id"], li2["id"])
+        self.assertEqual(len(media_factory.overview(platform="linkedin", db_path=self.db)["publications"]), 1)
+
 
 class CollectorTests(unittest.TestCase):
     def test_telegram_parser_skips_bad_date_and_parses_views(self):
@@ -280,6 +322,9 @@ class ServerAndUiTests(unittest.TestCase):
             "mediaSafeUrl",
             "mediaClearLinkedinState",
             "mediaClearFactoryState",
+            "mediaFactoryLinkedinCardHtml",
+            "mediaFactoryStale",
+            "mediaFactoryRenderStaleNotes",
             "data-factory-collect",
             "data-factory-export",
         ):

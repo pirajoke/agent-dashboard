@@ -24,6 +24,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlsplit, urlunsplit
 
 DEFAULT_TELEGRAM_URL = "https://t.me/s/technoosingularity"
 PLATFORMS = (
@@ -191,6 +192,20 @@ def safe_http_url(raw: object) -> str | None:
     return s
 
 
+def _canon_url(raw: object) -> str | None:
+    safe = safe_http_url(raw)
+    if not safe:
+        return None
+    parts = urlsplit(safe)
+    host = parts.netloc.lower()
+    path = parts.path or "/"
+    if host in ("t.me", "telegram.me") and path.startswith("/s/"):
+        path = path[2:]
+    if len(path) > 1:
+        path = path.rstrip("/")
+    return urlunsplit((parts.scheme.lower(), host, path, parts.query, ""))
+
+
 def _opt_int(value: object, name: str) -> int | None:
     if value is None or value == "":
         return None
@@ -284,7 +299,9 @@ def _upsert_publication_in_tx(conn: sqlite3.Connection, payload: dict) -> tuple[
     url = payload.get("url")
     if url is not None and not isinstance(url, str):
         raise FactoryError(400, "Поле url должно быть строкой")
-    ext = (external_id or "").strip() or (url or "").strip() or f"manual:{now_iso()}:{os.urandom(3).hex()}"
+    canon_url = _canon_url(url)
+    tg_match = re.match(r"^https?://(?:t\.me|telegram\.me)/(?:s/)?([^/?#]+/\d+)$", canon_url or "", re.I)
+    ext = (external_id or "").strip() or (tg_match.group(1) if platform.strip() == "telegram" and tg_match else "") or (url or "").strip() or f"manual:{now_iso()}:{os.urandom(3).hex()}"
     fmt = payload.get("format") if isinstance(payload.get("format"), str) and payload.get("format") else "пост"
     source_kind = payload.get("source_kind") if isinstance(payload.get("source_kind"), str) and payload.get("source_kind") else "manual"
     status = payload.get("status") if isinstance(payload.get("status"), str) and payload.get("status") else "published"
@@ -310,12 +327,21 @@ def _upsert_publication_in_tx(conn: sqlite3.Connection, payload: dict) -> tuple[
         chain_id = int(row["id"]) if row else None
 
     existing = conn.execute(
-        "SELECT id FROM publications WHERE platform_id = ? AND external_id = ?",
+        "SELECT id, source_kind FROM publications WHERE platform_id = ? AND external_id = ?",
         (pid, ext),
     ).fetchone()
+    if not existing and canon_url:
+        for cand in conn.execute(
+            "SELECT id, url, source_kind FROM publications WHERE platform_id = ? AND url IS NOT NULL",
+            (pid,),
+        ).fetchall():
+            if _canon_url(cand["url"]) == canon_url:
+                existing = cand
+                break
     title_clean = title.strip()[:300]
     if existing:
         pub_id = int(existing["id"])
+        next_source = existing["source_kind"] if source_kind == "manual" and existing["source_kind"] else source_kind
         conn.execute(
             """
             UPDATE publications SET
@@ -327,7 +353,7 @@ def _upsert_publication_in_tx(conn: sqlite3.Connection, payload: dict) -> tuple[
                 chain_id = COALESCE(?, chain_id)
             WHERE id = ?
             """,
-            (title_clean, fmt, url, published_at, source_kind, status, excerpt, links_json, chain_id, pub_id),
+            (title_clean, fmt, url, published_at, next_source, status, excerpt, links_json, chain_id, pub_id),
         )
         return pub_id, False
 
