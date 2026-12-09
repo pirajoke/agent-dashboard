@@ -13955,6 +13955,7 @@ let mediaFactoryData = null;
 let mediaFactoryLoading = false;
 let mediaFactoryStale = false;
 let mediaOwnerDenied = false;
+let mediaFactorySeq = 0;
 const MEDIA_FACTORY_NOTES = {
   tg: 'Счётчики из t.me/s/technoosingularity и цепочки corp-media. Клик по карточке открывает цепочку и срезы.',
   x: 'Публикации X и ручные срезы просмотров. Метрики между площадками не складываются.',
@@ -14105,15 +14106,16 @@ function mediaFactoryRenderPanels() {
   }
 }
 
-async function mediaFactoryLoad() {
-  if (!MEDIA_FACTORY_API || mediaFactoryLoading || mediaOwnerDenied) return null;
+async function mediaFactoryLoad(guard = null) {
+  if (!MEDIA_FACTORY_API || mediaFactoryLoading || mediaOwnerDenied || guard?.denied) return null;
+  const seq = ++mediaFactorySeq;
   mediaFactoryLoading = true;
   try {
     const response = await fetch(MEDIA_FACTORY_API, { headers: mmHeaders(), cache: 'no-store' });
-    if (mediaOwnerDenied) return null;
+    if (mediaOwnerDenied || guard?.denied || seq !== mediaFactorySeq) return null;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json().catch(() => null);
-    if (mediaOwnerDenied) return null;
+    if (mediaOwnerDenied || guard?.denied || seq !== mediaFactorySeq) return null;
     if (data && data.state === 'ready') {
       mediaFactoryData = data;
       mediaFactoryStale = false;
@@ -14124,7 +14126,7 @@ async function mediaFactoryLoad() {
     }
     throw new Error('invalid_factory_payload');
   } catch (_) {
-    if (mediaOwnerDenied) return null;
+    if (mediaOwnerDenied || guard?.denied || seq !== mediaFactorySeq) return null;
     if (mediaFactoryData) {
       mediaFactoryStale = true;
       mediaFactoryRenderPanels();
@@ -14133,7 +14135,7 @@ async function mediaFactoryLoad() {
     }
     return null;
   } finally {
-    mediaFactoryLoading = false;
+    if (seq === mediaFactorySeq) mediaFactoryLoading = false;
   }
 }
 
@@ -14836,21 +14838,27 @@ function mediaClearFactoryState() {
 
 async function mediaLoad() {
   if (!MEDIA_API || mediaLoading) return;
-  mediaOwnerDenied = false;
   mediaPersonalLoad();
-  const factoryPromise = mediaFactoryLoad();
+  const guard = { denied: mediaOwnerDenied };
+  let factoryPromise = mediaOwnerDenied ? null : mediaFactoryLoad(guard);
   mediaLoading = true;
   try {
     const response = await fetch(MEDIA_API, { headers: mmHeaders(), cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
+      guard.denied = true;
       mediaOwnerDenied = true;
+      mediaFactorySeq += 1;
+      mediaFactoryLoading = false;
       mediaClearLinkedinState();
       mediaClearFactoryState();
       document.getElementById('media-body').hidden = true;
       mediaSetState('Эта вкладка только для владельца. Войди как владелец, чтобы управлять публикациями.', 'empty');
       return;
     }
+    mediaOwnerDenied = false;
+    guard.denied = false;
+    if (!factoryPromise) factoryPromise = mediaFactoryLoad(guard);
     if (data.state === 'not_configured') {
       mediaClearLinkedinState();
       const fData = await factoryPromise;
@@ -14874,8 +14882,8 @@ async function mediaLoad() {
     await factoryPromise;
   } catch (_) {
     mediaClearLinkedinState();
-    const fData = await factoryPromise;
-    if (fData) {
+    const fData = factoryPromise ? await factoryPromise : null;
+    if (fData && !mediaOwnerDenied) {
       mediaSetState('Сервис новостей не отвечает — показаны локальные данные Контент-завода.', 'empty');
       document.getElementById('media-body').hidden = false;
       mediaFactoryRenderPanels();

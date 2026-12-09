@@ -332,6 +332,7 @@ class ServerAndUiTests(unittest.TestCase):
             "mediaFactoryRenderStaleNotes",
             ".media-studio[hidden]",
             "mediaOwnerDenied",
+            "mediaFactorySeq",
             "factoryStale",
             "data-factory-collect",
             "data-factory-export",
