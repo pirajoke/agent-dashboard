@@ -14720,11 +14720,24 @@ function mediaClearLinkedinState() {
   mediaCars = [];
   mediaToday = [];
   mediaNews = [];
+  mediaReview = [];
+  mediaSettings = null;
+  mediaDigests = null;
+  if (typeof mediaComments !== 'undefined') mediaComments = [];
   mediaLastSchedule = null;
   mediaLastToday = null;
-  for (const id of ['media-col-plan', 'media-col-sent', 'media-air-next', 'media-dayline', 'media-train-stats', 'media-slots', 'media-news']) {
+  for (const id of [
+    'media-col-plan', 'media-col-sent', 'media-air-next', 'media-dayline',
+    'media-train-stats', 'media-slots', 'media-news',
+    'media-channel-list', 'media-comments-list', 'media-review-list',
+  ]) {
     const el = document.getElementById(id);
     if (el) el.innerHTML = '';
+  }
+  document.querySelectorAll('.media-digest-list').forEach(el => { el.innerHTML = ''; });
+  for (const id of ['media-channel', 'media-comments', 'media-review', 'media-digest-linkedin']) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
   }
   for (const id of ['media-count-plan', 'media-count-sent']) {
     const el = document.getElementById(id);
@@ -14734,6 +14747,18 @@ function mediaClearLinkedinState() {
   if (liView) liView.hidden = true;
   if (typeof mediaChannel !== 'undefined' && mediaChannel === 'linkedin' && typeof mediaShowChannel === 'function') {
     mediaShowChannel('telegram');
+  }
+}
+
+function mediaClearFactoryState() {
+  mediaFactoryData = null;
+  for (const id of ['media-factory-tg-list', 'media-factory-x-list']) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  }
+  for (const id of ['media-factory-tg-median', 'media-factory-x-median']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = 'Медиана: —';
   }
 }
 
@@ -14759,6 +14784,7 @@ async function mediaLoad() {
         document.getElementById('media-body').hidden = false;
         return;
       }
+      mediaClearFactoryState();
       document.getElementById('media-body').hidden = true;
       mediaSetState('Command Center ещё не подключён к сервису новостей: нужен общий ключ, как у Jarvis.', 'empty');
       return;
@@ -14776,6 +14802,8 @@ async function mediaLoad() {
       mediaSetState('Сервис новостей не отвечает — показаны локальные данные Контент-завода.', 'empty');
       document.getElementById('media-body').hidden = false;
     } else {
+      mediaClearFactoryState();
+      document.getElementById('media-body').hidden = true;
       mediaSetState('Сервис новостей сейчас не отвечает. Ничего не показываю, чтобы не гадать.', 'error');
     }
   } finally {

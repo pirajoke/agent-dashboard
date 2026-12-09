@@ -839,11 +839,14 @@ def collect(
                     key = str(raw.get("id") or raw.get("candidate_id") or raw.get("title") or "")
                     if not key:
                         continue
-                    cur_item = merged.get(key, {})
-                    for k, v in raw.items():
-                        if v not in (None, ""):
-                            cur_item[k] = v
-                    merged[key] = cur_item
+                    cur_item = merged.get(key)
+                    if cur_item is None:
+                        merged[key] = dict(raw)
+                    else:
+                        # schedule.posts owns state/due_at; today.queued only enriches missing fields (like text).
+                        for k, v in raw.items():
+                            if v not in (None, "") and cur_item.get(k) in (None, ""):
+                                cur_item[k] = v
 
                 mc_items = 0
                 imported = 0

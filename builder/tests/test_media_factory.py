@@ -161,7 +161,10 @@ class CollectorTests(unittest.TestCase):
                 ]
             },
             "today": {
-                "queued": [{"id": "cand-2", "state": "queued", "title": "Queued post", "due_at": "2026-12-09T08:00:00Z", "text": "Full queued text"}],
+                "queued": [
+                    {"id": "cand-1", "state": "queued", "title": "Bites raises $6M", "text": "Sent post text"},
+                    {"id": "cand-2", "state": "queued", "title": "Queued post", "due_at": "2026-12-09T08:00:00Z", "text": "Full queued text"},
+                ],
                 "channel": [{"id": "tg-owner-1", "state": "sent", "title": "Owner TG post", "due_at": "2026-12-08T10:00:00Z"}],
             },
         }
@@ -276,6 +279,7 @@ class ServerAndUiTests(unittest.TestCase):
             "mediaFactoryStrip",
             "mediaSafeUrl",
             "mediaClearLinkedinState",
+            "mediaClearFactoryState",
             "data-factory-collect",
             "data-factory-export",
         ):
