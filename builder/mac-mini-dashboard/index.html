@@ -14735,10 +14735,12 @@ function mediaClearLinkedinState() {
     if (el) el.innerHTML = '';
   }
   document.querySelectorAll('.media-digest-list').forEach(el => { el.innerHTML = ''; });
-  for (const id of ['media-channel', 'media-comments', 'media-review', 'media-digest-linkedin']) {
+  for (const id of ['media-channel', 'media-comments', 'media-review', 'media-digest-linkedin', 'media-x-connect']) {
     const el = document.getElementById(id);
     if (el) el.hidden = true;
   }
+  const tgNote = document.getElementById('media-digest-telegram-note');
+  if (tgNote) tgNote.textContent = '';
   for (const id of ['media-count-plan', 'media-count-sent']) {
     const el = document.getElementById(id);
     if (el) el.textContent = '0';
@@ -14772,6 +14774,7 @@ async function mediaLoad() {
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
       mediaClearLinkedinState();
+      mediaClearFactoryState();
       document.getElementById('media-body').hidden = true;
       mediaSetState('Эта вкладка только для владельца. Войди как владелец, чтобы управлять публикациями.', 'empty');
       return;
