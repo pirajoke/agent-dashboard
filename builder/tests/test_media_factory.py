@@ -126,7 +126,12 @@ class MathAndRepoTests(unittest.TestCase):
             {"platform": "linkedin", "title": "LI", "url": "https://www.linkedin.com/feed/update/1/", "views": 90},
             db_path=self.db,
         )
+        li3 = media_factory.create_publication(
+            {"platform": "linkedin", "title": "LI", "url": "https://linkedin.com/feed/update/1?utm_source=share&utm_medium=member_desktop&rcm=abc", "views": 120},
+            db_path=self.db,
+        )
         self.assertEqual(li1["id"], li2["id"])
+        self.assertEqual(li1["id"], li3["id"])
         self.assertEqual(len(media_factory.overview(platform="linkedin", db_path=self.db)["publications"]), 1)
 
 
@@ -325,6 +330,9 @@ class ServerAndUiTests(unittest.TestCase):
             "mediaFactoryLinkedinCardHtml",
             "mediaFactoryStale",
             "mediaFactoryRenderStaleNotes",
+            ".media-studio[hidden]",
+            "mediaOwnerDenied",
+            "factoryStale",
             "data-factory-collect",
             "data-factory-export",
         ):

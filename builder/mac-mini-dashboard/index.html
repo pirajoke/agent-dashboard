@@ -3933,6 +3933,7 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 /* ── Media · LinkedIn ── */
 .media-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .media-studio { display: grid; gap: 18px; color: var(--mm-ink); }
+.media-studio[hidden] { display: none; }
 .media-studio p { margin: 0; }
 .media-eyebrow { color: var(--mm-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .media-panel { min-width: 0; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 18px; box-shadow: var(--mm-shadow-soft); }
@@ -13953,6 +13954,7 @@ const MEDIA_FACTORY_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media
 let mediaFactoryData = null;
 let mediaFactoryLoading = false;
 let mediaFactoryStale = false;
+let mediaOwnerDenied = false;
 const MEDIA_FACTORY_NOTES = {
   tg: 'Счётчики из t.me/s/technoosingularity и цепочки corp-media. Клик по карточке открывает цепочку и срезы.',
   x: 'Публикации X и ручные срезы просмотров. Метрики между площадками не складываются.',
@@ -14035,9 +14037,16 @@ function mediaFactoryRenderStaleNotes() {
     xNote.style.color = mediaFactoryStale ? 'var(--mm-warning)' : '';
   }
   const liNote = document.getElementById('media-plan-status');
-  if (liNote && mediaFactoryStale) {
-    liNote.className = 'media-col-status is-bad';
-    liNote.textContent = warn;
+  if (liNote) {
+    if (mediaFactoryStale) {
+      liNote.className = 'media-col-status is-bad';
+      liNote.textContent = warn;
+      liNote.dataset.factoryStale = '1';
+    } else if (liNote.dataset.factoryStale === '1') {
+      liNote.className = 'media-col-status';
+      liNote.textContent = '';
+      delete liNote.dataset.factoryStale;
+    }
   }
 }
 
@@ -14086,29 +14095,40 @@ function mediaFactoryRenderPanels() {
         </span></button></li>`;
     }).join('') : `<li class="media-col-empty">Пока нет публикаций с цифрами.</li>`;
   }
+  if (!mediaLastSchedule && bySlug.linkedin) {
+    const stEl = document.getElementById('media-train-stats');
+    if (stEl) {
+      const li = bySlug.linkedin;
+      const medLabel = li.median != null ? `${String(li.median).replace('.', ',')} ${mediaPluralViews(li.median, li.metric_label)}` : '—';
+      stEl.innerHTML = `<li class="media-chip"><span>Медиана</span> <strong>${mediaEsc(medLabel)}</strong></li>`;
+    }
+  }
 }
 
 async function mediaFactoryLoad() {
-  if (!MEDIA_FACTORY_API || mediaFactoryLoading) return null;
+  if (!MEDIA_FACTORY_API || mediaFactoryLoading || mediaOwnerDenied) return null;
   mediaFactoryLoading = true;
   try {
     const response = await fetch(MEDIA_FACTORY_API, { headers: mmHeaders(), cache: 'no-store' });
+    if (mediaOwnerDenied) return null;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json().catch(() => null);
+    if (mediaOwnerDenied) return null;
     if (data && data.state === 'ready') {
       mediaFactoryData = data;
       mediaFactoryStale = false;
       mediaFactoryRenderPanels();
-      if (typeof mediaRenderBoard === 'function' && mediaLastSchedule) mediaRenderBoard();
+      if (typeof mediaRenderBoard === 'function') mediaRenderBoard();
       if (typeof mediaRenderStats === 'function' && mediaLastSchedule) mediaRenderStats(mediaLastSchedule, mediaLastToday);
       return data;
     }
     throw new Error('invalid_factory_payload');
   } catch (_) {
+    if (mediaOwnerDenied) return null;
     if (mediaFactoryData) {
       mediaFactoryStale = true;
       mediaFactoryRenderPanels();
-      if (typeof mediaRenderBoard === 'function' && mediaLastSchedule) mediaRenderBoard();
+      if (typeof mediaRenderBoard === 'function') mediaRenderBoard();
       return mediaFactoryData;
     }
     return null;
@@ -14816,6 +14836,7 @@ function mediaClearFactoryState() {
 
 async function mediaLoad() {
   if (!MEDIA_API || mediaLoading) return;
+  mediaOwnerDenied = false;
   mediaPersonalLoad();
   const factoryPromise = mediaFactoryLoad();
   mediaLoading = true;
@@ -14823,6 +14844,7 @@ async function mediaLoad() {
     const response = await fetch(MEDIA_API, { headers: mmHeaders(), cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
+      mediaOwnerDenied = true;
       mediaClearLinkedinState();
       mediaClearFactoryState();
       document.getElementById('media-body').hidden = true;
@@ -14835,6 +14857,8 @@ async function mediaLoad() {
       if (fData) {
         mediaSetState('Сервис новостей LinkedIn не настроен, но счётчики Telegram/X и Контент-завод работают.');
         document.getElementById('media-body').hidden = false;
+        mediaFactoryRenderPanels();
+        if (typeof mediaRenderBoard === 'function') mediaRenderBoard();
         return;
       }
       mediaClearFactoryState();
@@ -14854,6 +14878,8 @@ async function mediaLoad() {
     if (fData) {
       mediaSetState('Сервис новостей не отвечает — показаны локальные данные Контент-завода.', 'empty');
       document.getElementById('media-body').hidden = false;
+      mediaFactoryRenderPanels();
+      if (typeof mediaRenderBoard === 'function') mediaRenderBoard();
     } else {
       mediaClearFactoryState();
       document.getElementById('media-body').hidden = true;
