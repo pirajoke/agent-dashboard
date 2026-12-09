@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from dashboard_builder.cloudflare_access import AccessGate, configured_access_app, discover_access_app
+from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
 from dashboard_builder import money as money_view
@@ -2330,6 +2331,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path in MEDIA_LINKEDIN_ACTIONS:
             self._handle_media_linkedin_action(parsed.path)
             return
+        if parsed.path in ("/api/media/factory/collect", "/api/media/factory/snapshot", "/api/media/factory/publication"):
+            self._handle_media_factory_post(parsed.path)
+            return
         if parsed.path == '/api/manager/campus-archive':
             self._handle_campus_archive_change()
             return
@@ -3104,6 +3108,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         self._json_response(status, payload)
 
+    def _handle_media_factory_post(self, path: str):
+        body = self._platform_owner_body(64 * 1024)
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._json_response(400, {'error': 'invalid_request'})
+            return
+        try:
+            if path == "/api/media/factory/collect":
+                pages = body.get("pages", 2)
+                if "pages" in body and body["pages"] is None:
+                    raise media_factory.FactoryError(400, "Поле pages должно быть целым числом от 1 до 10")
+                self._json_response(200, media_factory.collect(pages=pages))
+                return
+            if path == "/api/media/factory/snapshot":
+                self._json_response(201, media_factory.add_snapshot(body))
+                return
+            if path == "/api/media/factory/publication":
+                res = media_factory.create_publication(body)
+                self._json_response(201 if res.get("created") else 200, res)
+                return
+        except media_factory.FactoryError as error:
+            self._json_response(error.status, {'error': error.message})
+            return
+
     def _handle_media_linkedin_image(self, candidate_id: str):
         # The post's picture, so Mark sees the whole LinkedIn post (2026-11-02). Owner only.
         try:
@@ -3717,6 +3746,48 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required'})
                 return
             self._handle_media_personal_file(parse_qs(parsed.query).get('id', [''])[0])
+            return
+        if parsed.path == '/api/media/factory':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            qs = parse_qs(parsed.query)
+            self._json_response(200, media_factory.overview(
+                platform=qs.get('platform', ['all'])[0],
+                q=qs.get('q', [''])[0],
+            ))
+            return
+        if parsed.path == '/api/media/factory/item':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            raw_id = parse_qs(parsed.query).get('id', [''])[0]
+            if not raw_id.isdigit():
+                self._json_response(400, {'error': 'invalid_id'})
+                return
+            try:
+                self._json_response(200, media_factory.detail(int(raw_id)))
+            except media_factory.FactoryError as error:
+                self._json_response(error.status, {'error': error.message})
+            return
+        if parsed.path == '/api/media/factory/export.csv':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            qs = parse_qs(parsed.query)
+            csv_bytes = media_factory.export_csv(
+                platform=qs.get('platform', ['all'])[0],
+                q=qs.get('q', [''])[0],
+            )
+            stamp = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/csv; charset=utf-8')
+            self.send_header('Content-Disposition', f'attachment; filename="content-factory-{stamp}.csv"')
+            self.send_header('Content-Length', len(csv_bytes))
+            self.send_header('Cache-Control', 'private, no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            self.wfile.write(csv_bytes)
             return
         if parsed.path == '/api/claude-mode':
             if not self._decision_owner_authorized():

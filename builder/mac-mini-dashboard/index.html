@@ -3933,6 +3933,7 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 /* ── Media · LinkedIn ── */
 .media-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .media-studio { display: grid; gap: 18px; color: var(--mm-ink); }
+.media-studio[hidden] { display: none; }
 .media-studio p { margin: 0; }
 .media-eyebrow { color: var(--mm-muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .media-panel { min-width: 0; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 18px; box-shadow: var(--mm-shadow-soft); }
@@ -4280,6 +4281,32 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-channel-tab.is-soon { cursor: default; opacity: .45; filter: grayscale(.6); }
 .media-me-tab { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--mm-ink); color: var(--mm-surface); }
 .media-me-tab svg { width: 20px; height: 20px; }
+/* Контент-завод внутри родного «Медиа» (Max 2026-12-09): цифры, медиана, цепочка и срезы. */
+.media-factory-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.media-factory-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--mm-line); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.media-factory-val { color: var(--mm-ink); font-weight: 650; }
+.media-factory-delta { color: var(--mm-muted); font-weight: 500; }
+.media-factory-dev { display: inline-flex; align-items: center; gap: 6px; }
+.media-factory-track { position: relative; width: 52px; height: 6px; border-radius: 999px; background: var(--mm-surface-hover); border: 1px solid var(--mm-line); overflow: hidden; }
+.media-factory-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--mm-control-line); }
+.media-factory-fill { position: absolute; top: 0; bottom: 0; border-radius: 999px; }
+.media-factory-fill.is-pos { left: 50%; background: var(--mm-success); }
+.media-factory-fill.is-neg { right: 50%; background: var(--mm-danger); }
+.media-factory-score { font-weight: 700; }
+.media-factory-score.is-pos { color: var(--mm-success); }
+.media-factory-score.is-neg { color: var(--mm-danger); }
+.media-factory-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; }
+.media-factory-panel-head h3 { margin: 0; font-size: 16px; font-weight: 750; }
+.media-factory-detail { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--mm-line); display: grid; gap: 10px; }
+.media-factory-box { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--mm-line); background: var(--mm-background); font-size: 12.5px; display: grid; gap: 6px; }
+.media-factory-box h5 { margin: 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--mm-muted); }
+.media-factory-snap-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.media-factory-snap-form label { display: grid; gap: 3px; font-size: 11px; color: var(--mm-muted); }
+.media-factory-snap-form input { width: 88px; padding: 6px 8px; border: 1px solid var(--mm-control-line); border-radius: 8px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; font-size: 13px; }
+.media-factory-add-form { display: grid; gap: 10px; padding: 14px 18px 18px; }
+.media-factory-add-form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--mm-muted); }
+.media-factory-add-form input, .media-factory-add-form select { width: 100%; padding: 8px 10px; border: 1px solid var(--mm-control-line); border-radius: 10px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; box-sizing: border-box; }
+.media-factory-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 /* Деньги (Max 2026-12-03, «сделай хороший дизайн»): тёплое матовое стекло по образцу №5 из design-snippets. */
 #section-money { --g-card: rgb(255 255 255 / .56); --g-line: rgb(255 255 255 / .8); --g-ink: #2b2520; --g-muted: #7a6d60;
   --g-soft: rgb(255 255 255 / .5); --g-shadow: 0 1px 0 rgb(255 255 255 / .7) inset, 0 22px 44px -28px rgb(92 58 22 / .45);
@@ -8249,7 +8276,12 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
           <button type="button" class="media-col-add" id="media-add-own">+ Своя новость</button></header>
           <p class="media-col-status" id="media-plan-status" role="status" aria-live="polite"></p>
           <ol class="media-col-list" id="media-col-plan"></ol></div>
-        <div class="media-col" data-col="sent"><header><h3>Вышло</h3><span class="media-col-count" id="media-count-sent">0</span></header>
+        <div class="media-col" data-col="sent"><header><h3>Вышло</h3><span class="media-col-count" id="media-count-sent">0</span>
+          <div class="media-factory-actions">
+            <button type="button" class="media-card-act" data-factory-collect title="Обновить срезы">↻ Срезы</button>
+            <button type="button" class="media-card-act" data-factory-export="linkedin" title="Выгрузить CSV">↓ CSV</button>
+            <button type="button" class="media-card-act" data-factory-add="linkedin">+ Срез</button>
+          </div></header>
           <ol class="media-col-list" id="media-col-sent"></ol></div>
       </section>
         <!-- Mark 2026-11-05 23:03Z: news as picture cards, grouped by how fresh they are; can still be folded. -->
@@ -8314,6 +8346,19 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
           <p class="media-air-note">Твои посты в @technoosingularity: что ждёт своего времени и что вышло за два дня. Время Парижа.</p>
           <ol class="media-posts-preview" id="media-channel-list"></ol>
         </article>
+        <article class="media-panel media-channel-panel" id="media-factory-telegram" aria-labelledby="media-factory-telegram-title">
+          <div class="media-factory-panel-head">
+            <h3 id="media-factory-telegram-title">Telegram · цифры против медианы</h3>
+            <span class="media-chip" id="media-factory-tg-median">Медиана: —</span>
+            <div class="media-factory-actions">
+              <button type="button" class="media-card-act" data-factory-collect>↻ Обновить срезы</button>
+              <button type="button" class="media-card-act" data-factory-export="telegram">↓ CSV</button>
+              <button type="button" class="media-card-act" data-factory-add="telegram">+ Срез</button>
+            </div>
+          </div>
+          <p class="media-air-note" id="media-factory-tg-note">Счётчики из t.me/s/technoosingularity и цепочки corp-media. Клик по карточке открывает цепочку и срезы.</p>
+          <ol class="media-col-list" id="media-factory-tg-list"></ol>
+        </article>
       </div>
 
       <div class="media-view" id="media-view-x" role="tabpanel" aria-labelledby="media-tab-x" data-view="x" hidden>
@@ -8321,6 +8366,18 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
         <article class="media-panel media-digest-panel" id="media-digest-x" aria-labelledby="media-digest-x-title">
           <h3 id="media-digest-x-title">Пост дня для X · аккаунт студии, по-английски</h3>
           <ol class="media-digest-list" data-channel="x"></ol>
+        </article>
+        <article class="media-panel media-channel-panel" id="media-factory-x" aria-labelledby="media-factory-x-title">
+          <div class="media-factory-panel-head">
+            <h3 id="media-factory-x-title">X · цифры против медианы</h3>
+            <span class="media-chip" id="media-factory-x-median">Медиана: —</span>
+            <div class="media-factory-actions">
+              <button type="button" class="media-card-act" data-factory-export="x">↓ CSV</button>
+              <button type="button" class="media-card-act" data-factory-add="x">+ Пост / срез</button>
+            </div>
+          </div>
+          <p class="media-air-note" id="media-factory-x-note">Публикации X и ручные срезы просмотров. Метрики между площадками не складываются.</p>
+          <ol class="media-col-list" id="media-factory-x-list"></ol>
         </article>
       </div>
 
@@ -8339,6 +8396,33 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
         <button class="platform-archive-close" id="media-post-dialog-close" type="button" aria-label="Закрыть">✕</button>
       </header>
       <ol class="media-posts-preview" id="media-post-dialog-list"></ol>
+    </dialog>
+    <dialog class="platform-archive-dialog platform-edit-dialog" id="media-factory-add-dialog" aria-labelledby="media-factory-add-title">
+      <header class="platform-archive-head">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-media"/></svg>
+        <h3 id="media-factory-add-title">Добавить пост или срез</h3>
+        <button class="platform-archive-close" id="media-factory-add-close" type="button" aria-label="Закрыть">✕</button>
+      </header>
+      <form class="media-factory-add-form" id="media-factory-add-form">
+        <label>Площадка
+          <select name="platform">
+            <option value="linkedin">LinkedIn (GRACHEV AI STUDIO)</option>
+            <option value="telegram">Telegram (@technoosingularity)</option>
+            <option value="x">X (@technoosingularity)</option>
+          </select>
+        </label>
+        <label>Заголовок / первый абзац <input name="title" type="text" required maxlength="300" placeholder="О чём публикация" /></label>
+        <label>Ссылка (необязательно) <input name="url" type="url" placeholder="https://…" /></label>
+        <div class="media-factory-add-grid">
+          <label>Просмотры / показы <input name="views" type="number" min="0" step="1" required placeholder="0" /></label>
+          <label>Лайки <input name="likes" type="number" min="0" step="1" placeholder="0" /></label>
+        </div>
+        <p class="media-col-status" id="media-factory-add-status" role="status" aria-live="polite"></p>
+        <div class="media-bar">
+          <button type="button" class="media-ghost" id="media-factory-add-cancel">Отмена</button>
+          <button type="submit" class="media-primary" id="media-factory-add-save">Сохранить срез</button>
+        </div>
+      </form>
     </dialog>
     <!-- Mark 2026-11-02: «сделай настройки медиа отдела», first setting: posts per day. -->
     <dialog class="platform-archive-dialog platform-edit-dialog" id="media-settings-dialog" aria-labelledby="media-settings-title">
@@ -13866,6 +13950,290 @@ document.getElementById('platform-edit-image-remove')?.addEventListener('click',
 // ── Media · LinkedIn (Mark 2026-10-31) ──
 // Owner-only. The news service decides what may be sent; this tab only shows and forwards.
 const MEDIA_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/linkedin`;
+const MEDIA_FACTORY_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/factory`;
+let mediaFactoryData = null;
+let mediaFactoryLoading = false;
+let mediaFactoryStale = false;
+let mediaOwnerDenied = false;
+let mediaFactorySeq = 0;
+const MEDIA_FACTORY_NOTES = {
+  tg: 'Счётчики из t.me/s/technoosingularity и цепочки corp-media. Клик по карточке открывает цепочку и срезы.',
+  x: 'Публикации X и ручные срезы просмотров. Метрики между площадками не складываются.',
+};
+
+function mediaSafeUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function mediaPluralViews(n, label = 'просмотры') {
+  const num = Number(n);
+  const forms = label === 'показы' ? ['показ', 'показа', 'показов'] : ['просмотр', 'просмотра', 'просмотров'];
+  if (!Number.isInteger(num)) return forms[1];
+  const a = Math.abs(num), m10 = a % 10, m100 = a % 100;
+  if (m10 === 1 && m100 !== 11) return forms[0];
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return forms[1];
+  return forms[2];
+}
+
+function mediaFactoryNormTitle(t) {
+  return String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function mediaFactoryMatch(car) {
+  if (!mediaFactoryData || !Array.isArray(mediaFactoryData.publications)) return null;
+  const pubs = mediaFactoryData.publications.filter(p => p.platform === 'linkedin');
+  const url = mediaSafeUrl(car.url);
+  if (url) {
+    const byUrl = pubs.find(p => p.url === url);
+    if (byUrl) return byUrl;
+  }
+  const candId = car.id ? `linkedin:${car.id}` : '';
+  if (candId) {
+    const byId = pubs.find(p => p.external_id === candId);
+    if (byId) return byId;
+  }
+  const norm = mediaFactoryNormTitle(car.title);
+  return norm ? (pubs.find(p => mediaFactoryNormTitle(p.title) === norm) || null) : null;
+}
+
+function mediaFactoryStrip(pub) {
+  if (!pub) return '';
+  const staleTag = mediaFactoryStale ? ' · устарело' : '';
+  if (pub.views == null) {
+    return `<span class="media-factory-strip"><span class="media-factory-delta">нет среза · нажми для ввода${staleTag}</span></span>`;
+  }
+  const word = mediaPluralViews(pub.views, pub.metric_label);
+  const deltaStr = pub.delta == null ? '' : ` <span class="media-factory-delta">(${pub.delta > 0 ? '+' : ''}${pub.delta})</span>`;
+  let devHtml = '<span class="media-factory-delta">нет медианы</span>';
+  if (pub.log2Score != null && pub.ratio != null) {
+    const pos = pub.log2Score >= 0;
+    const pct = Math.min(50, Math.abs(Number(pub.bar || 0)) * 50);
+    const cls = pos ? 'is-pos' : 'is-neg';
+    const sign = pub.log2Score > 0 ? '+' : '';
+    const scoreTxt = `${sign}${Number(pub.log2Score).toFixed(2).replace('.', ',')}`;
+    const ratioTxt = `${Number(pub.ratio).toFixed(2).replace('.', ',')}×`;
+    devHtml = `<span class="media-factory-dev"><span class="media-factory-track"><span class="media-factory-mid"></span><span class="media-factory-fill ${cls}" style="width:${pct.toFixed(1)}%"></span></span><span class="media-factory-score ${cls}">${scoreTxt} · ${ratioTxt}</span></span>`;
+  }
+  return `<span class="media-factory-strip"><span class="media-factory-val">${mediaEsc(String(pub.views))} ${mediaEsc(word)}${deltaStr}${staleTag ? `<span class="media-factory-delta">${staleTag}</span>` : ''}</span>${devHtml}</span>`;
+}
+
+function mediaFactoryRenderStaleNotes() {
+  const lastAt = mediaFactoryData?.kpi?.last_snapshot?.captured_at;
+  const stamp = lastAt ? mediaTime(lastAt) : 'нет среза';
+  const warn = `⚠️ Данные устарели (последний срез: ${stamp}) — не удалось обновить метрики Контент-завода.`;
+  const tgNote = document.getElementById('media-factory-tg-note');
+  if (tgNote) {
+    tgNote.textContent = mediaFactoryStale ? warn : MEDIA_FACTORY_NOTES.tg;
+    tgNote.style.color = mediaFactoryStale ? 'var(--mm-warning)' : '';
+  }
+  const xNote = document.getElementById('media-factory-x-note');
+  if (xNote) {
+    xNote.textContent = mediaFactoryStale ? warn : MEDIA_FACTORY_NOTES.x;
+    xNote.style.color = mediaFactoryStale ? 'var(--mm-warning)' : '';
+  }
+  const liNote = document.getElementById('media-plan-status');
+  if (liNote) {
+    if (mediaFactoryStale) {
+      liNote.className = 'media-col-status is-bad';
+      liNote.textContent = warn;
+      liNote.dataset.factoryStale = '1';
+    } else if (liNote.dataset.factoryStale === '1') {
+      liNote.className = 'media-col-status';
+      liNote.textContent = '';
+      delete liNote.dataset.factoryStale;
+    }
+  }
+}
+
+function mediaFactoryLinkedinCardHtml(pub) {
+  const dateStr = pub.published_at ? mediaTime(pub.published_at) : 'архив / вручную';
+  const tag = pub.status === 'published' ? `Вышло · ${dateStr}` : (pub.status || 'в плане');
+  const chip = pub.status === 'published' ? 'is-ok' : 'is-info';
+  return `<li class="media-card is-sent"><button type="button" class="media-card-open" data-factory-open="${pub.id}" aria-haspopup="dialog">
+    <span class="media-car-art" style="display:grid;place-items:center"><span class="media-in">in</span></span>
+    <span class="media-car-body">
+      <span class="media-car-tag media-chip ${chip}">${mediaEsc(tag)}</span>
+      <span class="media-car-title">${mediaEsc(pub.title)}</span>
+      ${mediaFactoryStrip(pub)}
+    </span></button></li>`;
+}
+
+function mediaFactoryRenderPanels() {
+  if (!mediaFactoryData) return;
+  mediaFactoryRenderStaleNotes();
+  const bySlug = Object.fromEntries((mediaFactoryData.platforms || []).map(p => [p.slug, p]));
+  for (const [slug, listId, medId] of [
+    ['telegram', 'media-factory-tg-list', 'media-factory-tg-median'],
+    ['x', 'media-factory-x-list', 'media-factory-x-median'],
+  ]) {
+    const pInfo = bySlug[slug];
+    const medEl = document.getElementById(medId);
+    if (medEl && pInfo) {
+      medEl.textContent = pInfo.median == null
+        ? 'Медиана: —'
+        : `Медиана: ${String(pInfo.median).replace('.', ',')} ${mediaPluralViews(pInfo.median, pInfo.metric_label)}`;
+    }
+    const listEl = document.getElementById(listId);
+    if (!listEl) continue;
+    const items = (mediaFactoryData.publications || []).filter(p => p.platform === slug);
+    listEl.innerHTML = items.length ? items.map(pub => {
+      const dateStr = pub.published_at ? mediaTime(pub.published_at) : 'в плане';
+      const icon = slug === 'telegram' ? '✈' : '✕';
+      const tag = pub.status === 'published' ? `Вышло · ${dateStr}` : (pub.status || 'в плане');
+      const chip = pub.status === 'published' ? 'is-ok' : 'is-info';
+      return `<li class="media-card is-sent"><button type="button" class="media-card-open" data-factory-open="${pub.id}" aria-haspopup="dialog">
+        <span class="media-car-art" style="display:grid;place-items:center;font-size:20px;background:var(--mm-surface-hover)">${icon}</span>
+        <span class="media-car-body">
+          <span class="media-car-tag media-chip ${chip}">${mediaEsc(tag)}</span>
+          <span class="media-car-title">${mediaEsc(pub.title)}</span>
+          ${mediaFactoryStrip(pub)}
+        </span></button></li>`;
+    }).join('') : `<li class="media-col-empty">Пока нет публикаций с цифрами.</li>`;
+  }
+  if (!mediaLastSchedule && bySlug.linkedin) {
+    const stEl = document.getElementById('media-train-stats');
+    if (stEl) {
+      const li = bySlug.linkedin;
+      const medLabel = li.median != null ? `${String(li.median).replace('.', ',')} ${mediaPluralViews(li.median, li.metric_label)}` : '—';
+      stEl.innerHTML = `<li class="media-chip"><span>Медиана</span> <strong>${mediaEsc(medLabel)}</strong></li>`;
+    }
+  }
+}
+
+async function mediaFactoryLoad(guard = null) {
+  if (!MEDIA_FACTORY_API || mediaFactoryLoading || mediaOwnerDenied || guard?.denied) return null;
+  const seq = ++mediaFactorySeq;
+  mediaFactoryLoading = true;
+  try {
+    const response = await fetch(MEDIA_FACTORY_API, { headers: mmHeaders(), cache: 'no-store' });
+    if (mediaOwnerDenied || guard?.denied || seq !== mediaFactorySeq) return null;
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json().catch(() => null);
+    if (mediaOwnerDenied || guard?.denied || seq !== mediaFactorySeq) return null;
+    if (data && data.state === 'ready') {
+      mediaFactoryData = data;
+      mediaFactoryStale = false;
+      mediaFactoryRenderPanels();
+      if (typeof mediaRenderBoard === 'function') mediaRenderBoard();
+      if (typeof mediaRenderStats === 'function' && mediaLastSchedule) mediaRenderStats(mediaLastSchedule, mediaLastToday);
+      return data;
+    }
+    throw new Error('invalid_factory_payload');
+  } catch (_) {
+    if (mediaOwnerDenied || guard?.denied || seq !== mediaFactorySeq) return null;
+    if (mediaFactoryData) {
+      mediaFactoryStale = true;
+      mediaFactoryRenderPanels();
+      if (typeof mediaRenderBoard === 'function') mediaRenderBoard();
+      return mediaFactoryData;
+    }
+    return null;
+  } finally {
+    if (seq === mediaFactorySeq) mediaFactoryLoading = false;
+  }
+}
+
+async function mediaFactoryDetailHtml(pubId) {
+  if (!MEDIA_FACTORY_API || !pubId) return '';
+  try {
+    const res = await fetch(`${MEDIA_FACTORY_API}/item?id=${encodeURIComponent(pubId)}`, { headers: mmHeaders(), cache: 'no-store' });
+    if (!res.ok) return '';
+    const d = await res.json();
+    const pub = d.publication || {};
+    const mats = Array.isArray(d.materials) ? d.materials : [];
+    const snaps = Array.isArray(d.snapshots) ? d.snapshots : [];
+    const rel = Array.isArray(d.related) ? d.related : [];
+    const chainHtml = (d.chain || mats.length || rel.length)
+      ? `<div class="media-factory-box"><h5>Цепочка · ${mediaEsc(d.chain?.title || 'материалы')}</h5>`
+        + mats.map(m => `<div>• ${mediaEsc(m.kind)}: ${mediaEsc(m.title)} <span style="color:var(--mm-muted)">(${mediaEsc(m.path)})</span></div>`).join('')
+        + rel.map(r => `<div>↔ ${mediaEsc(r.platform_name)}: ${mediaEsc(r.title)} ${r.views != null ? `(${r.views} ${mediaPluralViews(r.views, r.metric_label)})` : ''}</div>`).join('')
+        + `</div>`
+      : '';
+    const snapsHtml = snaps.length
+      ? `<div class="media-factory-box"><h5>История срезов (${snaps.length})</h5>`
+        + [...snaps].reverse().slice(0, 8).map(s => {
+            const delta = s.delta == null ? 'первый срез' : (s.delta > 0 ? `+${s.delta}` : String(s.delta));
+            return `<div>${mediaEsc(mediaTime(s.captured_at))} → <strong>${s.views == null ? '—' : mediaEsc(String(s.views))}</strong> <span style="color:var(--mm-muted)">(${mediaEsc(delta)})</span></div>`;
+          }).join('')
+        + `</div>`
+      : '';
+    const formHtml = `<div class="media-factory-box"><h5>Записать срез вручную</h5>
+      <form class="media-factory-snap-form" data-factory-snap-form="${pub.id}">
+        <label>Просмотры<input type="number" name="views" min="0" step="1" required value="${pub.views != null ? mediaEsc(String(pub.views)) : ''}" /></label>
+        <label>Лайки<input type="number" name="likes" min="0" step="1" /></label>
+        <label>Комм.<input type="number" name="comments" min="0" step="1" /></label>
+        <button type="submit" class="media-primary">+ Записать</button>
+      </form>
+      <p class="media-col-status" data-factory-snap-status role="status" aria-live="polite"></p></div>`;
+    return `<div class="media-factory-detail">${chainHtml}${snapsHtml}${formHtml}</div>`;
+  } catch (_) {
+    return '';
+  }
+}
+
+async function mediaFactoryOpenPub(pubId, opener) {
+  if (!MEDIA_FACTORY_API) return;
+  const pub = (mediaFactoryData?.publications || []).find(p => p.id === pubId);
+  const safeUrl = mediaSafeUrl(pub?.url);
+  const linkHtml = safeUrl ? `<div class="media-post-foot"><a class="media-ghost" href="${mediaEsc(safeUrl)}" target="_blank" rel="noopener noreferrer">Открыть оригинал ↗</a></div>` : '';
+  const bodyHtml = `<li class="media-post is-locked">${mediaPostHead(pub?.platform_name || 'Пост', 'is-ok')}<p class="media-post-title">${mediaEsc(pub?.title || '')}</p>${pub?.excerpt ? `<p>${mediaEsc(pub.excerpt)}</p>` : ''}${mediaFactoryStrip(pub)}${linkHtml}<div data-factory-slot="${pubId}">Загружаю историю срезов…</div></li>`;
+  mediaDialogShow(pub?.title || 'Публикация', bodyHtml, opener);
+  const slot = document.querySelector('#media-post-dialog-list [data-factory-slot]');
+  if (slot) slot.innerHTML = await mediaFactoryDetailHtml(pubId);
+}
+
+async function mediaFactoryCollect(btn) {
+  if (!MEDIA_FACTORY_API || !btn || btn.disabled) return;
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Собираю…';
+  try {
+    const res = await fetch(`${MEDIA_FACTORY_API}/collect`, { method: 'POST', headers: mmHeaders(), body: JSON.stringify({ pages: 2 }), cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    await mediaFactoryLoad();
+    const note = document.getElementById('media-plan-status');
+    if (note) note.textContent = `Срезы обновлены (${data.status}): +${data.items_added || 0} публ., +${data.snapshots_added || 0} срезов.`;
+  } catch (err) {
+    const note = document.getElementById('media-plan-status');
+    if (note) { note.className = 'media-col-status is-bad'; note.textContent = `Ошибка сбора: ${err.message}`; }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
+async function mediaFactoryExport(platform = 'all') {
+  if (!MEDIA_FACTORY_API) return;
+  const res = await fetch(`${MEDIA_FACTORY_API}/export.csv?platform=${encodeURIComponent(platform)}`, { headers: mmHeaders(), cache: 'no-store' });
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `content-factory-${platform}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function mediaFactoryAddOpen(platform = 'linkedin') {
+  const dialog = document.getElementById('media-factory-add-dialog');
+  const form = document.getElementById('media-factory-add-form');
+  if (!dialog || !form) return;
+  form.reset();
+  form.platform.value = platform;
+  document.getElementById('media-factory-add-status').textContent = '';
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else dialog.setAttribute('open', '');
+}
+
+let mediaLastSchedule = null;
+let mediaLastToday = null;
 const MEDIA_STATES = {
   queued: ['в очереди', 'is-info', 'is-filled'],
   submitting: ['отправляется', 'is-info', 'is-filled'],
@@ -14418,19 +14786,90 @@ async function mediaPersonalLoad() {
   }
 }
 
+function mediaClearLinkedinState() {
+  mediaCars = [];
+  mediaToday = [];
+  mediaNews = [];
+  mediaReview = [];
+  mediaSettings = null;
+  mediaDigests = null;
+  if (typeof mediaComments !== 'undefined') mediaComments = [];
+  mediaLastSchedule = null;
+  mediaLastToday = null;
+  for (const id of [
+    'media-col-plan', 'media-col-sent', 'media-air-next', 'media-dayline',
+    'media-train-stats', 'media-slots', 'media-news',
+    'media-channel-list', 'media-comments-list', 'media-review-list',
+  ]) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  }
+  document.querySelectorAll('.media-digest-list').forEach(el => { el.innerHTML = ''; });
+  for (const id of ['media-channel', 'media-comments', 'media-review', 'media-digest-linkedin', 'media-x-connect']) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
+  }
+  const tgNote = document.getElementById('media-digest-telegram-note');
+  if (tgNote) tgNote.textContent = '';
+  for (const id of ['media-count-plan', 'media-count-sent']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '0';
+  }
+  const liView = document.getElementById('media-view-linkedin');
+  if (liView) liView.hidden = true;
+  if (typeof mediaChannel !== 'undefined' && mediaChannel === 'linkedin' && typeof mediaShowChannel === 'function') {
+    mediaShowChannel('telegram');
+  }
+}
+
+function mediaClearFactoryState() {
+  mediaFactoryData = null;
+  mediaFactoryStale = false;
+  for (const id of ['media-factory-tg-list', 'media-factory-x-list']) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  }
+  for (const id of ['media-factory-tg-median', 'media-factory-x-median']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = 'Медиана: —';
+  }
+  mediaFactoryRenderStaleNotes();
+}
+
 async function mediaLoad() {
   if (!MEDIA_API || mediaLoading) return;
   mediaPersonalLoad();
+  const guard = { denied: mediaOwnerDenied };
+  let factoryPromise = mediaOwnerDenied ? null : mediaFactoryLoad(guard);
   mediaLoading = true;
   try {
     const response = await fetch(MEDIA_API, { headers: mmHeaders(), cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
+      guard.denied = true;
+      mediaOwnerDenied = true;
+      mediaFactorySeq += 1;
+      mediaFactoryLoading = false;
+      mediaClearLinkedinState();
+      mediaClearFactoryState();
       document.getElementById('media-body').hidden = true;
       mediaSetState('Эта вкладка только для владельца. Войди как владелец, чтобы управлять публикациями.', 'empty');
       return;
     }
+    mediaOwnerDenied = false;
+    guard.denied = false;
+    if (!factoryPromise) factoryPromise = mediaFactoryLoad(guard);
     if (data.state === 'not_configured') {
+      mediaClearLinkedinState();
+      const fData = await factoryPromise;
+      if (fData) {
+        mediaSetState('Сервис новостей LinkedIn не настроен, но счётчики Telegram/X и Контент-завод работают.');
+        document.getElementById('media-body').hidden = false;
+        mediaFactoryRenderPanels();
+        if (typeof mediaRenderBoard === 'function') mediaRenderBoard();
+        return;
+      }
+      mediaClearFactoryState();
       document.getElementById('media-body').hidden = true;
       mediaSetState('Command Center ещё не подключён к сервису новостей: нужен общий ключ, как у Jarvis.', 'empty');
       return;
@@ -14438,15 +14877,30 @@ async function mediaLoad() {
     if (!response.ok || data.state !== 'ready') throw new Error(data.reason || `HTTP ${response.status}`);
     mediaSetState('');
     document.getElementById('media-body').hidden = false;
+    if (typeof mediaShowChannel === 'function') mediaShowChannel(mediaChannel);
     mediaRender(data);
+    await factoryPromise;
   } catch (_) {
-    mediaSetState('Сервис новостей сейчас не отвечает. Ничего не показываю, чтобы не гадать.', 'error');
+    mediaClearLinkedinState();
+    const fData = factoryPromise ? await factoryPromise : null;
+    if (fData && !mediaOwnerDenied) {
+      mediaSetState('Сервис новостей не отвечает — показаны локальные данные Контент-завода.', 'empty');
+      document.getElementById('media-body').hidden = false;
+      mediaFactoryRenderPanels();
+      if (typeof mediaRenderBoard === 'function') mediaRenderBoard();
+    } else {
+      mediaClearFactoryState();
+      document.getElementById('media-body').hidden = true;
+      mediaSetState('Сервис новостей сейчас не отвечает. Ничего не показываю, чтобы не гадать.', 'error');
+    }
   } finally {
     mediaLoading = false;
   }
 }
 
 function mediaRenderStats(schedule, today) {
+  mediaLastSchedule = schedule;
+  mediaLastToday = today;
   const budget = schedule.budget || {};
   // The owner's «постов в день» when the news service knows it, else its hard cap.
   const limit = Number(schedule.settings?.posts_per_day) || Number(budget.limit) || 10;
@@ -14454,11 +14908,16 @@ function mediaRenderStats(schedule, today) {
   const reserved = Number(budget.reserved) || 0;
   const drafts = (today?.drafts || []).length;
   const next = mediaCars.find(car => car.at && ['queued', 'submitting', 'next'].includes(car.kind) && new Date(car.at) > Date.now());
+  const liPlat = (mediaFactoryData?.platforms || []).find(p => p.slug === 'linkedin');
+  const medLabel = liPlat && liPlat.median != null
+    ? `${String(liPlat.median).replace('.', ',')} ${mediaPluralViews(liPlat.median, liPlat.metric_label)}`
+    : '—';
   const stats = [
     ['is-ok', 'Ушло', `${published} из ${limit}`],
     ['is-info', 'В очереди', String(reserved)],
     ['is-accent', 'Черновики', String(drafts)],
     ['', 'Следующий', next ? mediaTime(next.at) : '—'],
+    ['', 'Медиана', medLabel],
   ];
   document.getElementById('media-train-stats').innerHTML = stats.map(([kind, label, value]) =>
     `<li class="media-chip ${kind}"><span>${label}</span> <strong>${mediaEsc(value)}</strong></li>`).join('');
@@ -15121,8 +15580,8 @@ function mediaRenderBoard() {
   plan.sort((a, b) => last(a[0]) - last(b[0]) || time(a[0]) - time(b[0]) || a[1] - b[1]);
   sent.sort((a, b) => (time(b[0]) === Infinity ? 0 : time(b[0])) - (time(a[0]) === Infinity ? 0 : time(a[0])));
   const empty = { plan: 'Слотов нет. Добавь время в «Настройках».', sent: 'Пока ничего не вышло.' };
+  const matchedLiIds = new Set();
   Object.entries({ plan, sent }).forEach(([col, items]) => {
-    document.getElementById(`media-count-${col}`).textContent = items.filter(([car]) => !['free', 'cancelled'].includes(car.kind)).length;
     let day = null;
     const rows = items.map(([car, index]) => {
       const name = car.kind === 'cancelled' ? 'Отменено' : mediaDayName(car.at);
@@ -15133,12 +15592,26 @@ function mediaRenderBoard() {
         return `${head}<li class="media-free"><span class="media-free-time">${mediaEsc(car.at ? mediaParis(new Date(car.at), { hour: '2-digit', minute: '2-digit' }) : '')}</span>
           <span class="media-free-text">Свободный слот. ${mediaEsc(car.title)}</span></li>`;
       }
+      const match = col === 'sent' ? mediaFactoryMatch(car) : null;
+      if (match) matchedLiIds.add(match.id);
+      const strip = col === 'sent' ? mediaFactoryStrip(match) : '';
       return `${head}<li class="media-card is-${mediaEsc(car.kind)}"><button type="button" class="media-card-open" data-media-car="${index}" aria-haspopup="dialog">
         ${mediaCarThumb(car)}<span class="media-car-body"><span class="media-car-tag media-chip ${chip}">${mediaEsc(mediaCarTag(car))}</span>
-        <span class="media-car-title">${mediaEsc(car.title)}</span></span></button>${mediaCardAction(car)}</li>`;
-    }).join('');
+        <span class="media-car-title">${mediaEsc(car.title)}</span>${strip}</span></button>${mediaCardAction(car)}</li>`;
+    });
+    let extraCount = 0;
+    if (col === 'sent' && mediaFactoryData && Array.isArray(mediaFactoryData.publications)) {
+      const extras = mediaFactoryData.publications.filter(p => p.platform === 'linkedin' && !matchedLiIds.has(p.id) && (p.status === 'published' || p.snapshots_count > 0 || p.source_kind === 'manual'));
+      if (extras.length) {
+        extraCount = extras.length;
+        rows.push('<li class="media-day"><h4>Из Контент-завода</h4></li>');
+        extras.forEach(pub => rows.push(mediaFactoryLinkedinCardHtml(pub)));
+      }
+    }
+    const baseCount = items.filter(([car]) => !['free', 'cancelled'].includes(car.kind)).length;
+    document.getElementById(`media-count-${col}`).textContent = baseCount + extraCount;
     const list = document.getElementById(`media-col-${col}`);
-    list.innerHTML = rows || `<li class="media-col-empty">${empty[col]}</li>`;
+    list.innerHTML = rows.join('') || `<li class="media-col-empty">${empty[col]}</li>`;
     mediaThumbsReady(list);
   });
 }
@@ -15235,13 +15708,20 @@ function mediaOpenCar(index, opener) {
     const draftIndex = mediaToday.findIndex(entry => entry.candidate_id === car.id);
     html = mediaPostCard(draftIndex, car.text, car.title, { today: true, candidateId: car.id, status: tag, statusClass });
   } else {
-    const link = car.url ? `<div class="media-post-foot"><a class="media-ghost" href="${mediaEsc(car.url)}" target="_blank" rel="noopener noreferrer">Открыть в LinkedIn ↗</a></div>` : '';
+    const safeCarUrl = mediaSafeUrl(car.url);
+    const link = safeCarUrl ? `<div class="media-post-foot"><a class="media-ghost" href="${mediaEsc(safeCarUrl)}" target="_blank" rel="noopener noreferrer">Открыть в LinkedIn ↗</a></div>` : '';
     const note = ['queued', 'submitting', 'ambiguous'].includes(car.kind) ? '<p class="media-post-locked">Уже в Buffer: здесь его больше не изменить.</p>' : '';
     const body = car.text ? mediaPostBody(car.text, car.id)
       : `<p class="media-post-title">${mediaEsc(car.title)}</p><figure class="media-post-image is-loading" data-media-image="${mediaEsc(car.id)}"></figure>`;
-    html = `<li class="media-post is-locked">${mediaPostHead(tag, statusClass)}${body}${note}${link}</li>`;
+    const matched = car.kind === 'sent' ? mediaFactoryMatch(car) : null;
+    const factorySlot = matched ? `<div data-factory-slot="${matched.id}">Загружаю срезы…</div>` : '';
+    html = `<li class="media-post is-locked">${mediaPostHead(tag, statusClass)}${body}${note}${link}${factorySlot}</li>`;
   }
   mediaDialogShow(car.title || tag, html, opener);
+  const slot = document.querySelector('#media-post-dialog-list [data-factory-slot]');
+  if (slot) {
+    mediaFactoryDetailHtml(Number(slot.dataset.factorySlot)).then(extra => { if (extra) slot.innerHTML = extra; else slot.remove(); });
+  }
 }
 
 // Pictures come through the owner-only server route; fetched with the owner header, kept per post.
@@ -15554,6 +16034,59 @@ function mediaInit() {
   document.getElementById('media-comment-form').addEventListener('submit', mediaCommentCreate);
   document.getElementById('media-comments-list').addEventListener('click', mediaCommentAction);
   document.getElementById('media-refresh').addEventListener('click', mediaLoad);
+  document.getElementById('media-body').addEventListener('click', event => {
+    const collectBtn = event.target.closest('[data-factory-collect]');
+    if (collectBtn) { mediaFactoryCollect(collectBtn); return; }
+    const expBtn = event.target.closest('[data-factory-export]');
+    if (expBtn) { mediaFactoryExport(expBtn.dataset.factoryExport || 'all'); return; }
+    const addBtn = event.target.closest('[data-factory-add]');
+    if (addBtn) { mediaFactoryAddOpen(addBtn.dataset.factoryAdd || 'linkedin'); return; }
+    const openBtn = event.target.closest('[data-factory-open]');
+    if (openBtn) { mediaFactoryOpenPub(Number(openBtn.dataset.factoryOpen), openBtn); }
+  });
+  document.getElementById('media-post-dialog-list').addEventListener('submit', async event => {
+    const form = event.target.closest('[data-factory-snap-form]');
+    if (!form) return;
+    event.preventDefault();
+    const pubId = Number(form.dataset.factorySnapForm);
+    const statusEl = form.parentElement.querySelector('[data-factory-snap-status]');
+    const body = { publication_id: pubId, views: Number(form.views.value) };
+    if (form.likes.value !== '') body.likes = Number(form.likes.value);
+    if (form.comments.value !== '') body.comments = Number(form.comments.value);
+    try {
+      const res = await fetch(`${MEDIA_FACTORY_API}/snapshot`, { method: 'POST', headers: mmHeaders(), body: JSON.stringify(body), cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      await mediaFactoryLoad();
+      const slot = form.closest('[data-factory-slot]');
+      if (slot) slot.innerHTML = await mediaFactoryDetailHtml(pubId);
+    } catch (err) {
+      if (statusEl) { statusEl.className = 'media-col-status is-bad'; statusEl.textContent = err.message; }
+    }
+  });
+  const addDlg = document.getElementById('media-factory-add-dialog');
+  const closeAddDlg = () => { if (addDlg?.open) addDlg.close(); else addDlg?.removeAttribute('open'); };
+  document.getElementById('media-factory-add-close')?.addEventListener('click', closeAddDlg);
+  document.getElementById('media-factory-add-cancel')?.addEventListener('click', closeAddDlg);
+  addDlg?.addEventListener('click', e => { if (e.target === addDlg) closeAddDlg(); });
+  document.getElementById('media-factory-add-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const f = event.currentTarget;
+    const statusEl = document.getElementById('media-factory-add-status');
+    const body = { platform: f.platform.value, title: f.title.value.trim(), views: Number(f.views.value) };
+    if (f.url.value.trim()) body.url = f.url.value.trim();
+    if (f.likes.value !== '') body.likes = Number(f.likes.value);
+    try {
+      const res = await fetch(`${MEDIA_FACTORY_API}/publication`, { method: 'POST', headers: mmHeaders(), body: JSON.stringify(body), cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      closeAddDlg();
+      await mediaFactoryLoad();
+    } catch (err) {
+      statusEl.className = 'media-col-status is-bad';
+      statusEl.textContent = err.message;
+    }
+  });
   const mediaTabs = document.querySelector('.media-channels');
   mediaTabs.addEventListener('click', event => {
     const tab = event.target.closest('[data-channel]');
