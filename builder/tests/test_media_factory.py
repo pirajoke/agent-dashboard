@@ -46,13 +46,19 @@ class MathAndRepoTests(unittest.TestCase):
         self.assertEqual(det["publication"]["log2Score"], 0.0)
 
     def test_atomic_create_publication_rolls_back_on_bad_metrics(self):
-        for bad in ({"views": -5}, {"views": True}, {"views": 1.5}, {"likes": -1}):
+        for bad in ({"views": -5}, {"views": True}, {"views": 1.5}, {"views": "12"}, {"likes": -1}):
             with self.assertRaises(media_factory.FactoryError) as ctx:
                 media_factory.create_publication(
                     {"platform": "telegram", "external_id": "bad", "title": "Bad", **bad},
                     db_path=self.db,
                 )
             self.assertEqual(ctx.exception.status, 400)
+        with self.assertRaises(media_factory.FactoryError) as ctx_chain:
+            media_factory.create_publication(
+                {"platform": "telegram", "external_id": "badchain", "title": "BadChain", "chain_id": 99999},
+                db_path=self.db,
+            )
+        self.assertEqual(ctx_chain.exception.status, 404)
         self.assertEqual(media_factory.overview(db_path=self.db)["kpi"]["publications"]["total"], 0)
 
     def test_snapshot_rejects_bool_id_and_computes_delta(self):
@@ -140,6 +146,82 @@ class CollectorTests(unittest.TestCase):
                 media_factory.collect(pages=1, db_path=db)
             self.assertEqual(ctx.exception.status, 409)
 
+        # No snapshots yet -> last_snapshot.captured_at must still be None
+        self.assertIsNone(media_factory.overview(db_path=db)["kpi"]["last_snapshot"]["captured_at"])
+
+    def test_collect_imports_board_format_and_rolls_back_counters_on_error(self):
+        tmp = Path(tempfile.mkdtemp())
+        db = tmp / "factory.db"
+        board_overview = {
+            "state": "ready",
+            "schedule": {
+                "posts": [
+                    {"id": "cand-1", "state": "sent", "title": "Bites raises $6M", "due_at": "2026-12-08T18:00:00Z", "url": "https://www.linkedin.com/feed/update/1"},
+                    {"id": "cand-2", "state": "queued", "title": "Queued post", "due_at": "2026-12-09T08:00:00Z"},
+                ]
+            },
+            "today": {
+                "queued": [{"id": "cand-2", "state": "queued", "title": "Queued post", "due_at": "2026-12-09T08:00:00Z", "text": "Full queued text"}],
+                "channel": [{"id": "tg-owner-1", "state": "sent", "title": "Owner TG post", "due_at": "2026-12-08T10:00:00Z"}],
+            },
+        }
+        res = media_factory.collect(
+            pages=1,
+            db_path=db,
+            corp_media_dir=tmp / "missing",
+            tg_opener=lambda _u: "",
+            news_overview_fn=lambda: board_overview,
+        )
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["sources"]["media-control"]["imported"], 3)
+        pubs = {p["external_id"]: p for p in media_factory.overview(db_path=db)["publications"]}
+        self.assertEqual(pubs["linkedin:cand-1"]["status"], "published")
+        self.assertEqual(pubs["linkedin:cand-1"]["url"], "https://www.linkedin.com/feed/update/1")
+        self.assertEqual(pubs["linkedin:cand-2"]["status"], "queued (Buffer)")
+        self.assertEqual(pubs["tg-owner:tg-owner-1"]["status"], "published")
+
+        # Manual snapshot updates last_snapshot.captured_at even without a collect snapshot
+        pub_id = pubs["linkedin:cand-1"]["id"]
+        media_factory.add_snapshot({"publication_id": pub_id, "views": 150, "captured_at": "2026-12-09T09:00:00Z"}, db_path=db)
+        self.assertEqual(media_factory.overview(db_path=db)["kpi"]["last_snapshot"]["captured_at"], "2026-12-09T09:00:00Z")
+
+        # If a later post inside the Telegram transaction fails, counters must stay 0
+        bad_tg = """
+        <div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="technoosingularity/99">
+          <div class="tgme_widget_message_text">Good post</div>
+          <time datetime="2026-12-09T08:00:00+00:00"></time>
+          <span class="tgme_widget_message_views">10</span>
+        </div></div>
+        <div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="technoosingularity/100">
+          <div class="tgme_widget_message_text">Second post triggers error</div>
+          <time datetime="2026-12-09T09:00:00+00:00"></time>
+          <span class="tgme_widget_message_views">20</span>
+        </div></div>
+        """
+        orig_add = media_factory._add_snapshot_in_tx
+        calls = 0
+
+        def fail_second(conn, payload):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("boom on second")
+            return orig_add(conn, payload)
+
+        with patch.object(media_factory, "_add_snapshot_in_tx", side_effect=fail_second):
+            res2 = media_factory.collect(
+                pages=1,
+                db_path=db,
+                corp_media_dir=tmp / "missing",
+                tg_opener=lambda _u: bad_tg,
+                news_overview_fn=lambda: {"state": "not_configured"},
+            )
+        self.assertEqual(res2["status"], "partial")
+        self.assertEqual(res2["sources"]["telegram"]["status"], "error")
+        self.assertEqual(res2["items_added"], 0)
+        self.assertEqual(res2["snapshots_added"], 0)
+        self.assertNotIn("technoosingularity/99", {p["external_id"] for p in media_factory.overview(db_path=db)["publications"]})
+
 
 class ServerAndUiTests(unittest.TestCase):
     def _call(self, method: str, path: str, body: dict | None = None, owner: bool = True):
@@ -193,6 +275,7 @@ class ServerAndUiTests(unittest.TestCase):
             "mediaFactoryLoad",
             "mediaFactoryStrip",
             "mediaSafeUrl",
+            "mediaClearLinkedinState",
             "data-factory-collect",
             "data-factory-export",
         ):

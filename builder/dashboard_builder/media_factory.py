@@ -194,19 +194,11 @@ def safe_http_url(raw: object) -> str | None:
 def _opt_int(value: object, name: str) -> int | None:
     if value is None or value == "":
         return None
-    if isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, int):
         raise FactoryError(400, f"Поле {name} должно быть неотрицательным целым числом")
-    if isinstance(value, int):
-        num = value
-    elif isinstance(value, float):
+    if value < 0 or value > _MAX_SAFE_INT:
         raise FactoryError(400, f"Поле {name} должно быть неотрицательным целым числом")
-    elif isinstance(value, str) and value.strip().isdigit():
-        num = int(value.strip())
-    else:
-        raise FactoryError(400, f"Поле {name} должно быть неотрицательным целым числом")
-    if num < 0 or num > _MAX_SAFE_INT:
-        raise FactoryError(400, f"Поле {name} должно быть неотрицательным целым числом")
-    return num
+    return value
 
 
 def _opt_iso(value: object, name: str) -> str | None:
@@ -309,8 +301,10 @@ def _upsert_publication_in_tx(conn: sqlite3.Connection, payload: dict) -> tuple[
 
     chain_id = payload.get("chain_id")
     if chain_id is not None:
-        if isinstance(chain_id, bool) or not isinstance(chain_id, int) or chain_id <= 0:
+        if isinstance(chain_id, bool) or not isinstance(chain_id, int) or chain_id <= 0 or chain_id > _MAX_SAFE_INT:
             raise FactoryError(400, "Поле chain_id должно быть целым числом")
+        if not conn.execute("SELECT 1 FROM chains WHERE id = ?", (chain_id,)).fetchone():
+            raise FactoryError(404, f"Цепочка {chain_id} не найдена")
     elif isinstance(payload.get("chain_slug"), str) and payload["chain_slug"].strip():
         row = conn.execute("SELECT id FROM chains WHERE slug = ?", (payload["chain_slug"].strip(),)).fetchone()
         chain_id = int(row["id"]) if row else None
@@ -739,6 +733,7 @@ def collect(
         # 1. corp-media (read-only)
         try:
             cm = parse_corp_media(corp_media_dir)
+            cm_items = 0
             with conn:
                 for ch in cm["chains"]:
                     cid = upsert_chain(
@@ -769,7 +764,8 @@ def collect(
                             },
                         )
                         if created:
-                            items_added += 1
+                            cm_items += 1
+            items_added += cm_items
             sources["corp-media"] = {"status": "ok", "chains": len(cm["chains"]), "warnings": cm["warnings"]}
         except Exception as exc:
             errors.append(f"corp-media: {exc}")
@@ -779,6 +775,7 @@ def collect(
         try:
             tg = fetch_telegram_channel(telegram_url, pages=pages, opener=tg_opener)
             captured = now_iso()
+            tg_items = 0
             tg_snaps = 0
             with conn:
                 for p in tg["posts"]:
@@ -798,7 +795,7 @@ def collect(
                         },
                     )
                     if created:
-                        items_added += 1
+                        tg_items += 1
                     if p["views"] is not None:
                         _add_snapshot_in_tx(
                             conn,
@@ -809,14 +806,15 @@ def collect(
                                 "collector_run_id": run_id,
                             },
                         )
-                        snaps_added += 1
                         tg_snaps += 1
+            items_added += tg_items
+            snaps_added += tg_snaps
             sources["telegram"] = {"status": "ok", "fetched": len(tg["posts"]), "snapshots": tg_snaps}
         except Exception as exc:
             errors.append(f"telegram: {exc}")
             sources["telegram"] = {"status": "error", "error": str(exc)}
 
-        # 3. Optional Command Center / news-bot bridge (sent LinkedIn & Telegram posts)
+        # 3. Optional Command Center / news-bot bridge (schedule.posts + today.queued + today.channel)
         try:
             if news_overview_fn is None:
                 from . import media_linkedin
@@ -825,21 +823,46 @@ def collect(
             if not isinstance(ov, dict) or ov.get("state") != "ready":
                 sources["media-control"] = {"status": "skipped", "reason": str((ov or {}).get("state", "unavailable"))}
             else:
+                schedule = ov.get("schedule") or {}
                 today = ov.get("today") or {}
+                # Merge schedule.posts and today.queued by id just like mediaRenderTrain()
+                merged: dict[str, dict] = {}
+                for raw in (schedule.get("posts") or []):
+                    if not isinstance(raw, dict):
+                        continue
+                    key = str(raw.get("id") or raw.get("candidate_id") or raw.get("title") or "")
+                    if key:
+                        merged[key] = dict(raw)
+                for raw in (today.get("queued") or []) + (today.get("queue") or []) + (today.get("sent") or []):
+                    if not isinstance(raw, dict):
+                        continue
+                    key = str(raw.get("id") or raw.get("candidate_id") or raw.get("title") or "")
+                    if not key:
+                        continue
+                    cur_item = merged.get(key, {})
+                    for k, v in raw.items():
+                        if v not in (None, ""):
+                            cur_item[k] = v
+                    merged[key] = cur_item
+
+                mc_items = 0
                 imported = 0
                 with conn:
-                    for item in (today.get("queue") or []) + (today.get("sent") or []):
-                        if not isinstance(item, dict) or not item.get("title"):
+                    for key, item in merged.items():
+                        title = str(item.get("title") or "").strip()
+                        if not title:
                             continue
-                        status_raw = str(item.get("status") or "").lower()
-                        pub_status = "published" if status_raw == "sent" else (status_raw or "queued (Buffer)")
-                        ext = f"linkedin:{item.get('candidate_id') or item.get('id') or item['title'][:40]}"
+                        state_raw = str(item.get("state") or item.get("status") or "").lower()
+                        pub_status = "published" if state_raw == "sent" else (
+                            "queued (Buffer)" if state_raw == "queued" else (state_raw or "queued (Buffer)")
+                        )
+                        ext_raw = item.get("candidate_id") or item.get("id") or title[:40]
                         _, created = _upsert_publication_in_tx(
                             conn,
                             {
                                 "platform": "linkedin",
-                                "external_id": ext,
-                                "title": str(item["title"]),
+                                "external_id": f"linkedin:{ext_raw}",
+                                "title": title,
                                 "format": "пост",
                                 "url": item.get("linkedin_url") or item.get("url"),
                                 "published_at": item.get("due_at") or item.get("sent_at"),
@@ -849,8 +872,38 @@ def collect(
                             },
                         )
                         if created:
-                            items_added += 1
+                            mc_items += 1
                         imported += 1
+
+                    for ch_item in (today.get("channel") or []):
+                        if not isinstance(ch_item, dict):
+                            continue
+                        raw_text = str(ch_item.get("text") or "")
+                        first_line = raw_text.splitlines()[0] if raw_text.splitlines() else ""
+                        ch_title = str(ch_item.get("title") or first_line).strip()
+                        if not ch_title:
+                            continue
+                        ch_state = str(ch_item.get("state") or "").lower()
+                        ch_status = "published" if ch_state == "sent" else (ch_state or "scheduled")
+                        ch_ext = f"tg-owner:{ch_item.get('id') or ch_title[:40]}"
+                        _, created = _upsert_publication_in_tx(
+                            conn,
+                            {
+                                "platform": "telegram",
+                                "external_id": ch_ext,
+                                "title": ch_title,
+                                "format": "пост",
+                                "url": ch_item.get("url"),
+                                "published_at": ch_item.get("due_at"),
+                                "source_kind": "news-bot",
+                                "status": ch_status,
+                                "excerpt": str(ch_item.get("text") or "")[:320] or None,
+                            },
+                        )
+                        if created:
+                            mc_items += 1
+                        imported += 1
+                items_added += mc_items
                 sources["media-control"] = {"status": "ok", "imported": imported}
         except Exception as exc:
             errors.append(f"media-control: {exc}")
@@ -1003,6 +1056,8 @@ def overview(*, platform: str | None = None, q: str | None = None, db_path: Path
                 run["sources"] = {}
         active_chain = chains[0] if chains else None
         last_run = runs[0] if runs else None
+        max_snap_row = conn.execute("SELECT MAX(captured_at) AS ts FROM metric_snapshots").fetchone()
+        last_snap_at = max_snap_row["ts"] if max_snap_row and max_snap_row["ts"] else None
         return {
             "state": "ready",
             "kpi": {
@@ -1012,7 +1067,7 @@ def overview(*, platform: str | None = None, q: str | None = None, db_path: Path
                     "with_metrics": sum(1 for p in all_pubs if p["snapshots_count"] > 0),
                 },
                 "platforms": {"count": len(platforms), "names": [p["name"] for p in platforms]},
-                "last_snapshot": {"captured_at": last_run["finished_at"] if last_run else None, "run": last_run},
+                "last_snapshot": {"captured_at": last_snap_at, "run": last_run},
             },
             "platforms": platforms,
             "chains": chains,

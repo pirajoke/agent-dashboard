@@ -14716,6 +14716,27 @@ async function mediaPersonalLoad() {
   }
 }
 
+function mediaClearLinkedinState() {
+  mediaCars = [];
+  mediaToday = [];
+  mediaNews = [];
+  mediaLastSchedule = null;
+  mediaLastToday = null;
+  for (const id of ['media-col-plan', 'media-col-sent', 'media-air-next', 'media-dayline', 'media-train-stats', 'media-slots', 'media-news']) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  }
+  for (const id of ['media-count-plan', 'media-count-sent']) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '0';
+  }
+  const liView = document.getElementById('media-view-linkedin');
+  if (liView) liView.hidden = true;
+  if (typeof mediaChannel !== 'undefined' && mediaChannel === 'linkedin' && typeof mediaShowChannel === 'function') {
+    mediaShowChannel('telegram');
+  }
+}
+
 async function mediaLoad() {
   if (!MEDIA_API || mediaLoading) return;
   mediaPersonalLoad();
@@ -14725,11 +14746,13 @@ async function mediaLoad() {
     const response = await fetch(MEDIA_API, { headers: mmHeaders(), cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
+      mediaClearLinkedinState();
       document.getElementById('media-body').hidden = true;
       mediaSetState('Эта вкладка только для владельца. Войди как владелец, чтобы управлять публикациями.', 'empty');
       return;
     }
     if (data.state === 'not_configured') {
+      mediaClearLinkedinState();
       const fData = await factoryPromise;
       if (fData) {
         mediaSetState('Сервис новостей LinkedIn не настроен, но счётчики Telegram/X и Контент-завод работают.');
@@ -14743,9 +14766,11 @@ async function mediaLoad() {
     if (!response.ok || data.state !== 'ready') throw new Error(data.reason || `HTTP ${response.status}`);
     mediaSetState('');
     document.getElementById('media-body').hidden = false;
+    if (typeof mediaShowChannel === 'function') mediaShowChannel(mediaChannel);
     mediaRender(data);
     await factoryPromise;
   } catch (_) {
+    mediaClearLinkedinState();
     const fData = await factoryPromise;
     if (fData) {
       mediaSetState('Сервис новостей не отвечает — показаны локальные данные Контент-завода.', 'empty');
@@ -15555,7 +15580,8 @@ function mediaOpenCar(index, opener) {
     const draftIndex = mediaToday.findIndex(entry => entry.candidate_id === car.id);
     html = mediaPostCard(draftIndex, car.text, car.title, { today: true, candidateId: car.id, status: tag, statusClass });
   } else {
-    const link = car.url ? `<div class="media-post-foot"><a class="media-ghost" href="${mediaEsc(car.url)}" target="_blank" rel="noopener noreferrer">Открыть в LinkedIn ↗</a></div>` : '';
+    const safeCarUrl = mediaSafeUrl(car.url);
+    const link = safeCarUrl ? `<div class="media-post-foot"><a class="media-ghost" href="${mediaEsc(safeCarUrl)}" target="_blank" rel="noopener noreferrer">Открыть в LinkedIn ↗</a></div>` : '';
     const note = ['queued', 'submitting', 'ambiguous'].includes(car.kind) ? '<p class="media-post-locked">Уже в Buffer: здесь его больше не изменить.</p>' : '';
     const body = car.text ? mediaPostBody(car.text, car.id)
       : `<p class="media-post-title">${mediaEsc(car.title)}</p><figure class="media-post-image is-loading" data-media-image="${mediaEsc(car.id)}"></figure>`;
