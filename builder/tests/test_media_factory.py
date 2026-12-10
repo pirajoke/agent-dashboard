@@ -506,7 +506,7 @@ class AutoCollectScheduleTests(unittest.TestCase):
             (src / "media_factory_collector.py").write_text("print('ok')\n")
             (src / "launchd" / "com.pirajoke.media-factory-collect.plist.template").write_text(tpl)
             (src / "auto_deploy.py").write_text(
-                f"import sys\nfrom pathlib import Path\nwith Path({str(calls_log)!r}).open('a') as f:\n    f.write('record:' + sys.argv[-1] + '\\n')\n"
+                f"import sys\nfrom pathlib import Path\nif sys.argv[1:] != ['--record', 'sha-new-123']:\n    raise SystemExit(f'unexpected args: {{sys.argv[1:]}}')\nwith Path({str(calls_log)!r}).open('a') as f:\n    f.write('record:' + sys.argv[2] + '\\n')\n"
             )
             (fake_bin / "plutil").write_text(
                 f"#!/bin/bash\nexec {sys.executable!r} -c 'import plistlib,sys; plistlib.loads(open(sys.argv[-1],\"rb\").read())' \"$2\"\n"
