@@ -25,7 +25,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 DEFAULT_TELEGRAM_URL = "https://t.me/s/technoosingularity"
 PLATFORMS = (
@@ -348,11 +348,14 @@ def _upsert_publication_in_tx(conn: sqlite3.Connection, payload: dict) -> tuple[
         (pid, ext),
     ).fetchone()
     if not existing and canon_url:
+        social_key = _social_post_key(platform, url)
         for cand in conn.execute(
-            "SELECT id, url, source_kind FROM publications WHERE platform_id = ? AND url IS NOT NULL",
+            "SELECT id, url, source_kind FROM publications WHERE platform_id = ? AND url IS NOT NULL ORDER BY id",
             (pid,),
         ).fetchall():
-            if _canon_url(cand["url"]) == canon_url:
+            if _canon_url(cand["url"]) == canon_url or (
+                social_key and _social_post_key(platform, cand["url"]) == social_key
+            ):
                 existing = cand
                 break
     title_clean = title.strip()[:300]
@@ -746,6 +749,128 @@ def parse_corp_media(corp_dir: Path | str | None = None) -> dict:
     return {"chains": chains, "warnings": warnings}
 
 
+def _social_post_key(platform: str, url: object) -> str | None:
+    safe = safe_http_url(url)
+    if not safe:
+        return None
+    try:
+        parts = urlsplit(safe)
+    except ValueError:
+        return None
+    host = parts.netloc.lower()
+    path = unquote(parts.path).rstrip("/")
+    if platform == "x" and host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}:
+        match = re.fullmatch(r"/(?:[A-Za-z0-9_]+/status|i/web/status)/([0-9]+)", path)
+        return match[1] if match else None
+    if platform != "linkedin" or host not in {"www.linkedin.com", "linkedin.com"}:
+        return None
+    match = re.fullmatch(r"/feed/update/urn:li:((?:activity|share|ugcPost):[0-9]+)", path)
+    if match:
+        return match[1]
+    if re.fullmatch(r"/posts/[^/]+", path):
+        activity = re.search(r"-activity-([0-9]+)(?:-|$)", path)
+        return f"activity:{activity[1]}" if activity else path
+    return None
+
+
+def _import_post_metrics(conn: sqlite3.Connection, platform: str, rows: list, run_id: int) -> tuple[int, int]:
+    platform_id = _platform_id(conn, platform)
+    existing = {}
+    for candidate in conn.execute(
+        "SELECT id, url FROM publications WHERE platform_id = ? AND url IS NOT NULL ORDER BY id",
+        (platform_id,),
+    ):
+        key = _social_post_key(platform, candidate["url"])
+        if key:
+            existing.setdefault(key, candidate["id"])
+    added = snapshots = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        url = row.get("url")
+        key = _social_post_key(platform, url)
+        title = row.get("title")
+        if key is None or not isinstance(title, str) or not title.strip():
+            continue
+        try:
+            views = _opt_int(row.get("views"), "views")
+            published_at = _opt_iso(row.get("published_at"), "published_at")
+            captured_at = _opt_iso(row.get("captured_at"), "captured_at")
+        except (FactoryError, OverflowError):
+            continue
+        if views is None or not published_at or not captured_at or captured_at < published_at:
+            continue
+        pub_id = existing.get(key)
+        if pub_id is None:
+            pub_id, created = _upsert_publication_in_tx(conn, {
+                "platform": platform,
+                "external_id": f"buffer:{key}",
+                "url": url,
+                "title": title,
+                "published_at": published_at,
+                "status": "published",
+                "source_kind": "buffer",
+            })
+            added += int(created)
+            existing[key] = pub_id
+        else:
+            conn.execute(
+                """UPDATE publications SET published_at = ?, status = 'published'
+                   WHERE id = ? AND (published_at IS NULL OR status != 'published')""",
+                (published_at, pub_id),
+            )
+        if conn.execute(
+            """SELECT 1 FROM metric_snapshots WHERE publication_id = ? AND captured_at = ?
+               AND collector_run_id IS NOT NULL""",
+            (pub_id, captured_at),
+        ).fetchone():
+            continue
+        _add_snapshot_in_tx(conn, {
+            "publication_id": pub_id,
+            "captured_at": captured_at,
+            "views": views,
+            "collector_run_id": run_id,
+        })
+        snapshots += 1
+    return added, snapshots
+
+
+def _collect_post_metrics(conn: sqlite3.Connection, bundle: dict, run_id: int) -> tuple[dict, int, int]:
+    if isinstance(bundle, dict) and bundle.get("state") == "not_configured":
+        return {"status": "skipped", "reason": "not_configured"}, 0, 0
+    if not isinstance(bundle, dict) or bundle.get("state") != "ready" or not isinstance(bundle.get("platforms"), dict):
+        return {"status": "error", "reason": "unavailable"}, 0, 0
+    platforms = {}
+    items = snapshots = 0
+    for platform in ("linkedin", "x"):
+        payload = bundle["platforms"].get(platform)
+        if not isinstance(payload, dict):
+            platforms[platform] = {"status": "error", "reason": "unavailable"}
+            continue
+        if payload.get("state") == "not_configured":
+            platforms[platform] = {"status": "skipped", "reason": "not_configured"}
+            continue
+        rows = payload.get("posts")
+        if payload.get("state") != "ready" or not isinstance(rows, list):
+            platforms[platform] = {"status": "error", "reason": "unavailable"}
+            continue
+        try:
+            with conn:
+                added, measured = _import_post_metrics(conn, platform, rows, run_id)
+        except sqlite3.Error:
+            platforms[platform] = {"status": "error", "reason": "storage_error"}
+            continue
+        items += added
+        snapshots += measured
+        platforms[platform] = {"status": "ok", "items": added, "snapshots": measured}
+    states = {info["status"] for info in platforms.values()}
+    if "error" in states:
+        status = "partial" if "ok" in states else "error"
+    else:
+        status = "ok" if "ok" in states else "skipped"
+    return {"status": status, "platforms": platforms}, items, snapshots
+
+
 def collect(
     *,
     pages: int = 2,
@@ -754,6 +879,7 @@ def collect(
     telegram_url: str = DEFAULT_TELEGRAM_URL,
     tg_opener: Callable[[str], str] | None = None,
     news_overview_fn: Callable[[], dict] | None = None,
+    post_metrics_fn: Callable[[], dict] | None = None,
 ) -> dict:
     if isinstance(pages, bool) or not isinstance(pages, int) or pages < 1 or pages > 10:
         raise FactoryError(400, "Поле pages должно быть целым числом от 1 до 10")
@@ -971,7 +1097,20 @@ def collect(
             errors.append(f"media-control: {exc}")
             sources["media-control"] = {"status": "error", "error": str(exc)}
 
-        ok_count = sum(1 for s in sources.values() if s.get("status") == "ok")
+        # 4. Optional read-only metrics from the same owner news service.
+        try:
+            if post_metrics_fn is None:
+                from . import media_linkedin
+                post_metrics_fn = media_linkedin.post_metrics
+            metrics_source, metrics_items, metrics_snapshots = _collect_post_metrics(conn, post_metrics_fn(), run_id)
+            items_added += metrics_items
+            snaps_added += metrics_snapshots
+        except Exception:
+            metrics_source = {"status": "error", "reason": "unavailable"}
+        sources["buffer-metrics"] = metrics_source
+        if metrics_source["status"] in {"error", "partial"}:
+            errors.append("buffer-metrics: unavailable")
+        ok_count = sum(1 for s in sources.values() if s.get("status") in {"ok", "partial"})
         final_status = "ok" if not errors else ("partial" if ok_count > 0 else "error")
         finished_at = now_iso()
         conn.execute(
