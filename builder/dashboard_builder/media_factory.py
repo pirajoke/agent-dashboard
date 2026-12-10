@@ -772,6 +772,9 @@ def collect(
             except BlockingIOError:
                 os.close(fd)
                 raise FactoryError(409, "Сбор уже идёт") from None
+            except BaseException:
+                os.close(fd)
+                raise
             lock_fd = fd
         conn = open_db(db_path)
         started_at = now_iso()
@@ -989,14 +992,18 @@ def collect(
             "error_text": "; ".join(errors) or None,
         }
     finally:
-        if conn is not None:
-            conn.close()
-        if lock_fd is not None:
+        try:
+            if conn is not None:
+                conn.close()
+        finally:
             try:
-                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                if lock_fd is not None:
+                    try:
+                        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                    finally:
+                        os.close(lock_fd)
             finally:
-                os.close(lock_fd)
-        _COLLECT_LOCK.release()
+                _COLLECT_LOCK.release()
 
 
 def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None, q: str | None = None) -> tuple[dict[str, float | None], list[dict]]:

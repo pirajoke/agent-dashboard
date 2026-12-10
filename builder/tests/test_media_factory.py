@@ -1,12 +1,14 @@
 """Tests for Command Center «Медиа» Content Factory backend, routes and UI."""
 from __future__ import annotations
 
+import errno
 import fcntl
 import importlib.util
 import io
 import json
 import os
 import plistlib
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -347,6 +349,7 @@ class AutoCollectScheduleTests(unittest.TestCase):
     def test_cross_process_flock_returns_409_and_collector_handles_status(self):
         tmp = Path(tempfile.mkdtemp())
         db = tmp / "factory.db"
+        no_state = tmp / "missing-state.json"
         lock_file = db.with_suffix(".collect.lock")
         fd = os.open(lock_file, os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -357,31 +360,121 @@ class AutoCollectScheduleTests(unittest.TestCase):
 
             out = io.StringIO()
             with patch("sys.stdout", out):
-                rc = media_factory_collector.main(["--pages", "1", "--db", str(db), "--corp-media", str(tmp / "missing")])
+                rc = media_factory_collector.main(["--pages", "1", "--db", str(db), "--corp-media", str(tmp / "missing")], state_file=no_state)
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(out.getvalue())["status"], "skipped")
         finally:
             fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
 
+        # CLI contract: invalid type (--pages no) and invalid range (--pages 99) return exit 1 + JSON on stderr
+        err_no = io.StringIO()
+        with patch("sys.stderr", err_no):
+            rc_no = media_factory_collector.main(["--pages", "no", "--db", str(db)], state_file=no_state)
+        self.assertEqual(rc_no, 1)
+        self.assertEqual(json.loads(err_no.getvalue())["status"], "error")
+
+        proc_no = subprocess.run(
+            ["/usr/bin/python3", str(BUILDER / "media_factory_collector.py"), "--pages", "no"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(proc_no.returncode, 1)
+        self.assertEqual(json.loads(proc_no.stderr)["status"], "error")
+
+        err_99 = io.StringIO()
+        with patch("sys.stderr", err_99):
+            rc_bad = media_factory_collector.main(["--pages", "99", "--db", str(db)], state_file=no_state)
+        self.assertEqual(rc_bad, 1)
+        self.assertEqual(json.loads(err_99.getvalue())["status"], "error")
+
         out_ok = io.StringIO()
         with patch.object(media_factory, "collect", return_value={"status": "ok", "items_added": 2, "snapshots_added": 3}):
             with patch("sys.stdout", out_ok):
-                rc_ok = media_factory_collector.main(["--pages", "2", "--db", str(db)])
+                rc_ok = media_factory_collector.main(["--pages", "2", "--db", str(db)], state_file=no_state)
         self.assertEqual(rc_ok, 0)
         self.assertEqual(json.loads(out_ok.getvalue())["items_added"], 2)
-
-        err_buf = io.StringIO()
-        with patch.object(media_factory, "collect", side_effect=media_factory.FactoryError(400, "bad pages")):
-            with patch("sys.stderr", err_buf):
-                rc_bad = media_factory_collector.main(["--pages", "99", "--db", str(db)])
-        self.assertEqual(rc_bad, 1)
 
         out_err = io.StringIO()
         with patch.object(media_factory, "collect", return_value={"status": "error", "error_text": "all failed"}):
             with patch("sys.stdout", out_err):
-                rc_err = media_factory_collector.main(["--pages", "1", "--db", str(db)])
+                rc_err = media_factory_collector.main(["--pages", "1", "--db", str(db)], state_file=no_state)
         self.assertEqual(rc_err, 1)
+
+    def test_enotsup_and_cleanup_never_leak_fds_or_thread_lock(self):
+        tmp = Path(tempfile.mkdtemp())
+        db = tmp / "enotsup.db"
+        closed: list[int] = []
+        orig_close = os.close
+
+        def track_close(fd: int):
+            closed.append(fd)
+            return orig_close(fd)
+
+        with patch("fcntl.flock", side_effect=OSError(errno.ENOTSUP, "not supported")), patch("os.close", side_effect=track_close):
+            for _ in range(3):
+                with self.assertRaises(OSError):
+                    media_factory.collect(pages=1, db_path=db, corp_media_dir=tmp / "missing", tg_opener=lambda _u: "", news_overview_fn=lambda: {"state": "not_configured"})
+        self.assertEqual(len(closed), 3)
+        self.assertFalse(media_factory._COLLECT_LOCK.locked())
+
+        # Even if LOCK_UN raises inside finally, _COLLECT_LOCK is still released
+        orig_flock = fcntl.flock
+        def fail_unlock(fd, op):
+            if op == fcntl.LOCK_UN:
+                raise OSError("unlock boom")
+            return orig_flock(fd, op)
+
+        with patch("fcntl.flock", side_effect=fail_unlock):
+            with self.assertRaises(OSError):
+                media_factory.collect(pages=1, db_path=db, corp_media_dir=tmp / "missing", tg_opener=lambda _u: "", news_overview_fn=lambda: {"state": "not_configured"})
+        self.assertFalse(media_factory._COLLECT_LOCK.locked())
+
+    def test_rollback_removes_collector_plist_and_skips_collect(self):
+        tmp = Path(tempfile.mkdtemp())
+        repo = tmp / "repo"
+        (repo / "builder").mkdir(parents=True)
+        subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+        (repo / "README.md").write_text("v1\n")
+        subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "v1 without collector"], check=True)
+        old_sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+        (repo / "builder" / "media_factory_collector.py").write_text("# v2\n")
+        subprocess.run(["git", "-C", str(repo), "add", "builder/media_factory_collector.py"], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "v2 with collector"], check=True)
+        new_sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+        state_file = tmp / "state.json"
+        agents_dir = tmp / "LaunchAgents"
+        agents_dir.mkdir()
+        plist = agents_dir / "com.pirajoke.media-factory-collect.plist"
+        plist.write_text("<plist/>")
+
+        # On active v2 release, collector checks pass and collect runs
+        state_file.write_text(json.dumps({"deployed_sha": new_sha}))
+        self.assertTrue(media_factory_collector.release_has_collector(state_file=state_file, repo_dir=repo))
+
+        # After rollback to v1 (old_sha without collector), plist is removed, bootout is called, and collect() never runs
+        state_file.write_text(json.dumps({"deployed_sha": old_sha}))
+        calls: list[list[str]] = []
+        out = io.StringIO()
+        with patch.object(media_factory, "collect", side_effect=AssertionError("must not run after rollback")), patch("sys.stdout", out):
+            rc = media_factory_collector.main(
+                ["--pages", "1"],
+                state_file=state_file,
+                repo_dir=repo,
+                agents_dir=agents_dir,
+                run_cmd=lambda cmd, **_kw: calls.append(cmd),
+            )
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out.getvalue())["status"], "removed")
+        self.assertFalse(plist.exists())
+        self.assertEqual(len(calls), 1)
+        self.assertIn("bootout", calls[0])
 
     def test_launchd_template_and_deploy_script_wiring(self):
         tpl = (BUILDER / "launchd" / "com.pirajoke.media-factory-collect.plist.template").read_text(encoding="utf-8")
@@ -393,9 +486,41 @@ class AutoCollectScheduleTests(unittest.TestCase):
         self.assertTrue(plist["RunAtLoad"])
 
         deploy = (BUILDER / "deploy_to_scripts.sh").read_text(encoding="utf-8")
-        self.assertIn("media_factory_collector.py", deploy)
-        self.assertIn("com.pirajoke.media-factory-collect", deploy)
-        self.assertIn("DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT", deploy)
+        start = deploy.index('MEDIA_FACTORY_COLLECT_LABEL="com.pirajoke.media-factory-collect"')
+        block = deploy[start:deploy.index("\nfi", start) + 3]
+
+        def run_install_block(disabled: bool, install_flag: str):
+            root = Path(tempfile.mkdtemp())
+            home = root / "home"
+            scripts = root / "scripts"
+            src = root / "src"
+            fake_bin = root / "bin"
+            (home / "Library" / "LaunchAgents").mkdir(parents=True)
+            scripts.mkdir()
+            (src / "launchd").mkdir(parents=True)
+            fake_bin.mkdir()
+            (src / "media_factory_collector.py").write_text("print('ok')\n")
+            (src / "launchd" / "com.pirajoke.media-factory-collect.plist.template").write_text(tpl)
+            (fake_bin / "launchctl").write_text(
+                f"#!/bin/bash\nif [[ \"$1\" == \"print-disabled\" ]]; then\n"
+                + ('  printf \'\t"com.pirajoke.media-factory-collect" => disabled\\n\'\n' if disabled else "")
+                + "fi\nexit 0\n"
+            )
+            (fake_bin / "launchctl").chmod(0o755)
+            script = f'set -euo pipefail\nHOME="{home}"\nSCRIPTS_DIR="{scripts}"\nSRC_DIR="{src}"\ninstall_launchd_agent() {{ :; }}\n{block}\n'
+            env = dict(os.environ, PATH=f"{fake_bin}:/usr/bin:/bin", DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT=install_flag)
+            subprocess.run(["bash", "-c", script], env=env, check=True)
+            return home, scripts
+
+        h0, s0 = run_install_block(disabled=False, install_flag="0")
+        self.assertFalse((s0 / "media_factory_collector.py").exists())
+        self.assertFalse((h0 / "Library" / "Logs" / "com.pirajoke.media-factory-collect").exists())
+        self.assertFalse((h0 / "Library" / "LaunchAgents" / "com.pirajoke.media-factory-collect.plist").exists())
+
+        h_dis, s_dis = run_install_block(disabled=True, install_flag="1")
+        self.assertFalse((s_dis / "media_factory_collector.py").exists())
+        self.assertFalse((h_dis / "Library" / "Logs" / "com.pirajoke.media-factory-collect").exists())
+        self.assertFalse((h_dis / "Library" / "LaunchAgents" / "com.pirajoke.media-factory-collect.plist").exists())
 
 
 if __name__ == "__main__":

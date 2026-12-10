@@ -33,7 +33,6 @@ cp "$SRC_DIR/docxx_suggest.py" "$SCRIPTS_DIR/docxx_suggest.py"
 cp "$SRC_DIR/claude_mode_switch.py" "$SCRIPTS_DIR/claude_mode_switch.py"
 cp "$SRC_DIR/ru_vpn_switch.py" "$SCRIPTS_DIR/ru_vpn_switch.py"
 cp "$SRC_DIR/retire_job_mail.py" "$SCRIPTS_DIR/retire_job_mail.py"
-cp "$SRC_DIR/media_factory_collector.py" "$SCRIPTS_DIR/media_factory_collector.py"
 cp "$SRC_DIR/mm-command-center-auth" "$LOCAL_BIN_DIR/mm-command-center-auth"
 cp "$SRC_DIR/dashboard_builder/"*.py "$SCRIPTS_DIR/dashboard_builder/"
 
@@ -78,7 +77,6 @@ python3 -m py_compile docxx_suggest.py
 python3 -m py_compile claude_mode_switch.py ru_vpn_switch.py
 python3 -m py_compile retire_job_mail.py
 python3 -m py_compile live_sessions_collector.py
-python3 -m py_compile media_factory_collector.py
 python3 build-agent-dashboard.py
 
 if [[ "${DASHBOARD_RESTART_SERVER:-1}" == "1" ]] && launchctl print "gui/$(id -u)/$SERVER_LABEL" >/dev/null 2>&1; then
@@ -208,7 +206,11 @@ fi
 # and at load, updates Telegram views, corp-media chains, and LinkedIn news-service items.
 MEDIA_FACTORY_COLLECT_LABEL="com.pirajoke.media-factory-collect"
 MEDIA_FACTORY_COLLECT_PLIST="$HOME/Library/LaunchAgents/$MEDIA_FACTORY_COLLECT_LABEL.plist"
-if [[ "${DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT:-1}" == "1" ]]; then
+if [[ "${DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT:-1}" == "1" ]] \
+    && ! launchctl print-disabled "gui/$(id -u)" 2>/dev/null \
+      | grep -Eq "\"$MEDIA_FACTORY_COLLECT_LABEL\" => (disabled|true)"; then
+  cp "$SRC_DIR/media_factory_collector.py" "$SCRIPTS_DIR/media_factory_collector.py"
+  python3 -m py_compile "$SCRIPTS_DIR/media_factory_collector.py"
   mkdir -p "$HOME/Library/Logs/$MEDIA_FACTORY_COLLECT_LABEL"
   sed -e "s|__SCRIPTS_DIR__|$SCRIPTS_DIR|g" -e "s|__HOME__|$HOME|g" \
     "$SRC_DIR/launchd/$MEDIA_FACTORY_COLLECT_LABEL.plist.template" > "$MEDIA_FACTORY_COLLECT_PLIST.tmp"
