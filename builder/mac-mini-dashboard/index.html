@@ -17955,7 +17955,11 @@ function cpuGuardRows(g, now = Date.now()) {
     detail: g.week ? `починил сам: ${g.fixed_week || 0}, из них помогло: ${g.helped_week || 0}; остальное — советы` : 'Mac ни разу не грузился надолго' }];
   const recent = Array.isArray(g.recent) ? g.recent.slice(0, 6) : [];
   for (const e of recent) {
-    const head = e.kind === 'battery' ? `на батарее ${e.total}%` : `${e.process || 'процесс'} ${e.cpu}%${e.minutes ? ` ${e.minutes} мин` : ''}`;
+    let head;
+    if (e.kind === 'battery') head = `на батарее ${e.total}%`;
+    else if (e.kind === 'overload') head = `перегруз ${e.total}%${e.load != null ? ` (load ${e.load})` : ''}`;
+    else if (e.kind === 'cleanup') head = 'авто-очистка';
+    else head = `${e.process || 'процесс'} ${e.cpu ?? 0}%${e.minutes ? ` ${e.minutes} мин` : ''}`;
     const word = e.action_ok ? (e.outcome === 'not_helped' ? 'починил, не помогло' : 'починил сам') : e.action ? 'не смог' : 'совет';
     const level = e.action_ok ? (e.outcome === 'not_helped' ? 'warn' : 'ok') : e.action ? 'warn' : 'ok';
     const parts = [`${head}: ${e.cause || ''}`];
