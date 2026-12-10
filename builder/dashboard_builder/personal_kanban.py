@@ -6,6 +6,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import threading
 import time
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -96,12 +97,134 @@ _CHECKED = {}
 CHECK_TTL_S = 600
 
 
+class IssueCache:
+    """A recent copy of the board's issues (open and closed) per repository, shared by all requests.
+
+    Max 2026-12-09 «очень долго загружаются задачки»: every board or «Сегодня» read paged through all
+    issues with `gh` (1–3 s each time). Now a read younger than FRESH_S is answered from memory, an older
+    one (up to KEEP_S) is answered at once and refreshed in the background (the reply says it is stale, so
+    the page asks again a moment later), and only a cold cache waits for GitHub. Writes go through GitHub
+    as before and put the issue they got back into the copy, so a card never jumps back after a click.
+    """
+
+    FRESH_S = 15
+    KEEP_S = 24 * 3600
+
+    def __init__(self, *, clock=time.monotonic, background=None):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._rows = {}  # repo -> ({number: issue}, loaded_at)
+        self._refreshing = set()
+        self._background = background or (lambda work: threading.Thread(target=work, daemon=True).start())
+
+    @staticmethod
+    def _ordered(rows):
+        return sorted(rows.values(), key=lambda issue: issue.get('number') or 0, reverse=True)
+
+    def read(self, repo, load):
+        """Issues of `repo` and whether they may be out of date (a refresh is then already running)."""
+        now = self._clock()
+        with self._lock:
+            entry = self._rows.get(repo)
+            age = now - entry[1] if entry else None
+            if entry and age < self.FRESH_S:
+                return self._ordered(entry[0]), False
+            if entry and age < self.KEEP_S:
+                if repo not in self._refreshing:
+                    self._refreshing.add(repo)
+                    self._background(lambda: self._refresh(repo, load))
+                return self._ordered(entry[0]), True
+        issues = load()
+        self.store(repo, issues, now)
+        with self._lock:
+            return self._ordered(self._rows[repo][0]), False
+
+    def _refresh(self, repo, load):
+        try:
+            started = self._clock()
+            self.store(repo, load(), started)
+        except Exception:  # noqa: BLE001 - the old copy stays; the next read tries again
+            pass
+        finally:
+            with self._lock:
+                self._refreshing.discard(repo)
+
+    def store(self, repo, issues, loaded_at):
+        with self._lock:
+            old = self._rows.get(repo, ({}, None))[0]
+            rows = {}
+            for issue in issues:
+                number = issue.get('number')
+                kept = old.get(number)
+                # A write answered while this list was loading is newer than the list: keep it.
+                if kept and (kept.get('updated_at') or '') > (issue.get('updated_at') or ''):
+                    issue = kept
+                rows[number] = issue
+            self._rows[repo] = (rows, loaded_at)
+
+    def remember(self, repo, issue):
+        if not isinstance(issue, dict) or 'number' not in issue:
+            return
+        with self._lock:
+            entry = self._rows.get(repo)
+            if entry:
+                entry[0][issue['number']] = issue
+
+    def clear(self):
+        with self._lock:
+            self._rows.clear()
+
+
+ISSUES = IssueCache()
+
+
+_RECHECKING = set()
+_RECHECK_LOCK = threading.Lock()
+
+
+def _recheck_in_background(key, repo):
+    with _RECHECK_LOCK:
+        if key in _RECHECKING:
+            return
+        _RECHECKING.add(key)
+
+    def work():
+        try:
+            if gh('GET', f'repos/{repo}').get('private') is True:
+                _CHECKED[key] = (repo, time.monotonic())
+            else:
+                _CHECKED.pop(key, None)
+                ISSUES.clear()
+        except Exception:  # noqa: BLE001 - keep the last answer; the next read tries again
+            pass
+        finally:
+            with _RECHECK_LOCK:
+                _RECHECKING.discard(key)
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def warm():
+    """Load the board once when the server starts, so the first «Задачи» or «Сегодня» after a deploy is instant."""
+    try:
+        Board().all_issues()
+    except Exception:  # noqa: BLE001 - no GitHub yet: the first read loads it
+        pass
+
+
 class Board:
-    def __init__(self, *, api=gh, repo=None, ledger=None):
+    def __init__(self, *, api=gh, repo=None, ledger=None, cache=None):
         self.api = api
+        # Only the real GitHub client shares the cache; tests and other clients read live unless they pass one.
+        self.cache = cache if cache is not None else (ISSUES if api is gh else None)
+        self.stale = False
         cached = api is gh and _CHECKED.get(repo or '')
-        if cached and time.monotonic() - cached[1] < CHECK_TTL_S:
+        if cached:
             self.repo = cached[0]
+            if time.monotonic() - cached[1] >= CHECK_TTL_S:
+                # Re-check in the background (Max 2026-12-09 «долго»): a repo that stopped being private is
+                # dropped from _CHECKED, so the next read checks again and refuses.
+                _recheck_in_background(repo or '', self.repo)
         else:
             self.repo = repo or os.environ.get('COMMAND_CENTER_TASK_REPO') or (api('GET', 'user')['login'] + '/HQ')
             if not re.fullmatch(r'[\w.-]+/[\w.-]+', self.repo):
@@ -134,8 +257,24 @@ class Board:
                 break
             page += 1
 
+    def all_issues(self):
+        """Open and closed issues, from the shared copy when there is one (see IssueCache)."""
+        if self.cache is None:
+            return list(self.issues('all'))
+        rows, self.stale = self.cache.read(self.repo, lambda: list(self.issues('all')))
+        return rows
+
+    def remember(self, issue):
+        if self.cache is not None:
+            self.cache.remember(self.repo, issue)
+        return issue
+
     def list(self, include_done=False):
-        return [t for i in self.issues('all' if include_done else 'open') if (t := self.task(i))]
+        if self.cache is None:
+            rows = self.issues('all' if include_done else 'open')
+        else:
+            rows = [i for i in self.all_issues() if include_done or i.get('state') == 'open']
+        return [t for i in rows if (t := self.task(i))]
 
     def apply(self, action, fields):
         if action == 'list_tasks':
@@ -190,12 +329,12 @@ class Board:
             if row[0] != sig:
                 raise Conflict('Этот запрос уже использован для другой задачи')
             if row[1]:
-                return self.task(self.api('GET', f'{self.root}/issues/{row[1]}'))
+                return self.task(self.remember(self.api('GET', f'{self.root}/issues/{row[1]}')))
         for issue in self.issues():
             m = MARKER.search(issue.get('body') or '')
             if m and json.loads(m[1]).get('key') == meta['key']:
                 db.execute('INSERT OR REPLACE INTO requests VALUES (?,?,?)', (ledger_key, sig, issue['number']))
-                return self.task(issue)
+                return self.task(self.remember(issue))
         if row:
             raise Conflict('GitHub ещё не подтвердил предыдущую попытку. Обнови список.')
         db.execute('INSERT INTO requests VALUES (?,?,NULL)', (ledger_key, sig))
@@ -207,14 +346,14 @@ class Board:
             db.execute('DELETE FROM requests WHERE key=?', (ledger_key,))
             raise
         db.execute('UPDATE requests SET number=? WHERE key=?', (created['number'], ledger_key))
-        return self.task(created)
+        return self.task(self.remember(created))
 
     def update(self, f):
         number = f['id']
         if type(number) is not int or number <= 0:
             raise ValueError('Некорректный номер задачи')
         path = f'{self.root}/issues/{number}'
-        issue = self.api('GET', path)
+        issue = self.remember(self.api('GET', path))
         task = self.task(issue)
         if not task or task['revision'] != f['revision']:
             raise Conflict('Обнови список: карточка изменилась')
@@ -241,4 +380,4 @@ class Board:
             # Send labels only when they change: PATCH replaces the set, so a label added meanwhile would be lost.
             if labels != label_names(issue):
                 change['labels'] = labels
-        return self.task(self.api('PATCH', path, change))
+        return self.task(self.remember(self.api('PATCH', path, change)))

@@ -6504,6 +6504,17 @@ html[data-links-hidden] .cc-eye-slash { display: inline; }
 .kb-button.kb-primary { border-color: var(--mm-ink); background: var(--mm-ink); color: var(--mm-background); }
 .kb-button:disabled { opacity: .55; cursor: default; }
 #kb-message { margin: 0 0 12px; font-size: 14px; color: var(--mm-muted); }
+/* Max 2026-12-09 «долго загружаются задачки»: grey card shapes instead of an empty page while the board loads. */
+.kb-skeleton { display: grid; grid-template-columns: repeat(4, minmax(250px, 1fr)); gap: 14px; padding: 2px 2px 10px; }
+.kb-skeleton[hidden] { display: none; }
+.kb-skel-lane { display: grid; align-content: start; gap: 8px; }
+.kb-skel-lane i, .kb-skel-lane b { display: block; border-radius: 12px; background: var(--mm-line); animation: kb-skel 1.4s ease-in-out infinite; }
+.kb-skel-lane i { width: 45%; height: 14px; margin: 6px 0 4px; border-radius: 6px; }
+.kb-skel-lane b { height: 62px; }
+.kb-skel-lane b:nth-child(odd) { height: 78px; }
+@keyframes kb-skel { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .kb-skel-lane i, .kb-skel-lane b { animation: none; } }
+@media (max-width: 760px) { .kb-skeleton { grid-template-columns: minmax(0, 1fr); } .kb-skel-lane + .kb-skel-lane { display: none; } }
 #kb-message:empty { margin: 0; }
 .kb-switch { display: none; }
 .kb-lanes { display: grid; grid-template-columns: repeat(4, minmax(250px, 1fr)); align-items: start; gap: 14px; overflow-x: auto; padding: 2px 2px 10px; }
@@ -6826,6 +6837,13 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
   html:has(.cc-ask-panel[open]) { overflow: hidden; }
 }
 @media (max-width: 760px) { body:has(#section-platforms.active) .cc-ask-open { bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 74px); } }
+/* 🎙 Jarvis (jarvis-dock.js) stands right above «Спросить», never on top of it (Max 2026-12-09). */
+body { --jd-right: 22px; --jd-bottom: 82px; }
+html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
+@media (max-width: 760px) {
+  body { --jd-right: 14px; --jd-bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 70px); }
+  body:has(#section-platforms.active) { --jd-bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 130px); }
+}
 </style>
 </head>
 <body>
@@ -7315,6 +7333,9 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
     </form>
     <p id="kb-message" role="status" aria-live="polite"></p>
     <div id="kb-toast" class="kb-toast" role="status" aria-live="polite" hidden></div>
+    <div id="kb-skeleton" class="kb-skeleton" aria-hidden="true" hidden>
+      <div class="kb-skel-lane"><i></i><b></b><b></b><b></b></div><div class="kb-skel-lane"><i></i><b></b><b></b></div><div class="kb-skel-lane"><i></i><b></b><b></b><b></b></div><div class="kb-skel-lane"><i></i><b></b></div>
+    </div>
     <div id="kb-board" data-mobile-lane="todo" data-kind="task" hidden>
       <div class="kb-switch" role="group" aria-label="Колонка доски">
         <button type="button" aria-pressed="false" data-lane="calls">Звонки <span class="kb-count">0</span></button>
@@ -11464,6 +11485,10 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     doing:'<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.2a3.8 3.8 0 0 1 0 7.6z" fill="currentColor"/>',
     done:'<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="m5 8.2 2 2 4-4.3" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>'};
   let cards = [], generation = 0, pending = false, draft = null, newLane = 'todo';
+  // Max 2026-12-09 «долго загружаются задачки»: the last board stays in memory (not on disk) when the tab closes,
+  // so coming back shows it at once and refreshes quietly. Cleared on sign-out (401) like the board itself.
+  let kept = null, staleRetries = 0, staleTimer = 0, lastStale = false;
+  const skeleton = document.getElementById('kb-skeleton');
   let kindMode = 'task', viewMode = 'all', showAllDone = false, peekKey = null, peekReturn = null, dragKey = null;
   const busy = new Set();
   const calls = () => window.ccCallTasksApi || null;
@@ -11498,10 +11523,13 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     if (lane) newLane = lane;
     if (open) form.elements.title.focus();
   }
-  function lock() {
+  function lock(keep) {
     generation++;
     pending = false;
     busy.clear();
+    kept = keep && cards.length ? cards : (keep ? kept : null);
+    clearTimeout(staleTimer);
+    if (skeleton) skeleton.hidden = true;
     cards = [];
     draft = null;
     board.hidden = true;
@@ -11522,6 +11550,7 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
     } catch { /* Cookie-based owner sessions can still load the board. */ }
     const response = await fetch('/api/kanban', {method:'POST', headers, credentials:'same-origin',
       cache:'no-store', body:JSON.stringify(payload)});
+    if (payload.action === 'list_tasks') lastStale = response.headers.get('X-Board-Stale') === '1';
     if (!response.ok || response.redirected) {
       const error = new Error('Не удалось подтвердить ответ. Обнови доску.');
       error.status = response.redirected ? 401 : response.status;
@@ -11718,12 +11747,23 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
       }
     } finally { if (active()) pending = false; }
   }
-  function refresh() {
+  function refresh(quiet) {
     const source = calls();
     if (source) source.load().then(() => { if (!board.hidden) draw(); });
+    if (quiet !== true) staleRetries = 0;
+    clearTimeout(staleTimer);
+    if (!cards.length && kept) { cards = kept; kept = null; draw(); }
+    if (skeleton) skeleton.hidden = Boolean(cards.length);
     return perform(cards.length ? '' : 'Загружаю задачи…', async active => {
-      const result = await read();
-      if (active()) { cards = result; draw(); }
+      try {
+        const result = await read();
+        if (!active()) return;
+        cards = result; draw();
+        // The server answered from a copy it is refreshing: ask again shortly, at most three times.
+        if (lastStale && staleRetries < 3) { staleRetries++; staleTimer = setTimeout(() => refresh(true), 2500); }
+      } finally {
+        if (active() && skeleton) skeleton.hidden = true;
+      }
     });
   }
   function cardNote(key, text, bad) {
@@ -12018,7 +12058,7 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
   project.onchange = () => { if (!board.hidden) draw(); };
   byId('refresh').onclick = refresh;
   window.addEventListener('cc-tasks-open', refresh);
-  window.addEventListener('cc-tasks-close', lock);
+  window.addEventListener('cc-tasks-close', () => lock(true));
   window.addEventListener('cc-call-tasks-changed', () => { if (!board.hidden) draw(); });
   document.addEventListener('visibilitychange', () => {
     if (document.getElementById('section-tasks').classList.contains('active') && !document.hidden) refresh();

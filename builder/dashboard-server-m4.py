@@ -54,7 +54,8 @@ from dashboard_builder.live_sessions import projection as live_sessions_projecti
 from dashboard_builder import work_board
 from dashboard_builder.owner_todo import MAX_BODY_BYTES as OWNER_TODO_MAX_BYTES, change_items as change_owner_todo, load_items as load_owner_todo
 import sqlite3
-from dashboard_builder.personal_kanban import Board as PersonalBoard, Conflict as BoardConflict
+from dashboard_builder.personal_kanban import Board as PersonalBoard, Conflict as BoardConflict, warm as personal_kanban_warm
+from dashboard_builder.fast_serve import ShortCache, StaticFile, etag_matches, gzip_body
 from dashboard_builder.shared_task_board import projection as shared_task_board_projection
 from dashboard_builder.genealogy import GenealogyUnavailable, load_genealogy
 from dashboard_builder import rules_library
@@ -84,6 +85,7 @@ from dashboard_builder.campus_archive import (
 
 PORT = 7777
 HOME = Path.home()
+INDEX_PAGE = StaticFile(HOME / 'mac-mini-dashboard' / 'index.html')
 ORCH_FILE = HOME / ".agent-bridge" / "orchestrator.json"
 USAGE_FILE = HOME / ".agent-bridge" / "usage_snapshots.json"
 BUILD_SCRIPT = HOME / "scripts" / "build-agent-dashboard.py"
@@ -741,6 +743,13 @@ def _local_service_snapshot() -> dict:
 
 
 def _bridge_request(method: str, path: str, payload: dict | None = None) -> dict:
+    if method == "GET" and payload is None:
+        return json.loads(json.dumps(BRIDGE_READ_CACHE.get(path, lambda: _bridge_request_live(method, path))))
+    BRIDGE_READ_CACHE.clear()
+    return _bridge_request_live(method, path, payload)
+
+
+def _bridge_request_live(method: str, path: str, payload: dict | None = None) -> dict:
     data = None
     headers = {"Content-Type": "application/json"}
     token = _bridge_api_token()
@@ -1230,7 +1239,20 @@ def _pipeline_report_payload(report_path: Path, include_tail: bool = False) -> d
     return payload
 
 
+# Max 2026-12-09 «очень долго грузится»: the page asks the Mac mini health list several times while it opens,
+# and each answer walks every launchd job. Reads share one answer for a few seconds; any action clears it.
+HEALTH_READ_CACHE = ShortCache(8)
+BRIDGE_READ_CACHE = ShortCache(4)
+
+
 def _health_request(method: str, path: str, payload: dict | None = None) -> dict:
+    if method == "GET" and payload is None:
+        return json.loads(json.dumps(HEALTH_READ_CACHE.get(path, lambda: _health_request_live(method, path))))
+    HEALTH_READ_CACHE.clear()
+    return _health_request_live(method, path, payload)
+
+
+def _health_request_live(method: str, path: str, payload: dict | None = None) -> dict:
     data = None
     headers = {"Content-Type": "application/json"}
     if payload is not None:
@@ -2167,7 +2189,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 if not isinstance(payload, dict):
                     raise ValueError('Нужен объект задачи')
-                result = PersonalBoard().apply(payload['action'], payload)
+                board = PersonalBoard()
+                result = board.apply(payload['action'], payload)
             except BoardConflict as exc:
                 self._json_response(409, {'error': str(exc)})
             except (KeyError, TypeError, ValueError):
@@ -2175,7 +2198,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except (OSError, RuntimeError, subprocess.SubprocessError, sqlite3.Error):
                 self._json_response(503, {'error': 'Не удалось подтвердить результат. Обнови доску.'})
             else:
-                self._json_response(200, result)
+                # A board answered from a copy that is being refreshed: the page asks again in a moment.
+                self._json_response(200, result, {'X-Board-Stale': '1'} if board.stale else None)
             return
         if parsed.path == '/api/jarvis-voice/live':
             # SDP offer → GPT-Live answer through the local Jarvis backend (the OpenAI key stays on the Mac mini).
@@ -3555,6 +3579,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path in ('/', '/index.html'):
+            self._serve_index()
+            return
         if parsed.path == '/kanban':
             self.send_response(302)
             self.send_header('Location', '/?tab=tasks')
@@ -3576,11 +3603,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/jarvis-dock.js':
             # The 🎙 Jarvis button on every Command Center page; code only, no data.
             self.send_response(200)
+            body, zipped = gzip_body(JARVIS_DOCK_JS, self.headers.get('Accept-Encoding'))
             self.send_header('Content-Type', 'text/javascript; charset=utf-8')
-            self.send_header('Content-Length', str(len(JARVIS_DOCK_JS)))
+            self.send_header('Content-Length', str(len(body)))
+            if zipped:
+                self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Vary', 'Accept-Encoding')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.end_headers()
-            self.wfile.write(JARVIS_DOCK_JS)
+            self.wfile.write(body)
             return
         if parsed.path == '/api/jarvis-voice/costs':
             if not self._decision_owner_authorized():
@@ -4048,6 +4079,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         parsed = urlsplit(self.path)
+        if parsed.path in ('/', '/index.html'):
+            self._serve_index(head=True)
+            return
         if self._serve_docxx_info_page(parsed.path, head=True):
             return
         if parsed.path in {"/agent-dashboard.html", "/legacy-dashboard.html"}:
@@ -4110,11 +4144,16 @@ python3 ~/scripts/orchestrator_tokens.py update codex 23 '$46' '200' 'Apr 15'
         self.end_headers()
         self.wfile.write(body)
 
-    def _json_response(self, code, data):
-        body = json.dumps(data).encode()
+    def _json_response(self, code, data, headers=None):
+        body, zipped = gzip_body(json.dumps(data).encode(), self.headers.get('Accept-Encoding'))
         self.send_response(code)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', len(body))
+        if zipped:
+            self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Vary', 'Accept-Encoding')
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate')
         self.send_header('Pragma', 'no-cache')
         self.send_header('Expires', '0')
@@ -4123,9 +4162,37 @@ python3 ~/scripts/orchestrator_tokens.py update codex 23 '$46' '200' 'Apr 15'
         self.end_headers()
         self.wfile.write(body)
 
+    def _serve_index(self, *, head: bool = False) -> None:
+        """The page itself: from memory, gzip, and 304 when the browser already has this version."""
+        try:
+            page = INDEX_PAGE.load()
+        except OSError:
+            self.send_error(404)
+            return
+        if etag_matches(self.headers.get('If-None-Match'), page.etag):
+            self.send_response(304)
+            self.send_header('ETag', page.etag)
+            self.send_header('Vary', 'Accept-Encoding')
+            self.end_headers()
+            return
+        body, zipped = page.body(self.headers.get('Accept-Encoding'))
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        if zipped:
+            self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Vary', 'Accept-Encoding')
+        self.send_header('ETag', page.etag)
+        self.end_headers()
+        if not head:
+            self.wfile.write(body)
+
     def end_headers(self):
         parsed = urlsplit(self.path)
-        if parsed.path in {"/", "/index.html", "/agent-dashboard.html", "/legacy-dashboard.html"}:
+        if parsed.path in {"/", "/index.html"}:
+            # Revalidate on every load (a new deploy shows at once) but let an unchanged page come back as 304.
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
+        elif parsed.path in {"/agent-dashboard.html", "/legacy-dashboard.html"}:
             self.send_header("Cache-Control", "no-store, no-cache, max-age=0, must-revalidate")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
@@ -4232,5 +4299,6 @@ class DashboardHTTPServer(http.server.ThreadingHTTPServer):
 
 if __name__ == '__main__':
     server = DashboardHTTPServer(('127.0.0.1', PORT), Handler)
+    threading.Thread(target=personal_kanban_warm, daemon=True).start()
     print(f"Dashboard server on http://localhost:{PORT}")
     server.serve_forever()
