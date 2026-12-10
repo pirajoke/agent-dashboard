@@ -28,6 +28,8 @@ import argparse
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -45,13 +47,31 @@ HOG_THRESHOLD = 150          # % CPU of one cause (many processes of the same ki
 HOG_STRIKES = 6              # 6 × 5 min = 30 min in a row
 BATTERY_TOTAL = 250          # % CPU of the whole Mac on battery
 BATTERY_REPEAT = timedelta(minutes=60)
+OVERLOAD_STRIKES = 2         # 2 checks in a row (~10 min) for total CPU / load overload
+OVERLOAD_REPEAT = timedelta(minutes=30)
 SAME_CAUSE_REPEAT = timedelta(minutes=60)
 ACTION_REPEAT = timedelta(hours=2)  # the same automatic step at most once in 2 h
 CHECK_AFTER = timedelta(minutes=4)  # the next run checks whether the step helped
+HYGIENE_INTERVAL = timedelta(hours=6)
+INSTALLER_MAX_AGE = timedelta(days=14)
+LOG_MAX_BYTES = 50 * 1024 * 1024
+LOG_KEEP_BYTES = 2 * 1024 * 1024
+REPORT_MAX_AGE = timedelta(days=30)
+CLEANUP_NOTIFY_BYTES = 10 * 1024 * 1024
 KEEP_EVENTS = timedelta(days=14)
 MAX_EVENTS = 300
 
 MINI_RUN = "тяжёлые команды запускай через «mini run …» — они пойдут на Mac mini"
+RENICE_PATTERNS = re.compile(
+    r"^(node|tsx|bun|deno|esbuild|vite|tsc|cargo|rustc|clang|clang\+\+|ld|swift-frontend|go|pytest|"
+    r"python\d?(?:\.\d+)?)$",
+    re.I,
+)
+ORPHAN_WORKER_RE = re.compile(
+    r"(?:\bnode\b.*--test-isolation=|\btsx\b.*--test\b|\bjest-worker\b|\bvitest\b.*worker|"
+    r"\besbuild\b.*--service\b|\btsc\b.*--watch\b)",
+    re.I,
+)
 
 # What a process is, in plain words, and what can be done about it.
 # ``action``: None — advice only; «restart_daemon» — killall, launchd starts it again
@@ -103,7 +123,7 @@ RULES: list[dict[str, Any]] = [
     {"id": "agent", "match": r"^(claude|codex|node|bun|deno|python\d?(\.\d+)?|Python|ruby|java|cargo|rustc|go|"
                              r"swift-frontend|clang|ld|esbuild|vite|tsc|ollama|ollama_llama_server)$",
      "cause": "работа агента, сборка или локальная модель",
-     "advice": MINI_RUN},
+     "advice": "для тестов передавай --test-concurrency=4, либо " + MINI_RUN},
     {"id": "disk-search", "match": r"^(bfs|find|rg|fd|mdfind|du|fswatch)$",
      "cause": "поиск или подсчёт по всему диску",
      "advice": "обычно закончится сам; если запускал агент — пусть ищет в одной папке, а не по всему диску"},
@@ -148,6 +168,24 @@ def parse_ps(text: str) -> list[dict[str, Any]]:
             continue
         name = os.path.basename(parts[2].strip().rstrip("/")) or parts[2].strip()
         rows.append({"pid": pid, "cpu": cpu, "name": name})
+    return rows
+
+
+def parse_ps_detailed(text: str) -> list[dict[str, Any]]:
+    """``ps -axo pid=,ppid=,%cpu=,nice=,comm=`` → [{pid, ppid, cpu, nice, name}]."""
+    rows = []
+    for line in text.splitlines():
+        parts = line.strip().split(None, 4)
+        if len(parts) != 5:
+            continue
+        try:
+            pid, ppid = int(parts[0]), int(parts[1])
+            cpu = float(parts[2].replace(",", "."))
+            nice = int(parts[3])
+        except ValueError:
+            continue
+        name = os.path.basename(parts[4].strip().rstrip("/")) or parts[4].strip()
+        rows.append({"pid": pid, "ppid": ppid, "cpu": cpu, "nice": nice, "name": name})
     return rows
 
 
@@ -200,6 +238,54 @@ class Mac:
     def ps(self) -> str:
         return subprocess.run(["ps", "-axo", "pid=,%cpu=,comm="], capture_output=True, text=True, timeout=20).stdout
 
+    def ps_detailed(self) -> list[dict[str, Any]]:
+        out = subprocess.run(
+            ["ps", "-axo", "pid=,ppid=,%cpu=,nice=,comm="], capture_output=True, text=True, timeout=20
+        ).stdout
+        return parse_ps_detailed(out)
+
+    def ps_args(self, pids: list[int]) -> dict[int, str]:
+        if not pids:
+            return {}
+        pid_list = ",".join(str(p) for p in pids)
+        try:
+            out = subprocess.run(["ps", "-p", pid_list, "-o", "pid=,args="], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return {}
+        result: dict[int, str] = {}
+        for line in out.splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and parts[0].isdigit():
+                result[int(parts[0])] = parts[1]
+        return result
+
+    def ncpu(self) -> int:
+        return os.cpu_count() or 8
+
+    def loadavg(self) -> float:
+        try:
+            return round(os.getloadavg()[0], 2)
+        except OSError:
+            return 0.0
+
+    def renice(self, pids: list[int], priority: int = 10) -> list[int]:
+        """Lower CPU priority (higher nice) for heavy background workers without stopping them."""
+        changed: list[int] = []
+        for pid in pids:
+            try:
+                if subprocess.run(["renice", f"+{priority}", "-p", str(pid)], capture_output=True, timeout=5).returncode == 0:
+                    changed.append(pid)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return changed
+
+    def terminate_pid(self, pid: int) -> bool:
+        try:
+            os.kill(pid, signal.SIGTERM)
+            return True
+        except OSError:
+            return False
+
     def on_battery(self) -> bool:
         try:
             out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=10).stdout
@@ -216,11 +302,14 @@ class Mac:
         return int(match.group(1)) if match else None
 
     def restart_daemon(self, name: str) -> bool:
-        """killall: launchd starts a system daemon again by itself. Fails without rights (root daemons)."""
-        try:
-            return subprocess.run(["killall", name], capture_output=True, timeout=15).returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            return False
+        """killall: launchd starts a system daemon again by itself. Falls back to sudo -n if configured."""
+        for cmd in (["killall", name], ["sudo", "-n", "killall", name]):
+            try:
+                if subprocess.run(cmd, capture_output=True, timeout=15).returncode == 0:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return False
 
     def restart_app(self, app: str, reopen: bool) -> bool:
         try:
@@ -233,6 +322,66 @@ class Mac:
             return True
         except (OSError, subprocess.SubprocessError):
             return False
+
+    def clean_hygiene(self, now: datetime) -> dict[str, Any]:
+        """Safely clean old installers (.dmg/.pkg -> Trash), oversized logs (>50 MB), and old hygiene reports."""
+        installers: list[str] = []
+        logs: list[str] = []
+        reports = 0
+        freed_bytes = 0
+
+        downloads = HOME / "Downloads"
+        trash = HOME / ".Trash"
+        cutoff_installer = (now - INSTALLER_MAX_AGE).timestamp()
+        if downloads.is_dir() and trash.is_dir():
+            for entry in downloads.iterdir():
+                if entry.suffix.lower() not in {".dmg", ".pkg"} or not entry.is_file():
+                    continue
+                try:
+                    stat = entry.stat()
+                    if stat.st_mtime >= cutoff_installer:
+                        continue
+                    dest = trash / entry.name
+                    if dest.exists():
+                        dest = trash / f"{entry.stem}-{int(now.timestamp())}{entry.suffix}"
+                    shutil.move(str(entry), str(dest))
+                    installers.append(entry.name)
+                    freed_bytes += stat.st_size
+                except OSError:
+                    pass
+
+        logs_dir = HOME / "Library" / "Logs"
+        if logs_dir.is_dir():
+            for path in logs_dir.rglob("*.log"):
+                try:
+                    stat = path.stat()
+                    if not path.is_file() or stat.st_size <= LOG_MAX_BYTES:
+                        continue
+                    # Preserve inode in case a launchd service holds an open file descriptor.
+                    with path.open("r+b") as handle:
+                        handle.seek(max(0, stat.st_size - LOG_KEEP_BYTES))
+                        tail = handle.read(LOG_KEEP_BYTES)
+                        handle.seek(0)
+                        handle.write(tail)
+                        handle.truncate()
+                    logs.append(path.name)
+                    freed_bytes += max(0, stat.st_size - len(tail))
+                except OSError:
+                    pass
+
+        reports_dir = HOME / "Reports" / "mac-hygiene"
+        cutoff_report = (now - REPORT_MAX_AGE).timestamp()
+        if reports_dir.is_dir():
+            for path in reports_dir.glob("20*.md"):
+                try:
+                    if path.is_file() and path.stat().st_mtime < cutoff_report:
+                        freed_bytes += path.stat().st_size
+                        path.unlink()
+                        reports += 1
+                except OSError:
+                    pass
+
+        return {"installers": installers, "logs": logs, "reports": reports, "freed_bytes": freed_bytes}
 
     def notify(self, title: str, subtitle: str, body: str) -> None:
         script = ['-e', 'on run argv',
@@ -266,13 +415,24 @@ def recently(events: list[dict[str, Any]], now: datetime, window: timedelta, tes
     return False
 
 
-def check_outcomes(events: list[dict[str, Any]], causes: dict[str, dict[str, Any]], now: datetime) -> None:
+def check_outcomes(
+    events: list[dict[str, Any]],
+    causes: dict[str, dict[str, Any]],
+    now: datetime,
+    total: int | None = None,
+    overload_threshold: int | None = None,
+) -> None:
     """A step taken on an earlier run helped when that cause is now below its threshold."""
     for event in events:
         if event.get("outcome") != "pending":
             continue
         moment = parse_time(event.get("t"))
         if not moment or now - moment < CHECK_AFTER:
+            continue
+        if event.get("kind") == "overload" and total is not None and overload_threshold is not None:
+            event["outcome"] = "helped" if total < overload_threshold else "not_helped"
+            event["outcome_cpu"] = total
+            event["checked_at"] = iso_z(now)
             continue
         rule = next((r for r in RULES if r["id"] == event.get("cause_id")), None)
         threshold = rule.get("threshold", HOG_THRESHOLD) if rule else HOG_THRESHOLD
@@ -290,6 +450,140 @@ def act(rule: dict[str, Any], item: dict[str, Any], mac: Mac) -> bool:
     return False
 
 
+def _handle_orphans(
+    mac: Mac, processes: list[dict[str, Any]], prev_orphans: set[int], dry_run: bool
+) -> tuple[list[str], list[int]]:
+    """Terminate repeated ppid==1 ephemeral test/build workers that lost their parent."""
+    candidates = [p["pid"] for p in processes if p.get("ppid") == 1 and p["cpu"] >= 50.0]
+    if not candidates or not hasattr(mac, "ps_args"):
+        return [], candidates
+    repeated = [pid for pid in candidates if pid in prev_orphans]
+    if not repeated:
+        return [], candidates
+    args_map = mac.ps_args(repeated)
+    killed: list[str] = []
+    killed_pids: set[int] = set()
+    for pid in repeated:
+        cmdline = args_map.get(pid, "")
+        if not ORPHAN_WORKER_RE.search(cmdline):
+            continue
+        if dry_run or (hasattr(mac, "terminate_pid") and mac.terminate_pid(pid)):
+            name = next((p["name"] for p in processes if p["pid"] == pid), str(pid))
+            killed.append(name)
+            killed_pids.add(pid)
+    return killed, [pid for pid in candidates if pid not in killed_pids]
+
+
+def _handle_overload(
+    mac: Mac,
+    causes: dict[str, dict[str, Any]],
+    processes: list[dict[str, Any]],
+    total: int,
+    ncpu: int,
+    load1: float,
+    events: list[dict[str, Any]],
+    now: datetime,
+    dry_run: bool,
+    prev_strikes: int,
+    killed_orphans: list[str],
+) -> tuple[dict[str, Any] | None, int]:
+    """Detect full-Mac CPU/load saturation early and throttle heavy background builds."""
+    overload_threshold = max(600, ncpu * 65)
+    is_overloaded = total >= overload_threshold or load1 >= ncpu * 1.5
+    is_extreme = total >= ncpu * 90 or load1 >= ncpu * 3.0
+    strikes = (prev_strikes + 1) if is_overloaded else 0
+
+    if not is_overloaded and not killed_orphans:
+        return None, strikes
+    if not killed_orphans and strikes < OVERLOAD_STRIKES and not is_extreme:
+        return None, strikes
+    if not killed_orphans and recently(events, now, OVERLOAD_REPEAT, lambda e: e.get("kind") == "overload"):
+        return None, strikes
+
+    renice_pids = [
+        p["pid"] for p in processes
+        if p.get("nice", 0) < 10 and p["cpu"] >= 25.0 and RENICE_PATTERNS.search(p["name"])
+    ]
+    reniced: list[int] = []
+    if renice_pids and hasattr(mac, "renice") and not dry_run:
+        reniced = mac.renice(renice_pids, priority=10)
+    elif renice_pids and dry_run:
+        reniced = renice_pids
+
+    top = list(causes.values())[:3]
+    main = top[0] if top else None
+    actions: list[str] = []
+    if killed_orphans:
+        actions.append(f"остановил {len(killed_orphans)} осиротевших воркеров ({', '.join(killed_orphans[:3])})")
+    if reniced:
+        actions.append(f"притормозил (renice +10) {len(reniced)} фоновых процессов сборки/тестов")
+
+    event: dict[str, Any] = {
+        "id": uuid.uuid4().hex[:10],
+        "t": iso_z(now),
+        "kind": "overload",
+        "total": total,
+        "load": load1,
+        "battery": mac.on_battery(),
+        "top": [{"name": i["top_name"], "cpu": i["cpu"], "cause": i["rule"]["cause"]} for i in top],
+        "cause_id": main["rule"]["id"] if main else None,
+        "process": main["top_name"] if main else "система",
+        "cpu": main["cpu"] if main else total,
+        "cause": main["rule"]["cause"] if main else "много параллельных процессов",
+        "advice": main["rule"]["advice"] if main else MINI_RUN,
+    }
+    if actions:
+        event.update(action="; ".join(actions), action_ok=True, outcome="pending")
+    return event, 0
+
+
+def _handle_hygiene(
+    mac: Mac, now: datetime, last_hygiene_at: datetime | None, dry_run: bool
+) -> tuple[dict[str, Any] | None, str | None, bool]:
+    """Run safe periodic disk cleanup at most once per HYGIENE_INTERVAL."""
+    if not hasattr(mac, "clean_hygiene"):
+        return None, iso_z(last_hygiene_at) if last_hygiene_at else None, False
+    if last_hygiene_at is not None and now - last_hygiene_at < HYGIENE_INTERVAL:
+        return None, iso_z(last_hygiene_at), False
+    if dry_run:
+        return None, iso_z(last_hygiene_at) if last_hygiene_at else None, False
+
+    summary = mac.clean_hygiene(now)
+    new_stamp = iso_z(now)
+    installers = summary.get("installers") or []
+    logs = summary.get("logs") or []
+    reports = int(summary.get("reports") or 0)
+    freed = int(summary.get("freed_bytes") or 0)
+    if not installers and not logs and not reports:
+        return None, new_stamp, False
+
+    found: list[str] = []
+    did: list[str] = []
+    if installers:
+        found.append(f"установщики >14 дн.: {len(installers)} шт.")
+        did.append(f"убрал в Корзину: {', '.join(installers[:3])}")
+    if logs:
+        found.append(f"логи >50 МБ: {len(logs)} шт.")
+        did.append(f"обрезал логи: {', '.join(logs[:3])}")
+    if reports:
+        found.append(f"старые отчёты >30 дн.: {reports} шт.")
+        did.append(f"удалил {reports} старых отчётов")
+    freed_mb = round(freed / (1024 * 1024), 1)
+    event = {
+        "id": uuid.uuid4().hex[:10],
+        "t": new_stamp,
+        "kind": "cleanup",
+        "process": "диск",
+        "cpu": 0,
+        "cause": "; ".join(found),
+        "action": f"{'; '.join(did)} (освобождено ~{freed_mb} МБ)",
+        "action_ok": True,
+        "advice": "проверь Корзину при желании, старые .dmg/.pkg можно удалить окончательно",
+    }
+    should_notify = freed >= CLEANUP_NOTIFY_BYTES or len(installers) > 0
+    return event, new_stamp, should_notify
+
+
 def decide(mac: Mac, now: datetime | None = None, dry_run: bool = False) -> list[dict[str, Any]]:
     now = now or datetime.now(timezone.utc)
     state_path = STATE_DIR / "state.json"
@@ -298,11 +592,14 @@ def decide(mac: Mac, now: datetime | None = None, dry_run: bool = False) -> list
     events = prune(load_json(events_path, []), now)
     strikes_before: dict[str, int] = state.get("strikes", {}) if isinstance(state.get("strikes"), dict) else {}
 
-    processes = parse_ps(mac.ps())
+    processes = mac.ps_detailed() if hasattr(mac, "ps_detailed") else parse_ps(mac.ps())
     causes = {item["rule"]["id"]: item for item in group_causes(processes)}
     total = round(sum(p["cpu"] for p in processes))
+    ncpu = mac.ncpu() if hasattr(mac, "ncpu") else 18
+    load1 = mac.loadavg() if hasattr(mac, "loadavg") else 0.0
+    overload_threshold = max(600, ncpu * 65)
     battery = mac.on_battery()
-    check_outcomes(events, causes, now)
+    check_outcomes(events, causes, now, total=total, overload_threshold=overload_threshold)
 
     strikes: dict[str, int] = {}
     new_events: list[dict[str, Any]] = []
@@ -322,51 +619,103 @@ def decide(mac: Mac, now: datetime | None = None, dry_run: bool = False) -> list
         if not has_action and (strikes[cause_id] != needed or recently(
                 events, now, SAME_CAUSE_REPEAT, lambda e: e.get("cause_id") == cause_id)):
             continue  # an advice-only hog is reported once per streak and at most once an hour
+        advice = rule["advice"]
         event = {"id": uuid.uuid4().hex[:10], "t": iso_z(now), "kind": "hog", "cause_id": cause_id,
                  "process": item["top_name"], "cpu": item["cpu"], "minutes": strikes[cause_id] * 5,
-                 "cause": rule["cause"], "advice": rule["advice"], "battery": battery, "total": total}
+                 "cause": rule["cause"], "advice": advice, "battery": battery, "total": total}
         if has_action:
             ok = False if dry_run else act(rule, item, mac)
-            event.update(action=rule["did"] if ok else "не получилось: " + rule["did"],
-                         action_ok=ok, outcome="pending" if ok else None)
+            if ok:
+                action_text = rule["did"]
+            elif cause_id == "bluetooth":
+                action_text = "не получилось (нет прав root): " + rule["did"]
+                event["advice"] = "выполни один раз в терминале: sudo killall BTLEServer (или перезагрузи Mac)"
+            else:
+                action_text = "не получилось: " + rule["did"]
+            event.update(action=action_text, action_ok=ok, outcome="pending" if ok else None)
             strikes[cause_id] = 0
         new_events.append(event)
 
+    prev_orphans = {int(p) for p in state.get("orphan_pids", []) if isinstance(p, int) or str(p).isdigit()}
+    killed_orphans, next_orphans = _handle_orphans(mac, processes, prev_orphans, dry_run)
+    prev_overload = int(state.get("overload_strikes") or 0)
+    overload_event, next_overload = _handle_overload(
+        mac, causes, processes, total, ncpu, load1, events, now, dry_run, prev_overload, killed_orphans
+    )
+
     # On battery with heavy total load: say what loads it and what to do, at most once an hour.
+    battery_event = None
     if battery and total >= BATTERY_TOTAL and not recently(events, now, BATTERY_REPEAT, lambda e: e.get("kind") == "battery"):
         top = list(causes.values())[:3]
         main = top[0] if top else None
         done = [e for e in new_events if e.get("action_ok")]
-        event = {"id": uuid.uuid4().hex[:10], "t": iso_z(now), "kind": "battery", "total": total, "battery": True,
-                 "battery_percent": mac.battery_percent(),
-                 "top": [{"name": i["top_name"], "cpu": i["cpu"], "cause": i["rule"]["cause"]} for i in top],
-                 "cause_id": main["rule"]["id"] if main else None,
-                 "process": main["top_name"] if main else None, "cpu": main["cpu"] if main else None,
-                 "cause": main["rule"]["cause"] if main else "много мелких процессов",
-                 "advice": main["rule"]["advice"] if main else MINI_RUN}
+        if overload_event and overload_event.get("action_ok"):
+            done.append(overload_event)
+        battery_event = {"id": uuid.uuid4().hex[:10], "t": iso_z(now), "kind": "battery", "total": total, "battery": True,
+                         "battery_percent": mac.battery_percent(),
+                         "top": [{"name": i["top_name"], "cpu": i["cpu"], "cause": i["rule"]["cause"]} for i in top],
+                         "cause_id": main["rule"]["id"] if main else None,
+                         "process": main["top_name"] if main else None, "cpu": main["cpu"] if main else None,
+                         "cause": main["rule"]["cause"] if main else "много мелких процессов",
+                         "advice": main["rule"]["advice"] if main else MINI_RUN}
         if done:
-            event.update(action=done[0]["action"], action_ok=True)
-        new_events.append(event)
+            battery_event.update(action=done[0]["action"], action_ok=True)
+        new_events.append(battery_event)
 
-    # One notification per run: the battery one already says what was done.
-    has_battery = any(e["kind"] == "battery" for e in new_events)
+    if overload_event and not battery_event:
+        new_events.append(overload_event)
+
+    cleanup_event, new_hygiene_at, notify_cleanup = _handle_hygiene(
+        mac, now, parse_time(state.get("hygiene_at")), dry_run
+    )
+    if cleanup_event:
+        new_events.append(cleanup_event)
+
+    # One notification per run: battery/overload already summarizes what was done.
+    has_battery = battery_event is not None
+    has_overload = overload_event is not None and not has_battery
     for event in new_events:
-        if not (has_battery and event["kind"] != "battery"):
+        if event["kind"] == "cleanup":
+            if notify_cleanup and not has_battery and not has_overload:
+                notify_event(event, mac, dry_run)
+        elif has_battery:
+            if event["kind"] == "battery":
+                notify_event(event, mac, dry_run)
+        elif has_overload:
+            if event["kind"] == "overload":
+                notify_event(event, mac, dry_run)
+        else:
             notify_event(event, mac, dry_run)
         if not dry_run:
             log_line(log_text(event), now)
 
     if not dry_run:
-        write_json(state_path, {"strikes": strikes, "checked_at": iso_z(now), "total": total, "battery": battery})
+        next_state: dict[str, Any] = {
+            "strikes": strikes,
+            "overload_strikes": next_overload,
+            "orphan_pids": next_orphans,
+            "checked_at": iso_z(now),
+            "total": total,
+            "load": load1,
+            "battery": battery,
+        }
+        if new_hygiene_at:
+            next_state["hygiene_at"] = new_hygiene_at
+        write_json(state_path, next_state)
         write_json(events_path, events + new_events)
     return new_events
 
 
 def log_text(event: dict[str, Any]) -> str:
-    parts = [f"{event['kind']} {event.get('process') or ''} {event.get('cpu') or ''}%".strip()]
     if event.get("kind") == "battery":
-        parts[0] = f"battery heavy load {event['total']}%"
-    parts.append(event["cause"])
+        head = f"battery heavy load {event['total']}%"
+    elif event.get("kind") == "overload":
+        head = f"overload {event['total']}% load={event.get('load', '?')}"
+    elif event.get("kind") == "cleanup":
+        head = "cleanup"
+    else:
+        head = f"{event['kind']} {event.get('process') or ''} {event.get('cpu') or ''}%".strip()
+    parts = [head, event["cause"]]
     if event.get("action"):
         parts.append("сделал: " + event["action"])
     parts.append("совет: " + event["advice"])
@@ -379,6 +728,12 @@ def notify_event(event: dict[str, Any], mac: Mac, dry_run: bool) -> None:
         level = f" ({event['battery_percent']}%)" if event.get("battery_percent") is not None else ""
         subtitle = f"🔋 На батарее{level}, нагрузка {event['total']}%"
         cause = f"Главное: {event['process']} {event['cpu']}% — {event['cause']}" if event.get("process") else event["cause"]
+    elif event["kind"] == "overload":
+        subtitle = f"🔥 Перегруз Mac: CPU {event['total']}%, load {event.get('load', '?')}"
+        cause = f"Главное: {event['process']} {event['cpu']}% — {event['cause']}" if event.get("process") else event["cause"]
+    elif event["kind"] == "cleanup":
+        subtitle = "🧹 Авто-очистка MacBook"
+        cause = event["cause"][:1].upper() + event["cause"][1:]
     else:
         subtitle = f"{event['process']} {event['cpu']}% уже {event['minutes']} мин"
         cause = event["cause"][:1].upper() + event["cause"][1:]

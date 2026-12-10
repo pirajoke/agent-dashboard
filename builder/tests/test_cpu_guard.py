@@ -158,6 +158,155 @@ class CpuGuardTests(unittest.TestCase):
             self.guard.decide(mac, NOW + timedelta(minutes=5 * step))
         self.assertEqual(mac.apps, [("Plaud", False)])
 
+    def test_bluetooth_root_failure_gives_sudo_advice(self):
+        mac = FakeMac(PS_BLUETOOTH, battery=False, restart_ok=False)
+        self.guard.decide(mac, NOW)
+        events = self.guard.decide(mac, NOW + timedelta(minutes=5))
+        bt = [e for e in events if e["cause_id"] == "bluetooth"][0]
+        self.assertIn("sudo killall BTLEServer", bt["advice"])
+
+    def test_overload_detects_saturation_and_renices_background_builds(self):
+        class RichFakeMac(FakeMac):
+            def __init__(self, detailed, load1=42.5):
+                super().__init__("", battery=False)
+                self.detailed = detailed
+                self.load1 = load1
+                self.reniced = []
+                self.killed = []
+                self.args_by_pid = {}
+
+            def ps_detailed(self):
+                return list(self.detailed)
+
+            def ps_args(self, pids):
+                return {p: self.args_by_pid.get(p, "") for p in pids}
+
+            def ncpu(self):
+                return 18
+
+            def loadavg(self):
+                return self.load1
+
+            def renice(self, pids, priority=10):
+                self.reniced.append((list(pids), priority))
+                return list(pids)
+
+            def terminate_pid(self, pid):
+                self.killed.append(pid)
+                return True
+
+        rows = [
+            {"pid": 100 + i, "ppid": 90, "cpu": 95.0, "nice": 0, "name": "node"} for i in range(14)
+        ] + [
+            {"pid": 500, "ppid": 1, "cpu": 40.0, "nice": 0, "name": "T3 Code (Nightly)"},
+            {"pid": 501, "ppid": 1, "cpu": 30.0, "nice": 0, "name": "WindowServer"},
+        ]
+        mac = RichFakeMac(rows, load1=40.0)
+        # First check counts strike 1 (load 40 < 54 extreme threshold, total 1400 < 1620 extreme).
+        self.assertEqual(self.guard.decide(mac, NOW), [])
+        self.assertEqual(mac.reniced, [])
+        # Second check triggers overload and renices only the 14 node workers, never T3 Code / WindowServer.
+        events = self.guard.decide(mac, NOW + timedelta(minutes=5))
+        overload = [e for e in events if e["kind"] == "overload"][0]
+        self.assertTrue(overload["action_ok"])
+        self.assertEqual(overload["outcome"], "pending")
+        self.assertEqual(mac.reniced, [([100 + i for i in range(14)], 10)])
+        self.assertIn("renice +10", overload["action"])
+        # Next check: calm down → outcome becomes helped.
+        mac.detailed = [{"pid": 500, "ppid": 1, "cpu": 5.0, "nice": 0, "name": "T3 Code (Nightly)"}]
+        mac.load1 = 2.0
+        self.guard.decide(mac, NOW + timedelta(minutes=10))
+        stored = [e for e in self.events() if e["kind"] == "overload"][0]
+        self.assertEqual(stored["outcome"], "helped")
+
+    def test_orphaned_test_workers_killed_only_after_two_checks(self):
+        class OrphanFakeMac(FakeMac):
+            def __init__(self, detailed, args_by_pid):
+                super().__init__("", battery=False)
+                self.detailed = detailed
+                self.args_by_pid = args_by_pid
+                self.killed = []
+
+            def ps_detailed(self):
+                return list(self.detailed)
+
+            def ps_args(self, pids):
+                return {p: self.args_by_pid.get(p, "") for p in pids}
+
+            def ncpu(self):
+                return 18
+
+            def loadavg(self):
+                return 3.0
+
+            def terminate_pid(self, pid):
+                self.killed.append(pid)
+                return True
+
+        detailed = [
+            {"pid": 701, "ppid": 1, "cpu": 95.0, "nice": 0, "name": "node"},
+            {"pid": 702, "ppid": 1, "cpu": 85.0, "nice": 0, "name": "node"},
+        ]
+        args = {
+            701: "/opt/homebrew/bin/node --test-isolation=process lib/foo.test.ts",
+            702: "/opt/homebrew/bin/node server.js",
+        }
+        mac = OrphanFakeMac(detailed, args)
+        self.guard.decide(mac, NOW)
+        self.assertEqual(mac.killed, [])  # First sight: only tracks candidate PIDs.
+        events = self.guard.decide(mac, NOW + timedelta(minutes=5))
+        self.assertEqual(mac.killed, [701])  # Only the orphaned test worker is terminated; server.js untouched.
+        self.assertTrue(any("остановил 1 осиротевших воркеров" in e.get("action", "") for e in events))
+
+    def test_hygiene_cleans_old_installers_oversized_logs_and_old_reports(self):
+        fake_home = self.dir / "home"
+        downloads = fake_home / "Downloads"
+        trash = fake_home / ".Trash"
+        logs = fake_home / "Library" / "Logs"
+        reports = fake_home / "Reports" / "mac-hygiene"
+        for d in (downloads, trash, logs, reports):
+            d.mkdir(parents=True)
+
+        old_dmg = downloads / "old-app.dmg"
+        old_dmg.write_bytes(b"x" * 1024)
+        old_ts = (NOW - timedelta(days=20)).timestamp()
+        os.utime(old_dmg, (old_ts, old_ts))
+
+        fresh_dmg = downloads / "fresh-app.dmg"
+        fresh_dmg.write_bytes(b"y" * 1024)
+        fresh_ts = (NOW - timedelta(days=2)).timestamp()
+        os.utime(fresh_dmg, (fresh_ts, fresh_ts))
+
+        big_log = logs / "huge.log"
+        big_log.write_bytes(b"A" * 1000 + b"TAIL")
+        old_report = reports / "2026-10-01.md"
+        old_report.write_text("old")
+        old_rep_ts = (NOW - timedelta(days=40)).timestamp()
+        os.utime(old_report, (old_rep_ts, old_rep_ts))
+
+        with mock.patch.object(self.guard, "HOME", fake_home), \
+             mock.patch.object(self.guard, "LOG_MAX_BYTES", 500), \
+             mock.patch.object(self.guard, "LOG_KEEP_BYTES", 100):
+            mac = self.guard.Mac()
+            mac.ps_detailed = lambda: []
+            mac.on_battery = lambda: False
+            mac.loadavg = lambda: 1.0
+            mac.notify = lambda *a: None
+            events = self.guard.decide(mac, NOW)
+
+        self.assertFalse(old_dmg.exists())
+        self.assertTrue((trash / "old-app.dmg").exists())
+        self.assertTrue(fresh_dmg.exists())
+        self.assertEqual(big_log.stat().st_size, 100)
+        self.assertTrue(big_log.read_bytes().endswith(b"TAIL"))
+        self.assertFalse(old_report.exists())
+        cleanup = [e for e in events if e["kind"] == "cleanup"][0]
+        self.assertTrue(cleanup["action_ok"])
+        self.assertIn("old-app.dmg", cleanup["action"])
+        # Second run within 6 hours does not repeat hygiene.
+        with mock.patch.object(self.guard, "HOME", fake_home):
+            self.assertEqual(self.guard.decide(mac, NOW + timedelta(minutes=10)), [])
+
 
 class CollectorGuardTests(unittest.TestCase):
     def test_collector_counts_the_week_and_keeps_the_newest_first(self):

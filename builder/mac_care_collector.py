@@ -136,7 +136,7 @@ def watchdog_status(log_text: str | None, jobs: dict[str, int | None] | None, no
 
 
 _GUARD_FIELDS = ("t", "kind", "cause_id", "process", "cpu", "minutes", "cause", "action", "action_ok", "outcome",
-                 "outcome_cpu", "advice", "battery", "battery_percent", "total")
+                 "outcome_cpu", "advice", "battery", "battery_percent", "total", "load")
 
 
 def cpu_guard_status(events: Any, jobs: dict[str, int | None] | None, now: datetime,

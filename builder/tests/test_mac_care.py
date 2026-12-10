@@ -271,6 +271,19 @@ class CareRowsTests(unittest.TestCase):
         self.assertEqual(rows[2][2], "починил сам")
         self.assertIn("сделал: перезапустил Bluetooth-службу (помогло)", rows[2][4])
 
+    def test_cpu_guard_renders_overload_and_cleanup(self):
+        guard = {"job": "loaded", "week": 2, "fixed_week": 2, "helped_week": 1, "recent": [
+            {"t": "2026-11-02T11:30:00Z", "kind": "overload", "total": 1420, "load": 42.5,
+             "cause": "работа агента", "action": "притормозил (renice +10) 12 процессов",
+             "action_ok": True, "outcome": "helped", "advice": "mini run"},
+            {"t": "2026-11-02T11:00:00Z", "kind": "cleanup", "process": "диск", "cpu": 0,
+             "cause": "установщики >14 дн.: 2 шт.", "action": "убрал в Корзину: a.dmg",
+             "action_ok": True, "advice": "проверь Корзину"}]}
+        self.rows({"cpu_guard": guard})
+        rows = [r for r in self.full if r[3] == "guard"]
+        self.assertIn("перегруз 1420% (load 42.5)", rows[1][4])
+        self.assertIn("авто-очистка: установщики >14 дн.: 2 шт.", rows[2][4])
+
     def test_cpu_guard_without_decisions_is_not_an_error(self):
         self.rows({"cpu_guard": {"job": "loaded", "week": None, "recent": []}})
         rows = [r for r in self.full if r[3] == "guard"]
