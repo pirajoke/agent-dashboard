@@ -1,15 +1,18 @@
 """Tests for Command Center «Медиа» Content Factory backend, routes and UI."""
 from __future__ import annotations
 
+import fcntl
 import importlib.util
 import io
 import json
 import os
+import plistlib
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import media_factory_collector
 from dashboard_builder import media_factory
 
 BUILDER = Path(__file__).resolve().parents[1]
@@ -338,6 +341,61 @@ class ServerAndUiTests(unittest.TestCase):
             "data-factory-export",
         ):
             self.assertIn(needle, PAGE)
+
+
+class AutoCollectScheduleTests(unittest.TestCase):
+    def test_cross_process_flock_returns_409_and_collector_handles_status(self):
+        tmp = Path(tempfile.mkdtemp())
+        db = tmp / "factory.db"
+        lock_file = db.with_suffix(".collect.lock")
+        fd = os.open(lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            with self.assertRaises(media_factory.FactoryError) as ctx:
+                media_factory.collect(pages=1, db_path=db, corp_media_dir=tmp / "missing", tg_opener=lambda _u: "", news_overview_fn=lambda: {"state": "not_configured"})
+            self.assertEqual(ctx.exception.status, 409)
+
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                rc = media_factory_collector.main(["--pages", "1", "--db", str(db), "--corp-media", str(tmp / "missing")])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.getvalue())["status"], "skipped")
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+        out_ok = io.StringIO()
+        with patch.object(media_factory, "collect", return_value={"status": "ok", "items_added": 2, "snapshots_added": 3}):
+            with patch("sys.stdout", out_ok):
+                rc_ok = media_factory_collector.main(["--pages", "2", "--db", str(db)])
+        self.assertEqual(rc_ok, 0)
+        self.assertEqual(json.loads(out_ok.getvalue())["items_added"], 2)
+
+        err_buf = io.StringIO()
+        with patch.object(media_factory, "collect", side_effect=media_factory.FactoryError(400, "bad pages")):
+            with patch("sys.stderr", err_buf):
+                rc_bad = media_factory_collector.main(["--pages", "99", "--db", str(db)])
+        self.assertEqual(rc_bad, 1)
+
+        out_err = io.StringIO()
+        with patch.object(media_factory, "collect", return_value={"status": "error", "error_text": "all failed"}):
+            with patch("sys.stdout", out_err):
+                rc_err = media_factory_collector.main(["--pages", "1", "--db", str(db)])
+        self.assertEqual(rc_err, 1)
+
+    def test_launchd_template_and_deploy_script_wiring(self):
+        tpl = (BUILDER / "launchd" / "com.pirajoke.media-factory-collect.plist.template").read_text(encoding="utf-8")
+        rendered = tpl.replace("__SCRIPTS_DIR__", "/Users/pirajoke/scripts").replace("__HOME__", "/Users/pirajoke")
+        plist = plistlib.loads(rendered.encode("utf-8"))
+        self.assertEqual(plist["Label"], "com.pirajoke.media-factory-collect")
+        self.assertEqual(plist["ProgramArguments"], ["/usr/bin/python3", "/Users/pirajoke/scripts/media_factory_collector.py"])
+        self.assertEqual(plist["StartInterval"], 1800)
+        self.assertTrue(plist["RunAtLoad"])
+
+        deploy = (BUILDER / "deploy_to_scripts.sh").read_text(encoding="utf-8")
+        self.assertIn("media_factory_collector.py", deploy)
+        self.assertIn("com.pirajoke.media-factory-collect", deploy)
+        self.assertIn("DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT", deploy)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ Strict invariants:
 from __future__ import annotations
 
 import csv
+import fcntl
 import html
 import io
 import json
@@ -758,7 +759,20 @@ def collect(
         raise FactoryError(400, "Поле pages должно быть целым числом от 1 до 10")
     if not _COLLECT_LOCK.acquire(blocking=False):
         raise FactoryError(409, "Сбор уже идёт")
+    lock_fd: int | None = None
+    conn: sqlite3.Connection | None = None
     try:
+        resolved_db = str(db_path) if db_path is not None else str(default_db_path())
+        if resolved_db != ":memory:":
+            lock_path = Path(resolved_db).with_suffix(".collect.lock")
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                raise FactoryError(409, "Сбор уже идёт") from None
+            lock_fd = fd
         conn = open_db(db_path)
         started_at = now_iso()
         cur = conn.execute(
@@ -966,7 +980,6 @@ def collect(
             (finished_at, final_status, json.dumps(sources, ensure_ascii=False), items_added, snaps_added, "; ".join(errors) or None, run_id),
         )
         conn.commit()
-        conn.close()
         return {
             "run_id": run_id,
             "status": final_status,
@@ -976,6 +989,13 @@ def collect(
             "error_text": "; ".join(errors) or None,
         }
     finally:
+        if conn is not None:
+            conn.close()
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            finally:
+                os.close(lock_fd)
         _COLLECT_LOCK.release()
 
 
