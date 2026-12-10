@@ -9,6 +9,7 @@ import json
 import os
 import plistlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -507,6 +508,10 @@ class AutoCollectScheduleTests(unittest.TestCase):
             (src / "auto_deploy.py").write_text(
                 f"import sys\nfrom pathlib import Path\nwith Path({str(calls_log)!r}).open('a') as f:\n    f.write('record:' + sys.argv[-1] + '\\n')\n"
             )
+            (fake_bin / "plutil").write_text(
+                f"#!/bin/bash\nexec {sys.executable!r} -c 'import plistlib,sys; plistlib.loads(open(sys.argv[-1],\"rb\").read())' \"$2\"\n"
+            )
+            (fake_bin / "plutil").chmod(0o755)
             (fake_bin / "launchctl").write_text(
                 f"#!/bin/bash\nprintf 'launchctl:%s\\n' \"$*\" >> {str(calls_log)!r}\n"
                 "case \"$1\" in\n"
@@ -521,7 +526,7 @@ class AutoCollectScheduleTests(unittest.TestCase):
                 f'set -euo pipefail\nHOME="{home}"\nSCRIPTS_DIR="{scripts}"\nSRC_DIR="{src}"\nREPO_DIR="{root}"\n'
                 f'AUTO_DEPLOY_DEPLOYED_SHA="sha-new-123"\n{install_helper}\n{block}\n'
             )
-            env = dict(os.environ, PATH=f"{fake_bin}:/usr/bin:/bin", DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT=install_flag)
+            env = dict(os.environ, PATH=f"{fake_bin}:{Path(sys.executable).parent}:/usr/bin:/bin", DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT=install_flag)
             subprocess.run(["bash", "-c", script], env=env, check=True)
             events = calls_log.read_text(encoding="utf-8").splitlines() if calls_log.exists() else []
             return home, scripts, events
