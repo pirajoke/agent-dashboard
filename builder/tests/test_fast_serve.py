@@ -182,3 +182,21 @@ class ServerIndexTests(unittest.TestCase):
             page.write_text("<p>новая версия</p>", encoding="utf-8")
             response, body = get({"If-None-Match": etag})
             self.assertEqual((response.status, body), (200, page.read_bytes()))
+
+
+class IssueCacheRaceTests(unittest.TestCase):
+    def test_card_created_while_a_refresh_was_loading_survives_it(self):
+        now = [0.0]
+        cache = IssueCache(clock=lambda: now[0], background=lambda work: None)
+        cache.store("o/HQ", [issue(1)], 0.0)
+        now[0] = 20.0
+        started = now[0]          # a background list starts loading…
+        now[0] = 21.0
+        cache.remember("o/HQ", issue(2))   # …a card is created meanwhile…
+        cache.store("o/HQ", [issue(1)], started)  # …and the older list lands
+        rows, _ = cache.read("o/HQ", lambda: [])
+        self.assertEqual([r["number"] for r in rows], [2, 1])
+        now[0] = 40.0
+        cache.store("o/HQ", [issue(1)], 30.0)  # a list started after the write is the truth
+        rows, _ = cache.read("o/HQ", lambda: [])
+        self.assertEqual([r["number"] for r in rows], [1])
