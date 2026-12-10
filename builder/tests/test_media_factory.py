@@ -486,6 +486,7 @@ class AutoCollectScheduleTests(unittest.TestCase):
         self.assertTrue(plist["RunAtLoad"])
 
         deploy = (BUILDER / "deploy_to_scripts.sh").read_text(encoding="utf-8")
+        self.assertLess(deploy.index("--record"), deploy.index('MEDIA_FACTORY_COLLECT_LABEL="com.pirajoke.media-factory-collect"'))
         start = deploy.index('MEDIA_FACTORY_COLLECT_LABEL="com.pirajoke.media-factory-collect"')
         block = deploy[start:deploy.index("\nfi", start) + 3]
 
