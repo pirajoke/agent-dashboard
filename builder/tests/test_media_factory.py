@@ -486,9 +486,10 @@ class AutoCollectScheduleTests(unittest.TestCase):
         self.assertTrue(plist["RunAtLoad"])
 
         deploy = (BUILDER / "deploy_to_scripts.sh").read_text(encoding="utf-8")
-        self.assertLess(deploy.index("--record"), deploy.index('MEDIA_FACTORY_COLLECT_LABEL="com.pirajoke.media-factory-collect"'))
-        start = deploy.index('MEDIA_FACTORY_COLLECT_LABEL="com.pirajoke.media-factory-collect"')
-        block = deploy[start:deploy.index("\nfi", start) + 3]
+        record_start = deploy.index('DEPLOYED_SHA="')
+        collect_start = deploy.index('MEDIA_FACTORY_COLLECT_LABEL="com.pirajoke.media-factory-collect"')
+        block = deploy[record_start:deploy.index("\nfi", collect_start) + 3]
+        install_helper = (BUILDER / "launchd" / "install_agent.sh").read_text(encoding="utf-8")
 
         def run_install_block(disabled: bool, install_flag: str):
             root = Path(tempfile.mkdtemp())
@@ -496,32 +497,59 @@ class AutoCollectScheduleTests(unittest.TestCase):
             scripts = root / "scripts"
             src = root / "src"
             fake_bin = root / "bin"
+            calls_log = root / "calls.log"
             (home / "Library" / "LaunchAgents").mkdir(parents=True)
             scripts.mkdir()
             (src / "launchd").mkdir(parents=True)
             fake_bin.mkdir()
             (src / "media_factory_collector.py").write_text("print('ok')\n")
             (src / "launchd" / "com.pirajoke.media-factory-collect.plist.template").write_text(tpl)
+            (src / "auto_deploy.py").write_text(
+                f"import sys\nfrom pathlib import Path\nwith Path({str(calls_log)!r}).open('a') as f:\n    f.write('record:' + sys.argv[-1] + '\\n')\n"
+            )
             (fake_bin / "launchctl").write_text(
-                f"#!/bin/bash\nif [[ \"$1\" == \"print-disabled\" ]]; then\n"
-                + ('  printf \'\t"com.pirajoke.media-factory-collect" => disabled\\n\'\n' if disabled else "")
-                + "fi\nexit 0\n"
+                f"#!/bin/bash\nprintf 'launchctl:%s\\n' \"$*\" >> {str(calls_log)!r}\n"
+                "case \"$1\" in\n"
+                "  print) exit 1 ;;\n"
+                "  print-disabled)\n"
+                + ('    printf \'\t"com.pirajoke.media-factory-collect" => disabled\\n\'\n' if disabled else "")
+                + "    ;;\n"
+                "esac\nexit 0\n"
             )
             (fake_bin / "launchctl").chmod(0o755)
-            script = f'set -euo pipefail\nHOME="{home}"\nSCRIPTS_DIR="{scripts}"\nSRC_DIR="{src}"\ninstall_launchd_agent() {{ :; }}\n{block}\n'
+            script = (
+                f'set -euo pipefail\nHOME="{home}"\nSCRIPTS_DIR="{scripts}"\nSRC_DIR="{src}"\nREPO_DIR="{root}"\n'
+                f'AUTO_DEPLOY_DEPLOYED_SHA="sha-new-123"\n{install_helper}\n{block}\n'
+            )
             env = dict(os.environ, PATH=f"{fake_bin}:/usr/bin:/bin", DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT=install_flag)
             subprocess.run(["bash", "-c", script], env=env, check=True)
-            return home, scripts
+            events = calls_log.read_text(encoding="utf-8").splitlines() if calls_log.exists() else []
+            return home, scripts, events
 
-        h0, s0 = run_install_block(disabled=False, install_flag="0")
+        h_ok, s_ok, ev_ok = run_install_block(disabled=False, install_flag="1")
+        self.assertTrue((s_ok / "media_factory_collector.py").exists())
+        self.assertTrue((h_ok / "Library" / "Logs" / "com.pirajoke.media-factory-collect").is_dir())
+        installed_plist_path = h_ok / "Library" / "LaunchAgents" / "com.pirajoke.media-factory-collect.plist"
+        self.assertTrue(installed_plist_path.exists())
+        installed_plist = plistlib.loads(installed_plist_path.read_bytes())
+        self.assertEqual(installed_plist["ProgramArguments"], ["/usr/bin/python3", str(s_ok / "media_factory_collector.py")])
+        self.assertEqual(installed_plist["StartInterval"], 1800)
+        self.assertTrue(installed_plist["RunAtLoad"])
+        rec_idx = next(i for i, line in enumerate(ev_ok) if line == "record:sha-new-123")
+        boot_idx = next(i for i, line in enumerate(ev_ok) if line.startswith("launchctl:bootstrap ") and str(installed_plist_path) in line)
+        self.assertLess(rec_idx, boot_idx)
+
+        h0, s0, ev0 = run_install_block(disabled=False, install_flag="0")
         self.assertFalse((s0 / "media_factory_collector.py").exists())
         self.assertFalse((h0 / "Library" / "Logs" / "com.pirajoke.media-factory-collect").exists())
         self.assertFalse((h0 / "Library" / "LaunchAgents" / "com.pirajoke.media-factory-collect.plist").exists())
+        self.assertFalse(any(line.startswith("launchctl:bootstrap ") for line in ev0))
 
-        h_dis, s_dis = run_install_block(disabled=True, install_flag="1")
+        h_dis, s_dis, ev_dis = run_install_block(disabled=True, install_flag="1")
         self.assertFalse((s_dis / "media_factory_collector.py").exists())
         self.assertFalse((h_dis / "Library" / "Logs" / "com.pirajoke.media-factory-collect").exists())
         self.assertFalse((h_dis / "Library" / "LaunchAgents" / "com.pirajoke.media-factory-collect.plist").exists())
+        self.assertFalse(any(line.startswith("launchctl:bootstrap ") for line in ev_dis))
 
 
 if __name__ == "__main__":
