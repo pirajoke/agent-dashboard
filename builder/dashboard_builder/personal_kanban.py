@@ -114,6 +114,7 @@ class IssueCache:
         self._clock = clock
         self._lock = threading.Lock()
         self._rows = {}  # repo -> ({number: issue}, loaded_at)
+        self._touched = {}  # repo -> {number: when a write put it in}
         self._refreshing = set()
         self._background = background or (lambda work: threading.Thread(target=work, daemon=True).start())
 
@@ -152,6 +153,7 @@ class IssueCache:
     def store(self, repo, issues, loaded_at):
         with self._lock:
             old = self._rows.get(repo, ({}, None))[0]
+            touched = self._touched.get(repo, {})
             rows = {}
             for issue in issues:
                 number = issue.get('number')
@@ -160,6 +162,11 @@ class IssueCache:
                 if kept and (kept.get('updated_at') or '') > (issue.get('updated_at') or ''):
                     issue = kept
                 rows[number] = issue
+            # A card created or changed after this list started loading is not in it yet: keep it.
+            for number, at in touched.items():
+                if at >= loaded_at and number not in rows and number in old:
+                    rows[number] = old[number]
+            self._touched[repo] = {n: at for n, at in touched.items() if at >= loaded_at}
             self._rows[repo] = (rows, loaded_at)
 
     def remember(self, repo, issue):
@@ -169,10 +176,12 @@ class IssueCache:
             entry = self._rows.get(repo)
             if entry:
                 entry[0][issue['number']] = issue
+                self._touched.setdefault(repo, {})[issue['number']] = self._clock()
 
     def clear(self):
         with self._lock:
             self._rows.clear()
+            self._touched.clear()
 
 
 ISSUES = IssueCache()

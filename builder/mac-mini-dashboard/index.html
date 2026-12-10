@@ -11759,8 +11759,10 @@ const CC_DEPARTMENT_NAMES = { Sales: 'Продажи', Development: 'Разра�
         const result = await read();
         if (!active()) return;
         cards = result; draw();
-        // The server answered from a copy it is refreshing: ask again shortly, at most three times.
+        // The server answered from a copy it is refreshing: ask again shortly, at most three times,
+        // and say so if GitHub still has not answered by then (the board may be out of date).
         if (lastStale && staleRetries < 3) { staleRetries++; staleTimer = setTimeout(() => refresh(true), 2500); }
+        else if (lastStale) return 'Показываю сохранённую копию: GitHub пока не ответил. Нажми «Обновить» чуть позже.';
       } finally {
         if (active() && skeleton) skeleton.hidden = true;
       }
