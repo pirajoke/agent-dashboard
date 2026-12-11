@@ -17968,9 +17968,19 @@ function cpuGuardRows(g, now = Date.now()) {
     detail: g.week ? `починил сам: ${g.fixed_week || 0}, из них помогло: ${g.helped_week || 0}; остальное — советы` : 'Mac ни разу не грузился надолго' }];
   const recent = Array.isArray(g.recent) ? g.recent.slice(0, 6) : [];
   for (const e of recent) {
-    const head = e.kind === 'battery' ? `на батарее ${e.total}%` : `${e.process || 'процесс'} ${e.cpu}%${e.minutes ? ` ${e.minutes} мин` : ''}`;
-    const word = e.action_ok ? (e.outcome === 'not_helped' ? 'починил, не помогло' : 'починил сам') : e.action ? 'не смог' : 'совет';
-    const level = e.action_ok ? (e.outcome === 'not_helped' ? 'warn' : 'ok') : e.action ? 'warn' : 'ok';
+    const overload = e.kind === 'overload';
+    let head = `${e.process || 'процесс'} ${e.cpu}%${e.minutes ? ` ${e.minutes} мин` : ''}`;
+    if (e.kind === 'battery') head = `на батарее ${e.total}%`;
+    if (overload) {
+      const measures = [
+        Number.isFinite(e.cpu_percent) ? `CPU ≈${e.cpu_percent}%` : '',
+        Number.isFinite(e.load) ? `load ${e.load.toLocaleString('ru-RU')}` : '',
+        e.process || '',
+      ].filter(Boolean);
+      head = ['общий перегруз', ...measures].join(' · ');
+    }
+    const word = e.action_ok ? (e.outcome === 'not_helped' ? 'починил, не помогло' : 'починил сам') : e.action ? 'не смог' : overload ? 'перегруз' : 'совет';
+    const level = e.action_ok ? (e.outcome === 'not_helped' ? 'warn' : 'ok') : (e.action || overload) ? 'warn' : 'ok';
     const parts = [`${head}: ${e.cause || ''}`];
     if (e.action) parts.push(`сделал: ${e.action}${e.outcome && CPU_GUARD_OUTCOME[e.outcome] ? ` (${CPU_GUARD_OUTCOME[e.outcome]})` : ''}`);
     if (e.advice) parts.push(`совет: ${e.advice}`);
@@ -18372,10 +18382,40 @@ const ENV_STATE = {
   queued: { level: 'unknown', word: 'в очереди' },
   blocked: { level: 'bad', word: 'ждёт тебя' },
 };
+const ENV_RESOURCE_REASONS = {
+  cpu: 'высокая нагрузка на процессор',
+  memory: 'высокая нагрузка на память',
+  cpu_memory: 'высокая нагрузка на процессор и память',
+};
 
 function envRoutingMinutes(iso) {
   const t = Date.parse(iso || '');
   return Number.isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 60000)) : null;
+}
+
+function renderEnvResourceHistory(gate, list) {
+  if (!Array.isArray(gate?.history) || !gate.history.length) return;
+  const section = document.createElement('div'); section.className = 'machine-care-group';
+  const head = document.createElement('div'); head.className = 'machine-care-group-head';
+  const title = document.createElement('h4'); title.className = 'machine-care-group-title';
+  title.textContent = 'Паузы очереди по нагрузке';
+  head.append(title);
+  const ul = document.createElement('ul'); ul.className = 'machine-care-list';
+  section.append(head, ul);
+  for (const event of gate.history.slice(-6).reverse()) {
+    const paused = event.event === 'paused';
+    const item = document.createElement('li'); item.className = `machine-care-row is-${paused ? 'warn' : 'unknown'}`;
+    const dot = document.createElement('span'); dot.className = 'machine-care-dot'; dot.setAttribute('aria-hidden', 'true');
+    const line = document.createElement('span'); line.className = 'machine-care-line';
+    const label = document.createElement('span'); label.className = 'machine-care-label'; label.textContent = machineCareWhen(event.at);
+    const word = document.createElement('span'); word.className = 'machine-care-word'; word.textContent = paused ? 'пауза' : 'возобновление';
+    line.append(label, word);
+    const detail = document.createElement('span'); detail.className = 'machine-care-detail';
+    detail.textContent = paused ? ENV_RESOURCE_REASONS[event.reason] : 'нагрузка вернулась в допустимые пределы';
+    item.append(dot, line, detail);
+    ul.append(item);
+  }
+  list.append(section);
 }
 
 function renderEnvRouting(d) {
@@ -18398,6 +18438,7 @@ function renderEnvRouting(d) {
   if (messages[d.state]) { note.textContent = messages[d.state]; return; }
   if (d.state !== 'fresh' && d.state !== 'stale') { note.textContent = 'Нет данных.'; return; }
   const mm = d.macmini || {};
+  const gate = mm.resource_gate;
   const mins = envRoutingMinutes(mm.seen_at || d.generated_at);
   const limit = typeof d.offline_after_minutes === 'number' ? d.offline_after_minutes : 10;
   if (d.state === 'stale' || mm.online === false) {
@@ -18409,9 +18450,20 @@ function renderEnvRouting(d) {
   } else {
     when.textContent = `обновлено ${machineCareWhen(d.generated_at)}`;
     const q = typeof mm.queued === 'number' ? mm.queued : 0;
-    note.textContent = mm.paused ? 'Mac mini на связи, очередь на паузе: лимит Claude.'
-      : `🖥 Mac mini на связи · очередь mac-jobs: ${q} · слотов: ${mm.slots ?? '—'}`;
+    const resourceAge = envRoutingMinutes(gate?.checked_at);
+    if (gate?.paused && resourceAge !== null && resourceAge < 15) {
+      const at = machineCareWhen(gate.paused_at);
+      const reason = ENV_RESOURCE_REASONS[gate.reason] || 'высокая нагрузка';
+      note.textContent = `Очередь mac-jobs на паузе · ${reason}${at ? ` · началась ${at}` : ''} · ждут: ${q}`;
+    } else if (mm.paused) {
+      note.textContent = 'Mac mini на связи, очередь на паузе: лимит Claude.';
+    } else {
+      const resumed = resourceAge !== null && resourceAge < 15 ? machineCareWhen(gate.resumed_at) : '';
+      note.textContent = `🖥 Mac mini на связи · очередь mac-jobs: ${q} · слотов: ${mm.slots ?? '—'}`
+        + (resumed ? ` · пауза по нагрузке снята ${resumed}` : '');
+    }
   }
+  renderEnvResourceHistory(gate, list);
   const groups = d.groups || {};
   for (const env of ENV_ROUTING_ORDER) {
     const g = groups[env.id] || { total: 0, working: 0, blocked: 0 };

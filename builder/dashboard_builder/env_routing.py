@@ -17,6 +17,9 @@ STALE_AFTER_SECONDS = 15 * 60
 ENVS = ("cloud", "macmini", "macbook", "none")
 STATES = ("working", "queued", "blocked")
 MAX_ITEMS = 12
+RESOURCE_HISTORY_LIMIT = 6
+RESOURCE_REASONS = ("cpu", "memory", "cpu_memory")
+RESOURCE_TRANSITIONS = ("paused", "resumed")
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -31,6 +34,38 @@ def _parse_time(value: Any) -> datetime | None:
 
 def _int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _resource_gate(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("paused"), bool):
+        return None
+    checked = _parse_time(raw.get("checked_at"))
+    if checked is None:
+        return None
+    reason = raw.get("reason")
+    paused = _parse_time(raw.get("paused_at"))
+    resumed = _parse_time(raw.get("resumed_at"))
+    history = []
+    records = raw.get("history")
+    if isinstance(records, list):
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            event = record.get("event")
+            cause = record.get("reason")
+            at = _parse_time(record.get("at"))
+            if event in RESOURCE_TRANSITIONS and cause in RESOURCE_REASONS and at is not None:
+                history.append((at, event, cause))
+    history.sort(key=lambda entry: entry[0])
+    return {
+        "paused": raw["paused"],
+        "reason": reason if reason in RESOURCE_REASONS else None,
+        "checked_at": checked.isoformat(),
+        "paused_at": paused.isoformat() if paused else None,
+        "resumed_at": resumed.isoformat() if resumed else None,
+        "history": [{"at": at.isoformat(), "event": event, "reason": cause}
+                    for at, event, cause in history[-RESOURCE_HISTORY_LIMIT:]],
+    }
 
 
 def _item(raw: Any) -> dict[str, Any] | None:
@@ -94,6 +129,9 @@ def env_routing_projection(path: Path, *, owner: bool, now: datetime | None = No
         "queued": _int(mm.get("queued")),
         "paused": bool(mm.get("paused")),
     }
+    resource_gate = _resource_gate(mm.get("resource_gate"))
+    if resource_gate is not None:
+        macmini["resource_gate"] = resource_gate
     return {
         "ok": True,
         "state": "stale" if age > STALE_AFTER_SECONDS else "fresh",
