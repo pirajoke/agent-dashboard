@@ -23,7 +23,8 @@ DELIVERY_FUNCTIONS = (
 
 def delivery_script(source):
     definitions = re.finditer(r"^(?:async )?function (\w+)\([^\n]*\).*?^}", source, re.M | re.S)
-    return "\n".join(match[0] for match in definitions if match[1] in DELIVERY_FUNCTIONS)
+    states = re.search(r"^const MEDIA_CHANNEL_STATES = \{.*?^\};", source, re.M | re.S)
+    return "\n".join([states[0], *(match[0] for match in definitions if match[1] in DELIVERY_FUNCTIONS)])
 
 
 DOM_FIXTURE = r"""
@@ -56,7 +57,6 @@ DELIVERY_STUBS = r"""
   mediaCarThumb: () => '<span class="media-car-art">in</span>',
   mediaPostHead: () => '', mediaPluralViews: () => 'просмотров',
   MEDIA_CARS: { queued: ['В очереди', 'is-info'] },
-  MEDIA_CHANNEL_STATES: { scheduled: ['ждёт времени', 'is-info'] },
   MEDIA_DIGEST_STATES: { draft: ['На проверке', 'is-accent'] },
   MEDIA_DIGEST_LIMITS: { telegram: 10000, linkedin: 3000, x: 280 },
   mediaDigestCount: (channel, text) => text.length, mediaDigestDay: () => 'Сегодня',
@@ -71,6 +71,7 @@ const { script, items } = JSON.parse(fs.readFileSync(0, 'utf8'));
 """ + DOM_FIXTURE + r"""
 const publications = [
   { platform: 'x', title: 'X published', external_id: 'p1', id: 11, status: 'published', views: 101 },
+  { platform: 'x', title: 'X legacy status', external_id: 'p4', id: 14, status: 'constructor' },
   { platform: 'linkedin', title: 'LinkedIn published', external_id: 'p2', id: 12, status: 'published', views: 102 },
   { platform: 'telegram', title: 'Telegram published', external_id: 'p3', id: 13, status: 'published',
     thumbnail_url: 'https://cdn4.telesco.pe/file/telegram-cover.jpg', views: 103 },
@@ -273,6 +274,7 @@ class EditorialPreviewsTests(unittest.TestCase):
         self.assertIn('data-editorial-open="0"', cards["x"])
         self.assertIn("Short edition", cards["x"])
         self.assertIn("X published", cards["x"])
+        self.assertIn("X legacy status", cards["x"])
         self.assertNotIn("Draft &lt;script&gt;", cards["x"])
         self.assertNotIn("Full edition", cards["x"])
         self.assertIn('data-editorial-open="1"', cards["linkedin"])
