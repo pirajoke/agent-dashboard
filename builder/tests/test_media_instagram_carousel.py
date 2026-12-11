@@ -53,10 +53,11 @@ class InstagramCarouselRoutesTest(unittest.TestCase):
         path.write_bytes(content)
         return path
 
-    def get(self, path, *, owner):
+    def get(self, path, *, owner, method="GET"):
         handler = SERVER.Handler.__new__(SERVER.Handler)
-        handler.path = path
-        handler.headers = {}
+        handler.path, handler.command = path, method
+        handler.headers = {"Host": "localhost:7777"}
+        handler.extra_response_headers = None
         handler._decision_owner_authorized = lambda: owner
         handler.wfile = io.BytesIO()
         response = {"headers": {}}
@@ -65,7 +66,8 @@ class InstagramCarouselRoutesTest(unittest.TestCase):
         handler.end_headers = lambda: None
         handler.send_error = lambda status, *_: response.update(status=status)
         handler._json_response = lambda status, payload: response.update(status=status, json=payload)
-        SERVER.Handler.do_GET(handler)
+        with patch.object(SERVER, "HOME", self.root):
+            getattr(handler, "do_" + method)()
         response["bytes"] = handler.wfile.getvalue()
         return response
 
@@ -135,6 +137,23 @@ class InstagramCarouselRoutesTest(unittest.TestCase):
                     second.symlink_to(first)
                 self.assertEqual(self.get(OVERVIEW_ENDPOINT, owner=True)["json"]["editorial_previews"], [])
                 self.assertEqual(self.slide(DRAFT["id"], 2)["status"], 404)
+
+    def test_ec1_override_bundle_and_manifest_are_blocked_from_static_serving(self):
+        self.write_drafts(DRAFT)
+        first = self.write_slide(DRAFT["id"], 1)
+        self.write_slide(DRAFT["id"], 2)
+        (self.root / "slide-alias.png").symlink_to(first)
+        (self.root / "unrelated.txt").write_text("public fixture")
+        (first.parent / "outbound.png").symlink_to(self.root / "unrelated.txt")
+        for method in ("GET", "HEAD"):
+            for path in ("/" + first.relative_to(self.root).as_posix(), "/slide-alias.png",
+                         "/instagram-carousels/", "/editorial-previews.json",
+                         "/instagram-carousels/gemini-style/outbound.png"):
+                with self.subTest(method=method, path=path):
+                    result = self.get(path, owner=False, method=method)
+                    self.assertEqual(result["status"], 403)
+                    self.assertEqual(result["bytes"], b"")
+        self.assertEqual(self.get("/unrelated.txt", owner=False)["status"], 200)
 
 
 BROWSER_TEST = r"""

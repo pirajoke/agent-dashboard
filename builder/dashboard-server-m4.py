@@ -2141,8 +2141,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # Static serving must not bypass the token-gated decision endpoints,
         # including through a private Host, HEAD request or filesystem alias.
         try:
-            target = Path(self.translate_path(self.path)).resolve()
-            targets = [target]
+            translated = Path(self.translate_path(self.path))
+            target = translated.resolve()
+            targets = [Path(os.path.abspath(translated)), target]
             if target.is_dir():
                 # SimpleHTTPRequestHandler selects these implicit index files in
                 # this order. Check the effective file as well as the directory.
@@ -2156,6 +2157,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             claude_private = ((HOME / '.claude-mode').resolve(), (HOME / '.claude').resolve(), RU_VPN_DIR.resolve())
             private_files = {MANAGER_DECISIONS_FILE.resolve(),
                              (JARVIS_VAULT_ROOT / "35-Systems" / "PORTFOLIO-REGISTRY.json").resolve()}
+            # A configured factory database can live outside the normal private state directory.
+            factory_dir = media_factory.default_db_path().parent
+            preview_manifest = factory_dir / "editorial-previews.json"
+            carousel_dir = factory_dir / "instagram-carousels"
+            private_files.update({Path(os.path.abspath(preview_manifest)), preview_manifest.resolve()})
+            carousel_roots = {Path(os.path.abspath(carousel_dir)), carousel_dir.resolve()}
             context_catalog = _context_catalog_path()
             # The entire state directory includes manifests and pending intent
             # payloads. Protect its configured and resolved locations even when
@@ -2166,7 +2173,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # the same folder as /.claude-mode, so compare case-folded paths.
             def _fold(value):
                 return Path(str(value).casefold())
-            roots = [_fold(private_state), *(_fold(root) for root in claude_private), *(_fold(root) for root in context_roots)]
+            roots = [_fold(root) for root in (private_state, *claude_private, *context_roots, *carousel_roots)]
             files = {_fold(item) for item in private_files}
             protected = any(
                 _fold(path) in files or any(_fold(path).is_relative_to(root) for root in roots)
