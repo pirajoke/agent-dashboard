@@ -12275,6 +12275,15 @@ function showSection(name) {
   if (isMachine) selectedMachine = name;
   const parent = isMachine ? 'machines' : name;
   if (!document.getElementById('section-' + parent)) return;
+  if (['http:', 'https:'].includes(window.location.protocol)) {
+    const url = new URL(window.location.href);
+    const isMedia = parent === 'media';
+    if (isMedia !== (url.searchParams.get('tab') === 'media')) {
+      if (isMedia) url.searchParams.set('tab', 'media');
+      else url.searchParams.delete('tab');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.nav-pill').forEach(p => {
     p.classList.remove('active');
