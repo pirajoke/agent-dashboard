@@ -1285,7 +1285,7 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
     return medians, out
 
 
-def _read_editorial_previews(db_path: Path | str) -> list[dict[str, str]]:
+def _read_editorial_previews(db_path: Path | str, publications: list[dict]) -> list[dict[str, str]]:
     if str(db_path) == ":memory:":
         return []
     path = Path(db_path).with_name("editorial-previews.json")
@@ -1303,6 +1303,12 @@ def _read_editorial_previews(db_path: Path | str) -> list[dict[str, str]]:
     if not isinstance(items, list):
         return []
     limits = {"platform": 8, "account": 120, "title": 200, "text": 3000}
+    # Drafts refer to stored Telegram posts, whose thumbnail URLs are already validated.
+    covers = {
+        pub["external_id"]: pub["thumbnail_url"]
+        for pub in publications
+        if pub["platform"] == "telegram" and pub["thumbnail_url"]
+    }
     previews = []
     for item in items[:20]:
         if not isinstance(item, dict):
@@ -1315,6 +1321,9 @@ def _read_editorial_previews(db_path: Path | str) -> list[dict[str, str]]:
         if preview.get("platform") not in {"x", "linkedin"}:
             continue
         if all(0 < len(preview.get(field, "")) <= limit for field, limit in limits.items()):
+            cover_post = item.get("cover_post")
+            if isinstance(cover_post, str) and cover_post in covers:
+                preview["thumbnail_url"] = covers[cover_post]
             previews.append(preview)
     return previews
 
@@ -1376,7 +1385,7 @@ def overview(*, platform: str | None = None, q: str | None = None, db_path: Path
             "platforms": platforms,
             "chains": chains,
             "publications": filtered_pubs,
-            "editorial_previews": _read_editorial_previews(target),
+            "editorial_previews": _read_editorial_previews(target, all_pubs),
             "runs": runs,
         }
     finally:

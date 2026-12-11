@@ -4505,15 +4505,18 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-publication-tools[open] > summary { margin-bottom: 12px; }
 .media-publication-tools .media-col-add { padding: 4px 12px; cursor: pointer; }
 .media-publication-tools .media-view > .media-air-note:empty { display: none; }
-.media-publication-list .media-car-art { position: relative; }
+.media-publication-list .media-card-open { display: block; }
+.media-publication-card-layout { display: grid; width: 100%; grid-template-columns: 112px minmax(0, 1fr); align-items: stretch; text-align: left; }
+.media-publication-list .media-car-art { position: relative; height: auto; }
 .media-publication-list .media-car-art img { position: absolute; inset: 0; }
-.media-publication-list .media-car-body { display: grid; grid-template-rows: 20px 2.7em 22px; align-content: center; gap: 3px; padding: 8px 12px; font-size: 13px; }
-.media-publication-list .media-car-title { -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.media-publication-list .media-car-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 20px minmax(3.5em, auto) auto; justify-content: stretch; gap: 3px; padding: 8px 12px; font-size: 13px; }
+.media-publication-list .media-car-title, .media-publication-description { -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.media-publication-description { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; margin-top: 3px; color: var(--mm-muted); font-size: 12px; line-height: 1.4; }
 .media-publication-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .media-publication-meta .media-car-meta { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .media-publication-list .media-factory-strip { flex-wrap: nowrap; min-width: 0; margin: 0; padding-top: 3px; overflow: hidden; white-space: nowrap; }
 @media (max-width: 560px) {
-  .media-publication-list .media-card-open { grid-template-columns: 72px minmax(0, 1fr); }
+  .media-publication-card-layout { grid-template-columns: 72px minmax(0, 1fr); }
   .media-publication-list .media-factory-dev { display: none; }
 }
 .media-chip { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; background: var(--mm-surface-hover); color: var(--mm-muted); }
@@ -14107,27 +14110,40 @@ function mediaPublicationRow(channel, status, at, body, className = '', attribut
   return { state, at, html: `<li class="media-card${className}${modifier}" data-publication-state="${state}" data-publication-channel="${channel}"${attributes}>${body}</li>` };
 }
 
-function mediaDeliverySummary({ platform, title, status, at, art = '', image = '', strip = '' }) {
+function mediaDeliverySummary({ platform, title, status, at, art = '', image = '', strip = '', text = '' }) {
   const icon = platform === 'linkedin' ? '<span class="media-in">in</span>' : platform === 'telegram' ? '✈' : '✕';
   const [label, tone] = mediaPublicationState(status);
   const date = at ? mediaTime(at) : '';
-  return `${art || `<span class="media-car-art media-factory-art" aria-hidden="true">${icon}${image}</span>`}
+  const normalize = value => String(value || '').replace(/\s+/g, ' ').trim();
+  const headline = normalize(title);
+  const excerpt = String(text || '').split(/\r?\n/).map(normalize)
+    .find(line => line && line !== headline && !/^https?:\/\/\S+$/.test(line)) || '';
+  const cut = excerpt.lastIndexOf(' ', 160);
+  const description = excerpt.length > 160 ? excerpt.slice(0, cut > 80 ? cut : 160) + '…' : excerpt;
+  return `<span class="media-publication-card-layout">
+    ${art || `<span class="media-car-art media-factory-art" aria-hidden="true">${icon}${image}</span>`}
     <span class="media-car-body">
       <span class="media-publication-meta">
         <span class="media-car-tag media-chip ${tone}">${mediaEsc(label)}</span>
         ${date ? `<span class="media-car-meta">${mediaEsc(date)}</span>` : ''}
       </span>
-      <span class="media-car-title">${mediaEsc(title)}</span>
-      ${strip || '<span class="media-factory-strip media-factory-delta" aria-label="Метрики недоступны">—</span>'}
-    </span>`;
+      <span>
+        <span class="media-car-title">${mediaEsc(title)}</span>
+        ${description ? `<span class="media-publication-description">${mediaEsc(description)}</span>` : ''}
+      </span>
+      ${strip}
+    </span>
+  </span>`;
 }
 
 function mediaFactoryPublicationCardHtml(pub) {
   const image = mediaFactoryTelegramImage(pub);
   const body = `<button type="button" class="media-card-open" data-factory-open="${mediaEsc(pub.id)}" aria-haspopup="dialog">
-    ${mediaDeliverySummary({ platform: pub.platform, title: pub.title, status: pub.status, at: pub.published_at, image, strip: mediaFactoryStrip(pub) })}
+    ${mediaDeliverySummary({ platform: pub.platform, title: pub.title, status: pub.status, at: pub.published_at,
+      image, strip: pub.status === 'published' || pub.views != null ? mediaFactoryStrip(pub) : '', text: pub.excerpt })}
   </button>`;
-  return mediaPublicationRow(pub.platform, pub.status, pub.published_at, body);
+  const row = mediaPublicationRow(pub.platform, pub.status, pub.published_at, body);
+  return { ...row, undatedArchive: row.state === 'planned' && pub.source_kind === 'corp-media' && !pub.published_at };
 }
 
 function mediaFactoryRenderLinkedinPerformance(platform) {
@@ -14157,8 +14173,9 @@ function mediaEditorialCards(platform) {
   return previews.flatMap((item, index) => {
     if (item?.platform !== platform) return [];
     const title = String(item.text || '').split('\n').find(line => line.trim()) || item.title;
+    const image = mediaFactoryTelegramImage(item);
     const body = `<button type="button" class="media-card-open" data-editorial-open="${index}" aria-haspopup="dialog">
-      ${mediaDeliverySummary({ platform, title, status: 'review' })}
+      ${mediaDeliverySummary({ platform, title, status: 'review', text: item.text, image })}
     </button>`;
     return [mediaPublicationRow(platform, 'review', null, body)];
   });
@@ -14178,9 +14195,8 @@ function mediaFactoryRenderPanels() {
 }
 
 function mediaFactoryTelegramImage(pub) {
-  if (pub?.platform !== 'telegram') return '';
   try {
-    const url = new URL(pub.thumbnail_url);
+    const url = new URL(pub?.thumbnail_url);
     if (url.protocol !== 'https:' || !/^cdn\d+\.telesco\.pe$/.test(url.hostname)
         || url.port || url.username || url.password) return '';
     return `<img src="${mediaEsc(url.href)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-factory-image>`;
@@ -14274,9 +14290,11 @@ function mediaOpenEditorialPreview(index, opener) {
   if (mediaOwnerDenied || mediaFactoryStale || !Number.isInteger(index) || index < 0) return;
   const draft = mediaFactoryData?.editorial_previews?.[index];
   if (!draft || draft.platform !== mediaChannel || (draft.platform !== 'x' && draft.platform !== 'linkedin')) return;
+  const image = mediaFactoryTelegramImage(draft);
   mediaDialogShow(draft.title, `<li class="media-post is-locked">
     <header class="media-post-head"><div><strong>${mediaEsc(draft.account)}</strong></div>
       <span class="media-chip is-accent">На проверке</span></header>
+    ${image ? `<figure class="media-post-image">${image}</figure>` : ''}
     <p class="media-post-text">${mediaEsc(draft.text)}</p>
   </li>`, opener);
 }
@@ -15051,7 +15069,8 @@ function mediaChannelPublicationRows(publications, matchedIds, digestIds) {
       { id: item.id, title, url: item.url, messageId: item.telegram_message_id }, publications, matchedIds);
     const status = published ? 'published' : item.state;
     const at = item.published_at || item.sent_at || published?.published_at || item.due_at;
-    const summary = mediaDeliverySummary({ platform: 'telegram', title, status, at, image, strip: mediaFactoryStrip(match) });
+    const summary = mediaDeliverySummary({ platform: 'telegram', title, status, at, image,
+      strip: published || match?.views != null ? mediaFactoryStrip(match) : '', text });
     const textHtml = text ? `<p class="media-digest-text">${mediaEsc(text)}</p>` : '';
     const metrics = match ? `<div><button type="button" class="media-card-act" data-factory-open="${mediaEsc(match.id)}" aria-haspopup="dialog">Срезы и оригинал</button></div>` : '';
     const body = textHtml || metrics
@@ -15149,7 +15168,8 @@ function mediaDigestHtml(item, channel, telegram = null) {
   const at = version.published_at || version.sent_at || telegram?.published?.published_at || version.due_at;
   const summary = mediaDeliverySummary({
     platform: channel, title: text.split('\n').find(line => line.trim()) || 'Дайджест дня',
-    status, at, image: telegram?.image || mediaDigestCover(item), strip: mediaFactoryStrip(telegram?.match),
+    status, at, image: telegram?.image || mediaDigestCover(item),
+    strip: telegram?.published || telegram?.match?.views != null ? mediaFactoryStrip(telegram.match) : '', text,
   });
   const metrics = telegram?.match
     ? `<button type="button" class="media-card-act" data-factory-open="${mediaEsc(telegram.match.id)}" aria-haspopup="dialog">Срезы и оригинал</button>` : '';
@@ -15687,7 +15707,8 @@ function mediaLinkedinPublicationRows(matchedIds) {
     if (match) matchedIds.add(match.id);
     const strip = car.kind === 'sent' ? mediaFactoryStrip(match) : '';
     const body = `<button type="button" class="media-card-open" data-media-car="${index}" aria-haspopup="dialog">
-      ${mediaDeliverySummary({ platform: 'linkedin', title: car.title, status: car.kind, at: car.at, art: mediaCarThumb(car), strip })}
+      ${mediaDeliverySummary({ platform: 'linkedin', title: car.title, status: car.kind, at: car.at,
+        art: mediaCarThumb(car), strip, text: car.text || match?.excerpt })}
     </button>${mediaCardAction(car)}`;
     return [mediaPublicationRow('linkedin', car.kind, car.at, body)];
   });
@@ -15699,7 +15720,8 @@ function mediaRenderPublicationFeed({ keepDigests = false } = {}) {
     list.replaceChildren();
     return;
   }
-  const rank = { review: 0, planned: 1, published: 2, other: 3 };
+  const rank = { review: 0, planned: 1, published: 2, other: 4 };
+  const order = row => row.undatedArchive ? 3 : rank[row.state];
   const time = row => Date.parse(row.at) || (row.state === 'planned' ? Infinity : -Infinity);
   const rows = MEDIA_CHANNELS.filter(channel => channel !== 'personal').flatMap(channel => {
     const publications = (mediaFactoryData?.publications || []).filter(pub => pub.platform === channel);
@@ -15719,7 +15741,7 @@ function mediaRenderPublicationFeed({ keepDigests = false } = {}) {
       ...publications.filter(pub => !matchedIds.has(pub.id)).map(mediaFactoryPublicationCardHtml),
       ...digestRows,
     ];
-    return items.sort((a, b) => rank[a.state] - rank[b.state]
+    return items.sort((a, b) => order(a) - order(b)
       || (a.state === 'planned' ? time(a) - time(b) : time(b) - time(a)));
   });
   const digestKey = row => `${row.dataset.channel}:${row.dataset.id}`;

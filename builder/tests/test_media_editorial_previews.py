@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -205,6 +206,31 @@ class EditorialPreviewsTests(unittest.TestCase):
         )
         self.assertEqual(self.previews.read_bytes(), unchanged_file)
 
+    def test_editorial_cover_uses_saved_telegram_post_even_in_platform_filtered_overview(self):
+        source_id = "technoosingularity/1239"
+        image = "https://cdn4.telesco.pe/file/cover.jpg"
+        for external_id, thumbnail in (
+            (source_id, image),
+            ("technoosingularity/1240", "https://example.com/image.jpg"),
+        ):
+            post = media_factory.create_publication(
+                {"platform": "telegram", "external_id": external_id, "title": "Source post"},
+                db_path=self.db,
+            )
+            with closing(media_factory.open_db(self.db)) as conn, conn:
+                conn.execute(
+                    "INSERT INTO telegram_post_images (publication_id, thumbnail_url) VALUES (?, ?)",
+                    (post["id"], thumbnail),
+                )
+        self.previews.write_text(json.dumps({"items": [
+            {"platform": "x", "account": "@example", "title": "First", "text": "Draft", "cover_post": source_id},
+            {"platform": "x", "account": "@example", "title": "Second", "text": "Draft",
+             "cover_post": "technoosingularity/1240", "thumbnail_url": image},
+        ]}), encoding="utf-8")
+        previews = media_factory.overview(platform="x", db_path=self.db)["editorial_previews"]
+        self.assertEqual(previews[0]["thumbnail_url"], image)
+        self.assertNotIn("thumbnail_url", previews[1])
+
     def test_missing_and_malformed_preview_file_leave_overview_available(self):
         for content in (
             None,
@@ -286,14 +312,15 @@ class EditorialPreviewsTests(unittest.TestCase):
         self.assertIn("Short edition", cards["x"])
         self.assertIn("X published", cards["x"])
         self.assertIn("X legacy status", cards["x"])
-        self.assertNotIn("Draft &lt;script&gt;", cards["x"])
+        self.assertIn("Draft &lt;script&gt;", cards["x"])
+        self.assertNotIn("<script>", cards["x"])
         self.assertNotIn("Full edition", cards["x"])
         self.assertIn('data-editorial-open="1"', cards["linkedin"])
         self.assertIn("Full edition", cards["linkedin"])
         self.assertIn("Example Studio", states["openedLinkedin"]["html"])
         self.assertIn("LinkedIn queued", cards["linkedin"])
         self.assertNotIn("Short edition", cards["linkedin"])
-        self.assertNotIn("Three concrete stories.", cards["linkedin"])
+        self.assertIn("Three concrete stories.", cards["linkedin"])
         self.assertIn("LinkedIn published", cards["linkedin"])
         self.assertIn("https://cdn4.telesco.pe/file/telegram-cover.jpg", cards["telegram"])
         self.assertIn("103 просмотров", cards["telegram"])

@@ -119,7 +119,7 @@ class MediaIndependentLoadingTests(unittest.TestCase):
                 self.assertFalse(states[phase]["hidden"])
                 self.assertEqual(states[phase]["chrome"], "linkedin")
                 self.assertIn("LinkedIn draft", states[phase]["feed"])
-                self.assertNotIn("Ready to review.", states[phase]["feed"])
+                self.assertIn("Ready to review.", states[phase]["feed"])
         self.assertIn("X draft", states["beforeRevocation"]["feed"])
         for endpoint, state in states["denied"].items():
             with self.subTest(denied=endpoint):

@@ -10,12 +10,14 @@ PAGE = Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html"
 SCRIPT = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 
 const pageSource = fs.readFileSync(process.argv[2], 'utf8');
 const channels = ['linkedin', 'telegram', 'x'];
 const publishedAt = new Date(Date.now() - 3_600_000).toISOString();
 const telegramUrl = 'https://t.me/technoosingularity/1';
+const thumbnail = 'https://cdn4.telesco.pe/file/cover.jpg';
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQ6jgDAAJGAXf1GcCGAAAAAElFTkSuQmCC', 'base64');
 const overview = {
   state: 'ready',
   news: [],
@@ -41,15 +43,19 @@ const factory = {
   publications: [{
     id: 4, title: 'Telegram owner record', platform: 'telegram', external_id: 'tg-owner:tg-sent',
     status: 'scheduled', url: telegramUrl,
+  }, {
+    id: 5, title: 'Legacy undated plan', platform: 'telegram', source_kind: 'corp-media',
+    status: 'scheduled',
   }, ...channels.map((platform, index) => ({
     id: index + 1, title: `${platform} published`, platform, status: 'published',
     external_id: platform === 'linkedin' ? 'linkedin:li-sent' : platform === 'telegram' ? 'technoosingularity/1' : platform,
     url: platform === 'telegram' ? telegramUrl : null,
+    thumbnail_url: platform === 'telegram' ? thumbnail : null,
     views: platform === 'telegram' ? 0 : 7, published_at: publishedAt,
   }))],
   editorial_previews: [
     { platform: 'linkedin', title: 'LinkedIn review', account: 'Studio', text: 'Review text for LinkedIn.' },
-    { platform: 'x', title: 'X review', account: '@studio', text: 'X review\n\nReview text for X.' },
+    { platform: 'x', title: 'X review', account: '@studio', text: 'X review\n\nReview text for X.', thumbnail_url: thumbnail },
   ],
 };
 
@@ -60,6 +66,7 @@ async function check(browser, width) {
   try {
     await page.route('**/*', route => {
       const { hostname, pathname } = new URL(route.request().url());
+      if (route.request().url() === thumbnail) return route.fulfill({ contentType: 'image/png', body: pixel });
       if (hostname !== 'dashboard.test') return route.abort();
       const json = (status, data) => route.fulfill({ status, json: data });
       if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: pageSource });
@@ -92,8 +99,13 @@ async function check(browser, width) {
       await filter('published').click();
       assert.equal(await visibleCards().count(), 1, `Published filter includes other states on ${channel}`);
       assert.match(await visibleCards().first().innerText(), new RegExp(`${channel} published`));
-      if (channel === 'telegram') assert.match(await visibleCards().first().innerText(), /0 просмотров/);
       const card = visibleCards().first();
+      if (channel === 'telegram') {
+        assert.match(await card.innerText(), /0 просмотров/);
+        const image = card.locator('.media-car-art img');
+        assert.equal(await image.getAttribute('src'), thumbnail);
+        assert(await image.evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
+      }
       const box = await panel.boundingBox();
       const tabs = await page.locator('#media-body > [role="tablist"]').boundingBox();
       const row = await card.boundingBox();
@@ -106,21 +118,42 @@ async function check(browser, width) {
 
     await selectChannel('telegram');
     await filter('planned').click();
-    assert.equal(await visibleCards().count(), 1);
+    assert.equal(await visibleCards().count(), 2);
     assert.match(await visibleCards().first().innerText(), /Telegram queued/);
+    assert.match(await visibleCards().last().innerText(), /Legacy undated plan/);
     await visibleCards().first().locator('summary').click();
     assert.match(await visibleCards().first().innerText(), /Telegram queued body/);
     await filter('all').click();
-    assert.equal(await visibleCards().count(), 2, 'Public and manual Telegram posts share the feed');
+    assert.deepEqual(await visibleCards().locator('.media-car-title').allTextContents(),
+      ['Telegram queued', 'telegram published', 'Legacy undated plan'],
+      'An undated plan should not push the published photo down the feed');
     await selectChannel('x');
     await filter('review').click();
     assert.equal(await visibleCards().count(), 1);
     const draft = visibleCards().first();
     assert.match(await draft.innerText(), /X review/);
+    const cover = draft.locator('.media-car-art');
+    const coverImage = cover.locator('img');
+    assert.equal(await coverImage.count(), 1, 'Editorial drafts should show their cover image in the feed');
+    assert.equal(await coverImage.getAttribute('src'), thumbnail);
+    assert(await coverImage.evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
+    const description = draft.locator('.media-publication-description');
+    assert.equal(await description.count(), 1, 'Expected a separate short description under the headline');
+    assert.equal((await description.innerText()).trim(), 'Review text for X.');
+    const titleBox = await draft.locator('.media-car-title').boundingBox();
+    const descriptionBox = await description.boundingBox();
+    const coverBox = await cover.boundingBox();
+    const inset = titleBox.x - (coverBox.x + coverBox.width);
+    assert(inset >= 8 && inset <= 24, `Text starts ${inset}px after the cover at width ${width}`);
+    assert(Math.abs(titleBox.x - descriptionBox.x) < 1 && descriptionBox.y > titleBox.y,
+      'The description should line up below the headline');
     await draft.getByRole('button').click();
     const dialog = page.locator('#media-post-dialog');
     assert(await dialog.isVisible());
     assert.match(await dialog.innerText(), /Review text for X/);
+    const fullImage = dialog.locator('img');
+    assert.equal(await fullImage.getAttribute('src'), thumbnail);
+    assert(await fullImage.evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
     await page.keyboard.press('Escape');
     await selectChannel('linkedin');
     const digest = list.locator('.media-digest:visible');
@@ -139,11 +172,15 @@ async function check(browser, width) {
 
 (async () => {
   const options = fs.existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' };
-  const browser = await chromium.launch(options);
-  try {
-    for (const width of [1440, 390]) await check(browser, width);
-  } finally {
-    await browser.close();
+  const browsers = [[chromium, options]];
+  if (fs.existsSync(webkit.executablePath())) browsers.push([webkit, {}]);
+  for (const [engine, settings] of browsers) {
+    const browser = await engine.launch(settings);
+    try {
+      for (const width of [1440, 390]) await check(browser, width);
+    } finally {
+      await browser.close();
+    }
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
