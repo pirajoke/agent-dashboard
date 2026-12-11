@@ -1230,8 +1230,43 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
     return medians, out
 
 
+def _read_editorial_previews(db_path: Path | str) -> list[dict[str, str]]:
+    if str(db_path) == ":memory:":
+        return []
+    path = Path(db_path).with_name("editorial-previews.json")
+    max_bytes = 64 * 1024
+    try:
+        with path.open("rb") as source:
+            raw = source.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            return []
+        payload = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return []
+
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        return []
+    limits = {"platform": 8, "account": 120, "title": 200, "text": 3000}
+    previews = []
+    for item in items[:20]:
+        if not isinstance(item, dict):
+            continue
+        preview = {
+            field: value.strip()
+            for field in limits
+            if isinstance((value := item.get(field)), str)
+        }
+        if preview.get("platform") not in {"x", "linkedin"}:
+            continue
+        if all(0 < len(preview.get(field, "")) <= limit for field, limit in limits.items()):
+            previews.append(preview)
+    return previews
+
+
 def overview(*, platform: str | None = None, q: str | None = None, db_path: Path | str | None = None) -> dict:
-    conn = open_db(db_path)
+    target = db_path if db_path is not None else default_db_path()
+    conn = open_db(target)
     try:
         medians, all_pubs = _query_publications(conn)
         _, filtered_pubs = _query_publications(conn, platform=platform, q=q) if (platform and platform != "all") or q else (medians, all_pubs)
@@ -1286,6 +1321,7 @@ def overview(*, platform: str | None = None, q: str | None = None, db_path: Path
             "platforms": platforms,
             "chains": chains,
             "publications": filtered_pubs,
+            "editorial_previews": _read_editorial_previews(target),
             "runs": runs,
         }
     finally:
