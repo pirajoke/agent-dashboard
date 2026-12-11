@@ -26,8 +26,8 @@ function response(status, data = {}) {
 const factoryData = {
   state: 'ready',
   editorial_previews: [
-    { platform: 'linkedin', account: '@example', title: 'LinkedIn draft', text: 'Ready to review.' },
-    { platform: 'x', account: '@example', title: 'X draft', text: 'One short update.' },
+    { platform: 'linkedin', account: '@example', title: 'LinkedIn draft', text: 'LinkedIn draft\n\nReady to review.' },
+    { platform: 'x', account: '@example', title: 'X draft', text: 'X draft\n\nOne short update.' },
   ],
 };
 
@@ -42,7 +42,7 @@ function setup(channel) {
     mediaLoading: false, mediaFactoryLoading: false, mediaFactorySeq: 0,
     mediaOwnerDenied: false, mediaFactoryData: null, mediaFactoryStale: false,
     mediaCars: [], mediaToday: [], mediaNews: [], mediaReview: [],
-    mediaSettings: null, mediaDigests: null, mediaComments: [],
+    mediaSettings: null, mediaDigests: null, mediaComments: [], mediaChannelPosts: [],
     mmHeaders: () => ({}),
     fetch: url => requests[url].promise,
     mediaPersonalLoad() {}, mediaRender() {}, mediaShowChannel(next) { context.mediaChannel = next; },
@@ -55,9 +55,7 @@ function setup(channel) {
     state: () => ({
       hidden: node('media-body').hidden,
       chrome: context.mediaChannel,
-      linkedin: node('media-col-plan').innerHTML,
-      planNeedsNews: node('media-plan-col').hasAttribute('data-media-needs-news'),
-      x: node('media-factory-x-list').innerHTML,
+      feed: node('media-publication-list').innerHTML,
     }),
   };
 }
@@ -120,13 +118,10 @@ class MediaIndependentLoadingTests(unittest.TestCase):
             with self.subTest(phase=phase):
                 self.assertFalse(states[phase]["hidden"])
                 self.assertEqual(states[phase]["chrome"], "linkedin")
-                self.assertFalse(states[phase]["planNeedsNews"])
-                self.assertIn("LinkedIn draft", states[phase]["linkedin"])
-                self.assertNotIn("Ready to review.", states[phase]["linkedin"])
-        self.assertIn("X draft", states["beforeRevocation"]["x"])
+                self.assertIn("LinkedIn draft", states[phase]["feed"])
+                self.assertNotIn("Ready to review.", states[phase]["feed"])
+        self.assertIn("X draft", states["beforeRevocation"]["feed"])
         for endpoint, state in states["denied"].items():
             with self.subTest(denied=endpoint):
                 self.assertTrue(state["hidden"])
-                self.assertTrue(state["planNeedsNews"])
-                self.assertEqual(state["linkedin"], "")
-                self.assertEqual(state["x"], "")
+                self.assertEqual(state["feed"], "")

@@ -162,8 +162,8 @@ class ForwardingTests(unittest.TestCase):
 
     def test_page_shows_the_owner_channel_queue(self):
         # Mark 2026-11-06: his own Telegram posts (news-bot /today `channel`) are visible in Media.
-        self.assertIn('id="media-channel"', PAGE)
-        self.assertIn("mediaRenderChannel(data.today)", PAGE)
+        self.assertIn('id="media-publication-list"', PAGE)
+        self.assertIn("data.today?.channel", PAGE)
         for state in ("scheduled", "sent", "failed", "reconcile_required", "cancelled"):
             self.assertIn(f"{state}:", PAGE.split("MEDIA_CHANNEL_STATES", 1)[1].split("};", 1)[0])
         self.assertIn("mediaEsc(text)", PAGE)
@@ -395,7 +395,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("['media', 'Медиа']", PAGE)
         self.assertIn('data-group-sections="platforms documents media"', PAGE)
         self.assertIn("if (name === 'media') setTimeout(mediaLoad, 0);", PAGE)
-        for element in ("media-air-next", "media-dayline", "media-col-plan", "media-col-sent", "media-train-stats", "media-post-dialog", "media-post-dialog-list", "media-slots",
+        for element in ("media-air-next", "media-dayline", "media-publication-list", "media-train-stats", "media-post-dialog", "media-post-dialog-list", "media-slots",
                         "media-add-form", "media-save-slots", "media-news", "media-prepare", "media-review", "media-send"):
             self.assertIn(f'id="{element}"', PAGE)
         self.assertIn("/api/media/linkedin", PAGE)
@@ -448,12 +448,11 @@ const overview = () => {
     return json(404, {});
   });
   await page.goto('http://dashboard.test/?tab=media');
-  await page.waitForSelector('#media-col-plan [data-media-cancel]');
+  await page.waitForSelector('#media-publication-list [data-media-cancel]');
   const snap = () => page.evaluate(() => ({
-    count: document.getElementById('media-count-plan').textContent,
-    cancel: [...document.querySelectorAll('#media-col-plan [data-media-cancel]')].map(b => b.dataset.mediaCancel),
-    restore: [...document.querySelectorAll('#media-col-plan [data-media-restore]')].map(b => b.dataset.mediaRestore),
-    struck: [...document.querySelectorAll('#media-col-plan .media-card.is-cancelled .media-car-title')].map(e => e.textContent),
+    cancel: [...document.querySelectorAll('#media-publication-list [data-media-cancel]')].map(b => b.dataset.mediaCancel),
+    restore: [...document.querySelectorAll('#media-publication-list [data-media-restore]')].map(b => b.dataset.mediaRestore),
+    struck: [...document.querySelectorAll('#media-publication-list .media-card.is-cancelled .media-car-title')].map(e => e.textContent),
     status: document.getElementById('media-plan-status').textContent,
     statusBad: document.getElementById('media-plan-status').classList.contains('is-bad'),
     focus: document.activeElement?.textContent || '',
@@ -499,15 +498,14 @@ class CancelPlannedPostUiTest(unittest.TestCase):
         out = json.loads(result.stdout.strip().splitlines()[-1])
         a, b = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
         self.assertEqual(out["errors"], [])
-        self.assertEqual((out["start"]["count"], out["start"]["cancel"], out["start"]["restore"]), ("2", [a, b], []))
-        # Keyboard «Отменить»: the request goes out, the card moves to «Отменено», focus lands on «Вернуть».
+        self.assertEqual((out["start"]["cancel"], out["start"]["restore"]), ([a, b], []))
+        # Keyboard «Отменить»: the request goes out, the card moves into the cancelled state in the feed, focus lands on «Вернуть».
         for view in (out["cancelled"], out["reloaded"]):
-            self.assertEqual((view["count"], view["cancel"], view["restore"]), ("1", [b], [a]))
+            self.assertEqual((view["cancel"], view["restore"]), ([b], [a]))
             self.assertEqual(view["struck"], ["Story A"])
         self.assertIn("не выйдет", out["cancelled"]["status"])
         self.assertEqual(out["cancelled"]["focus"], "Вернуть")
-        self.assertEqual((out["restored"]["count"], sorted(out["restored"]["cancel"]), out["restored"]["restore"]),
-                         ("2", sorted([a, b]), []))
+        self.assertEqual((sorted(out["restored"]["cancel"]), out["restored"]["restore"]), (sorted([a, b]), []))
         # A refusal (already in Buffer) shows an error and never a cancelled card.
         self.assertTrue(out["refused"]["statusBad"])
         self.assertIn("Buffer", out["refused"]["status"])

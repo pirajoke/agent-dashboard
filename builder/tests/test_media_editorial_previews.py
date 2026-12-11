@@ -16,8 +16,9 @@ PAGE = Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html"
 DELIVERY_FUNCTIONS = (
     "mediaEsc", "mediaDeliverySummary", "mediaEditorialCards", "mediaOpenEditorialPreview",
     "mediaFactoryPublicationCardHtml", "mediaFactoryRenderPanels",
-    "mediaFactoryTelegramImage", "mediaRenderBoard", "mediaCardAction",
-    "mediaRenderChannel", "mediaDigestHtml", "mediaDigestCover",
+    "mediaFactoryTelegramImage", "mediaLinkedinPublicationRows", "mediaCardAction",
+    "mediaChannelPublicationRows", "mediaDigestHtml", "mediaDigestCover",
+    "mediaPublicationState", "mediaPublicationRow", "mediaRenderPublicationFeed", "mediaSafeUrl",
 )
 
 
@@ -32,9 +33,9 @@ const nodes = new Map();
 function node(id) {
   if (!nodes.has(id)) {
     const attributes = new Map();
-    if (id === 'media-plan-col') attributes.set('data-media-needs-news', '');
     nodes.set(id, {
       hidden: true, innerHTML: '', textContent: '', dataset: {},
+      replaceChildren() { this.innerHTML = ''; },
       setAttribute: (name, value) => attributes.set(name, value),
       removeAttribute: name => attributes.delete(name),
       hasAttribute: name => attributes.has(name),
@@ -57,7 +58,8 @@ DELIVERY_STUBS = r"""
   mediaCarThumb: () => '<span class="media-car-art">in</span>',
   mediaPostHead: () => '', mediaPluralViews: () => 'просмотров',
   MEDIA_CARS: { queued: ['В очереди', 'is-info'] },
-  MEDIA_DIGEST_STATES: { draft: ['На проверке', 'is-accent'] },
+  MEDIA_CHANNELS: ['linkedin', 'telegram', 'x', 'personal'],
+  mediaFilterPublications() {},
   MEDIA_DIGEST_LIMITS: { telegram: 10000, linkedin: 3000, x: 280 },
   mediaDigestCount: (channel, text) => text.length, mediaDigestDay: () => 'Сегодня',
   URL,
@@ -79,7 +81,8 @@ const publications = [
 let dialog = null;
 const context = vm.createContext({
   document: { getElementById: node, querySelector: () => null },
-  MEDIA_API: 'news', mediaChannel: 'x',
+  MEDIA_API: 'news', mediaChannel: 'x', mediaDigests: null,
+  mediaChannelPosts: [{ id: 21, title: 'Telegram scheduled', text: 'Telegram message body', state: 'scheduled' }],
   mediaFactoryData: { editorial_previews: items, publications },
   mediaCars: [{ id: 'queued-1', title: 'LinkedIn queued', kind: 'queued' }],
   mediaOwnerDenied: false,
@@ -89,25 +92,25 @@ const context = vm.createContext({
 });
 vm.runInContext(script, context);
 context.mediaFactoryRenderPanels();
-context.mediaRenderBoard();
-context.mediaRenderChannel({ channel: [
-  { id: 21, title: 'Telegram scheduled', text: 'Telegram message body', state: 'scheduled' },
-] });
-const digest = context.mediaDigestHtml({ id: 31, editable: true, x: {
-  state: 'draft', text: 'X digest body', due_at: '2026-12-11T16:00:00Z',
-} }, 'x', true);
+context.mediaRenderPublicationFeed();
+const rows = node('media-publication-list').innerHTML.split(/(?=<li class="media-card)/);
+const channelRows = channel => rows.filter(row => row.includes(`data-publication-channel="${channel}"`)).join('');
 const cards = {
-  x: node('media-factory-x-list').innerHTML,
-  linkedin: node('media-col-plan').innerHTML,
-  linkedinSent: node('media-col-sent').innerHTML,
-  telegram: node('media-factory-tg-list').innerHTML,
-  telegramScheduled: node('media-channel-list').innerHTML,
-  digest,
+  x: channelRows('x'),
+  linkedin: channelRows('linkedin'),
+  telegram: channelRows('telegram'),
+  digest: context.mediaDigestHtml({ id: 31, editable: true, x: {
+    state: 'draft', text: 'X digest body', due_at: '2026-12-11T16:00:00Z',
+  } }, 'x').html,
 };
 context.mediaOpenEditorialPreview(1, {});
 const wrongChannel = dialog;
 context.mediaOpenEditorialPreview(0, {});
 const opened = dialog;
+context.mediaChannel = 'linkedin';
+context.mediaOpenEditorialPreview(1, {});
+const openedLinkedin = dialog;
+context.mediaChannel = 'x';
 context.mediaOwnerDenied = true;
 dialog = null;
 context.mediaOpenEditorialPreview(0, {});
@@ -116,7 +119,7 @@ const deniedDialog = dialog;
 context.mediaOwnerDenied = false;
 context.mediaFactoryStale = true;
 const stale = context.mediaEditorialCards('x');
-process.stdout.write(JSON.stringify({ cards, wrongChannel, opened, denied, deniedDialog, stale }));
+process.stdout.write(JSON.stringify({ cards, wrongChannel, opened, openedLinkedin, denied, deniedDialog, stale }));
 """
 
 
@@ -155,7 +158,7 @@ class EditorialPreviewsTests(unittest.TestCase):
                             "platform": "linkedin",
                             "account": " Example Studio",
                             "title": "Full edition",
-                            "text": "Three concrete stories.",
+                            "text": "Full edition\n\nThree concrete stories.",
                         },
                         {"platform": "telegram", "account": "Bot", "title": "Other", "text": "Other"},
                         {"platform": "x", "account": None, "title": "Missing account", "text": "Text"},
@@ -184,7 +187,7 @@ class EditorialPreviewsTests(unittest.TestCase):
                     "platform": "linkedin",
                     "account": "Example Studio",
                     "title": "Full edition",
-                    "text": "Three concrete stories.",
+                    "text": "Full edition\n\nThree concrete stories.",
                 },
             ],
         )
@@ -242,13 +245,13 @@ class EditorialPreviewsTests(unittest.TestCase):
                             "platform": "x",
                             "account": "@example",
                             "title": "Short edition",
-                            "text": "Draft <script>alert(1)</script> & more.",
+                            "text": "Short edition\n\nDraft <script>alert(1)</script> & more.",
                         },
                         {
                             "platform": "linkedin",
                             "account": "Example Studio",
                             "title": "Full edition",
-                            "text": "Three concrete stories.",
+                            "text": "Full edition\n\nThree concrete stories.",
                         },
                         {
                             "platform": "telegram",
@@ -279,17 +282,17 @@ class EditorialPreviewsTests(unittest.TestCase):
         self.assertNotIn("Full edition", cards["x"])
         self.assertIn('data-editorial-open="1"', cards["linkedin"])
         self.assertIn("Full edition", cards["linkedin"])
-        self.assertIn("Example Studio", cards["linkedin"])
+        self.assertIn("Example Studio", states["openedLinkedin"]["html"])
         self.assertIn("LinkedIn queued", cards["linkedin"])
         self.assertNotIn("Short edition", cards["linkedin"])
         self.assertNotIn("Three concrete stories.", cards["linkedin"])
-        self.assertIn("LinkedIn published", cards["linkedinSent"])
+        self.assertIn("LinkedIn published", cards["linkedin"])
         self.assertIn("https://cdn4.telesco.pe/file/telegram-cover.jpg", cards["telegram"])
         self.assertIn("103 просмотров", cards["telegram"])
         self.assertNotIn("Other edition", cards["telegram"])
-        self.assertIn("Telegram scheduled", cards["telegramScheduled"])
-        self.assertIn("ждёт времени", cards["telegramScheduled"])
-        self.assertIn("Telegram message body", cards["telegramScheduled"])
+        self.assertIn("Telegram scheduled", cards["telegram"])
+        self.assertIn("В плане", cards["telegram"])
+        self.assertIn("Telegram message body", cards["telegram"])
         self.assertIn("X digest body", cards["digest"])
         self.assertIn('data-digest-decide="yes"', cards["digest"])
         summary, separator, details = cards["digest"].partition("</summary>")
