@@ -19,9 +19,11 @@ import math
 import os
 import re
 import sqlite3
+import stat
 import threading
 import urllib.error
 import urllib.request
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -35,6 +37,9 @@ PLATFORMS = (
     ("x", "X", "@technoosingularity", "просмотры", 3),
 )
 _COLLECT_LOCK = threading.Lock()
+_CAROUSEL_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+_CAROUSEL_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_CAROUSEL_MAX_BYTES = 6 * 1024 * 1024
 _SAFE_URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 _TELEGRAM_IMAGE_URL_RE = re.compile(
     r"https://cdn[0-9]+\.telesco\.pe/[a-z0-9._~:/?@!$&()*+,;=%-]+",
@@ -1285,7 +1290,47 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
     return medians, out
 
 
-def _read_editorial_previews(db_path: Path | str, publications: list[dict]) -> list[dict[str, str]]:
+def _read_carousel_png(root: Path, draft_id: str, slide: int, *, probe: bool = False) -> bytes | None:
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        with ExitStack() as stack:
+            directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, directory)
+            for name in ("instagram-carousels", draft_id):
+                directory = os.open(name, directory_flags, dir_fd=directory)
+                stack.callback(os.close, directory)
+            fd = os.open(
+                f"{slide:02d}.png", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory,
+            )
+            image = stack.enter_context(os.fdopen(fd, "rb"))
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not len(_CAROUSEL_PNG_MAGIC) < info.st_size <= _CAROUSEL_MAX_BYTES:
+                return None
+            signature = image.read(len(_CAROUSEL_PNG_MAGIC))
+            if signature != _CAROUSEL_PNG_MAGIC:
+                return None
+            if probe:
+                return signature
+            data = image.read(_CAROUSEL_MAX_BYTES + 1 - len(signature))
+            return signature + data if len(signature) + len(data) == info.st_size else None
+    except OSError:
+        return None
+
+
+def _carousel_preview(item: dict, root: Path) -> dict | None:
+    draft_id, slides = item.get("id"), item.get("slides")
+    if not isinstance(draft_id, str) or not _CAROUSEL_ID_RE.fullmatch(draft_id):
+        return None
+    if not isinstance(slides, list) or not 2 <= len(slides) <= 10:
+        return None
+    if not all(isinstance(alt, str) and 0 < len(alt.strip()) <= 500 for alt in slides):
+        return None
+    if not all(_read_carousel_png(root, draft_id, slide, probe=True) for slide in range(1, len(slides) + 1)):
+        return None
+    return {"id": draft_id, "slides": [alt.strip() for alt in slides]}
+
+
+def _read_editorial_previews(db_path: Path | str, publications: list[dict]) -> list[dict]:
     if str(db_path) == ":memory:":
         return []
     path = Path(db_path).with_name("editorial-previews.json")
@@ -1302,7 +1347,7 @@ def _read_editorial_previews(db_path: Path | str, publications: list[dict]) -> l
     items = payload.get("items") if isinstance(payload, dict) else None
     if not isinstance(items, list):
         return []
-    limits = {"platform": 8, "account": 120, "title": 200, "text": 3000}
+    limits = {"platform": 9, "account": 120, "title": 200, "text": 3000}
     # Drafts refer to stored Telegram posts, whose thumbnail URLs are already validated.
     covers = {
         pub["external_id"]: pub["thumbnail_url"]
@@ -1310,6 +1355,7 @@ def _read_editorial_previews(db_path: Path | str, publications: list[dict]) -> l
         if pub["platform"] == "telegram" and pub["thumbnail_url"]
     }
     previews = []
+    carousel_ids = set()
     for item in items[:20]:
         if not isinstance(item, dict):
             continue
@@ -1318,14 +1364,33 @@ def _read_editorial_previews(db_path: Path | str, publications: list[dict]) -> l
             for field in limits
             if isinstance((value := item.get(field)), str)
         }
-        if preview.get("platform") not in {"x", "linkedin"}:
+        if not all(0 < len(preview.get(field, "")) <= limit for field, limit in limits.items()):
             continue
-        if all(0 < len(preview.get(field, "")) <= limit for field, limit in limits.items()):
+        if preview["platform"] == "instagram":
+            carousel = _carousel_preview(item, path.parent)
+            if carousel is None or carousel["id"] in carousel_ids:
+                continue
+            carousel_ids.add(carousel["id"])
+            preview.update(carousel)
+        elif preview["platform"] in {"x", "linkedin"}:
             cover_post = item.get("cover_post")
             if isinstance(cover_post, str) and cover_post in covers:
                 preview["thumbnail_url"] = covers[cover_post]
-            previews.append(preview)
+        else:
+            continue
+        previews.append(preview)
     return previews
+
+
+def carousel_slide(draft_id: str, index: str) -> bytes | None:
+    if not _CAROUSEL_ID_RE.fullmatch(draft_id) or not re.fullmatch(r"[1-9]|10", index):
+        raise FactoryError(400, "invalid_slide")
+    slide = int(index)
+    target = default_db_path()
+    for draft in _read_editorial_previews(target, []):
+        if draft["platform"] == "instagram" and draft["id"] == draft_id and slide <= len(draft["slides"]):
+            return _read_carousel_png(target.parent, draft_id, slide)
+    return None
 
 
 def overview(*, platform: str | None = None, q: str | None = None, db_path: Path | str | None = None) -> dict:

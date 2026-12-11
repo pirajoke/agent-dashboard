@@ -3801,6 +3801,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except media_factory.FactoryError as error:
                 self._json_response(error.status, {'error': error.message})
             return
+        if parsed.path == '/api/media/factory/carousel-slide':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            qs = parse_qs(parsed.query)
+            try:
+                data = media_factory.carousel_slide(qs.get('id', [''])[0], qs.get('slide', [''])[0])
+            except media_factory.FactoryError as error:
+                self._json_response(error.status, {'error': error.message})
+                return
+            if data is None:
+                self._json_response(404, {'error': 'slide_not_found'})
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'image/png')
+            self.send_header('Content-Length', len(data))
+            self.send_header('Cache-Control', 'private, no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if parsed.path == '/api/media/factory/export.csv':
             if not self._decision_owner_authorized():
                 self._json_response(401, {'error': 'owner_token_required'})

@@ -4509,6 +4509,20 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-publication-card-layout { display: grid; width: 100%; grid-template-columns: 112px minmax(0, 1fr); align-items: stretch; text-align: left; }
 .media-publication-list .media-car-art { position: relative; height: auto; }
 .media-publication-list .media-car-art img { position: absolute; inset: 0; }
+#media-post-dialog-list:has(> [data-carousel-preview]) { display: block; }
+.media-post-dialog .media-post[data-carousel-preview] { display: grid; grid-template-areas: "frame head" "frame caption" "nav caption"; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; padding: 14px; }
+.media-post-dialog [data-carousel-preview] > .media-post-head { grid-area: head; padding: 0; }
+.media-post-dialog [data-carousel-preview] > .media-post-text { grid-area: caption; margin: 0; }
+.media-post-dialog [data-carousel-preview] > .media-carousel-frame { grid-area: frame; }
+.media-post-dialog [data-carousel-preview] > .media-carousel-nav { grid-area: nav; }
+.media-carousel-frame { position: relative; width: min(100%, 370px); min-width: 0; aspect-ratio: 4 / 5; margin: 0 auto; display: grid; place-items: center; border-radius: 12px; overflow: hidden; background: var(--mm-surface-hover); color: var(--mm-muted); font-size: 13px; }
+.media-carousel-frame img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.media-carousel-nav { display: flex; justify-content: center; align-items: center; gap: 12px; }
+.media-carousel-nav > output { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--mm-muted); }
+@media (max-width: 760px) {
+  .media-post-dialog .media-post[data-carousel-preview] { display: flex; flex-direction: column; align-items: stretch; }
+  .media-carousel-frame { flex: none; }
+}
 .media-publication-list .media-car-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 20px minmax(3.5em, auto) auto; justify-content: stretch; gap: 3px; padding: 8px 12px; font-size: 13px; }
 .media-publication-list .media-car-title, .media-publication-description { -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .media-publication-description { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; margin-top: 3px; color: var(--mm-muted); font-size: 12px; line-height: 1.4; }
@@ -8255,8 +8269,8 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <button type="button" role="tab" class="media-channel-tab" id="media-tab-x" data-channel="x" title="X" aria-controls="media-publications" aria-selected="false" tabindex="-1"><span class="media-x-tab" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M20 4L4 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="media-sr">X</span></button>
         <!-- Mark 2026-11-24: «в разделе медиа сделай личные медиа и туда генерации опубликованные кидай». -->
         <button type="button" role="tab" class="media-channel-tab" id="media-tab-personal" data-channel="personal" title="Личное" aria-controls="media-view-personal" aria-selected="false" tabindex="-1"><span class="media-me-tab" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5 19.5c1.2-3.4 3.9-5 7-5s5.8 1.6 7 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg></span><span class="media-sr">Личное</span></button>
+        <button type="button" role="tab" class="media-channel-tab" id="media-tab-instagram" data-channel="instagram" title="Instagram" aria-controls="media-publications" aria-selected="false" tabindex="-1"><span class="media-ig-tab" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="16.8" cy="7.2" r="1.1" fill="currentColor"/></svg></span><span class="media-sr">Instagram</span></button>
         <span class="media-channel-sep" aria-hidden="true"></span>
-        <button type="button" class="media-channel-tab is-soon" aria-disabled="true" tabindex="-1" title="Instagram · скоро"><span class="media-ig-tab" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="16.8" cy="7.2" r="1.1" fill="currentColor"/></svg></span><span class="media-sr">Instagram, скоро</span><i class="media-soon" aria-hidden="true">скоро</i></button>
         <button type="button" class="media-channel-tab is-soon" aria-disabled="true" tabindex="-1" title="YouTube · скоро"><span class="media-yt-tab" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 8.5v7l6-3.5z" fill="currentColor"/></svg></span><span class="media-sr">YouTube, скоро</span><i class="media-soon" aria-hidden="true">скоро</i></button>
         <button type="button" class="media-channel-tab is-soon" aria-disabled="true" tabindex="-1" title="TikTok · скоро"><span class="media-tt-tab" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.5 4v10.2a3.2 3.2 0 1 1-3.2-3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M13.5 4c.4 2.4 2 4 4.5 4.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="media-sr">TikTok, скоро</span><i class="media-soon" aria-hidden="true">скоро</i></button>
       </div>
@@ -14169,13 +14183,15 @@ function mediaFactoryRenderLinkedinPerformance(platform) {
 
 function mediaEditorialCards(platform) {
   const previews = mediaFactoryData?.editorial_previews;
-  if ((platform !== 'x' && platform !== 'linkedin') || mediaOwnerDenied || mediaFactoryStale || !Array.isArray(previews)) return [];
+  if (!['x', 'linkedin', 'instagram'].includes(platform) || mediaOwnerDenied || mediaFactoryStale || !Array.isArray(previews)) return [];
   return previews.flatMap((item, index) => {
     if (item?.platform !== platform) return [];
-    const title = String(item.text || '').split('\n').find(line => line.trim()) || item.title;
-    const image = mediaFactoryTelegramImage(item);
+    const carousel = platform === 'instagram';
+    const title = carousel ? item.title : String(item.text || '').split('\n').find(line => line.trim()) || item.title;
+    const art = carousel ? `<span class="media-car-art media-factory-art" aria-hidden="true" data-carousel-cover="${mediaEsc(item.id)}"><span class="media-ig-tab">IG</span></span>` : '';
+    const image = carousel ? '' : mediaFactoryTelegramImage(item);
     const body = `<button type="button" class="media-card-open" data-editorial-open="${index}" aria-haspopup="dialog">
-      ${mediaDeliverySummary({ platform, title, status: 'review', text: item.text, image })}
+      ${mediaDeliverySummary({ platform, title, status: 'review', text: item.text, art, image })}
     </button>`;
     return [mediaPublicationRow(platform, 'review', null, body)];
   });
@@ -14289,7 +14305,12 @@ async function mediaFactoryDetailHtml(pubId) {
 function mediaOpenEditorialPreview(index, opener) {
   if (mediaOwnerDenied || mediaFactoryStale || !Number.isInteger(index) || index < 0) return;
   const draft = mediaFactoryData?.editorial_previews?.[index];
-  if (!draft || draft.platform !== mediaChannel || (draft.platform !== 'x' && draft.platform !== 'linkedin')) return;
+  if (!draft || draft.platform !== mediaChannel) return;
+  if (draft.platform === 'instagram') {
+    mediaOpenCarouselPreview(draft, opener);
+    return;
+  }
+  if (draft.platform !== 'x' && draft.platform !== 'linkedin') return;
   const image = mediaFactoryTelegramImage(draft);
   mediaDialogShow(draft.title, `<li class="media-post is-locked">
     <header class="media-post-head"><div><strong>${mediaEsc(draft.account)}</strong></div>
@@ -14297,6 +14318,76 @@ function mediaOpenEditorialPreview(index, opener) {
     ${image ? `<figure class="media-post-image">${image}</figure>` : ''}
     <p class="media-post-text">${mediaEsc(draft.text)}</p>
   </li>`, opener);
+}
+
+async function mediaCarouselImage(target, draftId, slide, alt = '') {
+  const index = String(slide);
+  target.dataset.carouselIndex = index;
+  const dialog = target.closest('#media-post-dialog');
+  const current = () => target.isConnected && !mediaOwnerDenied && !mediaFactoryStale
+    && target.dataset.carouselIndex === index && (!dialog || dialog.open);
+  if (!MEDIA_FACTORY_API || !current()) return false;
+  try {
+    const query = new URLSearchParams({ id: draftId, slide: index });
+    const response = await fetch(`${MEDIA_FACTORY_API}/carousel-slide?${query}`, { headers: mmHeaders(), cache: 'no-store' });
+    if (!current()) return false;
+    if (response.status === 401 || response.status === 403) {
+      mediaDenyOwner(mediaLoadGuard);
+      return false;
+    }
+    if (!response.ok) return false;
+    const blob = await response.blob();
+    if (!current() || blob.type !== 'image/png') return false;
+    // Keep the slide in the authorized DOM without an object URL surviving the preview.
+    const url = await new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    });
+    if (!url || !current()) return false;
+    const image = new Image();
+    image.alt = alt;
+    image.src = url;
+    await image.decode();
+    if (!current()) return false;
+    target.replaceChildren(image);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function mediaOpenCarouselPreview(draft, opener) {
+  mediaDialogShow(draft.title, `<li class="media-post is-locked" data-carousel-preview>
+    <header class="media-post-head"><div><strong>${mediaEsc(draft.account)}</strong></div>
+      <span class="media-chip is-accent">На проверке</span></header>
+    <figure class="media-carousel-frame" aria-live="polite"></figure>
+    <div class="media-carousel-nav">
+      <button type="button" class="media-card-act" aria-label="Предыдущий слайд">←</button>
+      <output aria-live="polite"></output>
+      <button type="button" class="media-card-act" aria-label="Следующий слайд">→</button>
+    </div>
+    <p class="media-post-text">${mediaEsc(draft.text)}</p>
+  </li>`, opener);
+  const preview = document.querySelector('#media-post-dialog-list [data-carousel-preview]');
+  const frame = preview.querySelector('figure');
+  const count = preview.querySelector('output');
+  const [previous, next] = preview.querySelectorAll('button');
+  let slide = 1;
+  let request = 0;
+  function show() {
+    const requested = ++request;
+    previous.disabled = slide === 1;
+    next.disabled = slide === draft.slides.length;
+    count.textContent = `${slide} / ${draft.slides.length}`;
+    frame.textContent = 'Загружаю слайд…';
+    mediaCarouselImage(frame, draft.id, slide, draft.slides[slide - 1]).then(loaded => {
+      if (!loaded && frame.isConnected && request === requested) frame.textContent = 'Слайд недоступен.';
+    });
+  }
+  previous.addEventListener('click', () => { slide -= 1; show(); });
+  next.addEventListener('click', () => { slide += 1; show(); });
+  show();
 }
 
 async function mediaFactoryOpenPub(pubId, opener) {
@@ -15083,7 +15174,7 @@ function mediaChannelPublicationRows(publications, matchedIds, digestIds) {
   });
 }
 
-const MEDIA_CHANNELS = ['linkedin', 'telegram', 'x', 'personal'];
+const MEDIA_CHANNELS = ['linkedin', 'telegram', 'x', 'personal', 'instagram'];
 const MEDIA_DIGEST_LIMITS = { telegram: 3500, linkedin: 2900, x: 280 };
 let mediaDigests = null;
 let mediaChannelPosts = [];
@@ -15101,18 +15192,21 @@ function mediaShowChannel(channel, focus = false) {
   if (mediaChannel !== channel) document.getElementById('media-publication-list').scrollTop = 0;
   mediaChannel = channel;
   const lede = document.getElementById('media-lede');
-  if (lede) lede.textContent = channel === 'personal' ? 'Твои опубликованные видео и картинки.' : 'Публикации и расписание.';
+  if (lede) lede.textContent = channel === 'personal' ? 'Твои опубликованные видео и картинки.'
+    : channel === 'instagram' ? 'Карусели для проверки.' : 'Публикации и расписание.';
   const publications = document.getElementById('media-publications');
   publications.hidden = channel === 'personal';
   if (!publications.hidden) publications.setAttribute('aria-labelledby', `media-tab-${channel}`);
   document.getElementById('media-plan-status').hidden = channel !== 'linkedin';
+  document.getElementById('media-publication-tools').hidden = channel === 'instagram';
   try { localStorage.setItem('media-channel', channel); } catch (_) { /* private mode */ }
   for (const name of MEDIA_CHANNELS) {
     const tab = document.getElementById(`media-tab-${name}`);
     const on = name === channel;
     tab.setAttribute('aria-selected', on ? 'true' : 'false');
     tab.tabIndex = on ? 0 : -1;
-    document.getElementById(`media-view-${name}`).hidden = !on;
+    const view = document.getElementById(`media-view-${name}`);
+    if (view) view.hidden = !on;
     if (on && focus) tab.focus();
   }
   mediaFilterPublications();
@@ -15779,6 +15873,11 @@ function mediaFilterPublications() {
   empty.hidden = hasVisible;
   empty.textContent = hasVisible ? '' : mediaPublicationFilter === 'all'
     ? 'Публикаций пока нет.' : 'Публикаций с таким статусом пока нет.';
+  if (mediaChannel === 'instagram') {
+    for (const cover of list.querySelectorAll('li:not([hidden]) [data-carousel-cover]:not([data-carousel-index])')) {
+      mediaCarouselImage(cover, cover.dataset.carouselCover, 1);
+    }
+  }
   mediaThumbsReady(list);
 }
 
@@ -16407,6 +16506,7 @@ function mediaInit() {
   document.getElementById('media-post-dialog-close').addEventListener('click', mediaDialogClose);
   dialog.addEventListener('click', event => { if (event.target === dialog) mediaDialogClose(); });
   dialog.addEventListener('close', () => {
+    dialog.querySelector('[data-carousel-preview]')?.remove();
     if (mediaDialogOpener?.isConnected) mediaDialogOpener.focus();
     mediaDialogOpener = null;
   });
