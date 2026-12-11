@@ -23,6 +23,7 @@ import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
@@ -35,6 +36,14 @@ PLATFORMS = (
 )
 _COLLECT_LOCK = threading.Lock()
 _SAFE_URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
+_TELEGRAM_IMAGE_URL_RE = re.compile(
+    r"https://cdn[0-9]+\.telesco\.pe/[a-z0-9._~:/?@!$&()*+,;=%-]+",
+    re.IGNORECASE | re.ASCII,
+)
+_BACKGROUND_IMAGE_RE = re.compile(
+    r"""(?:^|;)\s*background-image\s*:\s*url\(\s*(?:'([^']*)'|"([^"]*)"|([^'"()\s]+))\s*\)""",
+    re.IGNORECASE,
+)
 _MAX_SAFE_INT = (1 << 53) - 1
 _TRACKING_QUERY_KEYS = frozenset({
     "fbclid", "gclid", "mc_cid", "mc_eid", "ref_src", "ref_url",
@@ -126,6 +135,10 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             links_json TEXT,
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
             UNIQUE(platform_id, external_id)
+        );
+        CREATE TABLE IF NOT EXISTS telegram_post_images (
+            publication_id INTEGER PRIMARY KEY REFERENCES publications(id) ON DELETE CASCADE,
+            thumbnail_url TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS metric_snapshots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -465,6 +478,33 @@ def _strip_tags(fragment: str) -> str:
     return "\n".join(ln for ln in lines if ln)
 
 
+def _telegram_image_url(value: str | None) -> str | None:
+    if value and len(value) <= 2048 and _TELEGRAM_IMAGE_URL_RE.fullmatch(value):
+        return value
+    return None
+
+
+class _TelegramPostImages(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.photo: str | None = None
+        self.preview: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        classes = (attributes.get("class") or "").split()
+        is_photo = "tgme_widget_message_photo_wrap" in classes
+        if not is_photo and "link_preview_image" not in classes:
+            return
+        match = _BACKGROUND_IMAGE_RE.search(attributes.get("style") or "")
+        if match:
+            url = _telegram_image_url(next(value for value in match.groups() if value is not None))
+            if is_photo:
+                self.photo = self.photo or url
+            else:
+                self.preview = self.preview or url
+
+
 def parse_telegram_html(page_html: str) -> dict:
     posts: list[dict] = []
     warnings: list[str] = []
@@ -501,6 +541,8 @@ def parse_telegram_html(page_html: str) -> dict:
         excerpt = " ".join(lines[1:])[:360] if len(lines) > 1 else ""
         has_media = bool(re.search(r"tgme_widget_message_(?:photo|video|document)", block))
         fmt = "ссылка" if links else ("медиа" if has_media else "пост")
+        images = _TelegramPostImages()
+        images.feed(block)
         posts.append(
             {
                 "external_id": ext,
@@ -511,6 +553,7 @@ def parse_telegram_html(page_html: str) -> dict:
                 "excerpt": excerpt,
                 "format": fmt,
                 "links": links,
+                "thumbnail_url": images.photo or images.preview,
             }
         )
     return {"posts": posts, "warnings": warnings, "before": min_id}
@@ -984,6 +1027,15 @@ def collect(
                     )
                     if created:
                         tg_items += 1
+                    if p.get("thumbnail_url"):
+                        conn.execute(
+                            """
+                            INSERT INTO telegram_post_images (publication_id, thumbnail_url)
+                            VALUES (?, ?)
+                            ON CONFLICT(publication_id) DO UPDATE SET thumbnail_url = excluded.thumbnail_url
+                            """,
+                            (pub_id, p["thumbnail_url"]),
+                        )
                     if p["views"] is not None:
                         _add_snapshot_in_tx(
                             conn,
@@ -1152,6 +1204,7 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
     rows = conn.execute(
         """
         SELECT p.id, p.external_id, p.title, p.format, p.url, p.published_at, p.source_kind, p.status, p.excerpt, p.links_json,
+               img.thumbnail_url,
                pl.slug AS platform, pl.name AS platform_name, pl.metric_label,
                c.id AS chain_id, c.slug AS chain_slug, c.title AS chain_title,
                s1.views, s1.likes, s1.comments, s1.reposts, s1.captured_at,
@@ -1160,6 +1213,7 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
         FROM publications p
         JOIN platforms pl ON pl.id = p.platform_id
         LEFT JOIN chains c ON c.id = p.chain_id
+        LEFT JOIN telegram_post_images img ON img.publication_id = p.id
         LEFT JOIN metric_snapshots s1 ON s1.id = (
             SELECT id FROM metric_snapshots WHERE publication_id = p.id ORDER BY captured_at DESC, id DESC LIMIT 1
         )
@@ -1208,6 +1262,7 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
                 "source_kind": r["source_kind"],
                 "status": r["status"],
                 "excerpt": r["excerpt"],
+                "thumbnail_url": _telegram_image_url(r["thumbnail_url"]),
                 "links": raw_links,
                 "platform": r["platform"],
                 "platform_name": r["platform_name"],
