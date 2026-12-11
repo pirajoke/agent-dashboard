@@ -49,16 +49,11 @@ class MediaTelegramFeedTests(unittest.TestCase):
         cls.telegram = _TelegramPanelParser()
         cls.telegram.feed(DASHBOARD.read_text(encoding="utf-8"))
 
-    def test_public_feed_precedes_digest_and_manual_posts(self):
+    def test_telegram_tools_keep_the_channel_summary(self):
         self.assertEqual(self.telegram.panels[0], "media-factory-telegram")
-        self.assertLess(
-            self.telegram.panels.index("media-digest-telegram"),
-            self.telegram.panels.index("media-channel"),
-        )
 
-    def test_accessible_labels_distinguish_public_and_manual_posts(self):
+    def test_tools_identify_the_telegram_account(self):
         feed_label = self.telegram.accessible_label("media-factory-telegram")
         for expected in ("AI Singularity", "@technoosingularity"):
             with self.subTest(expected=expected):
                 self.assertIn(expected, feed_label)
-        self.assertIn("Ручные", self.telegram.accessible_label("media-channel"))

@@ -1,0 +1,167 @@
+"""Verify the publication feed through the real Media route and platform controls."""
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+PAGE = Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html"
+SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+
+const pageSource = fs.readFileSync(process.argv[2], 'utf8');
+const channels = ['linkedin', 'telegram', 'x'];
+const publishedAt = new Date(Date.now() - 3_600_000).toISOString();
+const telegramUrl = 'https://t.me/technoosingularity/1';
+const overview = {
+  state: 'ready',
+  news: [],
+  schedule: { posts: [], upcoming_slots: [], budget: {}, settings: {}, slots: [] },
+  today: {
+    drafts: [], queued: [{
+      id: 'li-sent', title: 'LinkedIn stale Buffer row', state: 'queued', due_at: publishedAt,
+    }], channel: [{
+      id: 'tg-plan', title: 'Telegram queued', text: 'Telegram queued body',
+      state: 'scheduled', due_at: new Date(Date.now() + 3_600_000).toISOString(),
+    }, {
+      id: 'tg-sent', title: 'telegram published', text: 'Telegram sent body',
+      state: 'scheduled', due_at: publishedAt, telegram_message_id: 1,
+    }],
+  },
+  digests: { x_connected: true, items: [{
+    id: 'digest', editable: true, linkedin: { text: 'LinkedIn digest', state: 'draft' },
+  }] },
+};
+const factory = {
+  state: 'ready',
+  platforms: channels.map(slug => ({ slug, median: 7 })),
+  publications: [{
+    id: 4, title: 'Telegram owner record', platform: 'telegram', external_id: 'tg-owner:tg-sent',
+    status: 'scheduled', url: telegramUrl,
+  }, ...channels.map((platform, index) => ({
+    id: index + 1, title: `${platform} published`, platform, status: 'published',
+    external_id: platform === 'linkedin' ? 'linkedin:li-sent' : platform === 'telegram' ? 'technoosingularity/1' : platform,
+    url: platform === 'telegram' ? telegramUrl : null,
+    views: platform === 'telegram' ? 0 : 7, published_at: publishedAt,
+  }))],
+  editorial_previews: [
+    { platform: 'linkedin', title: 'LinkedIn review', account: 'Studio', text: 'Review text for LinkedIn.' },
+    { platform: 'x', title: 'X review', account: '@studio', text: 'X review\n\nReview text for X.' },
+  ],
+};
+
+async function check(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.route('**/*', route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== 'dashboard.test') return route.abort();
+      const json = (status, data) => route.fulfill({ status, json: data });
+      if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: pageSource });
+      if (pathname === '/api/media/linkedin') return json(200, overview);
+      if (pathname === '/api/media/factory') return json(200, factory);
+      return json(404, {});
+    });
+    await page.goto('http://dashboard.test/?tab=media');
+    await page.waitForSelector('#media-body[data-factory-ready]', { timeout: 5000 });
+    await page.waitForSelector('#section-media[data-news-ready]', { timeout: 5000 });
+
+    const panel = page.locator('#media-publications');
+    const list = panel.locator('#media-publication-list');
+    const filter = value => panel.locator(`[data-media-publication-filter="${value}"]`);
+    const visibleCards = () => list.locator('.media-card:visible');
+    const selectChannel = channel => page.locator(`#media-tab-${channel}`).click();
+    assert.equal(await panel.count(), 1, 'Expected one shared publication feed directly below the platform tabs');
+    assert.equal(await page.locator('#media-body > [role="tablist"] + #media-publications').count(), 1);
+    assert.equal(await panel.getByRole('heading', { name: 'Публикации', exact: true }).count(), 1);
+    assert.equal(await page.locator('#media-editorial-previews').count(), 0);
+
+    let geometry;
+    for (const channel of channels) {
+      await selectChannel(channel);
+      assert(await list.isVisible(), `Feed hidden on ${channel}`);
+      for (const name of ['all', 'review', 'planned', 'published']) {
+        assert(await filter(name).isVisible(), `Missing ${name} filter on ${channel}`);
+      }
+
+      await filter('published').click();
+      assert.equal(await visibleCards().count(), 1, `Published filter includes other states on ${channel}`);
+      assert.match(await visibleCards().first().innerText(), new RegExp(`${channel} published`));
+      if (channel === 'telegram') assert.match(await visibleCards().first().innerText(), /0 просмотров/);
+      const card = visibleCards().first();
+      const box = await panel.boundingBox();
+      const tabs = await page.locator('#media-body > [role="tablist"]').boundingBox();
+      const row = await card.boundingBox();
+      const cover = await card.locator('.media-car-art').boundingBox();
+      const current = [box.x, box.width, box.y - tabs.y, row.width, row.height, cover.width, cover.height];
+      if (geometry) current.forEach((value, index) =>
+        assert(Math.abs(value - geometry[index]) < 1, `Layout for ${channel} changed at width ${width}: ${current} vs ${geometry}`));
+      else geometry = current;
+    }
+
+    await selectChannel('telegram');
+    await filter('planned').click();
+    assert.equal(await visibleCards().count(), 1);
+    assert.match(await visibleCards().first().innerText(), /Telegram queued/);
+    await visibleCards().first().locator('summary').click();
+    assert.match(await visibleCards().first().innerText(), /Telegram queued body/);
+    await filter('all').click();
+    assert.equal(await visibleCards().count(), 2, 'Public and manual Telegram posts share the feed');
+    await selectChannel('x');
+    await filter('review').click();
+    assert.equal(await visibleCards().count(), 1);
+    const draft = visibleCards().first();
+    assert.match(await draft.innerText(), /X review/);
+    await draft.getByRole('button').click();
+    const dialog = page.locator('#media-post-dialog');
+    assert(await dialog.isVisible());
+    assert.match(await dialog.innerText(), /Review text for X/);
+    await page.keyboard.press('Escape');
+    await selectChannel('linkedin');
+    const digest = list.locator('.media-digest:visible');
+    await digest.locator('summary').click();
+    await digest.getByRole('button', { name: 'Изменить' }).click();
+    const edit = digest.locator('textarea');
+    await edit.fill('Edited, still unsaved');
+    await page.evaluate(() => mediaFactoryLoad());
+    assert.equal(await edit.inputValue(), 'Edited, still unsaved');
+    assert(await edit.isVisible(), 'A metric refresh closed the digest editor');
+    assert.deepEqual(errors, [], 'Unexpected browser error');
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const options = fs.existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' };
+  const browser = await chromium.launch(options);
+  try {
+    for (const width of [1440, 390]) await check(browser, width);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+
+
+def has_playwright():
+    return bool(shutil.which("node")) and subprocess.run(
+        ["node", "-e", "require('playwright')"], capture_output=True
+    ).returncode == 0
+
+
+@unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
+class MediaPublicationFeedTest(unittest.TestCase):
+    def test_platforms_share_the_feed_filters_and_card_geometry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "media-publication-feed.cjs"
+            script.write_text(SCRIPT, encoding="utf-8")
+            result = subprocess.run(
+                ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=60
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
