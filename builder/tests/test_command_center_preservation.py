@@ -66,7 +66,7 @@ class ExistingMachinePreservationTests(unittest.TestCase):
         start = source.index('// ─── Shared: render service table')
         end = source.index('// ─── AI Island')
         self.assertEqual(sha256(source[start:end].encode()).hexdigest(),
-                         "9b75127b6bf47778f0d095aaa0e95f0b07d237ae30bd7e7fe9f0bab4e245d5cf")
+                         "bec8e4fe2e208f32d8d7f248c7c2ba95dbb269c741f7206aa3afed74edf98e03")
 
 
 if __name__ == "__main__":

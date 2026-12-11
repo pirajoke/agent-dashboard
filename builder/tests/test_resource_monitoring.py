@@ -139,6 +139,35 @@ class MacBookOverloadTests(unittest.TestCase):
         self.assertEqual(self.overloads(mac, 10), [])
         self.assertEqual(len(self.overloads(mac, 15)), 1)
 
+    def test_overload_does_not_suppress_legacy_advice_for_the_same_cause(self):
+        mac = FakeLoadMac(" 100 650.0 /opt/homebrew/bin/node\n", battery=False)
+        self.assertEqual(self.overloads(mac, 0), [])
+        self.assertEqual([event["cause_id"] for event in self.overloads(mac, 5)], ["agent"])
+        for minutes in (10, 15, 20):
+            self.guard.decide(mac, NOW + timedelta(minutes=minutes))
+        events = self.guard.decide(mac, NOW + timedelta(minutes=25))
+        self.assertEqual(
+            [(event["kind"], event["cause_id"], event["minutes"]) for event in events],
+            [("hog", "agent", 30)],
+        )
+
+    def test_combined_warning_retains_battery_context_and_legacy_action_outcome(self):
+        bluetooth = " 123 99.0 /usr/libexec/BTLEServer\n"
+        mac = FakeLoadMac(bluetooth, battery=False)
+        self.assertEqual(self.guard.decide(mac, NOW), [])
+        mac.battery = True
+        mac.ps_text = bluetooth + " 100 650.0 /opt/homebrew/bin/node\n"
+        events = {event["kind"]: event for event in self.guard.decide(mac, NOW + timedelta(minutes=5))}
+        self.assertEqual(set(events), {"hog", "battery", "overload"})
+        self.assertEqual(mac.restarts, ["BTLEServer"])
+        self.assertTrue(events["hog"]["action_ok"])
+        self.assertEqual(events["hog"]["outcome"], "pending")
+        self.assertEqual(events["battery"]["action"], events["hog"]["action"])
+        notification = "\n".join(" ".join(note) for note in mac.notes).casefold()
+        self.assertIn("на батарее (41%)", notification)
+        self.assertIn(events["hog"]["action"].casefold(), notification)
+        self.assertIn(events["overload"]["advice"].casefold(), notification)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18462,6 +18462,9 @@ function renderEnvRouting(d) {
       note.textContent = `🖥 Mac mini на связи · очередь mac-jobs: ${q} · слотов: ${mm.slots ?? '—'}`
         + (resumed ? ` · пауза по нагрузке снята ${resumed}` : '');
     }
+    if (gate && (resourceAge === null || resourceAge >= 15)) {
+      note.textContent += ' · данные о нагрузке устарели';
+    }
   }
   renderEnvResourceHistory(gate, list);
   const groups = d.groups || {};

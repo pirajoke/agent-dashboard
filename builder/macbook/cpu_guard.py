@@ -362,7 +362,8 @@ def decide(mac: Mac, now: datetime | None = None, dry_run: bool = False) -> list
                                    lambda e: e.get("cause_id") == cause_id and e.get("action")):
             has_action = False  # already tried recently: advise instead of repeating
         if not has_action and (strikes[cause_id] != needed or recently(
-                events, now, SAME_CAUSE_REPEAT, lambda e: e.get("cause_id") == cause_id)):
+                events, now, SAME_CAUSE_REPEAT,
+                lambda e: e.get("kind") != "overload" and e.get("cause_id") == cause_id)):
             continue  # an advice-only hog is reported once per streak and at most once an hour
         event = {"id": uuid.uuid4().hex[:10], "t": iso_z(now), "kind": "hog", "cause_id": cause_id,
                  "process": item["top_name"], "cpu": item["cpu"], "minutes": strikes[cause_id] * 5,
@@ -391,14 +392,20 @@ def decide(mac: Mac, now: datetime | None = None, dry_run: bool = False) -> list
         new_events.append(event)
 
     warning, overloaded = overload(mac, total, battery, next(iter(causes.values()), None), state, events, now)
+    combined = bool(warning and new_events)
+    extra = warning if combined else None
     if warning:
         new_events.append(warning)
 
-    # Prefer the overload summary, then the battery summary, without dropping history.
-    summary = "overload" if warning else ("battery" if any(e["kind"] == "battery" for e in new_events) else None)
+    # Keep the existing battery summary and add the overload detail to an existing notice when possible.
+    has_battery = any(e["kind"] == "battery" for e in new_events)
     for event in new_events:
-        if summary is None or event["kind"] == summary:
-            notify_event(event, mac, dry_run)
+        if event is warning:
+            if not combined:
+                notify_event(event, mac, dry_run)
+        elif not has_battery or event["kind"] == "battery":
+            notify_event(event, mac, dry_run, extra=extra)
+            extra = None
         if not dry_run:
             log_line(log_text(event), now)
 
@@ -424,7 +431,7 @@ def log_text(event: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
-def notify_event(event: dict[str, Any], mac: Mac, dry_run: bool) -> None:
+def notify_event(event: dict[str, Any], mac: Mac, dry_run: bool, extra: dict[str, Any] | None = None) -> None:
     """Title, one line of cause, one line of what was done and one recommendation."""
     if event["kind"] == "battery":
         level = f" ({event['battery_percent']}%)" if event.get("battery_percent") is not None else ""
@@ -440,6 +447,11 @@ def notify_event(event: dict[str, Any], mac: Mac, dry_run: bool) -> None:
     if event.get("action"):
         lines.append(("✅ " if event.get("action_ok") else "⚠️ ") + event["action"][:1].upper() + event["action"][1:])
     lines.append("💡 " + event["advice"][:1].upper() + event["advice"][1:])
+    if extra:
+        detail = f" · {extra['process']}" if extra.get("process") else ""
+        lines.append(f"Общий перегруз: CPU ≈{extra['cpu_percent']}%, load {extra['load']}{detail}")
+        if extra["advice"] != event["advice"]:
+            lines.append("💡 " + extra["advice"][0].upper() + extra["advice"][1:])
     body = "\n".join(lines)
     if dry_run:
         print(f"[уведомление] {subtitle}\n{body}\n")
