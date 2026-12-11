@@ -8366,20 +8366,9 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       </div>
 
       <div class="media-view" id="media-view-telegram" role="tabpanel" aria-labelledby="media-tab-telegram" data-view="telegram" hidden>
-        <article class="media-panel media-digest-panel" id="media-digest-telegram" aria-labelledby="media-digest-telegram-title">
-          <h3 id="media-digest-telegram-title">Дайджест дня · @technoosingularity</h3>
-          <p class="media-air-note" id="media-digest-telegram-note"></p>
-          <ol class="media-digest-list" data-channel="telegram"></ol>
-        </article>
-        <!-- The owner's own Telegram channel posts from the news service /today `channel` list (news-bot #80). -->
-        <article class="media-panel media-channel-panel" id="media-channel" aria-labelledby="media-channel-title" hidden>
-          <h3 id="media-channel-title">Telegram · канал</h3>
-          <p class="media-air-note">Твои посты в @technoosingularity: что ждёт своего времени и что вышло за два дня. Время Парижа.</p>
-          <ol class="media-posts-preview" id="media-channel-list"></ol>
-        </article>
         <article class="media-panel media-channel-panel" id="media-factory-telegram" aria-labelledby="media-factory-telegram-title">
           <div class="media-factory-panel-head">
-            <h3 id="media-factory-telegram-title">Telegram · цифры против медианы</h3>
+            <h3 id="media-factory-telegram-title">AI Singularity · @technoosingularity</h3>
             <span class="media-chip" id="media-factory-tg-median">Медиана: —</span>
             <div class="media-factory-actions">
               <button type="button" class="media-card-act" data-factory-collect>↻ Обновить срезы</button>
@@ -8390,10 +8379,21 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           <p class="media-air-note" id="media-factory-tg-note">Счётчики из t.me/s/technoosingularity и цепочки corp-media. Клик по карточке открывает цепочку и срезы.</p>
           <ol class="media-col-list" id="media-factory-tg-list"></ol>
         </article>
+        <article class="media-panel media-digest-panel" id="media-digest-telegram" aria-labelledby="media-digest-telegram-title">
+          <h3 id="media-digest-telegram-title">Дайджест дня · @technoosingularity</h3>
+          <p class="media-air-note" id="media-digest-telegram-note"></p>
+          <ol class="media-digest-list" data-channel="telegram"></ol>
+        </article>
+        <!-- The owner's own Telegram channel posts from the news service /today `channel` list (news-bot #80). -->
+        <article class="media-panel media-channel-panel" id="media-channel" aria-labelledby="media-channel-title" hidden>
+          <h3 id="media-channel-title">Ручные посты Telegram</h3>
+          <p class="media-air-note">Посты, которые ты сам запланировал для @technoosingularity, и их публикации за последние два дня. Время Парижа.</p>
+          <ol class="media-posts-preview" id="media-channel-list"></ol>
+        </article>
       </div>
 
       <div class="media-view" id="media-view-x" role="tabpanel" aria-labelledby="media-tab-x" data-view="x" hidden>
-        <p class="mm-notice empty" id="media-x-connect" hidden>Аккаунт студии в X ещё не подключён. Посты уже пишутся и видны здесь, но в X ничего не уходит. Создай аккаунт студии и подключи его в Buffer, остальное сделаю я.</p>
+        <p class="mm-notice empty" id="media-x-connect" hidden>Автопубликация в X не настроена.</p>
         <article class="media-panel media-digest-panel" id="media-digest-x" aria-labelledby="media-digest-x-title">
           <h3 id="media-digest-x-title">Пост дня для X · аккаунт студии, по-английски</h3>
           <ol class="media-digest-list" data-channel="x"></ol>
@@ -8407,7 +8407,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
               <button type="button" class="media-card-act" data-factory-add="x">+ Пост / срез</button>
             </div>
           </div>
-          <p class="media-air-note" id="media-factory-x-note">Публикации X и ручные срезы просмотров. Метрики между площадками не складываются.</p>
+          <p class="media-air-note" id="media-factory-x-note">Просмотры постов X. Нажми на карточку, чтобы увидеть историю срезов.</p>
           <ol class="media-col-list" id="media-factory-x-list"></ol>
         </article>
       </div>
@@ -14010,7 +14010,7 @@ let mediaOwnerDenied = false;
 let mediaFactorySeq = 0;
 const MEDIA_FACTORY_NOTES = {
   tg: 'Счётчики из t.me/s/technoosingularity и цепочки corp-media. Клик по карточке открывает цепочку и срезы.',
-  x: 'Публикации X и ручные срезы просмотров. Метрики между площадками не складываются.',
+  x: 'Просмотры постов X. Нажми на карточку, чтобы увидеть историю срезов.',
 };
 
 function mediaSafeUrl(raw) {
