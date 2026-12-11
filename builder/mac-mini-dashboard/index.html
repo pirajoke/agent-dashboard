@@ -3989,7 +3989,8 @@ button.media-dot:hover { transform: scale(1.15); }
 .media-col-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 620px; overflow: auto; scrollbar-width: thin; }
 .media-col-empty { padding: 18px 10px; color: var(--mm-muted); font-size: 13px; text-align: center; }
 .media-card-open { display: grid; grid-template-columns: minmax(120px, 38%) minmax(0, 1fr); align-items: stretch; width: 100%; margin: 0; padding: 0; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; text-align: left; overflow: hidden; transition: transform .2s ease, box-shadow .2s ease; }
-button.media-card-open:hover { transform: translateY(-2px); box-shadow: var(--mm-shadow-soft); }
+.media-card-open:is(button, summary):hover { transform: translateY(-2px); box-shadow: var(--mm-shadow-soft); }
+.media-card-open:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: -2px; }
 .media-card .media-car-art { width: 100%; height: 100%; min-height: 96px; aspect-ratio: 1.91 / 1; border-radius: 0; }
 .media-card .media-car-body { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 10px 14px; }
 .media-card.is-sent .media-card-open { opacity: .92; }
@@ -4021,7 +4022,7 @@ button.media-card-open:hover { transform: translateY(-2px); box-shadow: var(--mm
   .media-car-art.media-air-art { min-height: 0; aspect-ratio: 1.91 / 1; }
   .media-air-time { font-size: 24px; }
 }
-@media (prefers-reduced-motion: reduce) { .media-card-open, button.media-card-open:hover, button.media-dot:hover { transition: none; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .media-card-open, .media-card-open:is(button, summary):hover, button.media-dot:hover { transition: none; transform: none; } }
 /* Older «поезд» pieces kept for the review list and stats. */
 .media-train-nav { display: flex; gap: 6px; }
 .media-train-step { width: 36px; height: 36px; font-size: 20px; }
@@ -4050,6 +4051,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-car-art.is-empty { background: transparent; border: 1px dashed var(--mm-control-line); color: var(--mm-muted); font-size: 22px; box-sizing: border-box; }
 .media-car-body { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .media-car-tag { width: fit-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.media-car-meta { color: var(--mm-muted); font-size: 12px; overflow-wrap: anywhere; }
 .media-car-title { font-size: 13px; font-weight: 650; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .media-car.is-free .media-car-title { font-weight: 500; }
 .media-car-hint { color: var(--mm-accent); font-size: 11.5px; font-weight: 650; }
@@ -4247,25 +4249,12 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-schedule .media-save { grid-column: 1 / -1; margin: 0; }
 .media-panel.media-digest-panel, .media-panel.media-news-panel, .media-panel.media-channel-panel, .media-panel.media-comments-panel { padding: 16px 18px; }
 .media-digest-panel > h3, .media-channel-panel > h3 { margin: 0 0 4px; font-size: 16px; font-weight: 750; }
-.media-digest-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
-.media-editorial-previews .media-editorial-item { flex: 1 1 100%; min-width: 0; }
-.media-editorial-previews .media-editorial-item + .media-editorial-item { padding-top: 12px; border-top: 1px solid var(--mm-line); }
-.media-editorial-previews .media-post-head { padding: 0; flex-wrap: wrap; overflow-wrap: anywhere; }
-.media-editorial-previews .media-post-text { margin: 8px 0 0; max-width: 72ch; overflow-wrap: anywhere; }
-.media-digest { flex: 1 1 300px; box-sizing: border-box; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-background); }
-.media-digest.is-today { flex-basis: 100%; grid-template-columns: 148px minmax(0, 1fr); padding: 12px; }
-.media-digest-cover { aspect-ratio: 1; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: var(--mm-surface-hover); }
-.media-digest.is-today .media-digest-cover { aspect-ratio: 4 / 3; }
-.media-digest-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.media-digest-cover.is-linkedin { background: linear-gradient(135deg, #0a66c2, #5aa7f0); }
-.media-digest-cover.is-telegram { background: linear-gradient(135deg, #229ed9, #7fd0f5); }
-.media-digest-cover.is-x { background: linear-gradient(135deg, #0f1419, #4a5560); }
-.media-digest-cover > span { box-shadow: none; background: rgba(255,255,255,.18); }
-.media-digest-main { display: grid; gap: 6px; min-width: 0; }
-.media-digest-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--mm-muted); }
-.media-digest-head strong { color: var(--mm-ink); font-size: 13.5px; }
-.media-digest-text { margin: 0; white-space: normal; font-size: 13.5px; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.media-digest.is-today .media-digest-text { -webkit-line-clamp: 4; line-clamp: 4; font-size: 14px; }
+.media-digest-list { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.media-delivery-details > summary { cursor: pointer; list-style: none; }
+.media-delivery-details > summary::-webkit-details-marker { display: none; }
+.media-delivery-details[open] > summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.media-delivery-content { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--mm-line); border-top: 0; border-radius: 0 0 14px 14px; background: var(--mm-surface); }
+.media-digest-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; }
 .media-digest-text.is-empty { color: var(--mm-muted); }
 .media-digest-text[hidden], .media-digest-edit[hidden] { display: none; }
 .media-digest-edit { display: grid; gap: 6px; }
@@ -4511,15 +4500,11 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-air-next { display: none; }
 .media-board:has(#media-col-sent .media-col-empty) { grid-template-columns: minmax(0, 1fr); }
 .media-board:has(#media-col-sent .media-col-empty) .media-col[data-col="sent"] { display: none; }
-.media-col .media-card .media-car-art { min-height: 64px; }
-.media-col .media-card-open { grid-template-columns: 72px minmax(0, 1fr); }
 .media-news-art:not(:has(img)) { aspect-ratio: auto; height: 34px; }
 .media-news-art:not(:has(img)) .media-news-art-name { font-size: 13px; }
 @media (max-width: 760px) {
   .media-schedule { grid-template-columns: minmax(0, 1fr); }
   .media-schedule .media-slots { gap: 6px; }
-  .media-digest.is-today { grid-template-columns: minmax(0, 1fr); }
-  .media-digest.is-today .media-digest-cover { aspect-ratio: 2.4 / 1; }
   .media-digest-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .media-digest-foot .media-digest-status { grid-column: 1 / -1; }
   .media-digest-foot .media-digest-status:empty { display: none; }
@@ -8273,11 +8258,6 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <button type="button" class="media-channel-tab is-soon" aria-disabled="true" tabindex="-1" title="TikTok · скоро"><span class="media-tt-tab" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.5 4v10.2a3.2 3.2 0 1 1-3.2-3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M13.5 4c.4 2.4 2 4 4.5 4.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="media-sr">TikTok, скоро</span><i class="media-soon" aria-hidden="true">скоро</i></button>
       </div>
 
-      <article class="media-panel media-digest-panel media-editorial-previews" id="media-editorial-previews" aria-labelledby="media-editorial-previews-title" hidden>
-        <h3 id="media-editorial-previews-title">Черновики</h3>
-        <ul class="media-digest-list" id="media-editorial-preview-list"></ul>
-      </article>
-
       <div class="media-view" id="media-view-linkedin" role="tabpanel" aria-labelledby="media-tab-linkedin" data-view="linkedin">
           <article class="media-panel media-schedule" aria-labelledby="media-slots-title" data-media-needs-news>
             <header class="media-panel-head">
@@ -8313,9 +8293,9 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       </section>
       <!-- Mark 2026-11-05 23:03Z: «две колонки хватит»: что планируется (сегодня, завтра) и что вышло. -->
       <section class="media-board" aria-label="Посты LinkedIn">
-        <div class="media-col" data-col="plan" data-media-needs-news><header><h3>В плане</h3><span class="media-col-count" id="media-count-plan">0</span>
-          <button type="button" class="media-col-add" id="media-add-own">+ Своя новость</button></header>
-          <p class="media-col-status" id="media-plan-status" role="status" aria-live="polite"></p>
+        <div class="media-col" id="media-plan-col" data-col="plan" data-media-needs-news><header><h3>В плане</h3><span class="media-col-count" id="media-count-plan">0</span>
+          <button type="button" class="media-col-add" id="media-add-own" data-media-needs-news>+ Своя новость</button></header>
+          <p class="media-col-status" id="media-plan-status" role="status" aria-live="polite" data-media-needs-news></p>
           <ol class="media-col-list" id="media-col-plan"></ol></div>
         <div class="media-col" data-col="sent"><header><h3>Вышло</h3><span class="media-col-count" id="media-count-sent">0</span>
           <div class="media-factory-actions">
@@ -8402,7 +8382,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <article class="media-panel media-channel-panel" id="media-channel" aria-labelledby="media-channel-title" hidden>
           <h3 id="media-channel-title">Ручные посты Telegram</h3>
           <p class="media-air-note">Посты, которые ты сам запланировал для @technoosingularity, и их публикации за последние два дня. Время Парижа.</p>
-          <ol class="media-posts-preview" id="media-channel-list"></ol>
+          <ol class="media-col-list" id="media-channel-list"></ol>
         </article>
       </div>
 
@@ -8414,7 +8394,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         </article>
         <article class="media-panel media-channel-panel" id="media-factory-x" aria-labelledby="media-factory-x-title" data-media-needs-factory>
           <div class="media-factory-panel-head">
-            <h3 id="media-factory-x-title">X · цифры против медианы</h3>
+            <h3 id="media-factory-x-title">Посты X</h3>
             <span class="media-chip" id="media-factory-x-median">Медиана: —</span>
             <div class="media-factory-actions">
               <button type="button" class="media-card-act" data-factory-export="x">↓ CSV</button>
@@ -14126,17 +14106,36 @@ function mediaFactoryRenderStaleNotes() {
   }
 }
 
-function mediaFactoryLinkedinCardHtml(pub) {
-  const dateStr = pub.published_at ? mediaTime(pub.published_at) : 'архив / вручную';
-  const tag = pub.status === 'published' ? `Вышло · ${dateStr}` : (pub.status || 'в плане');
-  const chip = pub.status === 'published' ? 'is-ok' : 'is-info';
-  return `<li class="media-card is-sent"><button type="button" class="media-card-open" data-factory-open="${pub.id}" aria-haspopup="dialog">
-    <span class="media-car-art" style="display:grid;place-items:center"><span class="media-in">in</span></span>
+const MEDIA_CHANNEL_STATES = {
+  __proto__: null,
+  scheduled: ['ждёт времени', 'is-info'], sent: ['опубликован', 'is-ok'],
+  failed: ['ошибка', 'is-bad'], reconcile_required: ['проверить вручную', 'is-warn'],
+  cancelled: ['отменён', ''], draft: ['черновик', 'is-accent'],
+  queued: ['в Buffer', 'is-info'], 'queued (Buffer)': ['в Buffer', 'is-info'],
+};
+
+function mediaDeliverySummary({ platform, title, label, tone, art = '', meta = '', strip = '' }) {
+  const icon = platform === 'linkedin' ? '<span class="media-in">in</span>' : platform === 'telegram' ? '✈' : '✕';
+  return `${art || `<span class="media-car-art media-factory-art" aria-hidden="true">${icon}</span>`}
     <span class="media-car-body">
-      <span class="media-car-tag media-chip ${chip}">${mediaEsc(tag)}</span>
-      <span class="media-car-title">${mediaEsc(pub.title)}</span>
-      ${mediaFactoryStrip(pub)}
-    </span></button></li>`;
+      ${label ? `<span class="media-car-tag media-chip ${mediaEsc(tone || '')}">${mediaEsc(label)}</span>` : ''}
+      <span class="media-car-title">${mediaEsc(title)}</span>
+      ${meta ? `<span class="media-car-meta">${mediaEsc(meta)}</span>` : ''}
+      ${strip}
+    </span>`;
+}
+
+function mediaFactoryPublicationCardHtml(pub) {
+  const date = pub.published_at ? mediaTime(pub.published_at) : '';
+  const published = pub.status === 'published';
+  const [label, tone] = published
+    ? [date ? `Вышло · ${date}` : 'Вышло', 'is-ok']
+    : MEDIA_CHANNEL_STATES[pub.status] || [pub.status || 'В плане', 'is-info'];
+  const image = mediaFactoryTelegramImage(pub);
+  const art = image ? `<span class="media-car-art media-factory-art" aria-hidden="true">✈${image}</span>` : '';
+  return `<li class="media-card${published ? ' is-sent' : ''}"><button type="button" class="media-card-open" data-factory-open="${mediaEsc(pub.id)}" aria-haspopup="dialog">
+    ${mediaDeliverySummary({ platform: pub.platform, title: pub.title, label, tone, art, strip: mediaFactoryStrip(pub) })}
+  </button></li>`;
 }
 
 function mediaFactoryRenderLinkedinPerformance(platform) {
@@ -14160,25 +14159,18 @@ function mediaFactoryRenderLinkedinPerformance(platform) {
   summary.hidden = false;
 }
 
-function mediaFactoryRenderEditorialPreviews() {
-  const panel = document.getElementById('media-editorial-previews');
-  const list = document.getElementById('media-editorial-preview-list');
-  if (!panel || !list) return;
+function mediaEditorialCards(platform) {
   const previews = mediaFactoryData?.editorial_previews;
-  const supported = mediaChannel === 'x' || mediaChannel === 'linkedin';
-  const items = supported && !mediaOwnerDenied && !mediaFactoryStale && Array.isArray(previews)
-    ? previews.filter(item => item?.platform === mediaChannel)
-    : [];
-  list.innerHTML = items.map(({ account, title, text }) => `<li class="media-editorial-item">
-    <header class="media-post-head"><div><strong>${mediaEsc(title)}</strong><small>${mediaEsc(account)}</small></div>
-      <span class="media-chip is-accent">Черновик для проверки</span></header>
-    <p class="media-post-text">${mediaEsc(text)}</p>
-  </li>`).join('');
-  panel.hidden = !items.length;
+  if ((platform !== 'x' && platform !== 'linkedin') || mediaOwnerDenied || mediaFactoryStale || !Array.isArray(previews)) return [];
+  return previews.flatMap((item, index) => {
+    if (item?.platform !== platform) return [];
+    return [`<li class="media-card"><button type="button" class="media-card-open" data-editorial-open="${index}" aria-haspopup="dialog">
+      ${mediaDeliverySummary({ platform, title: item.title, label: 'На проверке', tone: 'is-accent', meta: item.account })}
+    </button></li>`];
+  });
 }
 
 function mediaFactoryRenderPanels() {
-  mediaFactoryRenderEditorialPreviews();
   if (!mediaFactoryData) return;
   mediaFactoryRenderStaleNotes();
   const bySlug = Object.fromEntries((mediaFactoryData.platforms || []).map(p => [p.slug, p]));
@@ -14197,19 +14189,8 @@ function mediaFactoryRenderPanels() {
     const listEl = document.getElementById(listId);
     if (!listEl) continue;
     const items = (mediaFactoryData.publications || []).filter(p => p.platform === slug);
-    listEl.innerHTML = items.length ? items.map(pub => {
-      const dateStr = pub.published_at ? mediaTime(pub.published_at) : 'в плане';
-      const icon = slug === 'telegram' ? '✈' : '✕';
-      const tag = pub.status === 'published' ? `Вышло · ${dateStr}` : (pub.status || 'в плане');
-      const chip = pub.status === 'published' ? 'is-ok' : 'is-info';
-      return `<li class="media-card is-sent"><button type="button" class="media-card-open" data-factory-open="${pub.id}" aria-haspopup="dialog">
-        <span class="media-car-art media-factory-art" aria-hidden="true">${icon}${mediaFactoryTelegramImage(pub)}</span>
-        <span class="media-car-body">
-          <span class="media-car-tag media-chip ${chip}">${mediaEsc(tag)}</span>
-          <span class="media-car-title">${mediaEsc(pub.title)}</span>
-          ${mediaFactoryStrip(pub)}
-        </span></button></li>`;
-    }).join('') : `<li class="media-col-empty">Пока нет публикаций с цифрами.</li>`;
+    listEl.innerHTML = [...mediaEditorialCards(slug), ...items.map(mediaFactoryPublicationCardHtml)].join('')
+      || '<li class="media-col-empty">Пока нет публикаций с цифрами.</li>';
   }
 }
 
@@ -14304,6 +14285,17 @@ async function mediaFactoryDetailHtml(pubId) {
   } catch (_) {
     return '';
   }
+}
+
+function mediaOpenEditorialPreview(index, opener) {
+  if (mediaOwnerDenied || mediaFactoryStale || !Number.isInteger(index) || index < 0) return;
+  const draft = mediaFactoryData?.editorial_previews?.[index];
+  if (!draft || draft.platform !== mediaChannel || (draft.platform !== 'x' && draft.platform !== 'linkedin')) return;
+  mediaDialogShow(draft.title, `<li class="media-post is-locked">
+    <header class="media-post-head"><div><strong>${mediaEsc(draft.account)}</strong></div>
+      <span class="media-chip is-accent">На проверке</span></header>
+    <p class="media-post-text">${mediaEsc(draft.text)}</p>
+  </li>`, opener);
 }
 
 async function mediaFactoryOpenPub(pubId, opener) {
@@ -14920,6 +14912,7 @@ async function mediaPersonalLoad(guard) {
 
 function mediaClearLinkedinState() {
   document.getElementById('section-media').removeAttribute('data-news-ready');
+  document.getElementById('media-plan-col')?.setAttribute('data-media-needs-news', '');
   const settingsDialog = document.getElementById('media-settings-dialog');
   if (settingsDialog?.open) settingsDialog.close();
   mediaCars = [];
@@ -14954,7 +14947,6 @@ function mediaClearFactoryState() {
   document.getElementById('media-body').removeAttribute('data-factory-ready');
   mediaFactoryData = null;
   mediaFactoryStale = false;
-  mediaFactoryRenderEditorialPreviews();
   mediaFactoryRenderLinkedinPerformance();
   for (const id of ['media-factory-tg-list', 'media-factory-x-list']) {
     const el = document.getElementById(id);
@@ -15064,20 +15056,22 @@ function mediaRenderStats(schedule, today) {
 }
 
 // The owner's Telegram channel posts (news service /today `channel`): hidden when an older service has no list.
-const MEDIA_CHANNEL_STATES = { scheduled: 'ждёт времени', sent: 'опубликован', failed: 'ошибка', reconcile_required: 'проверить вручную', cancelled: 'отменён' };
 function mediaRenderChannel(today) {
   const panel = document.getElementById('media-channel');
   const items = Array.isArray(today?.channel) ? today.channel : null;
   panel.hidden = !items;
   if (!items) return;
   document.getElementById('media-channel-list').innerHTML = items.length ? items.map(item => {
-    const state = MEDIA_CHANNEL_STATES[item.state] || item.state || '';
+    const [label, tone] = MEDIA_CHANNEL_STATES[item.state] || [item.state || '', ''];
     const text = String(item.text || '');
-    return `<li class="media-story" data-id="${mediaEsc(item.id)}">
-      <div class="media-story-meta"><span>${mediaEsc(mediaTime(item.due_at))}</span>${state ? ` <span>${mediaEsc(state)}</span>` : ''}</div>
-      <h4>${mediaEsc(item.title || text.split('\n')[0])}</h4>
-      ${text ? `<details><summary>Текст поста</summary><p style="white-space:pre-line">${mediaEsc(text)}</p></details>` : ''}
-    </li>`;
+    const summary = mediaDeliverySummary({ platform: 'telegram', title: item.title || text.split('\n')[0], label, tone, meta: mediaTime(item.due_at) });
+    const card = text
+      ? `<details class="media-delivery-details">
+          <summary class="media-card-open">${summary}</summary>
+          <div class="media-delivery-content"><p class="media-digest-text">${mediaEsc(text)}</p></div>
+        </details>`
+      : `<div class="media-card-open">${summary}</div>`;
+    return `<li class="media-card" data-id="${mediaEsc(item.id)}">${card}</li>`;
   }).join('') : '<li class="media-empty">В канале своих постов не запланировано.</li>';
 }
 
@@ -15119,7 +15113,6 @@ function mediaShowChannel(channel, focus = false) {
     document.getElementById(`media-view-${name}`).hidden = !on;
     if (on && focus) tab.focus();
   }
-  mediaFactoryRenderEditorialPreviews();
 }
 
 // X counts most characters as 1 and links as 23; close enough for a live counter.
@@ -15153,21 +15146,20 @@ function mediaRenderDigests(data) {
       continue;
     }
     const items = mediaDigests.items.filter(item => item[channel]);
-    list.innerHTML = items.length ? items.slice(0, 5).map((item, i) => mediaDigestHtml(item, channel, i === 0)).join('')
+    list.innerHTML = items.length ? items.slice(0, 5).map(item => mediaDigestHtml(item, channel)).join('')
       : '<li class="media-digest-empty">Дайджестов за неделю пока нет.</li>';
   }
 }
 
-function mediaDigestCover(item, channel) {
+function mediaDigestCover(item) {
   const image = item.linkedin?.image_url;
   if (typeof image === 'string' && /^https:\/\//i.test(image)) {
-    return `<div class="media-digest-cover"><img src="${mediaEsc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>`;
+    return `<span class="media-car-art" aria-hidden="true"><img src="${mediaEsc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
   }
-  const icon = document.querySelector(`#media-tab-${channel} > span:first-child`);
-  return `<div class="media-digest-cover is-${channel}" aria-hidden="true">${icon ? icon.outerHTML : ''}</div>`;
+  return '';
 }
 
-function mediaDigestHtml(item, channel, today) {
+function mediaDigestHtml(item, channel) {
   const version = item[channel] || {};
   const [stateLabel, stateKind] = MEDIA_DIGEST_STATES[version.state] || [version.state || '', ''];
   const text = String(version.text || '');
@@ -15187,15 +15179,19 @@ function mediaDigestHtml(item, channel, today) {
       ${editable ? '<button type="button" class="media-ghost" data-digest-edit aria-expanded="false">Изменить</button>' : ''}
       <button type="button" class="media-ghost" data-digest-decide="no">✖ Не публиковать</button>
       <button type="button" class="media-primary" data-digest-decide="yes">✅ Одобрить</button>` : '';
-  return `<li class="media-digest${today ? ' is-today' : ''}" data-id="${mediaEsc(item.id)}" data-channel="${channel}">
-    ${mediaDigestCover(item, channel)}
-    <div class="media-digest-main">
-      <div class="media-digest-head"><strong>${mediaEsc(mediaDigestDay(item.telegram?.due_at))}</strong>
-        <span>${mediaEsc(mediaTime(version.due_at))}</span>
-        ${stateLabel ? `<span class="media-chip ${stateKind}">${mediaEsc(stateLabel)}</span>` : ''}</div>
-      ${preview}${edit}
-      ${actions ? `<div class="media-digest-foot"><span class="media-digest-status" role="status" aria-live="polite"></span>${actions}</div>` : ''}
-    </div>
+  const meta = [mediaDigestDay(item.telegram?.due_at), mediaTime(version.due_at)].filter(Boolean).join(' · ');
+  const summary = mediaDeliverySummary({
+    platform: channel, title: text.split('\n').find(line => line.trim()) || 'Дайджест дня',
+    label: stateLabel, tone: stateKind, art: mediaDigestCover(item), meta,
+  });
+  return `<li class="media-card media-digest" data-id="${mediaEsc(item.id)}" data-channel="${mediaEsc(channel)}">
+    <details class="media-delivery-details">
+      <summary class="media-card-open">${summary}</summary>
+      <div class="media-delivery-content">
+        ${preview}${edit}
+        ${actions ? `<div class="media-digest-foot"><span class="media-digest-status" role="status" aria-live="polite"></span>${actions}</div>` : ''}
+      </div>
+    </details>
   </li>`;
 }
 
@@ -15737,16 +15733,21 @@ function mediaRenderBoard() {
       if (match) matchedLiIds.add(match.id);
       const strip = col === 'sent' ? mediaFactoryStrip(match) : '';
       return `${head}<li class="media-card is-${mediaEsc(car.kind)}"><button type="button" class="media-card-open" data-media-car="${index}" aria-haspopup="dialog">
-        ${mediaCarThumb(car)}<span class="media-car-body"><span class="media-car-tag media-chip ${chip}">${mediaEsc(mediaCarTag(car))}</span>
-        <span class="media-car-title">${mediaEsc(car.title)}</span>${strip}</span></button>${mediaCardAction(car)}</li>`;
+        ${mediaDeliverySummary({ platform: 'linkedin', title: car.title, label: mediaCarTag(car), tone: chip, art: mediaCarThumb(car), strip })}
+      </button>${mediaCardAction(car)}</li>`;
     });
-    let extraCount = 0;
+    const editorial = col === 'plan' ? mediaEditorialCards('linkedin') : [];
+    if (col === 'plan') {
+      document.getElementById('media-plan-col')?.toggleAttribute('data-media-needs-news', !editorial.length);
+      rows.unshift(...editorial);
+    }
+    let extraCount = editorial.length;
     if (col === 'sent' && mediaFactoryData && Array.isArray(mediaFactoryData.publications)) {
       const extras = mediaFactoryData.publications.filter(p => p.platform === 'linkedin' && !matchedLiIds.has(p.id) && (p.status === 'published' || p.snapshots_count > 0 || p.source_kind === 'manual'));
       if (extras.length) {
         extraCount = extras.length;
         rows.push('<li class="media-day"><h4>Из Контент-завода</h4></li>');
-        extras.forEach(pub => rows.push(mediaFactoryLinkedinCardHtml(pub)));
+        extras.forEach(pub => rows.push(mediaFactoryPublicationCardHtml(pub)));
       }
     }
     const baseCount = items.filter(([car]) => !['free', 'cancelled'].includes(car.kind)).length;
@@ -16189,6 +16190,8 @@ function mediaInit() {
     if (expBtn) { mediaFactoryExport(expBtn.dataset.factoryExport || 'all'); return; }
     const addBtn = event.target.closest('[data-factory-add]');
     if (addBtn) { mediaFactoryAddOpen(addBtn.dataset.factoryAdd || 'linkedin'); return; }
+    const editorialBtn = event.target.closest('[data-editorial-open]');
+    if (editorialBtn) { mediaOpenEditorialPreview(Number(editorialBtn.dataset.editorialOpen), editorialBtn); return; }
     const openBtn = event.target.closest('[data-factory-open]');
     if (openBtn) { mediaFactoryOpenPub(Number(openBtn.dataset.factoryOpen), openBtn); }
   });

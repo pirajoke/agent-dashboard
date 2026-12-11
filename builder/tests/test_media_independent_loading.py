@@ -6,6 +6,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from test_media_editorial_previews import DOM_FIXTURE, DELIVERY_STUBS, delivery_script
+
 
 PAGE = Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html"
 HARNESS = r"""
@@ -30,18 +32,10 @@ const factoryData = {
 };
 
 function setup(channel) {
-  const nodes = new Map();
-  const node = id => {
-    if (!nodes.has(id)) nodes.set(id, {
-      hidden: true, innerHTML: '', textContent: '', dataset: {},
-      setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
-      classList: { add() {}, remove() {}, toggle() {} },
-    });
-    return nodes.get(id);
-  };
+""" + DOM_FIXTURE + r"""
   const requests = { factory: deferred(), news: deferred() };
   const context = vm.createContext({
-    document: { getElementById: node, querySelectorAll: () => [] },
+    document: { getElementById: node, querySelector: () => null, querySelectorAll: () => [] },
     MEDIA_FACTORY_API: 'factory',
     MEDIA_API: 'news',
     mediaChannel: channel,
@@ -51,23 +45,19 @@ function setup(channel) {
     mediaSettings: null, mediaDigests: null, mediaComments: [],
     mmHeaders: () => ({}),
     fetch: url => requests[url].promise,
-    mediaPersonalLoad() {}, mediaFactoryRenderLinkedinPerformance() {},
-    mediaFactoryRenderStaleNotes() {}, mediaRenderBoard() {}, mediaRender() {},
+    mediaPersonalLoad() {}, mediaRender() {}, mediaShowChannel(next) { context.mediaChannel = next; },
     mediaSetState(text) { node('media-state').textContent = text; },
+""" + DELIVERY_STUBS + r"""
   });
-  context.mediaFactoryRenderPanels = () => context.mediaFactoryRenderEditorialPreviews();
-  context.mediaShowChannel = next => {
-    context.mediaChannel = next;
-    context.mediaFactoryRenderEditorialPreviews();
-  };
   vm.runInContext(source, context);
   return {
     requests, load: () => context.mediaLoad(),
     state: () => ({
       hidden: node('media-body').hidden,
       chrome: context.mediaChannel,
-      preview: node('media-editorial-preview-list').innerHTML,
-      previewHidden: node('media-editorial-previews').hidden,
+      linkedin: node('media-col-plan').innerHTML,
+      planNeedsNews: node('media-plan-col').hasAttribute('data-media-needs-news'),
+      x: node('media-factory-x-list').innerHTML,
     }),
   };
 }
@@ -93,7 +83,15 @@ function setup(channel) {
       denied[first + status] = request.state();
     }
   }
-  process.stdout.write(JSON.stringify({ beforeNews, afterNews: partial.state(), denied }));
+  const revoked = setup('x');
+  const revokedLoad = revoked.load();
+  revoked.requests.factory.resolve(response(200, factoryData));
+  await turn();
+  const beforeRevocation = revoked.state();
+  revoked.requests.news.resolve(response(401));
+  await revokedLoad;
+  denied.afterFactorySuccess = revoked.state();
+  process.stdout.write(JSON.stringify({ beforeNews, afterNews: partial.state(), denied, beforeRevocation }));
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
 
@@ -102,11 +100,9 @@ class MediaIndependentLoadingTests(unittest.TestCase):
     @unittest.skipIf(shutil.which("node") is None, "node is not installed")
     def test_owner_feed_renders_independently_and_access_denials_win(self):
         source = PAGE.read_text(encoding="utf-8")
-        script = "\n".join(
+        script = delivery_script(source) + "\n" + "\n".join(
             source[source.index(start):source.index(end)]
             for start, end in (
-                ("function mediaEsc(", "function mediaParis("),
-                ("function mediaFactoryRenderEditorialPreviews(", "function mediaFactoryRenderPanels("),
                 ("async function mediaFactoryLoad(", "async function mediaFactoryDetailHtml("),
                 ("function mediaClearLinkedinState(", "function mediaRenderStats("),
             )
@@ -123,11 +119,14 @@ class MediaIndependentLoadingTests(unittest.TestCase):
         for phase in ("beforeNews", "afterNews"):
             with self.subTest(phase=phase):
                 self.assertFalse(states[phase]["hidden"])
-                self.assertFalse(states[phase]["previewHidden"])
                 self.assertEqual(states[phase]["chrome"], "linkedin")
-                self.assertIn("LinkedIn draft", states[phase]["preview"])
+                self.assertFalse(states[phase]["planNeedsNews"])
+                self.assertIn("LinkedIn draft", states[phase]["linkedin"])
+                self.assertNotIn("Ready to review.", states[phase]["linkedin"])
+        self.assertIn("X draft", states["beforeRevocation"]["x"])
         for endpoint, state in states["denied"].items():
             with self.subTest(denied=endpoint):
                 self.assertTrue(state["hidden"])
-                self.assertTrue(state["previewHidden"])
-                self.assertEqual(state["preview"], "")
+                self.assertTrue(state["planNeedsNews"])
+                self.assertEqual(state["linkedin"], "")
+                self.assertEqual(state["x"], "")
