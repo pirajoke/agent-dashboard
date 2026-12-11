@@ -773,7 +773,9 @@ def _social_post_key(platform: str, url: object) -> str | None:
     return None
 
 
-def _import_post_metrics(conn: sqlite3.Connection, platform: str, rows: list, run_id: int) -> tuple[int, int]:
+def _import_post_metrics(
+    conn: sqlite3.Connection, platform: str, rows: list, run_id: int, *, provider: str
+) -> tuple[int, int]:
     platform_id = _platform_id(conn, platform)
     existing = {}
     for candidate in conn.execute(
@@ -804,12 +806,12 @@ def _import_post_metrics(conn: sqlite3.Connection, platform: str, rows: list, ru
         if pub_id is None:
             pub_id, created = _upsert_publication_in_tx(conn, {
                 "platform": platform,
-                "external_id": f"buffer:{key}",
+                "external_id": f"{provider}:{key}",
                 "url": url,
                 "title": title,
                 "published_at": published_at,
                 "status": "published",
-                "source_kind": "buffer",
+                "source_kind": provider,
             })
             added += int(created)
             existing[key] = pub_id
@@ -854,15 +856,16 @@ def _collect_post_metrics(conn: sqlite3.Connection, bundle: dict, run_id: int) -
         if payload.get("state") != "ready" or not isinstance(rows, list):
             platforms[platform] = {"status": "error", "reason": "unavailable"}
             continue
+        provider = "fxtwitter" if platform == "x" and payload.get("provider") == "fxtwitter" else "buffer"
         try:
             with conn:
-                added, measured = _import_post_metrics(conn, platform, rows, run_id)
+                added, measured = _import_post_metrics(conn, platform, rows, run_id, provider=provider)
         except sqlite3.Error:
             platforms[platform] = {"status": "error", "reason": "storage_error"}
             continue
         items += added
         snapshots += measured
-        platforms[platform] = {"status": "ok", "items": added, "snapshots": measured}
+        platforms[platform] = {"status": "ok", "items": added, "snapshots": measured, "provider": provider}
     states = {info["status"] for info in platforms.values()}
     if "error" in states:
         status = "partial" if "ok" in states else "error"
