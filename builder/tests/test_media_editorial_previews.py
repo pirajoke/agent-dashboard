@@ -1,6 +1,7 @@
 """Contract tests for read-only social post previews in Content Factory."""
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -12,37 +13,109 @@ from dashboard_builder import media_factory
 
 
 PAGE = Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html"
+DELIVERY_FUNCTIONS = (
+    "mediaEsc", "mediaDeliverySummary", "mediaEditorialCards", "mediaOpenEditorialPreview",
+    "mediaFactoryPublicationCardHtml", "mediaFactoryRenderPanels",
+    "mediaFactoryTelegramImage", "mediaRenderBoard", "mediaCardAction",
+    "mediaRenderChannel", "mediaDigestHtml", "mediaDigestCover",
+)
+
+
+def delivery_script(source):
+    definitions = re.finditer(r"^(?:async )?function (\w+)\([^\n]*\).*?^}", source, re.M | re.S)
+    return "\n".join(match[0] for match in definitions if match[1] in DELIVERY_FUNCTIONS)
+
+
+DOM_FIXTURE = r"""
+const nodes = new Map();
+function node(id) {
+  if (!nodes.has(id)) {
+    const attributes = new Map();
+    if (id === 'media-plan-col') attributes.set('data-media-needs-news', '');
+    nodes.set(id, {
+      hidden: true, innerHTML: '', textContent: '', dataset: {},
+      setAttribute: (name, value) => attributes.set(name, value),
+      removeAttribute: name => attributes.delete(name),
+      hasAttribute: name => attributes.has(name),
+      toggleAttribute(name, on = !attributes.has(name)) {
+        if (on) attributes.set(name, '');
+        else attributes.delete(name);
+      },
+    });
+  }
+  return nodes.get(id);
+}
+"""
+
+
+DELIVERY_STUBS = r"""
+  mediaFactoryRenderLinkedinPerformance() {}, mediaFactoryRenderStaleNotes() {},
+  mediaThumbsReady() {}, mediaFactoryMatch: () => null,
+  mediaFactoryStrip: pub => pub?.views == null ? '' : `<span>${pub.views} просмотров</span>`,
+  mediaDayName: () => 'Сегодня', mediaTime: () => '15:00', mediaCarTag: () => 'В очереди',
+  mediaCarThumb: () => '<span class="media-car-art">in</span>',
+  mediaPostHead: () => '', mediaPluralViews: () => 'просмотров',
+  MEDIA_CARS: { queued: ['В очереди', 'is-info'] },
+  MEDIA_CHANNEL_STATES: { scheduled: ['ждёт времени', 'is-info'] },
+  MEDIA_DIGEST_STATES: { draft: ['На проверке', 'is-accent'] },
+  MEDIA_DIGEST_LIMITS: { telegram: 10000, linkedin: 3000, x: 280 },
+  mediaDigestCount: (channel, text) => text.length, mediaDigestDay: () => 'Сегодня',
+  URL,
+"""
+
+
 CHANNEL_HARNESS = r"""
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { script, ids, items } = JSON.parse(fs.readFileSync(0, 'utf8'));
-const nodes = new Map(ids.map(id => [id, {
-  hidden: true, innerHTML: '', setAttribute() {},
-}]));
+const { script, items } = JSON.parse(fs.readFileSync(0, 'utf8'));
+""" + DOM_FIXTURE + r"""
+const publications = [
+  { platform: 'x', title: 'X published', external_id: 'p1', id: 11, status: 'published', views: 101 },
+  { platform: 'linkedin', title: 'LinkedIn published', external_id: 'p2', id: 12, status: 'published', views: 102 },
+  { platform: 'telegram', title: 'Telegram published', external_id: 'p3', id: 13, status: 'published',
+    thumbnail_url: 'https://cdn4.telesco.pe/file/telegram-cover.jpg', views: 103 },
+];
+let dialog = null;
 const context = vm.createContext({
-  document: { getElementById: id => nodes.get(id) },
-  localStorage: { getItem: () => null, setItem() {} },
-  mediaFactoryData: { editorial_previews: items },
+  document: { getElementById: node, querySelector: () => null },
+  MEDIA_API: 'news', mediaChannel: 'x',
+  mediaFactoryData: { editorial_previews: items, publications },
+  mediaCars: [{ id: 'queued-1', title: 'LinkedIn queued', kind: 'queued' }],
   mediaOwnerDenied: false,
   mediaFactoryStale: false,
+  mediaDialogShow(title, html) { dialog = { title, html }; },
+""" + DELIVERY_STUBS + r"""
 });
 vm.runInContext(script, context);
-
-function show(channel) {
-  context.mediaShowChannel(channel);
-  return {
-    hidden: nodes.get('media-editorial-previews').hidden,
-    html: nodes.get('media-editorial-preview-list').innerHTML,
-  };
-}
-
-const x = show('x');
-const linkedin = show('linkedin');
-const personal = show('personal');
-const telegram = show('telegram');
+context.mediaFactoryRenderPanels();
+context.mediaRenderBoard();
+context.mediaRenderChannel({ channel: [
+  { id: 21, title: 'Telegram scheduled', text: 'Telegram message body', state: 'scheduled' },
+] });
+const digest = context.mediaDigestHtml({ id: 31, editable: true, x: {
+  state: 'draft', text: 'X digest body', due_at: '2026-12-11T16:00:00Z',
+} }, 'x', true);
+const cards = {
+  x: node('media-factory-x-list').innerHTML,
+  linkedin: node('media-col-plan').innerHTML,
+  linkedinSent: node('media-col-sent').innerHTML,
+  telegram: node('media-factory-tg-list').innerHTML,
+  telegramScheduled: node('media-channel-list').innerHTML,
+  digest,
+};
+context.mediaOpenEditorialPreview(1, {});
+const wrongChannel = dialog;
+context.mediaOpenEditorialPreview(0, {});
+const opened = dialog;
 context.mediaOwnerDenied = true;
-const denied = show('x');
-process.stdout.write(JSON.stringify({ x, linkedin, personal, telegram, denied }));
+dialog = null;
+context.mediaOpenEditorialPreview(0, {});
+const denied = context.mediaEditorialCards('x');
+const deniedDialog = dialog;
+context.mediaOwnerDenied = false;
+context.mediaFactoryStale = true;
+const stale = context.mediaEditorialCards('x');
+process.stdout.write(JSON.stringify({ cards, wrongChannel, opened, denied, deniedDialog, stale }));
 """
 
 
@@ -151,33 +224,18 @@ class EditorialPreviewsTests(unittest.TestCase):
             self.assertEqual(media_factory.overview()["editorial_previews"], [item])
             self.assertEqual(media_factory.overview(db_path=self.db)["editorial_previews"], [])
 
-    @unittest.skipIf(shutil.which("node") is None, "node is not installed")
-    def test_selecting_media_channel_renders_only_escaped_read_only_previews(self):
+    def test_page_has_no_standalone_editorial_preview_panel(self):
         source = PAGE.read_text(encoding="utf-8")
-        script = "\n".join(
-            source[source.index(start):source.index(end)]
-            for start, end in (
-                ("function mediaEsc(", "function mediaParis("),
-                ("function mediaFactoryRenderEditorialPreviews(", "function mediaFactoryRenderPanels("),
-                ("const MEDIA_CHANNELS", "function mediaXLength("),
-            )
-        )
-        requested_ids = [
-            "media-editorial-previews",
-            "media-editorial-preview-list",
-            "media-lede",
-            *(
-                f"media-{kind}-{name}"
-                for kind in ("tab", "view")
-                for name in ("x", "linkedin", "personal", "telegram")
-            ),
-        ]
+        self.assertIsNone(re.search(r'id="media-editorial-previews"', source))
+
+    @unittest.skipIf(shutil.which("node") is None, "node is not installed")
+    def test_delivery_lists_use_shared_cards_and_open_private_draft_read_only(self):
+        source = PAGE.read_text(encoding="utf-8")
         result = subprocess.run(
             ["node", "-e", CHANNEL_HARNESS],
             input=json.dumps(
                 {
-                    "script": script,
-                    "ids": [id_ for id_ in requested_ids if f'id="{id_}"' in source],
+                    "script": delivery_script(source),
                     "items": [
                         {
                             "platform": "x",
@@ -200,21 +258,47 @@ class EditorialPreviewsTests(unittest.TestCase):
                     ],
                 }
             ),
-            check=True,
             capture_output=True,
             text=True,
             timeout=10,
         )
+        self.assertEqual(result.returncode, 0, result.stderr)
         states = json.loads(result.stdout)
-        self.assertIn("Short edition", states["x"]["html"])
-        self.assertIn("Draft &lt;script&gt;alert(1)&lt;/script&gt; &amp; more.", states["x"]["html"])
-        self.assertNotIn("<script", states["x"]["html"])
-        self.assertNotIn("Full edition", states["x"]["html"])
-        self.assertIn("Full edition", states["linkedin"]["html"])
-        self.assertIn("Example Studio", states["linkedin"]["html"])
-        self.assertNotIn("Short edition", states["linkedin"]["html"])
-        for channel in ("x", "linkedin"):
-            self.assertFalse(states[channel]["hidden"])
-            self.assertNotRegex(states[channel]["html"], r"<(?:button|form|input|textarea)\b")
-        for state in ("telegram", "personal", "denied"):
-            self.assertEqual(states[state], {"hidden": True, "html": ""})
+        cards = states["cards"]
+        for channel in cards:
+            with self.subTest(channel=channel):
+                self.assertIn('class="media-card-open"', cards[channel])
+                self.assertIn('class="media-car-title"', cards[channel])
+                self.assertIn('class="media-car-tag media-chip ', cards[channel])
+        self.assertIn('data-editorial-open="0"', cards["x"])
+        self.assertIn("Short edition", cards["x"])
+        self.assertIn("X published", cards["x"])
+        self.assertNotIn("Draft &lt;script&gt;", cards["x"])
+        self.assertNotIn("Full edition", cards["x"])
+        self.assertIn('data-editorial-open="1"', cards["linkedin"])
+        self.assertIn("Full edition", cards["linkedin"])
+        self.assertIn("Example Studio", cards["linkedin"])
+        self.assertIn("LinkedIn queued", cards["linkedin"])
+        self.assertNotIn("Short edition", cards["linkedin"])
+        self.assertNotIn("Three concrete stories.", cards["linkedin"])
+        self.assertIn("LinkedIn published", cards["linkedinSent"])
+        self.assertIn("https://cdn4.telesco.pe/file/telegram-cover.jpg", cards["telegram"])
+        self.assertIn("103 просмотров", cards["telegram"])
+        self.assertNotIn("Other edition", cards["telegram"])
+        self.assertIn("Telegram scheduled", cards["telegramScheduled"])
+        self.assertIn("ждёт времени", cards["telegramScheduled"])
+        self.assertIn("Telegram message body", cards["telegramScheduled"])
+        self.assertIn("X digest body", cards["digest"])
+        self.assertIn('data-digest-decide="yes"', cards["digest"])
+        summary, separator, details = cards["digest"].partition("</summary>")
+        self.assertTrue(separator)
+        self.assertNotIn("data-digest-decide", summary)
+        self.assertIn('data-digest-decide="yes"', details)
+        self.assertIsNone(states["wrongChannel"])
+        self.assertEqual(states["opened"]["title"], "Short edition")
+        self.assertIn("Draft &lt;script&gt;alert(1)&lt;/script&gt; &amp; more.", states["opened"]["html"])
+        self.assertNotIn("<script", states["opened"]["html"])
+        self.assertNotRegex(states["opened"]["html"], r"<(?:button|form|input|textarea)\b")
+        self.assertEqual(states["denied"], [])
+        self.assertIsNone(states["deniedDialog"])
+        self.assertEqual(states["stale"], [])

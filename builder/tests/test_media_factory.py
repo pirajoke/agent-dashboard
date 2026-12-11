@@ -333,7 +333,7 @@ class ServerAndUiTests(unittest.TestCase):
             "mediaSafeUrl",
             "mediaClearLinkedinState",
             "mediaClearFactoryState",
-            "mediaFactoryLinkedinCardHtml",
+            "mediaFactoryPublicationCardHtml",
             "mediaFactoryStale",
             "mediaFactoryRenderStaleNotes",
             ".media-studio[hidden]",
