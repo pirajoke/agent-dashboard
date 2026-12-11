@@ -14208,7 +14208,7 @@ async function mediaFactoryLoad(guard = mediaLoadGuard) {
       mediaFactoryData = data;
       mediaFactoryStale = false;
       mediaFactoryRenderPanels();
-      mediaRenderPublicationFeed();
+      mediaRenderPublicationFeed({ keepDigests: true });
       const body = document.getElementById('media-body');
       body.setAttribute('data-factory-ready', '');
       if (body.hidden) {
@@ -14223,7 +14223,7 @@ async function mediaFactoryLoad(guard = mediaLoadGuard) {
     if (mediaFactoryData) {
       mediaFactoryStale = true;
       mediaFactoryRenderPanels();
-      mediaRenderPublicationFeed();
+      mediaRenderPublicationFeed({ keepDigests: true });
       return mediaFactoryData;
     }
     return null;
@@ -15028,18 +15028,30 @@ function mediaRenderStats(schedule, today) {
     `<li class="media-chip ${kind}"><span>${label}</span> <strong>${mediaEsc(value)}</strong></li>`).join('');
 }
 
-// Owner posts come from /today; the factory imports the same posts for metrics.
-function mediaChannelPublicationRows(publications, matchedIds) {
-  return mediaChannelPosts.map(item => {
+// The news API and public feed can have separate records of the same Telegram post.
+function mediaTelegramPublicationMatch({ id, title = '', url, messageId }, publications, matchedIds) {
+  const ownerId = `tg-owner:${id || title.slice(0, 40)}`;
+  const key = /^\d+$/.test(String(messageId)) ? `technoosingularity/${messageId}` : null;
+  const permalink = mediaSafeUrl(url) || (key ? `https://t.me/${key}` : null);
+  const matches = publications.filter(pub => pub.external_id === ownerId || (key && pub.external_id === key)
+    || (permalink && mediaSafeUrl(pub.url) === permalink));
+  for (const pub of matches) matchedIds.add(pub.id);
+  const published = matches.find(pub => pub.status === 'published');
+  const match = matches.find(pub => pub.status === 'published' && pub.views != null)
+    || matches.find(pub => pub.views != null) || published || matches[0];
+  const image = mediaFactoryTelegramImage(match) || matches.map(mediaFactoryTelegramImage).find(Boolean);
+  return { published, match, image };
+}
+
+function mediaChannelPublicationRows(publications, matchedIds, digestIds) {
+  return mediaChannelPosts.filter(item => !digestIds.has(item.id)).map(item => {
     const text = String(item.text || '');
     const title = item.title || text.split('\n').find(line => line.trim()) || 'Пост';
-    const url = mediaSafeUrl(item.url);
-    const match = publications.find(pub => pub.external_id === `tg-owner:${item.id || title.slice(0, 40)}`
-      || (url && mediaSafeUrl(pub.url) === url));
-    if (match) matchedIds.add(match.id);
-    const image = mediaFactoryTelegramImage(match);
-    const at = item.published_at || item.sent_at || item.due_at;
-    const summary = mediaDeliverySummary({ platform: 'telegram', title, status: item.state, at, image, strip: mediaFactoryStrip(match) });
+    const { published, match, image } = mediaTelegramPublicationMatch(
+      { id: item.id, title, url: item.url, messageId: item.telegram_message_id }, publications, matchedIds);
+    const status = published ? 'published' : item.state;
+    const at = item.published_at || item.sent_at || published?.published_at || item.due_at;
+    const summary = mediaDeliverySummary({ platform: 'telegram', title, status, at, image, strip: mediaFactoryStrip(match) });
     const textHtml = text ? `<p class="media-digest-text">${mediaEsc(text)}</p>` : '';
     const metrics = match ? `<div><button type="button" class="media-card-act" data-factory-open="${mediaEsc(match.id)}" aria-haspopup="dialog">Срезы и оригинал</button></div>` : '';
     const body = textHtml || metrics
@@ -15048,7 +15060,7 @@ function mediaChannelPublicationRows(publications, matchedIds) {
           <div class="media-delivery-content">${textHtml}${metrics}</div>
         </details>`
       : `<div class="media-card-open">${summary}</div>`;
-    return mediaPublicationRow('telegram', item.state, at, body, '', ` data-id="${mediaEsc(item.id)}"`);
+    return mediaPublicationRow('telegram', status, at, body, '', ` data-id="${mediaEsc(item.id)}"`);
   });
 }
 
@@ -15114,9 +15126,9 @@ function mediaDigestCover(item) {
   return '';
 }
 
-function mediaDigestHtml(item, channel) {
+function mediaDigestHtml(item, channel, telegram = null) {
   const version = item[channel] || {};
-  const status = item.editable && version.state === 'draft' ? 'review' : version.state;
+  const status = telegram?.published ? 'published' : item.editable && version.state === 'draft' ? 'review' : version.state;
   const text = String(version.text || '');
   const limit = MEDIA_DIGEST_LIMITS[channel];
   const count = mediaDigestCount(channel, text);
@@ -15134,15 +15146,17 @@ function mediaDigestHtml(item, channel) {
       ${editable ? '<button type="button" class="media-ghost" data-digest-edit aria-expanded="false">Изменить</button>' : ''}
       <button type="button" class="media-ghost" data-digest-decide="no">✖ Не публиковать</button>
       <button type="button" class="media-primary" data-digest-decide="yes">✅ Одобрить</button>` : '';
-  const at = version.published_at || version.sent_at || version.due_at;
+  const at = version.published_at || version.sent_at || telegram?.published?.published_at || version.due_at;
   const summary = mediaDeliverySummary({
     platform: channel, title: text.split('\n').find(line => line.trim()) || 'Дайджест дня',
-    status, at, image: mediaDigestCover(item),
+    status, at, image: telegram?.image || mediaDigestCover(item), strip: mediaFactoryStrip(telegram?.match),
   });
+  const metrics = telegram?.match
+    ? `<button type="button" class="media-card-act" data-factory-open="${mediaEsc(telegram.match.id)}" aria-haspopup="dialog">Срезы и оригинал</button>` : '';
   const body = `<details class="media-delivery-details">
     <summary class="media-card-open">${summary}</summary>
     <div class="media-delivery-content">
-      ${preview}${edit}
+      ${preview}${edit}${metrics}
       ${actions ? `<div class="media-digest-foot"><span class="media-digest-status" role="status" aria-live="polite"></span>${actions}</div>` : ''}
     </div>
   </details>`;
@@ -15668,6 +15682,8 @@ function mediaLinkedinPublicationRows(matchedIds) {
   return mediaCars.flatMap((car, index) => {
     if (car.kind === 'free') return [];
     const match = mediaFactoryMatch(car, car.kind === 'sent');
+    // The collector can confirm publication while the news queue still reports Buffer.
+    if (car.kind !== 'sent' && match?.status === 'published') return [];
     if (match) matchedIds.add(match.id);
     const strip = car.kind === 'sent' ? mediaFactoryStrip(match) : '';
     const body = `<button type="button" class="media-card-open" data-media-car="${index}" aria-haspopup="dialog">
@@ -15677,7 +15693,7 @@ function mediaLinkedinPublicationRows(matchedIds) {
   });
 }
 
-function mediaRenderPublicationFeed() {
+function mediaRenderPublicationFeed({ keepDigests = false } = {}) {
   const list = document.getElementById('media-publication-list');
   if (mediaOwnerDenied) {
     list.replaceChildren();
@@ -15688,21 +15704,42 @@ function mediaRenderPublicationFeed() {
   const rows = MEDIA_CHANNELS.filter(channel => channel !== 'personal').flatMap(channel => {
     const publications = (mediaFactoryData?.publications || []).filter(pub => pub.platform === channel);
     const matchedIds = new Set();
-    const local = channel === 'linkedin' ? mediaLinkedinPublicationRows(matchedIds)
-      : channel === 'telegram' ? mediaChannelPublicationRows(publications, matchedIds) : [];
     const digests = (mediaDigests?.items || []).filter(item => item[channel]).slice(0, 5);
+    const local = channel === 'linkedin' ? mediaLinkedinPublicationRows(matchedIds)
+      : channel === 'telegram' ? mediaChannelPublicationRows(publications, matchedIds, new Set(digests.map(item => item.id))) : [];
+    const digestRows = digests.map(item => {
+      const telegram = channel === 'telegram'
+        ? mediaTelegramPublicationMatch({ id: item.id, messageId: item.telegram.message_id }, publications, matchedIds)
+        : null;
+      return mediaDigestHtml(item, channel, telegram);
+    });
     const items = [
       ...mediaEditorialCards(channel),
       ...local,
       ...publications.filter(pub => !matchedIds.has(pub.id)).map(mediaFactoryPublicationCardHtml),
-      ...digests.map(item => mediaDigestHtml(item, channel)),
+      ...digestRows,
     ];
     return items.sort((a, b) => rank[a.state] - rank[b.state]
       || (a.state === 'planned' ? time(a) - time(b) : time(b) - time(a)));
   });
+  const digestKey = row => `${row.dataset.channel}:${row.dataset.id}`;
+  // Snapshot refreshes change metrics, while open digest editors still contain the owner's input.
+  const savedDigests = keepDigests
+    ? new Map(Array.from(list.querySelectorAll('.media-digest:has([data-digest-text])'), row => [digestKey(row), row]))
+    : null;
+  const focus = [...(savedDigests?.values() || [])].some(row => row.contains(document.activeElement))
+    ? document.activeElement : null;
+  const scrollTop = keepDigests ? list.scrollTop : 0;
   list.innerHTML = rows.map(row => row.html).join('');
-  list.scrollTop = 0;
+  if (savedDigests?.size) {
+    for (const row of list.querySelectorAll('.media-digest')) {
+      const saved = savedDigests.get(digestKey(row));
+      if (saved) row.replaceWith(saved);
+    }
+  }
   mediaFilterPublications();
+  list.scrollTop = scrollTop;
+  if (focus?.isConnected) focus.focus({ preventScroll: true });
 }
 
 function mediaFilterPublications() {
@@ -15751,7 +15788,7 @@ async function mediaCancelToggle(button, cancel) {
     car.kind = cancel ? 'cancelled' : 'draft';
     car.at = null;
     if (cancel && mediaChannel === 'linkedin') mediaPublicationFilter = 'all';
-    mediaRenderPublicationFeed();
+    mediaRenderPublicationFeed({ keepDigests: true });
     mediaRenderAir();
     status.textContent = cancel
       ? `«${car.title}» не выйдет. Передумал — нажми «Вернуть».`

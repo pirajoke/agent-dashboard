@@ -15,24 +15,38 @@ const { chromium } = require('playwright');
 const pageSource = fs.readFileSync(process.argv[2], 'utf8');
 const channels = ['linkedin', 'telegram', 'x'];
 const publishedAt = new Date(Date.now() - 3_600_000).toISOString();
+const telegramUrl = 'https://t.me/technoosingularity/1';
 const overview = {
   state: 'ready',
   news: [],
   schedule: { posts: [], upcoming_slots: [], budget: {}, settings: {}, slots: [] },
   today: {
-    drafts: [], queued: [], channel: [{
+    drafts: [], queued: [{
+      id: 'li-sent', title: 'LinkedIn stale Buffer row', state: 'queued', due_at: publishedAt,
+    }], channel: [{
       id: 'tg-plan', title: 'Telegram queued', text: 'Telegram queued body',
       state: 'scheduled', due_at: new Date(Date.now() + 3_600_000).toISOString(),
+    }, {
+      id: 'tg-sent', title: 'telegram published', text: 'Telegram sent body',
+      state: 'scheduled', due_at: publishedAt, telegram_message_id: 1,
     }],
   },
+  digests: { x_connected: true, items: [{
+    id: 'digest', editable: true, linkedin: { text: 'LinkedIn digest', state: 'draft' },
+  }] },
 };
 const factory = {
   state: 'ready',
   platforms: channels.map(slug => ({ slug, median: 7 })),
-  publications: channels.map((platform, index) => ({
-    id: index + 1, title: `${platform} published`, platform,
-    status: 'published', views: 7, published_at: publishedAt,
-  })),
+  publications: [{
+    id: 4, title: 'Telegram owner record', platform: 'telegram', external_id: 'tg-owner:tg-sent',
+    status: 'scheduled', url: telegramUrl,
+  }, ...channels.map((platform, index) => ({
+    id: index + 1, title: `${platform} published`, platform, status: 'published',
+    external_id: platform === 'linkedin' ? 'linkedin:li-sent' : platform === 'telegram' ? 'technoosingularity/1' : platform,
+    url: platform === 'telegram' ? telegramUrl : null,
+    views: platform === 'telegram' ? 0 : 7, published_at: publishedAt,
+  }))],
   editorial_previews: [
     { platform: 'linkedin', title: 'LinkedIn review', account: 'Studio', text: 'Review text for LinkedIn.' },
     { platform: 'x', title: 'X review', account: '@studio', text: 'X review\n\nReview text for X.' },
@@ -78,6 +92,7 @@ async function check(browser, width) {
       await filter('published').click();
       assert.equal(await visibleCards().count(), 1, `Published filter includes other states on ${channel}`);
       assert.match(await visibleCards().first().innerText(), new RegExp(`${channel} published`));
+      if (channel === 'telegram') assert.match(await visibleCards().first().innerText(), /0 просмотров/);
       const card = visibleCards().first();
       const box = await panel.boundingBox();
       const tabs = await page.locator('#media-body > [role="tablist"]').boundingBox();
@@ -106,6 +121,16 @@ async function check(browser, width) {
     const dialog = page.locator('#media-post-dialog');
     assert(await dialog.isVisible());
     assert.match(await dialog.innerText(), /Review text for X/);
+    await page.keyboard.press('Escape');
+    await selectChannel('linkedin');
+    const digest = list.locator('.media-digest:visible');
+    await digest.locator('summary').click();
+    await digest.getByRole('button', { name: 'Изменить' }).click();
+    const edit = digest.locator('textarea');
+    await edit.fill('Edited, still unsaved');
+    await page.evaluate(() => mediaFactoryLoad());
+    assert.equal(await edit.inputValue(), 'Edited, still unsaved');
+    assert(await edit.isVisible(), 'A metric refresh closed the digest editor');
     assert.deepEqual(errors, [], 'Unexpected browser error');
   } finally {
     await page.close();

@@ -18,7 +18,8 @@ DELIVERY_FUNCTIONS = (
     "mediaFactoryPublicationCardHtml", "mediaFactoryRenderPanels",
     "mediaFactoryTelegramImage", "mediaLinkedinPublicationRows", "mediaCardAction",
     "mediaChannelPublicationRows", "mediaDigestHtml", "mediaDigestCover",
-    "mediaPublicationState", "mediaPublicationRow", "mediaRenderPublicationFeed", "mediaSafeUrl",
+    "mediaPublicationState", "mediaPublicationRow", "mediaRenderPublicationFeed",
+    "mediaTelegramPublicationMatch", "mediaSafeUrl",
 )
 
 
@@ -36,6 +37,7 @@ function node(id) {
     nodes.set(id, {
       hidden: true, innerHTML: '', textContent: '', dataset: {},
       replaceChildren() { this.innerHTML = ''; },
+      querySelectorAll: () => [],
       setAttribute: (name, value) => attributes.set(name, value),
       removeAttribute: name => attributes.delete(name),
       hasAttribute: name => attributes.has(name),
@@ -77,12 +79,18 @@ const publications = [
   { platform: 'linkedin', title: 'LinkedIn published', external_id: 'p2', id: 12, status: 'published', views: 102 },
   { platform: 'telegram', title: 'Telegram published', external_id: 'p3', id: 13, status: 'published',
     thumbnail_url: 'https://cdn4.telesco.pe/file/telegram-cover.jpg', views: 103 },
+  { platform: 'telegram', title: 'Telegram duplicate digest', external_id: 'technoosingularity/20',
+    id: 20, status: 'published', views: 9 },
 ];
 let dialog = null;
 const context = vm.createContext({
   document: { getElementById: node, querySelector: () => null },
-  MEDIA_API: 'news', mediaChannel: 'x', mediaDigests: null,
-  mediaChannelPosts: [{ id: 21, title: 'Telegram scheduled', text: 'Telegram message body', state: 'scheduled' }],
+  MEDIA_API: 'news', mediaChannel: 'x',
+  mediaDigests: { items: [{ id: 22, telegram: { message_id: 20, text: 'Telegram digest', state: 'sent' } }] },
+  mediaChannelPosts: [
+    { id: 21, title: 'Telegram scheduled', text: 'Telegram message body', state: 'scheduled' },
+    { id: 22, title: 'Telegram duplicate owner row', telegram_message_id: 20, state: 'sent' },
+  ],
   mediaFactoryData: { editorial_previews: items, publications },
   mediaCars: [{ id: 'queued-1', title: 'LinkedIn queued', kind: 'queued' }],
   mediaOwnerDenied: false,
@@ -293,6 +301,9 @@ class EditorialPreviewsTests(unittest.TestCase):
         self.assertIn("Telegram scheduled", cards["telegram"])
         self.assertIn("В плане", cards["telegram"])
         self.assertIn("Telegram message body", cards["telegram"])
+        self.assertIn("Telegram digest", cards["telegram"])
+        self.assertIn("9 просмотров", cards["telegram"])
+        self.assertNotIn("Telegram duplicate", cards["telegram"])
         self.assertIn("X digest body", cards["digest"])
         self.assertIn('data-digest-decide="yes"', cards["digest"])
         summary, separator, details = cards["digest"].partition("</summary>")
