@@ -4058,6 +4058,20 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 18px; align-items: start; }
 .media-side { display: grid; gap: 18px; min-width: 0; }
 .media-panel { padding: 18px 20px 20px; }
+
+.media-panel.media-directory { margin: 0 0 16px; padding: 0; color: var(--mm-ink); }
+.media-directory summary { padding: 14px 18px; font-size: 15px; font-weight: 700; cursor: pointer; }
+.media-directory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 16px 16px; }
+.media-directory-group { min-width: 0; border-top: 1px solid var(--mm-line); padding-top: 10px; }
+.media-directory-group h3 { margin: 0 0 8px; font-size: 13px; }
+.media-directory-group ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.media-directory-row { display: grid; gap: 4px; min-width: 0; }
+.media-directory-name { font-size: 13px; overflow-wrap: anywhere; }
+.media-directory-host { display: block; color: var(--mm-muted); font-weight: 400; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-directory-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.media-directory-actions .media-card-act { display: inline-flex; align-items: center; padding-inline: 8px; text-decoration: none; }
+.media-directory summary:focus-visible, .media-directory .media-card-act:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: -2px; }
+@media (max-width: 740px) { .media-directory-grid { grid-template-columns: minmax(0, 1fr); } }
 .media-panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .media-panel-head > div { flex: 1; min-width: 0; }
 .media-panel-head h3 { margin: 0; font-size: 17px; font-weight: 700; }
@@ -8259,6 +8273,10 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <button class="media-ghost" id="media-refresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Обновить</span></button>
       </div>
     </header>
+    <details class="media-panel media-directory" id="media-channel-directory" hidden>
+      <summary>Каналы</summary>
+      <div class="media-directory-grid" id="media-directory-list"></div>
+    </details>
     <p class="mm-notice" id="media-state" role="status" aria-live="polite">Загружаю…</p>
     <div class="media-studio" id="media-body" hidden>
       <!-- Mark 2026-11-10: «разделил медиа-отдел: LinkedIn, Telegram и X, переключаюсь по иконке»;
@@ -8435,6 +8453,19 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <button class="platform-archive-close" id="media-post-dialog-close" type="button" aria-label="Закрыть">✕</button>
       </header>
       <ol class="media-posts-preview" id="media-post-dialog-list"></ol>
+    </dialog>
+    <dialog class="platform-archive-dialog platform-edit-dialog" id="media-directory-dialog" aria-labelledby="media-directory-title">
+      <header class="platform-archive-head">
+        <h3 id="media-directory-title">Ссылка на канал</h3>
+      </header>
+      <form class="media-factory-add-form" id="media-directory-form">
+        <label>Ссылка на канал <input name="url" type="url" maxlength="1024" placeholder="https://…" /></label>
+        <p class="media-col-status is-bad" id="media-directory-error" role="status"></p>
+        <div class="media-bar">
+          <button type="button" class="media-ghost" id="media-directory-cancel">Отмена</button>
+          <button type="submit" class="media-primary" id="media-directory-save">Сохранить</button>
+        </div>
+      </form>
     </dialog>
     <dialog class="platform-archive-dialog platform-edit-dialog" id="media-factory-add-dialog" aria-labelledby="media-factory-add-title">
       <header class="platform-archive-head">
@@ -14020,6 +14051,119 @@ document.getElementById('platform-edit-image-remove')?.addEventListener('click',
 // Owner-only. The news service decides what may be sent; this tab only shows and forwards.
 const MEDIA_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/linkedin`;
 const MEDIA_FACTORY_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/factory`;
+const MEDIA_DIRECTORY_API = MEDIA_FACTORY_API ? `${MEDIA_FACTORY_API}/channel-directory` : null;
+const MEDIA_DIRECTORY_GROUPS = [
+  ['singularity', 'AI Singularity'], ['mars', 'Другие каналы'], ['personal', 'Личные аккаунты'],
+];
+let mediaDirectoryRows = [];
+let mediaDirectorySeq = 0;
+const mediaDirectoryElement = document.getElementById('media-channel-directory');
+const mediaDirectoryList = document.getElementById('media-directory-list');
+const mediaDirectoryDialog = document.getElementById('media-directory-dialog');
+const mediaDirectoryForm = document.getElementById('media-directory-form');
+const mediaDirectoryError = document.getElementById('media-directory-error');
+const mediaDirectoryCancel = document.getElementById('media-directory-cancel');
+const mediaDirectorySave = document.getElementById('media-directory-save');
+let mediaDirectorySaving = false;
+
+function mediaDirectoryRender(rows) {
+  mediaDirectoryRows = rows;
+  const renderRow = row => {
+    const profile = mediaSafeUrl(row.url);
+    const manage = mediaSafeUrl(row.manage_url);
+    const label = profile ? profile.replace(/^https:\/\/(?:www\.)?/, '') : '';
+    const action = (url, name) => url
+      ? `<a class="media-card-act" href="${mediaEsc(url)}" target="_blank" rel="noopener noreferrer">${name}</a>`
+      : '';
+    return `<li class="media-directory-row">
+      <div class="media-directory-name"><strong>${mediaEsc(row.name)}</strong>${label ? `<small class="media-directory-host">${mediaEsc(label)}</small>` : ''}</div>
+      <div class="media-directory-actions">${action(profile, 'Открыть')}${action(manage, 'Buffer')}
+        <button type="button" class="media-card-act" data-media-directory-id="${mediaEsc(row.id)}">${profile ? 'Изменить ссылку' : 'Добавить ссылку'}</button>
+      </div>
+    </li>`;
+  };
+  mediaDirectoryList.innerHTML = MEDIA_DIRECTORY_GROUPS.map(([key, title]) => {
+    const group = rows.filter(row => row.group === key);
+    return group.length ? `<section class="media-directory-group"><h3>${title}</h3><ul>${group.map(renderRow).join('')}</ul></section>` : '';
+  }).join('') || '<p class="media-col-status">Список каналов пока пуст.</p>';
+  mediaDirectoryElement.hidden = false;
+}
+
+function mediaDirectoryClear() {
+  mediaDirectorySeq += 1;
+  mediaDirectoryRows = [];
+  mediaDirectoryElement.hidden = true;
+  mediaDirectoryList.replaceChildren();
+  if (mediaDirectoryDialog.open) mediaDirectoryDialog.close();
+  mediaDirectoryForm.reset();
+  delete mediaDirectoryForm.dataset.id;
+}
+
+async function mediaDirectoryLoad(guard) {
+  const seq = ++mediaDirectorySeq;
+  try {
+    const response = await fetch(MEDIA_DIRECTORY_API, { headers: mmHeaders(), cache: 'no-store' });
+    if (seq !== mediaDirectorySeq || guard.denied) return;
+    if (response.status === 401 || response.status === 403) {
+      mediaDirectoryClear();
+      return;
+    }
+    if (!response.ok) return;
+    const { channels } = await response.json();
+    if (seq === mediaDirectorySeq && !guard.denied && Array.isArray(channels)) mediaDirectoryRender(channels);
+  } catch (_) { /* The other Media views can still load. */ }
+}
+
+mediaDirectoryList.addEventListener('click', event => {
+  const key = event.target.closest('[data-media-directory-id]')?.dataset.mediaDirectoryId;
+  const row = mediaDirectoryRows.find(item => item.id === key);
+  if (!row || mediaDirectorySaving) return;
+  mediaDirectoryForm.dataset.id = key;
+  mediaDirectoryForm.elements.url.value = row.url;
+  mediaDirectoryError.textContent = '';
+  mediaDirectoryDialog.showModal();
+});
+mediaDirectoryCancel.addEventListener('click', () => mediaDirectoryDialog.close());
+mediaDirectoryDialog.addEventListener('cancel', event => {
+  if (mediaDirectorySaving) event.preventDefault();
+});
+mediaDirectoryForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const id = mediaDirectoryForm.dataset.id;
+  if (!id || mediaDirectorySaving) return;
+  mediaDirectorySaving = true;
+  mediaDirectoryCancel.disabled = mediaDirectorySave.disabled = true;
+  mediaDirectoryError.textContent = '';
+  try {
+    const response = await fetch(MEDIA_DIRECTORY_API, {
+      method: 'POST',
+      headers: { ...mmHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, url: mediaDirectoryForm.elements.url.value }),
+    });
+    if (response.status === 401 || response.status === 403) {
+      mediaDirectoryClear();
+      return;
+    }
+    const payload = await response.json();
+    if (!response.ok || !Array.isArray(payload.channels)) {
+      mediaDirectoryError.textContent = payload.error === 'invalid_url'
+        ? 'Укажи HTTPS-ссылку на профиль нужной площадки.'
+        : 'Не удалось сохранить ссылку.';
+      return;
+    }
+    if (!mediaDirectoryDialog.open) return;
+    mediaDirectorySeq += 1;
+    mediaDirectoryDialog.close();
+    mediaDirectoryRender(payload.channels);
+    mediaDirectoryList.querySelector(`[data-media-directory-id="${CSS.escape(id)}"]`)?.focus();
+  } catch (_) {
+    mediaDirectoryError.textContent = 'Не удалось сохранить ссылку.';
+  } finally {
+    mediaDirectorySaving = false;
+    mediaDirectoryCancel.disabled = mediaDirectorySave.disabled = false;
+  }
+});
+
 let mediaFactoryData = null;
 let mediaFactoryLoading = false;
 let mediaFactoryStale = false;
@@ -15057,6 +15201,7 @@ function mediaDenyOwner(guard) {
   mediaFactoryLoading = false;
   mediaClearLinkedinState();
   mediaClearFactoryState();
+  mediaDirectoryClear();
   mediaClearPersonalState();
   document.getElementById('media-publication-list').replaceChildren();
   for (const id of ['media-post-dialog', 'media-factory-add-dialog']) {
@@ -15075,6 +15220,7 @@ async function mediaLoad() {
   const guard = { denied: false };
   mediaLoadGuard = guard;
   const factoryPromise = mediaFactoryLoad(guard);
+  mediaDirectoryLoad(guard);
   Promise.resolve(mediaPersonalLoad(guard)).catch(() => {});
   const body = document.getElementById('media-body');
   let newsReady = false;
@@ -15108,7 +15254,7 @@ async function mediaLoad() {
         mediaSetState('Новости и расписание временно недоступны.', 'live');
       } else {
         body.hidden = true;
-        mediaSetState('Не удалось загрузить Медиа.', 'error');
+        mediaSetState('Не удалось загрузить публикации и расписание.', 'error');
       }
     }
   } finally {
