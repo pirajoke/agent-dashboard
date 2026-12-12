@@ -2375,6 +2375,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == "/api/media/factory/schedule":
             self._handle_media_schedule(write=True)
             return
+        if parsed.path == "/api/media/factory/schedule/x":
+            self._handle_media_schedule(write=True, platform="x")
+            return
         if parsed.path in ("/api/media/factory/collect", "/api/media/factory/snapshot", "/api/media/factory/publication"):
             self._handle_media_factory_post(parsed.path)
             return
@@ -3166,9 +3169,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except media_channel_directory.DirectoryError as error:
             self._json_response(error.status, {'error': str(error)})
 
-    def _handle_media_schedule(self, *, write=False):
+    def _handle_media_schedule(self, *, write=False, platform="instagram"):
         if write:
-            body = self._platform_owner_body(96 * 1024)
+            # X accepts up to four 1 MiB images as base64 alongside the caption.
+            body = self._platform_owner_body(6 * 1024 * 1024 if platform == "x" else 96 * 1024)
             if body is None:
                 return
             if not isinstance(body, dict):
@@ -3179,9 +3183,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         try:
             if not write:
-                self._json_response(200, media_schedule_runtime.overview())
+                self._json_response(200, media_schedule_runtime.overview(platform))
                 return
-            schedule = media_schedule_runtime.config()
+            schedule = media_schedule_runtime.config(platform)
             if schedule is None:
                 self._json_response(409, {"error": "schedule_unconfigured"})
                 return
@@ -3846,6 +3850,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/media/factory/schedule':
             self._handle_media_schedule()
+            return
+        if parsed.path == '/api/media/factory/schedule/x':
+            self._handle_media_schedule(platform="x")
             return
         if parsed.path == '/api/media/factory':
             if not self._decision_owner_authorized():

@@ -61,6 +61,20 @@ class BufferPostMetricsCollectorTests(unittest.TestCase):
     def publications(self, platform):
         return media_factory.overview(platform=platform, db_path=self.db)["publications"]
 
+    def test_art_x_publications_are_separate_from_buffer_x_metrics(self):
+        art_url = "https://x.com/arteuphoriaclub/status/1800000000000000002"
+        art = {
+            "platform": "x_art", "title": "Art Euphoria story",
+            "url": art_url, "source_kind": "direct-publisher", "views": 10,
+        }
+        media_factory.create_publication(art, db_path=self.db)
+        self.collect(post_metrics_fn=lambda: platform_results(x=[observation(X_URL, views=100)]))
+
+        (buffer_post,) = self.publications("x")
+        (art_post,) = self.publications("x_art")
+        self.assertEqual((buffer_post["url"], buffer_post["median"]), (X_URL, 100.0))
+        self.assertEqual((art_post["url"], art_post["median"]), (art_url, 10.0))
+
     def test_ac_imports_verified_posts_with_source_timestamps_and_real_zero(self):
         result = self.collect(post_metrics_fn=lambda: platform_results(
             linkedin=[observation()],
