@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from dashboard_builder.cloudflare_access import AccessGate, configured_access_app, discover_access_app
+from dashboard_builder import media_channel_directory
 from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
@@ -2161,6 +2162,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             factory_dir = media_factory.default_db_path().parent
             preview_manifest = factory_dir / "editorial-previews.json"
             carousel_dir = factory_dir / "instagram-carousels"
+            channel_manifest = factory_dir / media_channel_directory.FILENAME
+            private_files.update({Path(os.path.abspath(channel_manifest)), channel_manifest.resolve()})
             private_files.update({Path(os.path.abspath(preview_manifest)), preview_manifest.resolve()})
             carousel_roots = {Path(os.path.abspath(carousel_dir)), carousel_dir.resolve()}
             context_catalog = _context_catalog_path()
@@ -2175,8 +2178,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return Path(str(value).casefold())
             roots = [_fold(root) for root in (private_state, *claude_private, *context_roots, *carousel_roots)]
             files = {_fold(item) for item in private_files}
+            channel_parents = {_fold(Path(os.path.abspath(factory_dir))), _fold(factory_dir.resolve())}
             protected = any(
                 _fold(path) in files or any(_fold(path).is_relative_to(root) for root in roots)
+                or (_fold(path.parent) in channel_parents
+                    and path.name.casefold().startswith(media_channel_directory.PRIVATE_PREFIX))
                 for path in targets
             )
         except (OSError, ValueError, RuntimeError):
@@ -2361,6 +2367,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path in MEDIA_LINKEDIN_ACTIONS:
             self._handle_media_linkedin_action(parsed.path)
+            return
+        if parsed.path == "/api/media/factory/channel-directory":
+            self._handle_media_channel_directory(write=True)
             return
         if parsed.path in ("/api/media/factory/collect", "/api/media/factory/snapshot", "/api/media/factory/publication"):
             self._handle_media_factory_post(parsed.path)
@@ -3139,6 +3148,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         self._json_response(status, payload)
 
+    def _handle_media_channel_directory(self, *, write: bool = False):
+        if write:
+            body = self._platform_owner_body(media_channel_directory.EDIT_LIMIT)
+            if body is None:
+                return
+        elif not self._decision_owner_authorized():
+            self._json_response(401, {'error': 'owner_token_required'})
+            return
+        try:
+            result = media_channel_directory.edit(body) if write else media_channel_directory.overview()
+            self._json_response(200, result)
+        except media_channel_directory.DirectoryError as error:
+            self._json_response(error.status, {'error': str(error)})
+
     def _handle_media_factory_post(self, path: str):
         body = self._platform_owner_body(64 * 1024)
         if body is None:
@@ -3784,6 +3807,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required'})
                 return
             self._handle_media_personal_file(parse_qs(parsed.query).get('id', [''])[0])
+            return
+        if parsed.path == '/api/media/factory/channel-directory':
+            self._handle_media_channel_directory()
             return
         if parsed.path == '/api/media/factory':
             if not self._decision_owner_authorized():

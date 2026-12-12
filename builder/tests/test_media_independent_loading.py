@@ -45,6 +45,7 @@ function setup(channel) {
     mediaSettings: null, mediaDigests: null, mediaComments: [], mediaChannelPosts: [],
     mmHeaders: () => ({}),
     fetch: url => requests[url].promise,
+    mediaDirectoryLoad() {}, mediaDirectoryClear() {},
     mediaPersonalLoad() {}, mediaRender() {}, mediaShowChannel(next) { context.mediaChannel = next; },
     mediaSetState(text) { node('media-state').textContent = text; },
 """ + DELIVERY_STUBS + r"""
