@@ -1,4 +1,4 @@
-"""Private configuration and health for the Instagram schedule in Command Center."""
+"""Private schedule configuration and worker health in Command Center."""
 
 from __future__ import annotations
 
@@ -10,6 +10,13 @@ import stat
 import tempfile
 
 from . import media_factory, media_schedule
+
+
+ART_X_ACCOUNT = "arteuphoriaclub"
+SCHEDULE_FILES = {
+    "instagram": ("posting-schedule.json", "posting-schedule-runtime.json"),
+    "x": ("posting-schedule-x.json", "posting-schedule-x-runtime.json"),
+}
 
 
 def _read(name: str) -> dict | None:
@@ -31,14 +38,19 @@ def _read(name: str) -> dict | None:
     return data
 
 
-def config() -> dict | None:
-    data = _read("posting-schedule.json")
-    return media_schedule.validate_config(data) if data is not None else None
+def config(platform: str = "instagram") -> dict | None:
+    data = _read(SCHEDULE_FILES[platform][0])
+    if data is None:
+        return None
+    schedule = media_schedule.validate_config(data, platform=platform)
+    if platform == "x" and schedule["account"] != ART_X_ACCOUNT:
+        raise ValueError("unexpected_schedule_account")
+    return schedule
 
 
-def _health() -> dict:
+def _health(platform: str) -> dict:
     try:
-        health = _read("posting-schedule-runtime.json") or {}
+        health = _read(SCHEDULE_FILES[platform][1]) or {}
         when = datetime.fromisoformat(health["checked_at"])
         age = datetime.now(timezone.utc) - when
         if not timedelta(0) <= age < timedelta(minutes=3):
@@ -48,11 +60,11 @@ def _health() -> dict:
         return {}
 
 
-def overview() -> dict:
-    schedule = config()
+def overview(platform: str = "instagram") -> dict:
+    schedule = config(platform)
     if schedule is None:
         return {"state": "unconfigured"}
-    health = _health()
+    health = _health(platform)
     credentials = health.get("provider_configured") is True
     available = credentials and health.get("editorial_filter") is True
     data = media_schedule.overview(schedule, provider_configured=available)
@@ -60,8 +72,8 @@ def overview() -> dict:
             "provider_configured": credentials, "editorial_filter": health.get("editorial_filter") is True}
 
 
-def record_health(*, provider_configured: bool, editorial_filter: bool) -> None:
-    path = media_factory.default_db_path().with_name("posting-schedule-runtime.json")
+def record_health(*, provider_configured: bool, editorial_filter: bool, platform: str = "instagram") -> None:
+    path = media_factory.default_db_path().with_name(SCHEDULE_FILES[platform][1])
     payload = {"checked_at": datetime.now(timezone.utc).isoformat(),
                "provider_configured": provider_configured, "editorial_filter": editorial_filter}
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:

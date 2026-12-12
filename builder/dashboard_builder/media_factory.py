@@ -31,11 +31,13 @@ from typing import Callable
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 DEFAULT_TELEGRAM_URL = "https://t.me/s/technoosingularity"
+ART_X_PLATFORM = "x_art"
 PLATFORMS = (
     ("telegram", "Telegram", "@technoosingularity", "просмотры", 1),
     ("linkedin", "LinkedIn", "GRACHEV AI STUDIO", "показы", 2),
     ("x", "X", "@technoosingularity", "просмотры", 3),
     ("instagram", "Instagram", "", "просмотры", 4),
+    (ART_X_PLATFORM, "X · Art Euphoria", "@arteuphoriaclub", "просмотры", 5),
 )
 _COLLECT_LOCK = threading.Lock()
 _CAROUSEL_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -808,7 +810,7 @@ def _social_post_key(platform: str, url: object) -> str | None:
         return None
     host = parts.netloc.lower()
     path = unquote(parts.path).rstrip("/")
-    if platform == "x" and host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}:
+    if platform in ("x", ART_X_PLATFORM) and host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}:
         match = re.fullmatch(r"/(?:[A-Za-z0-9_]+/status|i/web/status)/([0-9]+)", path)
         return match[1] if match else None
     if platform == "instagram" and host in {"instagram.com", "www.instagram.com"}:

@@ -1,4 +1,4 @@
-"""Owner-only recurring calendar and delivery queue for Instagram carousels."""
+"""Owner-only recurring calendar and delivery queue for Instagram and X."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ GRACE = timedelta(minutes=10)
 STALE_CLAIM = timedelta(minutes=30)
 MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
+ROW_COLUMNS = "id, title, due_at, status, claimed_at, reason, url, publication_id"
 
 
 class ScheduleError(ValueError):
@@ -29,11 +30,14 @@ class ScheduleError(ValueError):
         self.status = status
 
 
-def validate_config(raw: dict) -> dict:
+def validate_config(raw: dict, *, platform: str = "instagram") -> dict:
     if not isinstance(raw, dict):
         raise ScheduleError("invalid_schedule")
+    if platform not in ("instagram", "x"):
+        raise ScheduleError("invalid_schedule_platform")
     account = raw.get("account")
-    if not isinstance(account, str) or not re.fullmatch(r"[A-Za-z0-9_.]{1,30}", account):
+    pattern = r"[A-Za-z0-9_]{1,15}" if platform == "x" else r"[A-Za-z0-9_.]{1,30}"
+    if not isinstance(account, str) or not re.fullmatch(pattern, account):
         raise ScheduleError("invalid_account")
     zone = raw.get("timezone")
     if not isinstance(zone, str) or not zone:
@@ -61,7 +65,17 @@ def validate_config(raw: dict) -> dict:
                 raise ScheduleError("invalid_schedule_slot")
             times[clock] = source
         normalized[day] = [{"time": clock, "source": times[clock]} for clock in sorted(times)]
-    return {"account": account.casefold(), "timezone": zone, "week": normalized}
+    config = {"account": account.casefold(), "timezone": zone, "week": normalized}
+    if platform == "x":
+        config["platform"] = platform
+    return config
+
+
+def _queue_account(config: dict) -> str:
+    # Keep historical Instagram rows and indexes usable without a migration.
+    # A colon cannot be part of a validated Instagram account name.
+    account = config["account"]
+    return f"x:{account}" if config.get("platform") == "x" else account
 
 
 def _utc(now: datetime | None) -> datetime:
@@ -116,7 +130,7 @@ def _db(db_path: Path | str | None):
         raise ScheduleError("schedule_unavailable", 503) from None
 
 
-def _draft(body: dict) -> tuple[str, str, str]:
+def _draft(body: dict, platform: str) -> tuple[str, str, str]:
     if not isinstance(body, dict) or set(body) != {"idempotency_key", "title", "caption", "images"}:
         raise ScheduleError("invalid_draft")
     key, title, caption, images = (body[name] for name in ("idempotency_key", "title", "caption", "images"))
@@ -124,13 +138,26 @@ def _draft(body: dict) -> tuple[str, str, str]:
         raise ScheduleError("invalid_idempotency_key")
     if not isinstance(title, str) or not 1 <= len(title.strip()) <= 300:
         raise ScheduleError("invalid_title")
-    if not isinstance(caption, str) or not 1 <= len(caption.strip()) <= 2200:
-        raise ScheduleError("invalid_caption")
-    if (not isinstance(images, list) or not 2 <= len(images) <= 20
-            or not all(map(media_direct_publish._https_url, images))):
-        raise ScheduleError("invalid_carousel_images")
     title = title.strip()
-    return key, title, json.dumps({"title": title, "caption": caption.strip(), "images": images}, ensure_ascii=False)
+    if platform == "x":
+        try:
+            media_direct_publish.validate_x_post(caption, images)
+            # Reject unpaired UTF-16 surrogates from hand-built JSON requests.
+            title.encode("utf-8")
+            caption.encode("utf-8")
+        except media_direct_publish.PublishError as error:
+            raise ScheduleError(str(error)) from None
+        except UnicodeEncodeError:
+            raise ScheduleError("invalid_draft") from None
+        payload = {"title": title, "text": caption.strip(), "images": images}
+    else:
+        if not isinstance(caption, str) or not 1 <= len(caption.strip()) <= 2200:
+            raise ScheduleError("invalid_caption")
+        if (not isinstance(images, list) or not 2 <= len(images) <= 20
+                or not all(map(media_direct_publish._https_url, images))):
+            raise ScheduleError("invalid_carousel_images")
+        payload = {"title": title, "caption": caption.strip(), "images": images}
+    return key, title, json.dumps(payload, ensure_ascii=False)
 
 
 def _public_row(row, now: datetime) -> dict:
@@ -144,9 +171,9 @@ def _public_row(row, now: datetime) -> dict:
 
 
 def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = None) -> dict:
-    key, title, payload = _draft(body)
+    key, title, payload = _draft(body, config.get("platform", "instagram"))
     now = _utc(now)
-    account = config["account"]
+    account = _queue_account(config)
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -185,7 +212,8 @@ def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = No
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT * FROM media_schedule_queue WHERE id = ? AND account = ?", (job_id, config["account"]),
+            f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ? AND account = ?",
+            (job_id, _queue_account(config)),
         ).fetchone()
         if row is None:
             raise ScheduleError("job_not_found", 404)
@@ -198,18 +226,18 @@ def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = No
 def overview(config: dict, *, db_path=None, now: datetime | None = None, provider_configured=False) -> dict:
     now = _utc(now)
     calendar = list(_calendar(config, now, 7))
-    account = config["account"]
+    account = _queue_account(config)
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN")
-        queue = [_public_row(row, now) for row in conn.execute("""
-            SELECT * FROM media_schedule_queue WHERE account = ?
+        queue = [_public_row(row, now) for row in conn.execute(f"""
+            SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE account = ?
             ORDER BY CASE status WHEN 'queued' THEN 0 WHEN 'sending' THEN 0 ELSE 1 END,
                 CASE WHEN status IN ('queued', 'sending') THEN due_at END, due_at DESC, id
             LIMIT ?
         """, (account, DISPLAY_LIMIT))]
         last_slot = calendar[-1][1]["due_at"]
-        occupied = {row["due_at"]: _public_row(row, now) for row in conn.execute("""
-            SELECT * FROM media_schedule_queue WHERE account = ? AND status <> 'cancelled'
+        occupied = {row["due_at"]: _public_row(row, now) for row in conn.execute(f"""
+            SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE account = ? AND status <> 'cancelled'
                 AND due_at BETWEEN ? AND ?
         """, (account, calendar[0][1]["due_at"], last_slot))}
     slots = []
@@ -220,12 +248,20 @@ def overview(config: dict, *, db_path=None, now: datetime | None = None, provide
     return {**config, "slots": slots, "queue": queue, "provider_configured": bool(provider_configured)}
 
 
-def _verified_receipt(receipt: object) -> bool:
+def _verified_receipt(receipt: object, manifest: dict) -> bool:
     if (not isinstance(receipt, dict) or receipt.get("status") != "published"
             or type(receipt.get("publication_id")) is not int or receipt["publication_id"] <= 0
             or not media_direct_publish._https_url(receipt.get("url"))):
         return False
     parts = urlsplit(receipt["url"])
+    if manifest["platform"] == "x":
+        external_id = receipt.get("external_id")
+        return (
+            receipt.get("platform") == "x" and receipt.get("id") == manifest["id"]
+            and isinstance(external_id, str) and re.fullmatch(r"[1-9][0-9]{0,31}", external_id) is not None
+            and parts.hostname == "x.com" and not parts.query
+            and parts.path == f"/{manifest['account']}/status/{external_id}"
+        )
     return parts.hostname in ("instagram.com", "www.instagram.com") and bool(
         re.fullmatch(r"/p/[A-Za-z0-9_-]+/?", parts.path)
     )
@@ -234,7 +270,7 @@ def _verified_receipt(receipt: object) -> bool:
 def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = None,
                  provider_configured=False) -> list[dict]:
     now = _utc(now)
-    account = config["account"]
+    account = _queue_account(config)
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("""
@@ -257,19 +293,19 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
                      (_stamp(now), row["id"]))
 
     # Commit the claim before the network call. Ambiguous delivery must be reconciled by an operator.
-    manifest = {**json.loads(row["payload"]), "id": row["id"], "platform": "instagram",
-                "account": account, "publish_at": row["due_at"]}
+    manifest = {**json.loads(row["payload"]), "id": row["id"], "platform": config.get("platform", "instagram"),
+                "account": config["account"], "publish_at": row["due_at"]}
     try:
         receipt = publish(manifest)
     except Exception:
         receipt = None
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
-    if _verified_receipt(receipt):
+    if _verified_receipt(receipt, manifest):
         status, reason, url, publication_id = "published", None, receipt["url"], receipt["publication_id"]
 
     with _db(db_path) as conn, conn:
         conn.execute("""
             UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ? WHERE id = ?
         """, (status, reason, url, publication_id, row["id"]))
-        saved = conn.execute("SELECT * FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
+        saved = conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
         return [_public_row(saved, now)]

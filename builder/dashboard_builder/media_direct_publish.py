@@ -1,4 +1,4 @@
-"""Publish approved Instagram carousels and X threads, with durable receipts."""
+"""Publish approved Instagram carousels and X posts, with durable receipts."""
 
 from __future__ import annotations
 
@@ -22,7 +22,11 @@ from urllib.parse import urlsplit
 Request = Callable[[str, str, Optional[dict]], dict]
 Record = Callable[[dict], dict]
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
-MAX_JOURNAL_BYTES = 64 * 1024
+MAX_JOURNAL_BYTES = 256 * 1024
+X_POST_TEXT_LIMIT = 25_000
+X_POST_IMAGE_LIMIT = 4
+X_POST_IMAGE_BYTES = 1024 * 1024
+IMAGE_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 
 
 class PublishError(ValueError):
@@ -52,9 +56,31 @@ def _read_image(raw_path: object) -> bytes:
             data = source.read(MAX_IMAGE_BYTES + 1)
     except OSError:
         raise PublishError("image_unavailable") from None
-    if len(data) > MAX_IMAGE_BYTES or not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
+    if len(data) > MAX_IMAGE_BYTES or not data.startswith(IMAGE_SIGNATURES):
         raise PublishError("unsupported_image")
     return data
+
+
+def validate_x_post(text: object, images: object) -> list[bytes]:
+    if not isinstance(text, str) or not 1 <= len(text.strip()) <= X_POST_TEXT_LIMIT:
+        raise PublishError("invalid_x_post_text")
+    if not isinstance(images, list) or not 1 <= len(images) <= X_POST_IMAGE_LIMIT:
+        raise PublishError("invalid_x_post_images")
+
+    max_encoded_bytes = 4 * ((X_POST_IMAGE_BYTES + 2) // 3)
+    files = []
+    for image in images:
+        if not isinstance(image, str) or len(image) > max_encoded_bytes:
+            raise PublishError("invalid_x_post_images")
+        try:
+            data = base64.b64decode(image, validate=True)
+        except ValueError:
+            raise PublishError("invalid_x_post_images") from None
+        if (len(data) > X_POST_IMAGE_BYTES or not data.startswith(IMAGE_SIGNATURES)
+                or base64.b64encode(data).decode("ascii") != image):
+            raise PublishError("invalid_x_post_images")
+        files.append(data)
+    return files
 
 
 def _https_url(value: object) -> bool:
@@ -100,7 +126,7 @@ def _digest(manifest: dict) -> tuple[str, list[bytes]]:
             raise PublishError("invalid_caption")
         if not isinstance(images, list) or not 2 <= len(images) <= 20 or not all(map(_https_url, images)):
             raise PublishError("invalid_carousel_images")
-    else:
+    elif "posts" in manifest:
         posts = manifest.get("posts")
         if not isinstance(posts, list) or not posts:
             raise PublishError("invalid_thread")
@@ -109,6 +135,8 @@ def _digest(manifest: dict) -> tuple[str, list[bytes]]:
             if not isinstance(text, str) or not text.strip():
                 raise PublishError("invalid_thread_post")
             files.append(_read_image(post.get("image")))
+    else:
+        files = validate_x_post(manifest.get("text"), manifest.get("images"))
     try:
         encoded = json.dumps(manifest, sort_keys=True, allow_nan=False).encode()
     except (TypeError, ValueError):
@@ -288,14 +316,32 @@ def _instagram_payload(manifest: dict, account_id: str, journal: _Journal, reque
     }
 
 
-def _x_payload(manifest: dict, files: list[bytes], journal: _Journal, request: Request) -> dict:
+def _upload_x_image(data: bytes, request: Request) -> str:
+    uploaded = _request(request, "POST", "/2/media/upload", {
+        "media": base64.b64encode(data).decode("ascii"),
+        "media_category": "tweet_image",
+    })
+    return _id(uploaded.get("data"))
+
+
+def _x_post_payload(manifest: dict, files: list[bytes], journal: _Journal, request: Request) -> dict:
+    post_id = journal.state.get("x_post")
+    if post_id is None:
+        media_ids = [_upload_x_image(data, request) for data in files]
+        body = {"text": manifest["text"], "media": {"media_ids": media_ids}}
+        journal.save(pending="x_post")
+        post_id = _public_post(request, "/2/tweets", body, x_post=True)
+        journal.save(pending=None, x_post=post_id, x_published_at=datetime.now(timezone.utc).isoformat())
+    return {
+        "external_id": post_id, "url": f"https://x.com/{manifest['account']}/status/{post_id}",
+        "published_at": journal.state["x_published_at"], "format": "пост", "excerpt": manifest["text"],
+    }
+
+
+def _x_thread_payload(manifest: dict, files: list[bytes], journal: _Journal, request: Request) -> dict:
     ids = journal.state.get("x_posts", [])
     for post, data in zip(manifest["posts"][len(ids):], files[len(ids):]):
-        uploaded = _request(request, "POST", "/2/media/upload", {
-            "media": base64.b64encode(data).decode("ascii"),
-            "media_category": "tweet_image",
-        })
-        body = {"text": post["text"], "media": {"media_ids": [_id(uploaded.get("data"))]}}
+        body = {"text": post["text"], "media": {"media_ids": [_upload_x_image(data, request)]}}
         if ids:
             body["reply"] = {"in_reply_to_tweet_id": ids[-1]}
         journal.save(pending=f"x_post_{len(ids) + 1}")
@@ -324,10 +370,12 @@ def publish(manifest: dict, journal_path: Path, request: Request, record: Record
         if row is None:
             platform = manifest["platform"]
             account_id = _account_id(manifest, journal, request)
-            published = (
-                _instagram_payload(manifest, account_id, journal, request)
-                if platform == "instagram" else _x_payload(manifest, files, journal, request)
-            )
+            if platform == "instagram":
+                published = _instagram_payload(manifest, account_id, journal, request)
+            elif "posts" in manifest:
+                published = _x_thread_payload(manifest, files, journal, request)
+            else:
+                published = _x_post_payload(manifest, files, journal, request)
             row = {
                 **published, "platform": platform, "title": manifest["title"],
                 "status": "published", "source_kind": "direct-publisher",
