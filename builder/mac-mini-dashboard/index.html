@@ -8331,6 +8331,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
               <form class="media-publish-form" id="media-publish-schedule-form">
                 <label>Заголовок<input name="title" maxlength="300" required></label>
                 <label><span id="media-publish-schedule-caption">Подпись</span><textarea name="caption" maxlength="2200" rows="4" required></textarea></label>
+                <p class="media-col-status" id="media-publish-schedule-text-limit" hidden></p>
                 <label id="media-publish-schedule-links">Ссылки на JPEG<textarea name="images" rows="3" required aria-describedby="media-publish-schedule-hint"></textarea></label>
                 <p class="media-col-status" id="media-publish-schedule-hint">От 2 до 20 HTTPS-ссылок, по одной на строку, в порядке слайдов.</p>
                 <fieldset id="media-publish-schedule-files" hidden disabled>
@@ -14134,9 +14135,7 @@ function mediaScheduleFormMode(platform) {
   document.getElementById('media-publish-schedule-hint').hidden = links.hidden = links.querySelector('textarea').disabled = isX;
   files.hidden = files.disabled = !isX;
   mediaScheduleForm.elements.caption.maxLength = isX ? 25000 : 2200;
-  document.getElementById('media-publish-week-hint').textContent = isX
-    ? 'Для Art X используется отдельное расписание.'
-    : 'Время с подчёркиванием выбрано по расписанию другого Instagram-канала.';
+  document.getElementById('media-publish-week-hint').hidden = isX;
 }
 
 function mediaScheduleTime(value, timezone) {
@@ -14166,13 +14165,16 @@ function mediaScheduleRender() {
     : !data.editorial_filter ? 'Проверка тем недоступна' : 'Доступ задан, аккаунт проверяется при отправке';
   const zone = data.timezone === 'Europe/Paris' ? 'время Парижа' : data.timezone;
   status.textContent = `@${data.account} · ${zone} · ${state}`;
+  const textLimit = document.getElementById('media-publish-schedule-text-limit');
+  textLimit.hidden = platform !== 'x';
+  textLimit.textContent = platform === 'x' ? `Лимит X для этой очереди — ${data.max_text_length || 280} знаков.` : '';
   const free = data.slots.find(slot => slot.status === 'free');
   document.getElementById('media-publish-schedule-next').textContent = free
     ? `Ближайший свободный слот ${mediaScheduleTime(free.due_at, data.timezone)}`
     : 'В ближайшие семь дней свободных слотов нет.';
   const weekdays = {mon: 'Пн', tue: 'Вт', wed: 'Ср', thu: 'Чт', fri: 'Пт', sat: 'Сб', sun: 'Вс'};
   document.getElementById('media-publish-week').innerHTML = Object.entries(weekdays).map(([key, label]) =>
-    `<li><strong>${label}</strong> ${(data.week[key] || []).map(slot => `<time data-source="${mediaEsc(slot.source)}">${mediaEsc(slot.time)}</time>`).join('')}</li>`
+    `<li><strong>${label}</strong> ${(data.week[key] || []).map(slot => `<time data-source="${platform === 'x' ? '' : mediaEsc(slot.source)}">${mediaEsc(slot.time)}</time>`).join('')}</li>`
   ).join('');
   const labels = {queued: 'В плане', sending: 'Отправляется', published: 'Вышло', missed: 'Слот пропущен', blocked: 'Нужна проверка'};
   const queue = data.queue.filter(row => row.status !== 'cancelled');
@@ -14239,6 +14241,12 @@ async function mediaScheduleWrite(platform, body, control) {
     }
     if (!response.ok) {
       if (mediaScheduleFormPlatform !== platform) return false;
+      const error = response.status === 400 ? await response.json().catch(() => null) : null;
+      if (guard.denied || mediaScheduleFormPlatform !== platform) return false;
+      if (error?.error === 'x_text_too_long') {
+        mediaScheduleResult.textContent = 'Сократи текст до лимита этой очереди X.';
+        return false;
+      }
       const invalid = platform === 'x' ? 'Проверь текст и выбери от 1 до 4 картинок JPEG или PNG до 1 МБ.'
         : 'Проверь подпись и HTTPS-ссылки на слайды.';
       mediaScheduleResult.textContent = response.status === 400 || response.status === 413 ? invalid

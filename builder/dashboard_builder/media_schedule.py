@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, closing
 from datetime import datetime, time, timedelta, timezone
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -21,6 +22,7 @@ STALE_CLAIM = timedelta(minutes=30)
 MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = "id, title, due_at, status, claimed_at, reason, url, publication_id"
+X_DEFAULT_TEXT_LIMIT = 280
 
 
 class ScheduleError(ValueError):
@@ -68,6 +70,10 @@ def validate_config(raw: dict, *, platform: str = "instagram") -> dict:
     config = {"account": account.casefold(), "timezone": zone, "week": normalized}
     if platform == "x":
         config["platform"] = platform
+        limit = raw.get("max_text_length", X_DEFAULT_TEXT_LIMIT)
+        if type(limit) is not int or limit not in (X_DEFAULT_TEXT_LIMIT, media_direct_publish.X_POST_TEXT_LIMIT):
+            raise ScheduleError("invalid_x_text_limit")
+        config["max_text_length"] = limit
     return config
 
 
@@ -170,8 +176,31 @@ def _public_row(row, now: datetime) -> dict:
     return result
 
 
+def _check_x_length(config: dict, text: str) -> None:
+    from twitter_text import parse_tweet
+
+    if parse_tweet(text).weightedLength > config.get("max_text_length", X_DEFAULT_TEXT_LIMIT):
+        raise ScheduleError("x_text_too_long")
+
+
+def _payload_digest(payload: str) -> str:
+    return "sha256:" + sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _compact_finished_x(conn, account: str) -> None:
+    # Keep the idempotency key and digest, not a second copy of the images.
+    for row in conn.execute("""
+        SELECT id, payload FROM media_schedule_queue
+        WHERE account = ? AND status IN ('published', 'blocked', 'missed', 'cancelled')
+            AND substr(payload, 1, 1) = '{'
+    """, (account,)):
+        conn.execute("UPDATE media_schedule_queue SET payload = ? WHERE id = ?",
+                     (_payload_digest(row["payload"]), row["id"]))
+
+
 def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = None) -> dict:
-    key, title, payload = _draft(body, config.get("platform", "instagram"))
+    platform = config.get("platform", "instagram")
+    key, title, payload = _draft(body, platform)
     now = _utc(now)
     account = _queue_account(config)
     with _db(db_path) as conn, conn:
@@ -180,9 +209,13 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
             "SELECT * FROM media_schedule_queue WHERE account = ? AND request_key = ?", (account, key),
         ).fetchone()
         if row is not None:
-            if row["payload"] != payload:
+            if row["payload"] != payload and (
+                platform != "x" or row["payload"] != _payload_digest(payload)
+            ):
                 raise ScheduleError("idempotency_conflict", 409)
             return _public_row(row, now)
+        if platform == "x":
+            _check_x_length(config, body["caption"].strip())
         count = conn.execute(
             "SELECT COUNT(*) FROM media_schedule_queue WHERE account = ? AND status IN ('queued', 'sending')",
             (account,),
@@ -220,6 +253,8 @@ def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = No
         if row["status"] not in ("queued", "cancelled"):
             raise ScheduleError("job_already_claimed", 409)
         conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (job_id,))
+        if config.get("platform") == "x":
+            _compact_finished_x(conn, _queue_account(config))
         return {**_public_row(row, now), "status": "cancelled"}
 
 
@@ -270,6 +305,7 @@ def _verified_receipt(receipt: object, manifest: dict) -> bool:
 def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = None,
                  provider_configured=False) -> list[dict]:
     now = _utc(now)
+    is_x = config.get("platform") == "x"
     account = _queue_account(config)
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -281,6 +317,8 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             UPDATE media_schedule_queue SET status = 'missed', reason = 'slot_expired'
             WHERE account = ? AND status = 'queued' AND due_at < ?
         """, (account, _stamp(now - GRACE)))
+        if is_x:
+            _compact_finished_x(conn, account)
         if not provider_configured:
             return []
         row = conn.execute("""
@@ -295,11 +333,18 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
     # Commit the claim before the network call. Ambiguous delivery must be reconciled by an operator.
     manifest = {**json.loads(row["payload"]), "id": row["id"], "platform": config.get("platform", "instagram"),
                 "account": config["account"], "publish_at": row["due_at"]}
-    try:
-        receipt = publish(manifest)
-    except Exception:
-        receipt = None
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
+    receipt = None
+    try:
+        if is_x:
+            _check_x_length(config, manifest["text"])
+    except ScheduleError as error:
+        reason = error.message
+    else:
+        try:
+            receipt = publish(manifest)
+        except Exception:
+            pass
     if _verified_receipt(receipt, manifest):
         status, reason, url, publication_id = "published", None, receipt["url"], receipt["publication_id"]
 
@@ -307,5 +352,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         conn.execute("""
             UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ? WHERE id = ?
         """, (status, reason, url, publication_id, row["id"]))
+        if is_x:
+            _compact_finished_x(conn, account)
         saved = conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
         return [_public_row(saved, now)]
