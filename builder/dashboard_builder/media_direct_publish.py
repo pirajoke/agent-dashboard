@@ -15,10 +15,11 @@ from pathlib import Path
 import re
 import stat
 import tempfile
+from typing import Optional
 from urllib.parse import urlsplit
 
 
-Request = Callable[[str, str, dict | None], dict]
+Request = Callable[[str, str, Optional[dict]], dict]
 Record = Callable[[dict], dict]
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_JOURNAL_BYTES = 64 * 1024
@@ -26,6 +27,17 @@ MAX_JOURNAL_BYTES = 64 * 1024
 
 class PublishError(ValueError):
     """A redacted failure safe to display in the owner console."""
+
+
+def parse_timestamp(value: object) -> datetime:
+    """Parse provider or scheduling timestamps on the Mac mini's system Python."""
+    if not isinstance(value, str):
+        raise ValueError("invalid_timestamp")
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    else:
+        value = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", value)
+    return datetime.fromisoformat(value)
 
 
 def _read_image(raw_path: object) -> bytes:
@@ -265,7 +277,7 @@ def _instagram_payload(manifest: dict, account_id: str, journal: _Journal, reque
         raise PublishError("invalid_instagram_permalink")
     timestamp = details.get("timestamp")
     try:
-        when = datetime.fromisoformat(timestamp)
+        when = parse_timestamp(timestamp)
         if when.tzinfo is None:
             raise ValueError
     except (TypeError, ValueError):
@@ -278,7 +290,7 @@ def _instagram_payload(manifest: dict, account_id: str, journal: _Journal, reque
 
 def _x_payload(manifest: dict, files: list[bytes], journal: _Journal, request: Request) -> dict:
     ids = journal.state.get("x_posts", [])
-    for post, data in zip(manifest["posts"][len(ids):], files[len(ids):], strict=True):
+    for post, data in zip(manifest["posts"][len(ids):], files[len(ids):]):
         uploaded = _request(request, "POST", "/2/media/upload", {
             "media": base64.b64encode(data).decode("ascii"),
             "media_category": "tweet_image",

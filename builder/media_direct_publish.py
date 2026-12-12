@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         if due is not None:
             if not isinstance(due, str):
                 raise ValueError("invalid_publish_at")
-            when = datetime.fromisoformat(due)
+            when = media_direct_publish.parse_timestamp(due)
             if when.tzinfo is None:
                 raise ValueError("publish_at_requires_timezone")
             if when > datetime.now(timezone.utc):
