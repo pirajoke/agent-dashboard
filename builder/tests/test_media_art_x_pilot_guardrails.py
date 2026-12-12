@@ -44,6 +44,24 @@ class ArtXPilotGuardrailsTest(unittest.TestCase):
             "queued",
         )
 
+    def test_composite_emoji_uses_two_units_at_enqueue_and_dispatch(self):
+        schedule = self.schedule()
+        for index, emoji in enumerate(("🙋🏽", "👨‍👩‍👧‍👦", "🇫🇷", "1️⃣", "🏳️‍🌈")):
+            with self.subTest(emoji=emoji):
+                with self.assertRaisesRegex(media_schedule.ScheduleError, "x_text_too_long"):
+                    self.enqueue(schedule, caption="a" * 279 + emoji)
+                caption = "a" * 278 + emoji
+                queued = self.enqueue(schedule, idempotency_key=f"art-emoji-{index}", caption=caption)
+                publish = Mock(return_value={
+                    "id": queued["id"], "status": "published", "platform": "x",
+                    "external_id": "101", "publication_id": index + 1, "url": PERMALINK,
+                })
+                due = datetime.fromisoformat(queued["due_at"])
+                (saved,) = media_schedule.dispatch_due(schedule, publish, db_path=self.db, now=due,
+                                                       provider_configured=True)
+                self.assertEqual(saved["status"], "published")
+                self.assertEqual(publish.call_args.args[0]["text"], caption)
+
     def test_terminal_jobs_forget_images_but_preserve_idempotent_acknowledgements(self):
         schedule = self.schedule()
         for expected_status in ("cancelled", "published"):
