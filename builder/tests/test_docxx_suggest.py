@@ -28,7 +28,7 @@ prompt = sys.stdin.read()
 with open(os.environ["FAKE_CLAUDE_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt}) + "\\n")
 if os.environ.get("FAKE_CLAUDE_LIMIT"):
-    print(json.dumps({"is_error": True, "result": "You've hit your weekly limit · resets 1pm (Europe/Paris)"}))
+    print(json.dumps({"is_error": True, "result": f"You've hit your {os.environ['FAKE_CLAUDE_LIMIT']} limit · resets 1pm (Europe/Paris)"}))
     sys.exit(1)
 data = json.loads(prompt[prompt.index("{"):])
 answer = {}
@@ -204,11 +204,18 @@ def clear(source):
     def test_claude_limit_starts_the_shared_pause_and_is_not_a_failed_job(self):
         # Bead hermes-jarvis-0h5.157: 219 runs in a row hit the weekly limit and exited 1.
         self.stub_limit()
-        with patch.dict(os.environ, {'FAKE_CLAUDE_LIMIT': '1'}):
+        with patch.dict(os.environ, {'FAKE_CLAUDE_LIMIT': 'weekly'}):
             self.assertEqual(self.run_main(), 0)
         self.assertEqual([c[:2] for c in self.limit_calls()], [['hit', 'docxx-suggest']])
         self.assertFalse(self.status()['ok'])
         self.assertTrue(self.status()['reason'].startswith("claude_limit: You've hit your weekly limit"))
+
+    def test_limit_of_one_model_does_not_pause_the_other_jobs(self):
+        self.stub_limit()
+        with patch.dict(os.environ, {'FAKE_CLAUDE_LIMIT': 'Sonnet'}):
+            self.assertEqual(self.run_main(), 1)
+        self.assertTrue(self.status()['reason'].startswith('claude_limit:'))
+        self.assertEqual(self.limit_calls(), [])
 
     def test_paused_run_does_not_call_claude(self):
         self.stub_limit(paused=True)
@@ -223,7 +230,7 @@ def clear(source):
         self.assertEqual(self.limit_calls(), [['clear', 'docxx-suggest']])
 
     def test_limit_without_a_working_helper_is_still_a_failed_job(self):
-        with patch.dict(os.environ, {'FAKE_CLAUDE_LIMIT': '1'}):
+        with patch.dict(os.environ, {'FAKE_CLAUDE_LIMIT': 'weekly'}):
             self.assertEqual(self.run_main(), 1)
             self.helper.write_text('def paused():\n    raise OSError\ndef hit(source, text):\n    raise OSError\n')
             self.assertEqual(self.run_main(), 1)

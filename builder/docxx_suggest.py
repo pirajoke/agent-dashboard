@@ -46,6 +46,8 @@ HASH_LIMIT = 50 * 1024 * 1024
 MAX_CANDIDATES = 60
 WHY_LIMIT = 160
 WORKDIR_NAME = "docxx-suggest-workdir"
+# Only this model is out: other jobs may still run on theirs, so no shared pause.
+MODEL_LIMIT = re.compile(r"hit your (?:opus|sonnet|haiku|fable) limit", re.IGNORECASE)
 
 SYSTEM_PROMPT = """Ты помогаешь Марку разложить документы по папкам его библиотеки на Google Drive. \
 Для каждого документа дано имя файла и начало его текста. Дан точный список существующих папок.
@@ -280,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
             answers = parse_reply(reply, {row["key"] for row in batch}, set(folders))
         except (RuntimeError, ValueError) as error:
             status.update(ok=False, reason=redact(str(error))[:240])
-            if str(error).startswith("claude_limit:"):
+            if str(error).startswith("claude_limit:") and not MODEL_LIMIT.search(str(error)):
                 waiting = limit_call(limit, "hit", "docxx-suggest", str(error))
             break
         limit_call(limit, "clear", "docxx-suggest")
