@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
@@ -11,6 +12,7 @@ import re
 import runpy
 import subprocess
 import sys
+from threading import Lock
 import time
 
 from dashboard_builder import media_direct_publish, media_factory, media_schedule, media_schedule_runtime
@@ -18,6 +20,7 @@ from media_direct_publish import TOKEN_NAMES, api_request
 
 
 ART_X_TOKEN_NAME = "MEDIA_ART_X_ACCESS_TOKEN"
+_TOPIC_GUARD_LOAD_LOCK = Lock()
 
 
 def release_has_worker(state_dir: Path | None = None, repo: Path | None = None, *,
@@ -43,6 +46,16 @@ def release_has_worker(state_dir: Path | None = None, repo: Path | None = None, 
         return False
 
 
+def _load_blocked_topic(path: Path):
+    # run_path temporarily updates sys.argv and sys.modules. Only the local
+    # filter load is serialized, so provider calls do not hold this lock.
+    with _TOPIC_GUARD_LOAD_LOCK:
+        blocked_topic = runpy.run_path(str(path))["blocked_topic"]
+    if not callable(blocked_topic):
+        raise TypeError("invalid_editorial_filter")
+    return blocked_topic
+
+
 def _process_schedule(platform: str, schedule: dict) -> int:
     token_name = ART_X_TOKEN_NAME if platform == "x" else TOKEN_NAMES["instagram"]
     token = os.environ.get(token_name, "").strip()
@@ -54,8 +67,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
         media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False)
         return 0
     try:
-        blocked_topic = runpy.run_path(str(filter_path))["blocked_topic"]
-    except (OSError, KeyError, ValueError):
+        blocked_topic = _load_blocked_topic(filter_path)
+    except (OSError, KeyError, SyntaxError, TypeError, ValueError):
         media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=False)
         media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False)
         return 1
@@ -97,20 +110,23 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     return 0
 
 
+def _run_schedule(platform: str) -> int:
+    try:
+        schedule = media_schedule_runtime.config(platform)
+        if schedule is None or (platform == "x" and not release_has_worker(platform="x")):
+            return 0
+        return _process_schedule(platform, schedule)
+    except Exception:
+        print(f"{platform}_schedule_unavailable", file=sys.stderr)
+        return 1
+
+
 def main() -> int:
     os.umask(0o077)
     if not release_has_worker():
         return 0
-    result = 0
-    for platform in ("instagram", "x"):
-        try:
-            schedule = media_schedule_runtime.config(platform)
-            if schedule is not None and (platform != "x" or release_has_worker(platform="x")):
-                result = max(result, _process_schedule(platform, schedule))
-        except (OSError, ValueError):
-            print(f"{platform}_schedule_unavailable", file=sys.stderr)
-            result = 1
-    return result
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        return max(workers.map(_run_schedule, ("instagram", "x")))
 
 
 if __name__ == "__main__":

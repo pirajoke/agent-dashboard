@@ -79,6 +79,8 @@ The `com.pirajoke.media-schedule` service uses the same `MEDIA_INSTAGRAM_ACCESS_
 
 Art Euphoria on X uses its own private `posting-schedule-x.json` in the same directory, with account `arteuphoriaclub` and the same calendar schema. In Media → X, add an approved text and one to four ordered JPEG or PNG files of at most 1 MiB each. The scheduler uses `MEDIA_ART_X_ACCESS_TOKEN` from the worker environment and verifies the authorized username before uploading any images. The images are attached to a single post. To pause only X, move its schedule file out of the active location. Slots and idempotency keys are independent by platform.
 
+The X queue defaults to a text limit of 280. Set `max_text_length` to `25000` only after verifying that the Art account supports longer posts through the API. Completed jobs retain a digest for duplicate-request detection, releasing the uploaded image payload from the queue.
+
 ## Security boundary
 
 - Never publish tokens, raw task content, private issue titles, chat messages, local file contents, or unsanitized health payloads.
