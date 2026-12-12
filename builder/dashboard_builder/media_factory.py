@@ -35,6 +35,7 @@ PLATFORMS = (
     ("telegram", "Telegram", "@technoosingularity", "просмотры", 1),
     ("linkedin", "LinkedIn", "GRACHEV AI STUDIO", "показы", 2),
     ("x", "X", "@technoosingularity", "просмотры", 3),
+    ("instagram", "Instagram", "", "просмотры", 4),
 )
 _COLLECT_LOCK = threading.Lock()
 _CAROUSEL_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -809,6 +810,9 @@ def _social_post_key(platform: str, url: object) -> str | None:
     path = unquote(parts.path).rstrip("/")
     if platform == "x" and host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}:
         match = re.fullmatch(r"/(?:[A-Za-z0-9_]+/status|i/web/status)/([0-9]+)", path)
+        return match[1] if match else None
+    if platform == "instagram" and host in {"instagram.com", "www.instagram.com"}:
+        match = re.fullmatch(r"/(?:[A-Za-z0-9._]+/)?(?:p|reel)/([A-Za-z0-9_-]+)", path)
         return match[1] if match else None
     if platform != "linkedin" or host not in {"www.linkedin.com", "linkedin.com"}:
         return None
