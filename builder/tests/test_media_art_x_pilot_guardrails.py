@@ -62,6 +62,27 @@ class ArtXPilotGuardrailsTest(unittest.TestCase):
                 self.assertEqual(saved["status"], "published")
                 self.assertEqual(publish.call_args.args[0]["text"], caption)
 
+    def test_links_without_protocol_use_x_weight_at_enqueue_and_dispatch(self):
+        schedule = self.schedule()
+        address = "example.com/" + "b" * 30
+        caption = "a" * 250 + " " + address
+        queued = self.enqueue(schedule, caption=caption)
+        with self.assertRaisesRegex(media_schedule.ScheduleError, "x_text_too_long"):
+            self.enqueue(schedule, idempotency_key="art-over-limit-url", caption="a" * 257 + " example.com")
+        self.assertEqual(
+            self.enqueue(schedule, idempotency_key="art-email-boundary", caption="a" * 270 + " a@me.com")["status"],
+            "queued",
+        )
+        publish = Mock(return_value={
+            "id": queued["id"], "status": "published", "platform": "x",
+            "external_id": "101", "publication_id": 81, "url": PERMALINK,
+        })
+        (saved,) = media_schedule.dispatch_due(
+            schedule, publish, db_path=self.db, now=datetime.fromisoformat(queued["due_at"]), provider_configured=True,
+        )
+        self.assertEqual(saved["status"], "published")
+        self.assertEqual(publish.call_args.args[0]["text"], caption)
+
     def test_terminal_jobs_forget_images_but_preserve_idempotent_acknowledgements(self):
         schedule = self.schedule()
         for expected_status in ("cancelled", "published"):

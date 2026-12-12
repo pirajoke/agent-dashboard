@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import sqlite3
 from urllib.parse import urlsplit
-from unicodedata import normalize
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -24,17 +23,6 @@ MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = "id, title, due_at, status, claimed_at, reason, url, publication_id"
 X_DEFAULT_TEXT_LIMIT = 280
-_EMOJI_BASE = r"[\u00A9\u00AE\u203C\u2049\u2122\u2139\u2194-\u21FF\u2300-\u23FF\u25AA-\u27BF\u2B00-\u2BFF\U0001F000-\U0001FAFF]"
-_SKIN_TONE = r"[\U0001F3FB-\U0001F3FF]"
-_EMOJI_COMPONENT = rf"{_EMOJI_BASE}\uFE0F?{_SKIN_TONE}?"
-_COMPOSITE_EMOJI = re.compile(
-    rf"{_EMOJI_COMPONENT}(?:\u200D{_EMOJI_COMPONENT})+"
-    rf"|{_EMOJI_BASE}\uFE0F?{_SKIN_TONE}"
-    r"|[\U0001F1E6-\U0001F1FF]{2}"
-    r"|[0-9#*]\uFE0F?\u20E3"
-    r"|\U0001F3F4[\U000E0020-\U000E007E]+\U000E007F"
-    rf"|{_EMOJI_BASE}\uFE0F"
-)
 
 
 class ScheduleError(ValueError):
@@ -188,17 +176,10 @@ def _public_row(row, now: datetime) -> dict:
     return result
 
 
-def _x_text_length(text: str) -> int:
-    # Local preflight: URLs count as 23, composite emoji as two. The provider
-    # remains authoritative for the catalogue of emoji and other URL forms.
-    folded = re.sub(r"https?://\S+", "x" * 23, normalize("NFC", text), flags=re.IGNORECASE)
-    folded = _COMPOSITE_EMOJI.sub("xx", folded)
-    weight_one = ((0, 4351), (8192, 8205), (8208, 8223), (8242, 8247))
-    return sum(1 if any(lo <= ord(char) <= hi for lo, hi in weight_one) else 2 for char in folded)
-
-
 def _check_x_length(config: dict, text: str) -> None:
-    if _x_text_length(text) > config.get("max_text_length", X_DEFAULT_TEXT_LIMIT):
+    from twitter_text import parse_tweet
+
+    if parse_tweet(text).weightedLength > config.get("max_text_length", X_DEFAULT_TEXT_LIMIT):
         raise ScheduleError("x_text_too_long")
 
 
