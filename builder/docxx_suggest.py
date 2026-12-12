@@ -31,7 +31,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from daily_work_summarizer import call_claude, find_cli, iso_z, redact, write_json  # noqa: E402
+from daily_work_summarizer import call_claude, find_cli, iso_z, limit_helper, redact, write_json  # noqa: E402
 from dashboard_builder.docxx import state_path  # noqa: E402
 from dashboard_builder.docxx_actions import (  # noqa: E402
     MAX_KEYS, apply, decisions_path, folders_view, load_decisions, load_suggestions, suggestions_path, _sortable)
@@ -218,6 +218,14 @@ def auto_sort(state: Path, home: Path) -> dict[str, int]:
     return done
 
 
+def limit_call(limit: Any, name: str, *args: str) -> Any:
+    """One call to HQ's shared pause helper; without it or when it breaks the job runs as before."""
+    try:
+        return getattr(limit, name)(*args) if limit else None
+    except Exception:
+        return None
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--state", type=Path, default=state_path(HOME))
@@ -257,6 +265,11 @@ def main(argv: list[str] | None = None) -> int:
         for batch in batches:
             print(user_prompt(batch, folders) + "\n")
         return 0
+    limit = limit_helper() if batches else None
+    waiting = limit_call(limit, "paused")
+    if waiting:
+        status.update(ok=False, reason="claude_limit_paused until " + iso_z(waiting))
+        batches = []
     cli = find_cli(args.claude) if batches else None
     if batches and not cli:
         status.update(ok=False, reason="claude_not_found")
@@ -267,7 +280,10 @@ def main(argv: list[str] | None = None) -> int:
             answers = parse_reply(reply, {row["key"] for row in batch}, set(folders))
         except (RuntimeError, ValueError) as error:
             status.update(ok=False, reason=redact(str(error))[:240])
+            if str(error).startswith("claude_limit:"):
+                waiting = limit_call(limit, "hit", "docxx-suggest", str(error))
             break
+        limit_call(limit, "clear", "docxx-suggest")
         now = iso_z(datetime.now(timezone.utc))
         for row in batch:
             if row["key"] in answers:
@@ -286,7 +302,8 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         pass
     print(json.dumps(status, ensure_ascii=False))
-    return 0 if status["ok"] else 1
+    # A recorded limit pause already has its own notice and ends by itself: not a failed job.
+    return 0 if status["ok"] or waiting else 1
 
 
 if __name__ == "__main__":

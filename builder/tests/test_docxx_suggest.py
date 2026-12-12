@@ -14,6 +14,7 @@ sys.path.insert(0, str(BUILDER))
 
 import hashlib  # noqa: E402
 
+import daily_work_summarizer  # noqa: E402
 import docxx_suggest as SUGGEST  # noqa: E402
 from dashboard_builder.docxx import docxx_projection  # noqa: E402
 from dashboard_builder.docxx_actions import load_suggestions  # noqa: E402
@@ -26,6 +27,9 @@ import json, os, re, sys
 prompt = sys.stdin.read()
 with open(os.environ["FAKE_CLAUDE_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt}) + "\\n")
+if os.environ.get("FAKE_CLAUDE_LIMIT"):
+    print(json.dumps({"is_error": True, "result": "You've hit your weekly limit · resets 1pm (Europe/Paris)"}))
+    sys.exit(1)
 data = json.loads(prompt[prompt.index("{"):])
 answer = {}
 for doc in data["documents"]:
@@ -79,6 +83,35 @@ class SuggestTests(unittest.TestCase):
         env = patch.dict(os.environ, {'FAKE_CLAUDE_LOG': str(self.log)})
         env.start()
         self.addCleanup(env.stop)
+        # Never the real HQ pause file on the Mac mini: no helper unless a test installs the stub.
+        self.helper = base / 'claude_limit.py'
+        self.helper_log = base / 'limit.jsonl'
+        limit = patch.object(daily_work_summarizer, 'LIMIT_PY', self.helper)
+        limit.start()
+        self.addCleanup(limit.stop)
+
+    def stub_limit(self, paused=False):
+        self.helper.write_text(f"""
+import json
+from datetime import datetime, timezone
+UNTIL = datetime(2099, 1, 1, 12, tzinfo=timezone.utc)
+def _w(*call):
+    with open({str(self.helper_log)!r}, 'a') as f:
+        f.write(json.dumps(call) + '\\n')
+def paused():
+    return UNTIL if {paused!r} else None
+def hit(source, text):
+    _w('hit', source, text)
+    return UNTIL
+def clear(source):
+    _w('clear', source)
+""", encoding='utf-8')
+
+    def limit_calls(self):
+        return [json.loads(x) for x in self.helper_log.read_text().splitlines()] if self.helper_log.exists() else []
+
+    def status(self):
+        return json.loads((self.home / '.agent-bridge' / 'docxx-suggestions.json').read_text())['status']
 
     def run_main(self, sort=False):
         return SUGGEST.main(['--state', str(self.state), '--home', str(self.home), '--claude', str(self.cli)]
@@ -167,6 +200,33 @@ class SuggestTests(unittest.TestCase):
         for broken in ('нет ответа {сломано', '{"a": {"folder": "Ба', '{}'):
             with self.assertRaises(ValueError):
                 SUGGEST.parse_reply(broken, {'a'}, {'Банк'})
+
+    def test_claude_limit_starts_the_shared_pause_and_is_not_a_failed_job(self):
+        # Bead hermes-jarvis-0h5.157: 219 runs in a row hit the weekly limit and exited 1.
+        self.stub_limit()
+        with patch.dict(os.environ, {'FAKE_CLAUDE_LIMIT': '1'}):
+            self.assertEqual(self.run_main(), 0)
+        self.assertEqual([c[:2] for c in self.limit_calls()], [['hit', 'docxx-suggest']])
+        self.assertFalse(self.status()['ok'])
+        self.assertTrue(self.status()['reason'].startswith("claude_limit: You've hit your weekly limit"))
+
+    def test_paused_run_does_not_call_claude(self):
+        self.stub_limit(paused=True)
+        self.assertEqual(self.run_main(), 0)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.status()['reason'], 'claude_limit_paused until 2099-01-01T12:00:00Z')
+        self.assertEqual(self.status()['pending'], 2)
+
+    def test_first_good_answer_clears_the_pause(self):
+        self.stub_limit()
+        self.assertEqual(self.run_main(), 0)
+        self.assertEqual(self.limit_calls(), [['clear', 'docxx-suggest']])
+
+    def test_limit_without_a_working_helper_is_still_a_failed_job(self):
+        with patch.dict(os.environ, {'FAKE_CLAUDE_LIMIT': '1'}):
+            self.assertEqual(self.run_main(), 1)
+            self.helper.write_text('def paused():\n    raise OSError\ndef hit(source, text):\n    raise OSError\n')
+            self.assertEqual(self.run_main(), 1)
 
     def test_deploy_installs_the_job(self):
         deploy = (BUILDER / 'deploy_to_scripts.sh').read_text()
