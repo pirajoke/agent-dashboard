@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const { chromium, webkit } = require('playwright');
 
 const pageSource = fs.readFileSync(process.argv[2], 'utf8');
-const channels = ['linkedin', 'telegram', 'x'];
+const channels = ['linkedin', 'telegram', 'x', 'instagram'];
 const publishedAt = new Date(Date.now() - 3_600_000).toISOString();
 const telegramUrl = 'https://t.me/technoosingularity/1';
 const thumbnail = 'https://cdn4.telesco.pe/file/cover.jpg';
@@ -41,15 +41,16 @@ const factory = {
   state: 'ready',
   platforms: channels.map(slug => ({ slug, median: 7 })),
   publications: [{
-    id: 4, title: 'Telegram owner record', platform: 'telegram', external_id: 'tg-owner:tg-sent',
+    id: 10, title: 'Telegram owner record', platform: 'telegram', external_id: 'tg-owner:tg-sent',
     status: 'scheduled', url: telegramUrl,
   }, {
-    id: 5, title: 'Legacy undated plan', platform: 'telegram', source_kind: 'corp-media',
+    id: 11, title: 'Legacy undated plan', platform: 'telegram', source_kind: 'corp-media',
     status: 'scheduled',
   }, ...channels.map((platform, index) => ({
     id: index + 1, title: `${platform} published`, platform, status: 'published',
     external_id: platform === 'linkedin' ? 'linkedin:li-sent' : platform === 'telegram' ? 'technoosingularity/1' : platform,
-    url: platform === 'telegram' ? telegramUrl : null,
+    url: platform === 'telegram' ? telegramUrl
+      : platform === 'instagram' ? 'https://www.instagram.com/p/TEST_carousel/' : null,
     thumbnail_url: platform === 'telegram' ? thumbnail : null,
     views: platform === 'telegram' ? 0 : 7, published_at: publishedAt,
   }))],
@@ -100,6 +101,7 @@ async function check(browser, width) {
       assert.equal(await visibleCards().count(), 1, `Published filter includes other states on ${channel}`);
       assert.match(await visibleCards().first().innerText(), new RegExp(`${channel} published`));
       const card = visibleCards().first();
+      if (channel === 'instagram') assert.equal(await card.locator('.media-ig-tab').innerText(), 'IG');
       if (channel === 'telegram') {
         assert.match(await card.innerText(), /0 просмотров/);
         const image = card.locator('.media-car-art img');
@@ -164,6 +166,11 @@ async function check(browser, width) {
     await page.evaluate(() => mediaFactoryLoad());
     assert.equal(await edit.inputValue(), 'Edited, still unsaved');
     assert(await edit.isVisible(), 'A metric refresh closed the digest editor');
+    await selectChannel('instagram');
+    await filter('published').click();
+    await visibleCards().first().getByRole('button').click();
+    assert.equal(await dialog.getByRole('link', { name: /Открыть оригинал/ }).getAttribute('href'),
+      'https://www.instagram.com/p/TEST_carousel/');
     assert.deepEqual(errors, [], 'Unexpected browser error');
   } finally {
     await page.close();

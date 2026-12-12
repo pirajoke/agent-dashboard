@@ -14269,7 +14269,12 @@ function mediaPublicationRow(channel, status, at, body, className = '', attribut
 }
 
 function mediaDeliverySummary({ platform, title, status, at, art = '', image = '', strip = '', text = '' }) {
-  const icon = platform === 'linkedin' ? '<span class="media-in">in</span>' : platform === 'telegram' ? '✈' : '✕';
+  const icons = {
+    linkedin: '<span class="media-in">in</span>',
+    telegram: '✈',
+    instagram: '<span class="media-ig-tab">IG</span>',
+  };
+  const icon = icons[platform] || '✕';
   const [label, tone] = mediaPublicationState(status);
   const date = at ? mediaTime(at) : '';
   const normalize = value => String(value || '').replace(/\s+/g, ' ').trim();
