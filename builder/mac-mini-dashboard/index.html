@@ -6357,6 +6357,8 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 .td[data-td] .td-top { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
 /* Пустые карточки скрыты (нет результатов недели, сегодня ничего не вышло), оставшиеся делят ряд поровну. */
 .td[data-td] .td-mid, .td[data-td] .td-low { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+/* Max 2026-12-08: карточки ряда больше не тянутся до самой высокой, пустых низов нет. */
+.td[data-td] .td-mid { align-items: start; }
 .td[data-td] .td-card[hidden], .td[data-td] .td-low .mm-done[data-empty] { display: none; }
 /* На сегодня нет ни дел, ни результатов недели: «Спорт» не растягивается на весь ряд, а встаёт слева от Jarvis. */
 @media (min-width: 901px) {
@@ -6375,8 +6377,25 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 .td-more::after { content: ' ›'; }
 .td-more[aria-expanded="true"]::after { content: ' ‹'; }
 .td[data-td] .td-row[hidden] { display: none; }
-.td[data-td] .td-need { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 20px 22px 10px; background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 28px; box-shadow: var(--mm-shadow-soft); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
-.td[data-td] .td-need > a.mm-home-head { position: absolute; top: 21px; right: 22px; margin: 0; font-size: 12px; }
+.td[data-td] .td-need { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 20px 22px 16px; background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 28px; box-shadow: var(--mm-shadow-soft); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+/* «Ждёт тебя» (Max 2026-12-08): one header with one count, like the other cards; his items, then steps from calls. */
+.mm-todo-head h3 { margin: 0; color: var(--mm-ink); font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.mm-todo-group { margin-top: 10px; }
+.mm-todo-items + .mm-todo-group { padding-top: 10px; border-top: 1px solid var(--mm-line); }
+.mm-todo-sub { display: inline-block; margin: 0 0 2px; color: var(--mm-muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-decoration: none; }
+.mm-todo-sub::after { content: ' ›'; }
+.mm-todo-sub:hover, .mm-todo-sub-more:hover { color: var(--mm-ink); }
+.mm-todo-sub-more { display: inline-block; margin-top: 6px; color: var(--mm-muted); font-size: 13px; text-decoration: none; }
+.mm-todo-sub:focus-visible, .mm-todo-sub-more:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; border-radius: 4px; }
+.mm-call-step .mm-todo-body small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mm-todo-check.is-busy { opacity: .5; cursor: progress; }
+.td[data-td] .mm-todo-foot { flex-wrap: wrap; }
+.td[data-td] .mm-todo-foot button { white-space: nowrap; }
+.td[data-td] .mm-todo-empty { margin: 6px 0 4px; font-size: 14px; }
+.td[data-td] .mm-todo-foot { margin-top: auto; }
+.td[data-td] .mm-todo-slot .mm-todo-card { display: flex; flex-direction: column; flex: 1; }
+.td[data-td] .mm-todo-slot:not([hidden]) { display: flex; flex-direction: column; flex: 1; }
+.td[data-td] .mm-todo-group + .mm-todo-foot, .td[data-td] .mm-todo-items + .mm-todo-foot, .td[data-td] .mm-todo-empty + .mm-todo-foot { margin-top: auto; }
 .td[data-td] .td-need .mm-todo-slot { min-width: 0; }
 /* Единые карточки ниже по файлу красят .mm-todo-card и .mm-home-card с !important; внутри тёплой карточки второй слой не нужен. */
 .td[data-td] .mm-todo-slot .mm-todo-card { padding: 0; background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -6385,6 +6404,15 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 .td-card h3 { margin: 0; color: inherit; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
 .td-chip { flex: none; padding: 4px 10px; color: var(--mm-muted); font-size: 12.5px; font-weight: 600; background: var(--mm-surface-hover); border-radius: 999px; }
 .td-foot { margin: 12px 0 0; color: var(--mm-muted); font-size: 12.5px; line-height: 1.4; }
+.td-fold { display: inline-flex; align-items: center; min-height: 32px; margin-top: 8px; padding: 4px 12px; color: var(--mm-muted); font: inherit; font-size: 13px; font-weight: 600; background: none; border: 1px solid var(--mm-control-line); border-radius: 999px; cursor: pointer; }
+.td-fold:hover { color: var(--mm-ink); background: var(--mm-surface-hover); }
+.td-fold:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.td-fold[aria-expanded="false"]::after { content: '\00a0›'; }
+.td-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.td-foot-row .td-foot, .td-foot-row .td-fold { margin: 0; }
+.td-foot-row .td-fold { flex: none; white-space: nowrap; }
+.td-sport .td-fold { color: var(--td-night-muted); border-color: var(--td-night-cell); }
+.td-sport .td-fold:hover { color: var(--td-night-ink); background: var(--td-night-cell); }
 .td-empty { margin: 0; color: var(--mm-muted); font-size: 14px; line-height: 1.45; }
 .td-weather { display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 12px; color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 999px; box-shadow: var(--mm-shadow-soft); }
 .td-weather svg { flex: none; width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -7935,8 +7963,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           <div class="td-row td-top">
             <article class="td-card td-hero" id="td-hero" aria-labelledby="td-hero-title" hidden></article>
             <div class="td-need">
-              <a class="mm-home-label mm-home-head" href="?tab=tasks">Задачи · Канбан</a>
-              <div class="mm-todo-slot" id="mm-owner-todo" hidden></div>
+                <div class="mm-todo-slot" id="mm-owner-todo" hidden></div>
             </div>
           </div>
           <div class="td-row td-mid" id="td-mid" hidden>
@@ -12221,7 +12248,7 @@ const ccCallTasks = (() => {
     }
   }
   // The «Задачи» board reads the calls through this (it is defined earlier in the page than this module).
-  window.ccCallTasksApi = {load, data: () => data, setStep, projectName: project, openMeeting,
+  window.ccCallTasksApi = {load, data: () => data, setStep, projectName: project, openMeeting, openTasks,
     takeTarget: () => { const t = target; target = null; return t; }};
   return {load, renderMeeting};
 })();
@@ -22968,12 +22995,23 @@ function tdHero(data) {
     <ul class="td-legend">${names.map(([key, name]) => `<li><i class="td-b-${key}" aria-hidden="true"></i><b>${name}</b><span>${mmEsc(facts[key])}</span></li>`).join('')}</ul>`;
 }
 
-function tdChecks(items, stateOf) {
-  const marks = { done: ['✓', 'Сделано'], open: ['', 'Не сделано'], unknown: ['?', 'Статус неизвестен'] };
-  return `<ul class="td-checks">${items.map(item => {
+// Max 2026-12-08 «ограничить объём карточек тем, что можно скрыть и развернуть»: every list shows three rows and
+// the rest behind «Ещё N»; the calendar shows the current week until «Весь месяц». Open cards stay open on re-render.
+const TD_FOLD_LIMIT = 3;
+const tdOpen = new Set();
+function tdFoldButton(key, hidden, label) {
+  const open = tdOpen.has(key);
+  if (!open && !hidden) return '';
+  return `<button type="button" class="td-fold" data-td-fold="${key}" aria-expanded="${open}">${open ? 'Свернуть' : mmEsc(label || `Ещё ${hidden}`)}</button>`;
+}
+
+function tdChecks(items, stateOf, key) {
+  const marks = { done: ['✓', 'Сделано'], open: ['', 'Не сделано'], unknown: ['', 'Не отмечено'] };
+  const shown = key && !tdOpen.has(key) ? items.slice(0, TD_FOLD_LIMIT) : items;
+  return `<ul class="td-checks">${shown.map(item => {
     const state = stateOf(item);
     return `<li class="is-${state}"><i aria-hidden="true">${marks[state][0]}</i><span><span class="cc-visually-hidden">${marks[state][1]}: </span>${mmEsc(item.text)}</span></li>`;
-  }).join('')}</ul>`;
+  }).join('')}</ul>${key ? tdFoldButton(key, items.length - shown.length) : ''}`;
 }
 
 function tdMain(data) {
@@ -22985,7 +23023,7 @@ function tdMain(data) {
   return `<header class="td-card-head"><h3 id="td-main-title">Дела на сегодня</h3></header><div class="td-ring-row">
       <svg class="td-ring" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><circle class="td-ring-track" cx="32" cy="32" r="26"/>${part ? `<circle class="td-ring-fill" cx="32" cy="32" r="26" stroke-dasharray="${(part * length).toFixed(1)} ${length.toFixed(1)}" transform="rotate(-90 32 32)"/>` : ''}</svg>
       <p class="td-big">${main.done} из ${main.total}<small>сделано</small></p></div>
-    ${tdChecks(main.items, item => item.done ? 'done' : 'open')}
+    ${tdChecks(main.items, item => item.done ? 'done' : 'open', 'main')}
     ${main.more ? `<p class="td-foot">И ещё ${main.more} в Канбане.</p>` : ''}`;
 }
 
@@ -22994,9 +23032,9 @@ function tdWeek(data) {
   const head = '<header class="td-card-head"><h3 id="td-week-title">Результаты недели</h3></header>';
   if (!week) return '';
   const open = week.items.filter(item => item.mark === 'unknown').length;
-  return `${head}<p class="td-big">${week.done} из ${week.total}<small>${open ? `${open} ${mmPlural(open, 'не отмечен', 'не отмечены', 'не отмечены')}` : 'отмечены все'}</small></p>
+  return `${head}<p class="td-big">${week.done} из ${week.total}<small>${open ? `${open} ${mmPlural(open, 'ждёт', 'ждут', 'ждут')} отметки в Jarvis` : 'отмечены все'}</small></p>
     <div class="td-segs" aria-hidden="true">${week.items.map(item => `<i${item.mark === 'done' ? ' class="is-done"' : ''}></i>`).join('')}</div>
-    ${tdChecks(week.items, item => item.mark)}
+    ${tdChecks(week.items, item => item.mark, 'week')}
     <p class="td-foot">Неделя до ${mmEsc(tdDayLabel(week.to))}</p>`;
 }
 
@@ -23006,8 +23044,13 @@ function tdSport(data, note) {
   const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const lead = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
   const done = new Set(sport.days);
-  let cells = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => `<span class="td-cal-dow" aria-hidden="true">${d}</span>`).join('') + '<span></span>'.repeat(lead);
+  const whole = tdOpen.has('sport');
+  // Свёрнуто: только текущая неделя этого месяца (Пн…Вс вокруг сегодняшнего дня).
+  const weekStart = today - ((lead + today - 1) % 7), weekEnd = weekStart + 6;
+  let cells = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => `<span class="td-cal-dow" aria-hidden="true">${d}</span>`).join('')
+    + '<span></span>'.repeat(whole ? lead : Math.max(0, 1 - weekStart));
   for (let day = 1; day <= days; day += 1) {
+    if (!whole && (day < weekStart || day > weekEnd)) continue;
     const iso = `${data.date.slice(0, 8)}${String(day).padStart(2, '0')}`;
     if (day > today) { cells += `<span class="td-cal-day is-future">${day}</span>`; continue; }
     const was = done.has(iso);
@@ -23015,15 +23058,16 @@ function tdSport(data, note) {
   }
   return `<header class="td-card-head"><h3 id="td-sport-title">Спорт</h3><span class="td-chip">${sport.week} из ${sport.goal} на неделе</span></header>
     <div class="td-cal" role="group" aria-label="Тренировки в ${TD_MONTH_IN[month - 1]}">${cells}</div>
-    <p class="td-foot" role="status">${mmEsc(note || 'Нажми на день тренировки.')}</p>`;
+    <div class="td-foot-row"><p class="td-foot" role="status">${mmEsc(note || 'Нажми на день тренировки.')}</p>${tdFoldButton('sport', 1, 'Весь месяц')}</div>`;
 }
 
 function tdJarvis(data) {
   const { jarvis } = data;
   const kinds = { created: 'Завёл дело', closed: 'Закрыл дело' };
-  const rows = jarvis.actions.map(act => `<li><time>${mmEsc(act.time)}</time><span><small>${kinds[act.kind] || 'Сделал'}</small>${mmEsc(act.title)}</span></li>`).join('');
+  const acts = tdOpen.has('jarvis') ? jarvis.actions : jarvis.actions.slice(0, TD_FOLD_LIMIT);
+  const rows = acts.map(act => `<li><time>${mmEsc(act.time)}</time><span><small>${kinds[act.kind] || 'Сделал'}</small>${mmEsc(act.title)}</span></li>`).join('');
   return `<header class="td-card-head"><h3 id="td-jarvis-title">Jarvis сегодня</h3>${jarvis.seen ? `<span class="td-chip">на связи в ${mmEsc(jarvis.seen)}</span>` : ''}</header>
-    ${rows ? `<ul class="td-acts">${rows}</ul>` : '<p class="td-empty">Сегодня Jarvis дел не заводил и не закрывал.</p>'}`;
+    ${rows ? `<ul class="td-acts">${rows}</ul>${tdFoldButton('jarvis', jarvis.actions.length - acts.length)}` : '<p class="td-empty">Сегодня Jarvis дел не заводил и не закрывал.</p>'}`;
 }
 
 function tdRender(data, sportNote) {
@@ -23076,6 +23120,14 @@ function tdSetMore(open) {
 }
 
 function tdInit() {
+  document.getElementById('td').addEventListener('click', event => {
+    const fold = event.target.closest('button[data-td-fold]');
+    if (!fold || !tdData) return;
+    const key = fold.dataset.tdFold;
+    if (tdOpen.has(key)) tdOpen.delete(key); else tdOpen.add(key);
+    tdRender(tdData);
+    document.querySelector(`button[data-td-fold="${key}"]`)?.focus();
+  });
   document.getElementById('td-sport').addEventListener('click', event => {
     const button = event.target.closest('button[data-td-day]');
     if (button) tdMarkSport(button);
@@ -23353,35 +23405,108 @@ let mmOwnerTodoEditing = null;
 let mmOwnerTodoAll = false;
 let mmOwnerTodoGeneration = 0;
 
+// Max 2026-12-08 «вторая карточка там ужас»: the card said «Пока ничего не ждёт» while 24 steps from calls waited
+// in «Задачи», and it had two headers. Now one header with one count, his own items first, then the open steps
+// from calls (newest call first), three of each until «Показать все». Ticking a step writes it into the CRM card.
+let mmOwnerTodoReady = false;
+const MM_CALL_STEPS_SHOWN = 3;
+const MM_CALL_STEPS_MAX = 12;
+
+function mmOpenCallSteps() {
+  const api = window.ccCallTasksApi;
+  const data = api && api.data();
+  const calls = data && Array.isArray(data.calls) ? data.calls : [];
+  const when = call => String(call.start || call.date || '');
+  return [...calls].sort((a, b) => when(b).localeCompare(when(a))).flatMap(call =>
+    (Array.isArray(call.steps) ? call.steps : []).filter(step => step && !step.done && typeof step.text === 'string' && step.text)
+      .map(step => ({call, step})));
+}
+
+// Not loaded, not reachable or old: the card must not claim that nothing waits (AGENTS.md: a gap, not a false zero).
+function mmCallStepsNote() {
+  const api = window.ccCallTasksApi;
+  const data = api && api.data();
+  if (!data) return 'Шаги из звонков загружаются…';
+  if (data.state === 'unavailable') return 'Шаги из звонков сейчас недоступны.';
+  if (data.state === 'not_installed') return 'Шаги из звонков ещё не собраны на Mac mini.';
+  if (data.state === 'stale') return 'Mac mini давно не обновлял шаги из звонков: новые могут не попасть.';
+  return '';
+}
+
+function mmCallStepRow({call, step}, showFrom) {
+  const row = mmEl('li', 'mm-todo-item mm-call-step');
+  const check = mmEl('button', 'mm-todo-check', '✓');
+  check.type = 'button';
+  check.dataset.callStep = step.id;
+  check.setAttribute('aria-label', `Сделано: ${step.text}`);
+  row.appendChild(check);
+  const main = mmEl('div', 'mm-todo-main');
+  const body = mmEl('button', 'mm-todo-body', step.text);
+  body.type = 'button';
+  body.dataset.callOpen = call.call || '';
+  const api = window.ccCallTasksApi;
+  const from = [call.title, api && call.project ? api.projectName(call.project) : ''].filter(Boolean)[0] || 'звонок';
+  if (showFrom) body.appendChild(mmEl('small', '', `📞 ${from}`));  // once per call, not on every step
+  main.appendChild(body);
+  row.appendChild(main);
+  return row;
+}
+
 function mmRenderOwnerTodo(payload) {
   const host = document.getElementById('mm-owner-todo');
   if (!host) return;
   host.replaceChildren();
   if (payload?.state !== 'ready' || !Array.isArray(payload.items)) {
     host.hidden = true;  // Not the owner, or the Mac mini cannot answer: nothing to show.
+    mmOwnerTodoReady = false;
     mmOwnerTodoItems = [];
     document.getElementById('todo-done-list')?.replaceChildren();
     mmCloseTodoDone();
     return;
   }
+  mmOwnerTodoReady = true;
   if (payload.runner) mmOwnerTodoRunner = payload.runner;
   mmOwnerTodoItems = payload.items.filter(item => item && /^t-[a-f0-9]{8}$/.test(item.id || '') && typeof item.text === 'string');
   const open = mmOwnerTodoItems.filter(item => !item.done);
   const done = mmOwnerTodoItems.filter(item => item.done);
+  const steps = mmOpenCallSteps();
+  const total = open.length + steps.length;
+  const head = mmEl('header', 'td-card-head mm-todo-head');
+  const title = mmEl('h3', '', 'Ждёт тебя');
+  title.id = 'mm-todo-card-title';
+  head.appendChild(title);
+  if (total) head.appendChild(mmEl('span', 'td-chip mm-todo-count', String(total)));
+  host.appendChild(head);
   const card = mmEl('section', 'mm-todo-card');
   card.setAttribute('aria-labelledby', 'mm-todo-card-title');
-  const title = mmEl('h3', 'mm-home-label mm-home-head', 'Ждёт тебя');
-  title.id = 'mm-todo-card-title';
-  if (open.length) title.appendChild(mmEl('span', '', String(open.length)));
-  host.appendChild(title);
-  const foldBody = card;
-  const list = mmEl('ul', 'mm-todo-items');
-  // Three at a time; the rest behind «Ещё N».
-  (mmOwnerTodoAll ? open : open.slice(0, 3)).forEach(item => list.appendChild(mmOwnerTodoRow(item)));
   const lane = mmAgentLane(open);
-  if (lane) foldBody.appendChild(lane);
-  if (open.length) foldBody.appendChild(list);
-  else foldBody.appendChild(mmEl('p', 'mm-todo-empty', 'Пока ничего не ждёт. Добавь дело, если что-то на тебе.'));
+  if (lane) card.appendChild(lane);
+  // Three of each at a time; «Показать все» opens the rest of both lists.
+  const shownOpen = mmOwnerTodoAll ? open : open.slice(0, 3);
+  if (open.length) {
+    const list = mmEl('ul', 'mm-todo-items');
+    shownOpen.forEach(item => list.appendChild(mmOwnerTodoRow(item)));
+    card.appendChild(list);
+  }
+  const shownSteps = steps.slice(0, mmOwnerTodoAll ? MM_CALL_STEPS_MAX : MM_CALL_STEPS_SHOWN);
+  if (steps.length) {
+    const group = mmEl('div', 'mm-todo-group');
+    const label = mmEl('a', 'mm-todo-sub', `Из звонков · ${steps.length}`);
+    label.href = '?tab=tasks';
+    group.appendChild(label);
+    const list = mmEl('ul', 'mm-todo-items');
+    shownSteps.forEach((entry, index) => list.appendChild(mmCallStepRow(entry, !index || shownSteps[index - 1].call !== entry.call)));
+    group.appendChild(list);
+    if (mmOwnerTodoAll && steps.length > shownSteps.length) {
+      const rest = mmEl('a', 'mm-todo-sub-more', `И ещё ${steps.length - shownSteps.length} в «Задачах» ›`);
+      rest.href = '?tab=tasks';
+      group.appendChild(rest);
+    }
+    card.appendChild(group);
+  }
+  const callsNote = mmCallStepsNote();
+  if (callsNote) card.appendChild(mmEl('p', 'mm-todo-empty', callsNote));
+  else if (!total) card.appendChild(mmEl('p', 'mm-todo-empty', 'Ничего не ждёт. Ни дел, ни шагов из звонков.'));
   // Mark 2026-10-23: two items ticked by mistake were hard to find; «Сделано» is a real button that
   // opens a window where each closed item can be put back.
   const foot = mmEl('div', 'mm-todo-foot');
@@ -23389,10 +23514,12 @@ function mmRenderOwnerTodo(payload) {
   add.type = 'button';
   add.dataset.todoAdd = '';
   foot.appendChild(add);
-  if (open.length > 3) {
-    const all = mmEl('button', 'mm-todo-done-toggle mm-todo-all', mmOwnerTodoAll ? 'Свернуть' : `Ещё ${open.length - 3}`);
+  const hidden = (open.length - shownOpen.length) + (steps.length - shownSteps.length);
+  if (mmOwnerTodoAll || hidden) {
+    const all = mmEl('button', 'mm-todo-done-toggle mm-todo-all', mmOwnerTodoAll ? 'Свернуть' : `Показать все · ${hidden}`);
     all.type = 'button';
     all.dataset.todoAll = '';
+    all.setAttribute('aria-expanded', String(mmOwnerTodoAll));
     foot.appendChild(all);
   }
   if (done.length) {
@@ -23401,7 +23528,7 @@ function mmRenderOwnerTodo(payload) {
     toggle.dataset.todoShowDone = '';
     foot.appendChild(toggle);
   }
-  foldBody.appendChild(foot);
+  card.appendChild(foot);
   host.appendChild(card);
   host.hidden = false;
   mmRenderTodoDone(done);
@@ -23645,12 +23772,40 @@ function mmInitOwnerTodo() {
   const host = document.getElementById('mm-owner-todo');
   const form = document.getElementById('todo-edit-form');
   if (!host || !form) return;
+  // Steps from calls come from their own owner-only API; the card repaints when they arrive or change.
+  window.addEventListener('cc-call-tasks-changed', () => {
+    if (mmOwnerTodoReady) mmRenderOwnerTodo({state: 'ready', items: mmOwnerTodoItems});
+  });
+  window.ccCallTasksApi?.load().then(() => {
+    if (mmOwnerTodoReady) mmRenderOwnerTodo({state: 'ready', items: mmOwnerTodoItems});
+  });
   host.addEventListener('click', async event => {
     if (event.target.closest('[data-todo-add]')) return mmOpenTodoEdit(null);
     if (event.target.closest('[data-todo-show-done]')) return mmOpenTodoDone();
     if (event.target.closest('[data-todo-all]')) {
       mmOwnerTodoAll = !mmOwnerTodoAll;
       return mmRenderOwnerTodo({state: 'ready', items: mmOwnerTodoItems});
+    }
+    const stepButton = event.target.closest('[data-call-step]');
+    if (stepButton) {
+      const found = mmOpenCallSteps().find(entry => entry.step.id === stepButton.dataset.callStep);
+      if (!found || stepButton.disabled) return;
+      stepButton.disabled = true;
+      stepButton.classList.add('is-busy');
+      try {
+        await window.ccCallTasksApi.setStep(found.call, found.step, true);  // repaints through cc-call-tasks-changed
+      } catch (_) {
+        stepButton.disabled = false;
+        stepButton.classList.remove('is-busy');
+        stepButton.setAttribute('title', 'Не сохранилось. Нажми ещё раз.');
+      }
+      return;
+    }
+    const callOpen = event.target.closest('[data-call-open]');
+    if (callOpen) {
+      // The board opens on this call's steps (ccCallTasks keeps the target until «Задачи» draws).
+      const api = window.ccCallTasksApi;
+      return api?.openTasks ? api.openTasks(callOpen.dataset.callOpen) : showSection('tasks');
     }
     const edit = event.target.closest('[data-todo-edit]');
     if (edit) return mmOpenTodoEdit(mmOwnerTodoItems.find(item => item.id === edit.dataset.todoEdit));
