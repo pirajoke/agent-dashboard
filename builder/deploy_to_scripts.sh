@@ -22,6 +22,7 @@ cp "$SRC_DIR/daily_work_collector.py" "$SCRIPTS_DIR/daily_work_collector.py"
 cp "$SRC_DIR/infra_change_collector.py" "$SCRIPTS_DIR/infra_change_collector.py"
 cp "$SRC_DIR/live_sessions_collector.py" "$SCRIPTS_DIR/live_sessions_collector.py"
 cp "$SRC_DIR/media_direct_publish.py" "$SCRIPTS_DIR/media_direct_publish.py"
+cp "$SRC_DIR/media_schedule_worker.py" "$SCRIPTS_DIR/media_schedule_worker.py"
 cp "$SRC_DIR/daily_work_summarizer.py" "$SCRIPTS_DIR/daily_work_summarizer.py"
 cp "$SRC_DIR/auto_deploy.py" "$SCRIPTS_DIR/auto_deploy.py"
 cp "$SRC_DIR/launchd_watchdog.py" "$SCRIPTS_DIR/launchd_watchdog.py"
@@ -78,7 +79,7 @@ python3 -m py_compile docxx_suggest.py
 python3 -m py_compile claude_mode_switch.py ru_vpn_switch.py
 python3 -m py_compile retire_job_mail.py
 python3 -m py_compile live_sessions_collector.py
-python3 -m py_compile media_direct_publish.py
+python3 -m py_compile media_direct_publish.py media_schedule_worker.py
 python3 build-agent-dashboard.py
 
 if [[ "${DASHBOARD_RESTART_SERVER:-1}" == "1" ]] && launchctl print "gui/$(id -u)/$SERVER_LABEL" >/dev/null 2>&1; then
@@ -225,6 +226,18 @@ if [[ "${DASHBOARD_INSTALL_MEDIA_FACTORY_COLLECT:-1}" == "1" ]] \
     "$SRC_DIR/launchd/$MEDIA_FACTORY_COLLECT_LABEL.plist.template" > "$MEDIA_FACTORY_COLLECT_PLIST.tmp"
   plutil -lint "$MEDIA_FACTORY_COLLECT_PLIST.tmp" >/dev/null
   install_launchd_agent "$MEDIA_FACTORY_COLLECT_PLIST.tmp" "$MEDIA_FACTORY_COLLECT_PLIST" "$MEDIA_FACTORY_COLLECT_LABEL"
+fi
+
+MEDIA_SCHEDULE_LABEL="com.pirajoke.media-schedule"
+MEDIA_SCHEDULE_PLIST="$HOME/Library/LaunchAgents/$MEDIA_SCHEDULE_LABEL.plist"
+if [[ "${DASHBOARD_INSTALL_MEDIA_SCHEDULE:-1}" == "1" ]] \
+    && ! launchctl print-disabled "gui/$(id -u)" 2>/dev/null \
+      | grep -Eq "\"$MEDIA_SCHEDULE_LABEL\" => (disabled|true)"; then
+  mkdir -p "$HOME/Library/Logs/$MEDIA_SCHEDULE_LABEL"
+  sed -e "s|__SCRIPTS_DIR__|$SCRIPTS_DIR|g" -e "s|__HOME__|$HOME|g" \
+    "$SRC_DIR/launchd/$MEDIA_SCHEDULE_LABEL.plist.template" > "$MEDIA_SCHEDULE_PLIST.tmp"
+  plutil -lint "$MEDIA_SCHEDULE_PLIST.tmp" >/dev/null
+  install_launchd_agent "$MEDIA_SCHEDULE_PLIST.tmp" "$MEDIA_SCHEDULE_PLIST" "$MEDIA_SCHEDULE_LABEL"
 fi
 
 # After a power loss launchd may not load every service at login (2026-10-12). The watchdog loads

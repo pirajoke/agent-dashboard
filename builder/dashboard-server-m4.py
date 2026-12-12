@@ -27,6 +27,7 @@ from dashboard_builder import media_channel_directory
 from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
+from dashboard_builder import media_schedule, media_schedule_runtime
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import assistant as cc_assistant
@@ -2371,6 +2372,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == "/api/media/factory/channel-directory":
             self._handle_media_channel_directory(write=True)
             return
+        if parsed.path == "/api/media/factory/schedule":
+            self._handle_media_schedule(write=True)
+            return
         if parsed.path in ("/api/media/factory/collect", "/api/media/factory/snapshot", "/api/media/factory/publication"):
             self._handle_media_factory_post(parsed.path)
             return
@@ -3162,6 +3166,35 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except media_channel_directory.DirectoryError as error:
             self._json_response(error.status, {'error': str(error)})
 
+    def _handle_media_schedule(self, *, write=False):
+        if write:
+            body = self._platform_owner_body(96 * 1024)
+            if body is None:
+                return
+            if not isinstance(body, dict):
+                self._json_response(400, {"error": "invalid_request"})
+                return
+        elif not self._decision_owner_authorized():
+            self._json_response(401, {"error": "owner_token_required"})
+            return
+        try:
+            if not write:
+                self._json_response(200, media_schedule_runtime.overview())
+                return
+            schedule = media_schedule_runtime.config()
+            if schedule is None:
+                self._json_response(409, {"error": "schedule_unconfigured"})
+                return
+            if set(body) == {"cancel_id"}:
+                result = media_schedule.cancel(schedule, body["cancel_id"])
+            else:
+                result = media_schedule.enqueue(schedule, body)
+            self._json_response(200, result)
+        except media_schedule.ScheduleError as error:
+            self._json_response(error.status, {"error": error.message})
+        except (OSError, ValueError, sqlite3.Error):
+            self._json_response(503, {"error": "schedule_unavailable"})
+
     def _handle_media_factory_post(self, path: str):
         body = self._platform_owner_body(64 * 1024)
         if body is None:
@@ -3810,6 +3843,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/media/factory/channel-directory':
             self._handle_media_channel_directory()
+            return
+        if parsed.path == '/api/media/factory/schedule':
+            self._handle_media_schedule()
             return
         if parsed.path == '/api/media/factory':
             if not self._decision_owner_authorized():
