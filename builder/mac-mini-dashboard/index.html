@@ -4509,6 +4509,22 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-publications[hidden] { display: none; }
 .media-publications > h3 { margin: 0; }
 .media-publication-filters, .media-publication-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.media-publish-schedule { margin: 12px 0 16px; padding: 14px 0; border-block: 1px solid var(--mm-line); }
+.media-publish-schedule h4 { margin: 0 0 4px; font-size: 15px; }
+.media-publish-schedule p, .media-publish-schedule summary { font-size: 13px; }
+.media-publish-schedule > p { margin: 4px 0 10px; }
+.media-publish-schedule summary { cursor: pointer; font-weight: 650; }
+.media-publish-week { display: grid; grid-template-columns: repeat(auto-fit, minmax(146px, 1fr)); gap: 8px; padding: 0; list-style: none; }
+.media-publish-week li { padding: 7px 9px; border: 1px solid var(--mm-line); border-radius: 9px; }
+.media-publish-week time { display: inline-block; margin-right: 7px; font-variant-numeric: tabular-nums; }
+.media-publish-week time[data-source="reference"] { text-decoration: underline dotted; text-underline-offset: 3px; }
+.media-publish-queue { margin: 8px 0; padding: 0; list-style: none; }
+.media-publish-queue li { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; padding: 7px 0; border-bottom: 1px solid var(--mm-line); font-size: 13px; overflow-wrap: anywhere; }
+.media-publish-queue li strong { flex: 1 1 12ch; }
+.media-publish-form { display: grid; gap: 8px; margin-top: 8px; max-width: 62ch; }
+.media-publish-form label { display: grid; gap: 4px; font-size: 13px; }
+.media-publish-form input, .media-publish-form textarea { width: 100%; padding: 8px; font: inherit; color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--mm-control-line); border-radius: 8px; }
+.media-publish-form button { justify-self: start; }
 .media-publication-filters button { min-height: 36px; }
 .media-publication-filters [aria-pressed="true"] { border-color: var(--mm-accent); background: var(--mm-selection); color: var(--mm-ink); }
 .media-publication-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; max-height: 420px; overflow: auto; scrollbar-width: thin; }
@@ -8295,6 +8311,31 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
 
       <section class="media-panel media-publications" id="media-publications" role="tabpanel" aria-labelledby="media-tab-linkedin">
         <h3 id="media-publication-title">Публикации</h3>
+        <section class="media-publish-schedule" id="media-publish-schedule" aria-labelledby="media-publish-schedule-title" hidden>
+          <h4 id="media-publish-schedule-title">Расписание Instagram</h4>
+          <p class="media-col-status" id="media-publish-schedule-status" role="status"></p>
+          <div id="media-publish-schedule-content" hidden>
+            <p id="media-publish-schedule-next"></p>
+            <details>
+              <summary>Слоты на неделю</summary>
+              <ul class="media-publish-week" id="media-publish-week"></ul>
+              <p class="media-col-status">Подчёркнутое время взято из расписания другого Instagram-канала в Buffer.</p>
+            </details>
+            <ul class="media-publish-queue" id="media-publish-queue" aria-label="Очередь каруселей"></ul>
+            <p class="media-col-status" id="media-publish-schedule-empty">Очередь пуста. Добавь готовую карусель, чтобы занять ближайший свободный слот.</p>
+            <details id="media-publish-schedule-add">
+              <summary>Добавить готовую карусель</summary>
+              <form class="media-publish-form" id="media-publish-schedule-form">
+                <label>Заголовок<input name="title" maxlength="300" required></label>
+                <label>Подпись<textarea name="caption" maxlength="2200" rows="4" required></textarea></label>
+                <label>Ссылки на JPEG<textarea name="images" rows="3" required aria-describedby="media-publish-schedule-hint"></textarea></label>
+                <p class="media-col-status" id="media-publish-schedule-hint">От 2 до 20 HTTPS-ссылок, по одной на строку, в порядке слайдов.</p>
+                <button class="media-primary" type="submit">Запланировать публикацию</button>
+              </form>
+            </details>
+            <p class="media-col-status" id="media-publish-schedule-result" role="status"></p>
+          </div>
+        </section>
         <div class="media-publication-filters" id="media-publication-filters" role="group" aria-label="Статус публикаций">
           <button type="button" class="media-card-act" data-media-publication-filter="all" aria-pressed="true" aria-controls="media-publication-list">Все</button>
           <button type="button" class="media-card-act" data-media-publication-filter="review" aria-pressed="false" aria-controls="media-publication-list">На проверке</button>
@@ -14052,6 +14093,153 @@ document.getElementById('platform-edit-image-remove')?.addEventListener('click',
 const MEDIA_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/linkedin`;
 const MEDIA_FACTORY_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/factory`;
 const MEDIA_DIRECTORY_API = MEDIA_FACTORY_API ? `${MEDIA_FACTORY_API}/channel-directory` : null;
+const MEDIA_SCHEDULE_API = MEDIA_FACTORY_API ? `${MEDIA_FACTORY_API}/schedule` : null;
+const mediaScheduleSection = document.getElementById('media-publish-schedule');
+const mediaScheduleContent = document.getElementById('media-publish-schedule-content');
+const mediaScheduleForm = document.getElementById('media-publish-schedule-form');
+const mediaScheduleResult = document.getElementById('media-publish-schedule-result');
+let mediaScheduleData = null;
+let mediaScheduleBusy = false;
+let mediaScheduleSeq = 0;
+let mediaScheduleGuard = null;
+
+function mediaScheduleTime(value, timezone) {
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  }).format(new Date(value));
+}
+
+function mediaScheduleRender() {
+  const data = mediaScheduleData;
+  mediaScheduleSection.hidden = !data || mediaOwnerDenied || mediaChannel !== 'instagram';
+  if (mediaScheduleSection.hidden) return;
+  const ready = data.state === 'ready';
+  mediaScheduleContent.hidden = !ready;
+  const status = document.getElementById('media-publish-schedule-status');
+  if (!ready) {
+    status.textContent = data.state === 'unconfigured' ? 'Расписание ещё не задано.' : 'Расписание сейчас недоступно.';
+    return;
+  }
+  const state = !data.worker_online ? 'Служба отправки недоступна'
+    : !data.provider_configured ? 'Нужен доступ Meta для автоотправки'
+    : !data.editorial_filter ? 'Проверка тем недоступна' : 'Доступ задан, аккаунт проверяется при отправке';
+  const zone = data.timezone === 'Europe/Paris' ? 'время Парижа' : data.timezone;
+  status.textContent = `@${data.account} · ${zone} · ${state}`;
+  const free = data.slots.find(slot => slot.status === 'free');
+  document.getElementById('media-publish-schedule-next').textContent = free
+    ? `Ближайший свободный слот ${mediaScheduleTime(free.due_at, data.timezone)}`
+    : 'В ближайшие семь дней свободных слотов нет.';
+  const weekdays = {mon: 'Пн', tue: 'Вт', wed: 'Ср', thu: 'Чт', fri: 'Пт', sat: 'Сб', sun: 'Вс'};
+  document.getElementById('media-publish-week').innerHTML = Object.entries(weekdays).map(([key, label]) =>
+    `<li><strong>${label}</strong> ${(data.week[key] || []).map(slot => `<time data-source="${mediaEsc(slot.source)}">${mediaEsc(slot.time)}</time>`).join('')}</li>`
+  ).join('');
+  const labels = {queued: 'В плане', sending: 'Отправляется', published: 'Вышло', missed: 'Слот пропущен', blocked: 'Нужна проверка'};
+  const queue = data.queue.filter(row => row.status !== 'cancelled');
+  document.getElementById('media-publish-schedule-empty').hidden = queue.length > 0;
+  document.getElementById('media-publish-queue').innerHTML = queue.map(row => {
+    const url = mediaSafeUrl(row.url);
+    const control = row.status === 'queued'
+      ? `<button type="button" class="media-card-act" data-schedule-cancel="${mediaEsc(row.id)}">Убрать из очереди</button>`
+      : url ? `<a class="media-card-act" href="${mediaEsc(url)}" target="_blank" rel="noopener noreferrer">Открыть пост</a>` : '';
+    return `<li><strong>${mediaEsc(row.title)}</strong><time datetime="${mediaEsc(row.due_at)}">${mediaEsc(mediaScheduleTime(row.due_at, data.timezone))}</time><span>${labels[row.status] || 'Нужна проверка'}</span>${control}</li>`;
+  }).join('');
+}
+
+function mediaScheduleClear() {
+  mediaScheduleSeq += 1;
+  if (mediaScheduleGuard) mediaScheduleGuard.denied = true;
+  mediaScheduleGuard = null;
+  mediaScheduleData = null;
+  mediaScheduleSection.hidden = true;
+  mediaScheduleForm.reset();
+  delete mediaScheduleForm.dataset.requestKey;
+  for (const id of ['media-publish-queue', 'media-publish-week', 'media-publish-schedule-status',
+    'media-publish-schedule-next', 'media-publish-schedule-result']) document.getElementById(id).replaceChildren();
+}
+
+async function mediaScheduleLoad(guard) {
+  if (!MEDIA_SCHEDULE_API || !guard || guard.denied) return;
+  mediaScheduleGuard = guard;
+  const seq = ++mediaScheduleSeq;
+  try {
+    const response = await fetch(MEDIA_SCHEDULE_API, { headers: mmHeaders(), cache: 'no-store' });
+    if (seq !== mediaScheduleSeq || guard.denied) return;
+    if (response.status === 401 || response.status === 403) {
+      mediaDenyOwner(guard);
+      return;
+    }
+    const data = response.ok ? await response.json() : { state: 'unavailable' };
+    if (seq !== mediaScheduleSeq || guard.denied) return;
+    mediaScheduleData = data;
+  } catch (_) {
+    if (seq !== mediaScheduleSeq || guard.denied) return;
+    mediaScheduleData = { state: 'unavailable' };
+  }
+  mediaScheduleRender();
+}
+
+async function mediaScheduleWrite(body, control) {
+  if (mediaScheduleBusy || mediaOwnerDenied || mediaScheduleData?.state !== 'ready') return false;
+  const guard = mediaScheduleGuard;
+  if (!guard || guard.denied) return false;
+  mediaScheduleBusy = control.disabled = true;
+  mediaScheduleResult.textContent = '';
+  try {
+    const response = await fetch(MEDIA_SCHEDULE_API, {
+      method: 'POST', headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (guard.denied) return false;
+    if (response.status === 401 || response.status === 403) {
+      mediaDenyOwner(guard);
+      return false;
+    }
+    if (!response.ok) {
+      mediaScheduleResult.textContent = response.status === 400 ? 'Проверь подпись и HTTPS-ссылки на слайды.'
+        : response.status === 409 ? 'Слот изменился. Обнови очередь и попробуй снова.' : 'Очередь сейчас недоступна.';
+      return false;
+    }
+    const receipt = await response.json();
+    if (!receipt || typeof receipt.id !== 'string' || typeof receipt.due_at !== 'string' ||
+        (body.cancel_id && (receipt.id !== body.cancel_id || receipt.status !== 'cancelled'))) {
+      throw new Error('invalid_schedule_receipt');
+    }
+    await mediaScheduleLoad(guard);
+    if (guard.denied) return false;
+    mediaScheduleResult.textContent = body.cancel_id ? 'Слот освобождён.' : 'Карусель добавлена в очередь.';
+    return true;
+  } catch (_) {
+    if (!guard.denied) mediaScheduleResult.textContent = 'Ответ потерялся. Повтори отправку той же карусели или обнови очередь.';
+    return false;
+  } finally {
+    mediaScheduleBusy = control.disabled = false;
+  }
+}
+
+mediaScheduleForm.addEventListener('input', () => { delete mediaScheduleForm.dataset.requestKey; });
+mediaScheduleForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const fields = new FormData(mediaScheduleForm);
+  mediaScheduleForm.dataset.requestKey ||= Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  const ok = await mediaScheduleWrite({
+    idempotency_key: mediaScheduleForm.dataset.requestKey,
+    title: fields.get('title'), caption: fields.get('caption'),
+    images: fields.get('images').split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+  }, event.submitter || mediaScheduleForm.querySelector('button'));
+  if (ok) {
+    mediaScheduleForm.reset();
+    delete mediaScheduleForm.dataset.requestKey;
+    document.getElementById('media-publish-schedule-add').open = false;
+  }
+});
+document.getElementById('media-publish-queue').addEventListener('click', event => {
+  const button = event.target.closest('[data-schedule-cancel]');
+  if (button) mediaScheduleWrite({ cancel_id: button.dataset.scheduleCancel }, button);
+});
+setInterval(() => {
+  if (!document.hidden && !mediaScheduleSection.hidden && !mediaScheduleBusy &&
+      document.getElementById('section-media').classList.contains('active')) mediaScheduleLoad(mediaScheduleGuard);
+}, 30_000);
 const MEDIA_DIRECTORY_GROUPS = [
   ['singularity', 'AI Singularity'], ['mars', 'Другие каналы'], ['personal', 'Личные аккаунты'],
 ];
@@ -15207,6 +15395,7 @@ function mediaDenyOwner(guard) {
   mediaClearLinkedinState();
   mediaClearFactoryState();
   mediaDirectoryClear();
+  mediaScheduleClear();
   mediaClearPersonalState();
   document.getElementById('media-publication-list').replaceChildren();
   for (const id of ['media-post-dialog', 'media-factory-add-dialog']) {
@@ -15226,6 +15415,7 @@ async function mediaLoad() {
   mediaLoadGuard = guard;
   const factoryPromise = mediaFactoryLoad(guard);
   mediaDirectoryLoad(guard);
+  mediaScheduleLoad(guard);
   Promise.resolve(mediaPersonalLoad(guard)).catch(() => {});
   const body = document.getElementById('media-body');
   let newsReady = false;
@@ -15344,7 +15534,7 @@ function mediaShowChannel(channel, focus = false) {
   mediaChannel = channel;
   const lede = document.getElementById('media-lede');
   if (lede) lede.textContent = channel === 'personal' ? 'Твои опубликованные видео и картинки.'
-    : channel === 'instagram' ? 'Карусели для проверки.' : 'Публикации и расписание.';
+    : channel === 'instagram' ? 'Карусели, очередь и расписание.' : 'Публикации и расписание.';
   const publications = document.getElementById('media-publications');
   publications.hidden = channel === 'personal';
   if (!publications.hidden) publications.setAttribute('aria-labelledby', `media-tab-${channel}`);
@@ -15361,6 +15551,7 @@ function mediaShowChannel(channel, focus = false) {
     if (on && focus) tab.focus();
   }
   mediaFilterPublications();
+  mediaScheduleRender();
 }
 
 // X counts most characters as 1 and links as 23; close enough for a live counter.

@@ -1,0 +1,73 @@
+"""Private configuration and health for the Instagram schedule in Command Center."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+
+from . import media_factory, media_schedule
+
+
+def _read(name: str) -> dict | None:
+    path = media_factory.default_db_path().with_name(name)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("unsafe_schedule_file")
+        raw = handle.read(16 * 1024 + 1)
+    if len(raw) > 16 * 1024:
+        raise ValueError("schedule_file_too_large")
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("invalid_schedule_file")
+    return data
+
+
+def config() -> dict | None:
+    data = _read("posting-schedule.json")
+    return media_schedule.validate_config(data) if data is not None else None
+
+
+def _health() -> dict:
+    try:
+        health = _read("posting-schedule-runtime.json") or {}
+        when = datetime.fromisoformat(health["checked_at"])
+        age = datetime.now(timezone.utc) - when
+        if not timedelta(0) <= age < timedelta(minutes=3):
+            return {}
+        return health
+    except (OSError, KeyError, TypeError, ValueError):
+        return {}
+
+
+def overview() -> dict:
+    schedule = config()
+    if schedule is None:
+        return {"state": "unconfigured"}
+    health = _health()
+    credentials = health.get("provider_configured") is True
+    available = credentials and health.get("editorial_filter") is True
+    data = media_schedule.overview(schedule, provider_configured=available)
+    return {**data, "state": "ready", "worker_online": bool(health),
+            "provider_configured": credentials, "editorial_filter": health.get("editorial_filter") is True}
+
+
+def record_health(*, provider_configured: bool, editorial_filter: bool) -> None:
+    path = media_factory.default_db_path().with_name("posting-schedule-runtime.json")
+    payload = {"checked_at": datetime.now(timezone.utc).isoformat(),
+               "provider_configured": provider_configured, "editorial_filter": editorial_filter}
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        try:
+            json.dump(payload, handle)
+            handle.flush()
+            os.replace(handle.name, path)
+        finally:
+            Path(handle.name).unlink(missing_ok=True)

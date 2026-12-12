@@ -71,6 +71,12 @@ The production builder runs on an owner-controlled Mac mini and reads approved l
 
 Source changes belong in `builder/`. Runtime deployment and publication are separate operator actions and are intentionally not performed by CI.
 
+### Instagram publishing queue
+
+On the Mac mini, the owner's `posting-schedule.json` beside the Content Factory database contains the Instagram `account`, an IANA `timezone`, and `week` (`mon` through `sun`, each with three `time` and `source` entries). Keep this file private (`0600`). Accepted sources are `buffer` and `reference`. The owner can add a ready-to-publish carousel in Media → Instagram using its caption and ordered HTTPS JPEG links. The queue reserves the next free slot and shows the publisher's status.
+
+The `com.pirajoke.media-schedule` service uses the same `MEDIA_INSTAGRAM_ACCESS_TOKEN` environment configuration as the direct publisher. The token must belong to the configured professional account and allow content publishing. When there is no provider access, the service makes no external publication calls. Disable the service or remove the private schedule from its active location to stop future sends while keeping the queue and receipts.
+
 ## Security boundary
 
 - Never publish tokens, raw task content, private issue titles, chat messages, local file contents, or unsanitized health payloads.

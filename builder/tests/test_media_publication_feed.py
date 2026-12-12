@@ -63,6 +63,13 @@ const factory = {
 async function check(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const errors = [];
+  const due = '2026-12-13T10:52:00.000000+00:00';
+  const clockSlots = [{time: '11:52', source: 'buffer'}, {time: '18:41', source: 'buffer'}, {time: '21:41', source: 'reference'}];
+  const schedule = {
+    state: 'ready', account: 'art_example', timezone: 'Europe/Paris', worker_online: true, provider_configured: false,
+    week: Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(day => [day, clockSlots])),
+    slots: [{due_at: due, status: 'free'}], queue: [],
+  };
   page.on('pageerror', error => errors.push(error.message));
   try {
     await page.route('**/*', route => {
@@ -73,6 +80,17 @@ async function check(browser, width) {
       if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: pageSource });
       if (pathname === '/api/media/linkedin') return json(200, overview);
       if (pathname === '/api/media/factory') return json(200, factory);
+      if (pathname === '/api/media/factory/schedule') {
+        if (route.request().method() === 'GET') return json(200, schedule);
+        const body = route.request().postDataJSON();
+        if (body.cancel_id) {
+          schedule.queue[0].status = 'cancelled';
+          return json(200, schedule.queue[0]);
+        }
+        assert.match(body.idempotency_key, /^[a-f0-9]{32}$/);
+        schedule.queue.push({id: 'staged-one', title: body.title, status: 'queued', due_at: due});
+        return json(200, schedule.queue[0]);
+      }
       return json(404, {});
     });
     await page.goto('http://dashboard.test/?tab=media');
@@ -167,6 +185,21 @@ async function check(browser, width) {
     assert.equal(await edit.inputValue(), 'Edited, still unsaved');
     assert(await edit.isVisible(), 'A metric refresh closed the digest editor');
     await selectChannel('instagram');
+    const calendar = panel.locator('#media-publish-schedule');
+    await calendar.getByText('Слоты на неделю').click();
+    assert.equal(await calendar.locator('.media-publish-week time:visible').count(), 21);
+    assert.match(await calendar.innerText(), /Нужен доступ Meta/);
+    await calendar.getByText('Добавить готовую карусель').click();
+    await calendar.getByLabel('Заголовок').fill('Работа художника');
+    await calendar.getByLabel('Подпись', {exact: true}).fill('Композиция');
+    await calendar.getByLabel('Ссылки на JPEG').fill('https://example.com/1.jpg\nhttps://example.com/2.jpg');
+    await calendar.getByRole('button', {name: 'Запланировать публикацию'}).click();
+    await calendar.getByText('Карусель добавлена в очередь.').waitFor();
+    assert.equal(schedule.queue.length, 1);
+    await calendar.getByRole('button', {name: 'Убрать из очереди'}).click();
+    await calendar.getByText('Слот освобождён.').waitFor();
+    assert.equal(await calendar.locator('.media-publish-queue li').count(), 0);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await filter('published').click();
     await visibleCards().first().getByRole('button').click();
     assert.equal(await dialog.getByRole('link', { name: /Открыть оригинал/ }).getAttribute('href'),
