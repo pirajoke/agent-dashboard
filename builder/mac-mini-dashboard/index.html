@@ -6678,6 +6678,40 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 .td-checks li.is-unknown > i { color: var(--mm-muted); border-style: dashed; }
 .td-checks li.is-done > span { color: var(--mm-muted); }
 .td-checks li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* «Итерации» (Max 2026-12-13): вкладки уровней как Tabs из shadcn/ui, пункты отмечаются и правятся прямо в карточке. */
+.td-iter-tabs { display: flex; gap: 2px; margin: 0 0 12px; padding: 3px; overflow-x: auto; background: var(--mm-surface-hover); border-radius: 999px; scrollbar-width: none; }
+.td-iter-tabs::-webkit-scrollbar { display: none; }
+.td-iter-tab { flex: 1 0 auto; min-height: 30px; padding: 4px 8px; color: var(--mm-muted); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; background: none; border: 0; border-radius: 999px; cursor: pointer; }
+.td-iter-tab:hover { color: var(--mm-ink); }
+.td-iter-tab[aria-selected="true"] { color: var(--mm-ink); background: var(--mm-surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.td-iter-tab.is-empty { opacity: .6; }
+.td-iter-tab:focus-visible, .td-iter-btn:focus-visible, .td-iter-check:focus-visible, .td-iter-goal:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.td-iter-goal { display: block; width: 100%; margin: 0 0 10px; padding: 0; color: var(--mm-ink); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.35; text-align: left; background: none; border: 0; border-radius: 6px; cursor: text; }
+.td-iter-goal.is-empty { color: var(--mm-muted); font-weight: 500; }
+.td-iter-goal:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.td-iter .td-checks li { align-items: center; padding: 6px 6px 6px 8px; }
+.td-iter-check { flex: none; display: grid; place-content: center; width: 28px; height: 28px; margin: -4px 0; padding: 0; color: var(--mm-background); font: inherit; font-size: 12px; font-weight: 800; background: none; border: 0; border-radius: 50%; cursor: pointer; }
+.td-iter-check i { display: grid; place-content: center; width: 20px; height: 20px; font-style: normal; border: 2px solid var(--mm-control-line); border-radius: 50%; }
+.td-iter-check[aria-checked="true"] i { background: var(--mm-ink); border-color: var(--mm-ink); }
+.td-iter-check:hover i { border-color: var(--mm-ink); }
+.td-iter .td-checks li.is-done > .td-iter-text { color: var(--mm-muted); text-decoration: line-through; text-decoration-color: var(--mm-control-line); }
+.td-iter-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.td-iter-btn { flex: none; display: inline-grid; place-content: center; min-width: 30px; min-height: 30px; padding: 0 10px; color: var(--mm-muted); font: inherit; font-size: 13px; font-weight: 600; background: none; border: 0; border-radius: 999px; cursor: pointer; }
+.td-iter-btn:hover { color: var(--mm-ink); background: var(--mm-surface); }
+.td-iter-btn.is-solid { color: var(--mm-background); background: var(--mm-ink); }
+.td-iter-btn.is-solid:hover { color: var(--mm-background); background: var(--mm-ink); opacity: .88; }
+.td-iter-btn.is-danger { color: #c2412d; }
+.td-iter-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.td-iter .td-checks li:not(:hover):not(:focus-within) .td-iter-edit { opacity: .35; }
+@media (hover: none) { .td-iter .td-checks li .td-iter-edit { opacity: .6; } }
+.td-iter-input { flex: 1; min-width: 0; min-height: 34px; padding: 6px 10px; color: var(--mm-ink); font: inherit; font-size: 14px; background: var(--mm-surface); border: 1px solid var(--mm-control-line); border-radius: 10px; }
+.td-iter-input:focus { outline: 2px solid var(--mm-accent); outline-offset: 0; border-color: transparent; }
+.td-iter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.td-iter-row .td-iter-input { flex-basis: 100%; }
+.td-iter-add { display: flex; gap: 6px; margin-top: 10px; }
+.td-iter-add .td-iter-input { background: var(--mm-surface-hover); border-color: transparent; }
+.td-iter[aria-busy="true"] { cursor: progress; }
+.td-iter[aria-busy="true"] button { pointer-events: none; opacity: .6; }
 .td-sport { color: var(--td-night-ink); background: var(--td-night); border-color: transparent; }
 .td-sport .td-chip { color: var(--td-night-ink); background: var(--td-night-cell); }
 .td-sport .td-foot { color: var(--td-night-muted); }
@@ -8179,7 +8213,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
            big tiles, then a tile per project; «Личное» and the small folders are tiles too.
            The week tile opens «Сводка» in a window. -->
       <div class="mm-home" id="mm-home">
-        <!-- Max 2026-12-06 «тёплый» вид: уровни дня, главные дела, результаты недели, спорт и что сделал Jarvis.
+        <!-- Max 2026-12-06 «тёплый» вид: уровни дня, главные дела, итерации плана (с 12-13), спорт и что сделал Jarvis.
              Карточки td-* заполняет /api/today и видит только владелец; без данных обёртки не меняют вёрстку. -->
         <div class="td" id="td">
           <div class="td-row td-top">
@@ -8190,7 +8224,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           </div>
           <div class="td-row td-mid" id="td-mid" hidden>
             <article class="td-card" id="td-main" aria-labelledby="td-main-title"></article>
-            <article class="td-card" id="td-week" aria-labelledby="td-week-title"></article>
+            <article class="td-card td-iter" id="td-week" aria-labelledby="td-week-title"></article>
             <article class="td-card td-sport" id="td-sport" aria-labelledby="td-sport-title"></article>
           </div>
           <div class="td-row td-low">
@@ -22843,6 +22877,7 @@ function mmInit() {
     mmLoadOwnerTodo();
     mmLoadHealth();
     tdLoad();
+    tdIterLoad();
   }, MM_REFRESH_MS);
   window.addEventListener('online', () => { if (mmConn) mmRetry(); });
   document.addEventListener('visibilitychange', () => {
@@ -23737,15 +23772,161 @@ function tdMain(data) {
     ${main.more ? `<p class="td-foot">И ещё ${main.more} в Канбане.</p>` : ''}`;
 }
 
-function tdWeek(data) {
-  const week = data.week;
-  const head = '<header class="td-card-head"><h3 id="td-week-title">Результаты недели</h3></header>';
-  if (!week) return '';
-  const open = week.items.filter(item => item.mark === 'unknown').length;
-  return `${head}<p class="td-big">${week.done} из ${week.total}<small>${open ? `${open} ${mmPlural(open, 'ждёт', 'ждут', 'ждут')} отметки в Jarvis` : 'отмечены все'}</small></p>
-    <div class="td-segs" aria-hidden="true">${week.items.map(item => `<i${item.mark === 'done' ? ' class="is-done"' : ''}></i>`).join('')}</div>
-    ${tdChecks(week.items, item => item.mark, 'week')}
-    <p class="td-foot">Неделя до ${mmEsc(tdDayLabel(week.to))}</p>`;
+// «Итерации» (Max 2026-12-13 «тут ничего не могу делать, лучше используй итерации»): вместо «Результатов недели»,
+// которые можно было только смотреть, — вложенные итерации плана: неделя, месяц, год, 5 лет, видение. Цель и пункты
+// отмечаются, правятся, добавляются и удаляются прямо здесь; сервер хранит их в приватном файле на Mac mini.
+const ITER_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/iterations`;
+const TD_ITER_EMPTY = { week: 'эту неделю', month: 'этот месяц', year: 'этот год', five: 'эти пять лет', vision: 'десять лет' };
+let tdIter = null;
+let tdIterLevel = null;
+let tdIterEdit = null;  // 'goal' или id пункта, который сейчас правится
+let tdIterNote = '';
+let tdIterKeepDraft = true;  // false на один рендер после сохранения: поле ввода тогда очищается
+
+async function tdIterLoad() {
+  if (!ITER_API) return;
+  try {
+    const response = await fetch(ITER_API, { headers: mmHeaders(), cache: 'no-store' });
+    const data = response.ok ? await response.json().catch(() => null) : null;
+    tdIter = data && data.state === 'ready' && Array.isArray(data.levels) ? data : null;
+  } catch (_) { return; }
+  if (tdData) tdRender(tdData);
+}
+
+function tdIterSpan(it) {
+  const [y1, m1, d1] = it.from.split('-').map(Number);
+  const [y2, m2, d2] = it.to.split('-').map(Number);
+  if (it.state === 'ahead') return `начнётся ${tdDayLabel(it.from)}${y1 !== Number(tdIter.date.slice(0, 4)) ? ` ${y1}` : ''}`;
+  const left = it.days_left === 0 ? 'последний день' : `осталось ${it.days_left} ${mmPlural(it.days_left, 'день', 'дня', 'дней')}`;
+  let span;
+  if (m1 === 1 && d1 === 1 && m2 === 12 && d2 === 31) span = y1 === y2 ? `${y1} год` : `${y1}–${y2}`;
+  else if (y1 === y2 && m1 === m2) span = `${d1}–${d2} ${TD_MONTHS[m1 - 1]}`;
+  else span = `${tdDayLabel(it.from)} – ${tdDayLabel(it.to)}${y1 !== y2 ? ` ${y2}` : ''}`;
+  return `${span} · ${left}`;
+}
+
+const TD_PEN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
+
+function tdIterItem(it, item) {
+  if (tdIterEdit === item.id) {
+    return `<li><form class="td-iter-row" data-iter-form="edit" data-item="${mmEsc(item.id)}">
+      <input class="td-iter-input" name="text" maxlength="200" required value="${mmEsc(item.text)}" aria-label="Текст пункта">
+      <button type="submit" class="td-iter-btn is-solid">Сохранить</button>
+      <button type="button" class="td-iter-btn is-danger" data-iter-remove="${mmEsc(item.id)}">Удалить</button>
+      <button type="button" class="td-iter-btn" data-iter-cancel>Отмена</button></form></li>`;
+  }
+  return `<li class="is-${item.done ? 'done' : 'open'}">
+    <button type="button" class="td-iter-check" role="checkbox" aria-checked="${item.done}" data-iter-toggle="${mmEsc(item.id)}" aria-label="${mmEsc(item.text)}"><i aria-hidden="true">${item.done ? '✓' : ''}</i></button>
+    <span class="td-iter-text">${mmEsc(item.text)}</span>
+    <button type="button" class="td-iter-btn td-iter-edit" data-iter-edit="${mmEsc(item.id)}" aria-label="${mmEsc(`Изменить: ${item.text}`)}" title="Изменить">${TD_PEN}</button></li>`;
+}
+
+function tdWeek() {
+  if (!tdIter) return '';
+  const levels = tdIter.levels;
+  if (!levels.some(l => l.level === tdIterLevel)) tdIterLevel = (levels.find(l => l.current) || levels[0]).level;
+  const tabs = levels.map(l => `<button type="button" class="td-iter-tab${l.current ? '' : ' is-empty'}" role="tab" id="td-iter-tab-${l.level}" aria-selected="${l.level === tdIterLevel}" aria-controls="td-iter-panel" tabindex="${l.level === tdIterLevel ? 0 : -1}" data-iter-level="${l.level}">${mmEsc(l.name)}</button>`).join('');
+  const head = `<header class="td-card-head"><h3 id="td-week-title">Итерации</h3></header><div class="td-iter-tabs" role="tablist" aria-label="Уровень итерации">${tabs}</div>`;
+  const level = levels.find(l => l.level === tdIterLevel);
+  const it = level.current;
+  const note = `<p class="td-foot" role="status">${mmEsc(tdIterNote)}</p>`;
+  if (!it) {
+    return `${head}<div id="td-iter-panel" role="tabpanel" aria-labelledby="td-iter-tab-${level.level}"><p class="td-empty">На ${TD_ITER_EMPTY[level.level]} итерации пока нет.</p>
+      <button type="button" class="td-fold" data-iter-create="${level.level}">Начать итерацию</button>${note}</div>`;
+  }
+  const goal = tdIterEdit === 'goal'
+    ? `<form class="td-iter-row" data-iter-form="goal" style="margin-bottom:10px"><input class="td-iter-input" name="text" maxlength="200" value="${mmEsc(it.goal)}" placeholder="Цель итерации одной фразой" aria-label="Цель итерации">
+        <button type="submit" class="td-iter-btn is-solid">Сохранить</button><button type="button" class="td-iter-btn" data-iter-cancel>Отмена</button></form>`
+    : `<button type="button" class="td-iter-goal${it.goal ? '' : ' is-empty'}" data-iter-goal aria-label="${mmEsc(it.goal ? `Цель: ${it.goal}. Изменить` : 'Добавить цель итерации')}">${mmEsc(it.goal || '+ Цель итерации')}</button>`;
+  const key = `iter-${it.id}`;
+  const open = tdOpen.has(key) || it.items.some(item => item.id === tdIterEdit);
+  const shown = open ? it.items : it.items.slice(0, 5);
+  return `${head}<div id="td-iter-panel" role="tabpanel" aria-labelledby="td-iter-tab-${level.level}" data-iteration="${mmEsc(it.id)}">
+    ${goal}
+    <p class="td-big">${it.total ? `${it.done} из ${it.total}` : 'Пунктов нет'}<small>${mmEsc(tdIterSpan(it))}</small></p>
+    ${it.total && it.total <= 12 ? `<div class="td-segs" aria-hidden="true">${it.items.map(item => `<i${item.done ? ' class="is-done"' : ''}></i>`).join('')}</div>` : '<div style="height:10px"></div>'}
+    ${shown.length ? `<ul class="td-checks">${shown.map(item => tdIterItem(it, item)).join('')}</ul>` : ''}
+    ${it.items.length > 5 ? `<button type="button" class="td-fold" data-td-fold="${key}" aria-expanded="${open}">${open ? 'Свернуть' : `Ещё ${it.items.length - 5}`}</button>` : ''}
+    <form class="td-iter-add" data-iter-form="add"><input class="td-iter-input" name="text" maxlength="200" required placeholder="Добавить пункт" aria-label="Новый пункт итерации">
+      <button type="submit" class="td-iter-btn is-solid">Добавить</button></form>
+    ${note}</div>`;
+}
+
+async function tdIterChange(body, focusAfter) {
+  const card = document.getElementById('td-week');
+  if (!ITER_API || !tdIter || card.getAttribute('aria-busy') === 'true') return;
+  card.setAttribute('aria-busy', 'true');
+  try {
+    const response = await fetch(ITER_API, { method: 'POST', cache: 'no-store',
+      headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = response.ok ? await response.json().catch(() => null) : null;
+    if (!data || data.state !== 'ready') throw new Error(`HTTP ${response.status}`);
+    tdIter = data;
+    tdIterEdit = null;
+    tdIterNote = { toggle: '', add: 'Добавлено.', edit: 'Сохранено.', goal: 'Цель сохранена.', remove: 'Удалено.', create: 'Итерация начата. Напиши цель и пункты.' }[body.op] || '';
+  } catch (_) {
+    tdIterNote = 'Не сохранилось. Попробуй ещё раз.';
+  }
+  card.removeAttribute('aria-busy');
+  tdIterKeepDraft = tdIterNote.startsWith('Не сохранилось');
+  if (body.op === 'create' && tdIterNote.startsWith('Итерация')) tdIterEdit = 'goal';
+  tdRender(tdData);
+  const target = focusAfter && document.querySelector(focusAfter);
+  (target || (tdIterEdit === 'goal' ? card.querySelector('[data-iter-form="goal"] input') : null))?.focus();
+}
+
+function tdIterInit() {
+  const card = document.getElementById('td-week');
+  card.addEventListener('click', event => {
+    const btn = event.target.closest('button');
+    if (!btn || !tdIter) return;
+    const panel = card.querySelector('#td-iter-panel');
+    const iteration = panel?.dataset.iteration;
+    if (btn.dataset.iterLevel) {
+      tdIterLevel = btn.dataset.iterLevel; tdIterEdit = null; tdIterNote = '';
+      tdRender(tdData);
+      card.querySelector(`#td-iter-tab-${tdIterLevel}`)?.focus();
+    } else if (btn.dataset.iterToggle) {
+      const id = btn.dataset.iterToggle;
+      tdIterChange({ op: 'toggle', iteration, item: id, done: btn.getAttribute('aria-checked') !== 'true' }, `[data-iter-toggle="${CSS.escape(id)}"]`);
+    } else if (btn.dataset.iterEdit) {
+      tdIterEdit = btn.dataset.iterEdit; tdIterNote = '';
+      tdRender(tdData);
+      card.querySelector('[data-iter-form="edit"] input')?.focus();
+    } else if (btn.hasAttribute('data-iter-goal')) {
+      tdIterEdit = 'goal'; tdIterNote = '';
+      tdRender(tdData);
+      card.querySelector('[data-iter-form="goal"] input')?.focus();
+    } else if (btn.hasAttribute('data-iter-cancel')) {
+      tdIterEdit = null;
+      tdRender(tdData);
+    } else if (btn.dataset.iterRemove) {
+      tdIterChange({ op: 'remove', iteration, item: btn.dataset.iterRemove }, '[data-iter-form="add"] input');
+    } else if (btn.dataset.iterCreate) {
+      tdIterChange({ op: 'create', level: btn.dataset.iterCreate });
+    }
+  });
+  card.addEventListener('submit', event => {
+    const form = event.target.closest('form[data-iter-form]');
+    if (!form) return;
+    event.preventDefault();
+    const iteration = card.querySelector('#td-iter-panel')?.dataset.iteration;
+    const text = form.elements.text.value.trim();
+    const kind = form.dataset.iterForm;
+    if (kind === 'add' && text) tdIterChange({ op: 'add', iteration, text }, '[data-iter-form="add"] input');
+    if (kind === 'edit' && text) tdIterChange({ op: 'edit', iteration, item: form.dataset.item, text }, `[data-iter-edit="${CSS.escape(form.dataset.item)}"]`);
+    if (kind === 'goal') tdIterChange({ op: 'goal', iteration, text }, '[data-iter-goal]');
+  });
+  card.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && tdIterEdit) { tdIterEdit = null; tdRender(tdData); return; }
+    const tab = event.target.closest('[role="tab"]');
+    if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const tabs = [...card.querySelectorAll('[role="tab"]')];
+    const i = tabs.indexOf(tab);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    event.preventDefault();
+    tabs[next].click();
+  });
 }
 
 function tdSport(data, note) {
@@ -23788,7 +23969,7 @@ function tdRender(data, sportNote) {
   const home = document.getElementById('mm-home');
   if (data) { root.dataset.td = 'on'; home.dataset.td = 'on'; } else { delete root.dataset.td; delete home.dataset.td; }
   ['td-hero', 'td-mid', 'td-jarvis', 'td-more'].forEach(id => { document.getElementById(id).hidden = !data; });
-  document.getElementById('td-week').hidden = !data || !data.week;
+  document.getElementById('td-week').hidden = !data || !tdIter;
   document.getElementById('td-main').hidden = !data || !data.main || !data.main.total;
   tdRenderHello(data);
   if (!data) {
@@ -23799,7 +23980,16 @@ function tdRender(data, sportNote) {
   const focused = document.activeElement?.dataset?.tdDay;
   document.getElementById('td-hero').innerHTML = tdHero(data);
   document.getElementById('td-main').innerHTML = tdMain(data);
-  document.getElementById('td-week').innerHTML = tdWeek(data);
+  // Обновление раз в минуту не должно стирать то, что Макс сейчас печатает в карточке итераций.
+  const iterCard = document.getElementById('td-week');
+  const typing = tdIterKeepDraft && iterCard.contains(document.activeElement) && document.activeElement.matches('input')
+    ? { form: document.activeElement.form?.dataset.iterForm, value: document.activeElement.value, at: document.activeElement.selectionStart } : null;
+  tdIterKeepDraft = true;
+  iterCard.innerHTML = tdWeek();
+  if (typing) {
+    const input = iterCard.querySelector(`form[data-iter-form="${typing.form}"] input`);
+    if (input) { input.value = typing.value; input.focus(); try { input.setSelectionRange(typing.at, typing.at); } catch (_) {} }
+  }
   document.getElementById('td-sport').innerHTML = tdSport(data, sportNote);
   document.getElementById('td-jarvis').innerHTML = tdJarvis(data);
   if (focused) document.querySelector(`[data-td-day="${focused}"]`)?.focus();
@@ -23838,6 +24028,7 @@ function tdInit() {
     tdRender(tdData);
     document.querySelector(`button[data-td-fold="${key}"]`)?.focus();
   });
+  tdIterInit();
   document.getElementById('td-sport').addEventListener('click', event => {
     const button = event.target.closest('button[data-td-day]');
     if (button) tdMarkSport(button);
@@ -23851,6 +24042,7 @@ function tdInit() {
     try { localStorage.setItem(TD_MORE_KEY, next ? '1' : '0'); } catch (_) {}
   });
   tdLoad();
+  tdIterLoad();
 }
 
 function mmRenderToday(day, prsToMerge) {

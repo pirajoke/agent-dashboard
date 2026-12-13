@@ -237,6 +237,11 @@ class PreviewHandler(SERVER.Handler):
         if parsed.path in {"/api/site-version", "/api/assistant", "/api/telephony"}:
             super().do_GET()
             return
+        if parsed.path == "/api/iterations":
+            # «Итерации»: the real module over a synthetic plan; ?fixture=empty shows the card before any plan.
+            os.environ["DASHBOARD_TODAY_HOME"] = str(FIXTURE_STATE / ("today-empty" if MODE == "empty" else "today-home"))
+            super().do_GET()
+            return
         if parsed.path == "/api/today":
             # «Сегодня»: the real projection over synthetic Jarvis files; ?fixture=empty shows the day before any data.
             os.environ["DASHBOARD_TODAY_HOME"] = str(FIXTURE_STATE / ("today-empty" if MODE == "empty" else "today-home"))
@@ -498,6 +503,9 @@ class PreviewHandler(SERVER.Handler):
             self._handle_campus_archive_change()  # Writes only to the isolated fixture state.
         elif urlsplit(self.path).path == "/api/assistant":
             super().do_POST()  # «Спросить»: the synthetic runner below answers; no model is called.
+        elif urlsplit(self.path).path == "/api/iterations":
+            os.environ["DASHBOARD_TODAY_HOME"] = str(FIXTURE_STATE / ("today-empty" if MODE == "empty" else "today-home"))
+            super().do_POST()  # Writes only iterations.json in the isolated fixture state.
         elif urlsplit(self.path).path == "/api/today/sport":
             super().do_POST()  # Writes only today-sport.json in the isolated fixture state.
         else:
@@ -556,6 +564,18 @@ def prepare_today_fixture():
     db.close()
     days = [str(today - timedelta(days=n)) for n in (1, 3, 6, 8, 11, 14) if (today - timedelta(days=n)).month == today.month]
     (bridge / "today-sport.json").write_text(json.dumps({"days": days}), encoding="utf-8")
+    # Synthetic iterations (never the owner's plan): this week, this month, next year, five years, ten years.
+    month_end = (today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    item = lambda n, text, done=False: {"id": f"fx{n:04d}", "text": text, "done": done}
+    (bridge / "iterations.json").write_text(json.dumps({"iterations": [
+        {"id": "fxweek01", "level": "week", "from": str(monday), "to": str(sunday), "title": "", "goal": "Пример: запустить режим недели",
+         "items": [item(1, "Пример: выбрать клуб и сходить на пробную тренировку", True), item(2, "Пример: список документов для заявки"),
+                   item(3, "Пример: сходить на одно событие основателей")]},
+        {"id": "fxmonth1", "level": "month", "from": str(today.replace(day=1)), "to": str(month_end), "title": "",
+         "goal": "Пример: подготовить следующий месяц", "items": [item(4, "Пример: документы готовы"), item(5, "Пример: первые платежи", True)]},
+        {"id": "fxyear01", "level": "year", "from": f"{today.year + 1}-01-01", "to": f"{today.year + 1}-12-31", "title": "",
+         "goal": "Пример: стабильный доход и документы", "items": [item(6 + n, f"Пример: цель года {n + 1}") for n in range(7)]},
+    ]}, ensure_ascii=False), encoding="utf-8")
     # Board cards planned for today, without a GitHub call; the empty fixture has none.
     SERVER.today_view.day_cards = lambda day: [] if os.environ.get("DASHBOARD_TODAY_HOME", "").endswith("today-empty") else [
         {"text": "Пример: отправить оффер первым клиентам", "done": False},
