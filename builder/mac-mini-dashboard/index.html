@@ -23816,7 +23816,7 @@ function tdIterItem(it, item) {
       <button type="button" class="td-iter-btn" data-iter-cancel>Отмена</button></form></li>`;
   }
   return `<li class="is-${item.done ? 'done' : 'open'}">
-    <button type="button" class="td-iter-check" role="checkbox" aria-checked="${item.done}" data-iter-toggle="${mmEsc(item.id)}" aria-label="${mmEsc(`${item.done ? 'Сделано' : 'Не сделано'}: ${item.text}`)}"><i>${item.done ? '✓' : ''}</i></button>
+    <button type="button" class="td-iter-check" role="checkbox" aria-checked="${item.done}" data-iter-toggle="${mmEsc(item.id)}" aria-label="${mmEsc(item.text)}"><i aria-hidden="true">${item.done ? '✓' : ''}</i></button>
     <span class="td-iter-text">${mmEsc(item.text)}</span>
     <button type="button" class="td-iter-btn td-iter-edit" data-iter-edit="${mmEsc(item.id)}" aria-label="${mmEsc(`Изменить: ${item.text}`)}" title="Изменить">${TD_PEN}</button></li>`;
 }

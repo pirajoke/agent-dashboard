@@ -76,7 +76,8 @@ def _clean_iteration(raw: Any) -> dict | None:
     start, end = _day(raw.get("from")), _day(raw.get("to"))
     if not start or not end or end < start:
         return None
-    items = [item for item in (_clean_item(x) for x in (raw.get("items") or [])[:MAX_ITEMS]) if item]
+    raw_items = raw.get("items") if isinstance(raw.get("items"), list) else []
+    items = [item for item in (_clean_item(x) for x in raw_items[:MAX_ITEMS]) if item]
     return {
         "id": raw["id"] if isinstance(raw.get("id"), str) and _ID.match(raw["id"]) else _new_id(),
         "level": raw["level"], "from": start, "to": end,

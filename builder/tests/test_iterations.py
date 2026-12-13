@@ -26,6 +26,7 @@ def plan():
         {"id": "yr000001", "level": "year", "from": "2027-01-01", "to": "2027-12-31", "goal": "Пример года", "items": []},
         {"id": "bad", "level": "decade", "from": "2026-01-01", "to": "2026-12-31"},  # неизвестный уровень пропускается
         {"id": "bad2", "level": "month", "from": "2026-12-31", "to": "2026-12-01"},  # конец раньше начала
+        {"id": "five0001", "level": "five", "from": "2026-01-01", "to": "2031-12-31", "items": {"not": "a list"}},
     ]}
 
 
@@ -63,7 +64,8 @@ class Overview(Case):
         year = self.level(view, "year")
         self.assertEqual((year["id"], year["state"]), ("yr000001", "ahead"))
         self.assertIsNone(self.level(view, "month"))
-        self.assertEqual(view["count"], 3)
+        self.assertEqual(self.level(view, "five")["items"], [])
+        self.assertEqual(view["count"], 4)
 
     def test_next_day_moves_to_next_week(self):
         self.write(plan())
