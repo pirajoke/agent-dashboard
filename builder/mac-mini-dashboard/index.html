@@ -4775,6 +4775,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   button.media-car-open:hover { transform: none; }
 }
 .growth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 12px; }
+.growth-grid.is-folded > .growth-card:nth-of-type(n+5) { display: none; }
+.growth-grid > .growth-more { grid-column: 1 / -1; justify-self: start; margin-top: 0; }
 /* Mark 2026-10-26: compact cards like Платформы; the whole card opens a window with the steps. */
 .growth-card { --growth-tint: var(--mm-selection); display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; align-items: start; width: 100%; min-width: 0; padding: 14px 16px 14px 14px;
   color: var(--mm-ink); font: inherit; text-align: left; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 14px; box-shadow: var(--shadow); cursor: pointer; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
@@ -22636,6 +22638,15 @@ function initTractionStory() {
 }
 initTractionStory();
 
+const GROWTH_SHOWN = 4;
+let growthGridOpen = false;
+document.getElementById('growth-grid').addEventListener('click', event => {
+  if (!event.target.closest('#growth-more') || !growthData) return;
+  growthGridOpen = !growthGridOpen;
+  renderGrowth(growthData);
+  document.getElementById('growth-more')?.focus();
+});
+
 function renderGrowth(data) {
   growthData = data;
   renderTraction(data);
@@ -22695,7 +22706,12 @@ function renderGrowth(data) {
   }
   // Mark 2026-12-07: «в пример бери platforms» — the same card as Платформы: picture tile, small status line,
   // name, one line of «зачем», a thin bar for steps. The whole card opens the steps window.
-  grid.innerHTML = areas.map((area, index) => {
+  // Max 2026-12-08 «ограничить объём карточек»: goals in progress first, finished ones last; one row (4) is shown,
+  // the rest behind «Ещё N». Colours stay tied to the note's order.
+  const rank = area => !area.progress.total ? 1 : area.progress.done === area.progress.total ? 2 : 0;
+  const ordered = areas.map((area, index) => ({area, index})).sort((a, b) => rank(a.area) - rank(b.area) || a.index - b.index);
+  grid.classList.toggle('is-folded', !growthGridOpen && ordered.length > GROWTH_SHOWN);
+  grid.innerHTML = ordered.map(({area, index}) => {
     const picture = growthPicture(area);
     const {done, total} = area.progress;
     const tag = !total ? 'Шагов пока нет' : done === total ? 'Готово' : `${done} из ${total} шагов`;
@@ -22709,7 +22725,8 @@ function renderGrowth(data) {
         ${total ? `<span class="growth-bar" aria-hidden="true"><span style="--p:${growthPercent(area)};background:${color}"></span></span>` : ''}
       </span>
     </button>`;
-  }).join('');
+  }).join('') + (ordered.length > GROWTH_SHOWN
+    ? `<button type="button" class="td-fold growth-more" id="growth-more" aria-expanded="${growthGridOpen}">${growthGridOpen ? 'Свернуть' : `Ещё ${ordered.length - GROWTH_SHOWN}`}</button>` : '');
   // An edit re-renders the open window too, so ticks and new steps show at once.
   if (growthOpenArea) renderGrowthWindow();
 }
