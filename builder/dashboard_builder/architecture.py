@@ -103,6 +103,9 @@ SERVICES = (
     {"id": "auto-deploy", "group": "report", "name": "Автовыкат сайта",
      "labels": ("com.pirajoke.dashboard-auto-deploy",), "runs": "каждые 5 минут",
      "does": "Ставит слитые изменения командного центра на Mac mini и проверяет сайт."},
+    {"id": "media-factory-collect", "group": "report", "name": "Сбор срезов Медиа",
+     "labels": ("com.pirajoke.media-factory-collect",), "runs": "каждые 30 минут",
+     "does": "Собирает просмотры Telegram, цепочки corp-media и статусы публикаций для «Медиа»."},
 )
 SERVICE_GROUPS = (
     ("control", "Управление"),

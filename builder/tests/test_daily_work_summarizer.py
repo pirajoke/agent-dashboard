@@ -342,6 +342,7 @@ def paused():
     return datetime.fromisoformat({paused_until!r}) if {paused_until!r} else None
 def hit(source, text):
     _w("hit", source, text)
+    return datetime.fromisoformat("2099-01-01T12:00:00+00:00")
 def clear(source):
     _w("clear", source)
 """, encoding="utf-8")
@@ -368,7 +369,7 @@ def clear(source):
     def test_limit_on_every_model_pauses_and_leaves_a_notice(self):
         self._stub_limit()
         os.environ["FAKE_CLAUDE_MODE"] = "limit"
-        self.assertEqual(self._run("--model", "claude-opus-5-5"), 1)
+        self.assertEqual(self._run("--model", "claude-opus-5-5"), 0)  # a recorded pause is not a failed job
         status = self._status()
         self.assertFalse(status["ok"])
         self.assertTrue(status["reason"].startswith("claude_limit: You've hit your weekly limit"))
@@ -379,7 +380,7 @@ def clear(source):
 
     def test_paused_run_does_not_call_claude(self):
         self._stub_limit("2099-01-01T12:00:00+00:00")
-        self.assertEqual(self._run(), 1)
+        self.assertEqual(self._run(), 0)
         self.assertEqual(self._calls(), [])
         self.assertEqual(self._status()["reason"], "claude_limit_paused until 2099-01-01T12:00:00Z")
 

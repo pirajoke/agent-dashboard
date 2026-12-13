@@ -45,6 +45,8 @@ HOG_THRESHOLD = 150          # % CPU of one cause (many processes of the same ki
 HOG_STRIKES = 6              # 6 × 5 min = 30 min in a row
 BATTERY_TOTAL = 250          # % CPU of the whole Mac on battery
 BATTERY_REPEAT = timedelta(minutes=60)
+OVERLOAD_REPEAT = timedelta(minutes=30)
+OVERLOAD_SAMPLE_WINDOW = timedelta(minutes=10)  # checks normally run 5 min apart
 SAME_CAUSE_REPEAT = timedelta(minutes=60)
 ACTION_REPEAT = timedelta(hours=2)  # the same automatic step at most once in 2 h
 CHECK_AFTER = timedelta(minutes=4)  # the next run checks whether the step helped
@@ -197,8 +199,16 @@ def prune(events: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
 # ─── Mac side effects (replaced in tests) ───
 
 class Mac:
+    ncpu = os.cpu_count()
+
     def ps(self) -> str:
         return subprocess.run(["ps", "-axo", "pid=,%cpu=,comm="], capture_output=True, text=True, timeout=20).stdout
+
+    def loadavg(self) -> tuple[float, float, float]:
+        try:
+            return os.getloadavg()
+        except OSError:
+            return (0.0, 0.0, 0.0)
 
     def on_battery(self) -> bool:
         try:
@@ -290,6 +300,38 @@ def act(rule: dict[str, Any], item: dict[str, Any], mac: Mac) -> bool:
     return False
 
 
+def overload(
+    mac: Mac, total: int, battery: bool, top: dict[str, Any] | None,
+    state: dict[str, Any], events: list[dict[str, Any]], now: datetime,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Warn on a sustained high load or one severe sample, without taking action."""
+    ncpu = getattr(mac, "ncpu", None)
+    if not ncpu:
+        return None, False
+    load = mac.loadavg()[0]
+    high = total >= max(600, ncpu * 65) or load >= ncpu * 1.5
+    severe = total >= ncpu * 90 or load >= ncpu * 3
+    previous_check = parse_time(state.get("checked_at"))
+    sustained = bool(
+        high and state.get("overloaded") and previous_check and previous_check.tzinfo
+        and timedelta(0) < now - previous_check <= OVERLOAD_SAMPLE_WINDOW
+    )
+    if not (severe or sustained) or recently(events, now, OVERLOAD_REPEAT, lambda e: e.get("kind") == "overload"):
+        return None, high
+
+    rule = top["rule"] if top else {}
+    advice = rule.get("advice", "проверь процессы с высоким CPU в Мониторе активности")
+    if rule.get("id") == "agent":
+        advice = "уменьши параллелизм тестов или сборки; если Mac mini свободен — «mini run …»"
+    return {
+        "id": uuid.uuid4().hex[:10], "t": iso_z(now), "kind": "overload",
+        "total": total, "cpu_percent": round(total / ncpu), "load": round(load, 1), "battery": battery,
+        "process": top["top_name"] if top else None, "cpu": top["cpu"] if top else None,
+        "cause_id": rule.get("id"), "cause": rule.get("cause", "высокая общая нагрузка"),
+        "advice": advice,
+    }, high
+
+
 def decide(mac: Mac, now: datetime | None = None, dry_run: bool = False) -> list[dict[str, Any]]:
     now = now or datetime.now(timezone.utc)
     state_path = STATE_DIR / "state.json"
@@ -320,7 +362,8 @@ def decide(mac: Mac, now: datetime | None = None, dry_run: bool = False) -> list
                                    lambda e: e.get("cause_id") == cause_id and e.get("action")):
             has_action = False  # already tried recently: advise instead of repeating
         if not has_action and (strikes[cause_id] != needed or recently(
-                events, now, SAME_CAUSE_REPEAT, lambda e: e.get("cause_id") == cause_id)):
+                events, now, SAME_CAUSE_REPEAT,
+                lambda e: e.get("kind") != "overload" and e.get("cause_id") == cause_id)):
             continue  # an advice-only hog is reported once per streak and at most once an hour
         event = {"id": uuid.uuid4().hex[:10], "t": iso_z(now), "kind": "hog", "cause_id": cause_id,
                  "process": item["top_name"], "cpu": item["cpu"], "minutes": strikes[cause_id] * 5,
@@ -348,16 +391,27 @@ def decide(mac: Mac, now: datetime | None = None, dry_run: bool = False) -> list
             event.update(action=done[0]["action"], action_ok=True)
         new_events.append(event)
 
-    # One notification per run: the battery one already says what was done.
+    warning, overloaded = overload(mac, total, battery, next(iter(causes.values()), None), state, events, now)
+    combined = bool(warning and new_events)
+    extra = warning if combined else None
+    if warning:
+        new_events.append(warning)
+
+    # Keep the existing battery summary and add the overload detail to an existing notice when possible.
     has_battery = any(e["kind"] == "battery" for e in new_events)
     for event in new_events:
-        if not (has_battery and event["kind"] != "battery"):
-            notify_event(event, mac, dry_run)
+        if event is warning:
+            if not combined:
+                notify_event(event, mac, dry_run)
+        elif not has_battery or event["kind"] == "battery":
+            notify_event(event, mac, dry_run, extra=extra)
+            extra = None
         if not dry_run:
             log_line(log_text(event), now)
 
     if not dry_run:
-        write_json(state_path, {"strikes": strikes, "checked_at": iso_z(now), "total": total, "battery": battery})
+        write_json(state_path, {"strikes": strikes, "checked_at": iso_z(now), "total": total,
+                                "battery": battery, "overloaded": overloaded})
         write_json(events_path, events + new_events)
     return new_events
 
@@ -366,6 +420,10 @@ def log_text(event: dict[str, Any]) -> str:
     parts = [f"{event['kind']} {event.get('process') or ''} {event.get('cpu') or ''}%".strip()]
     if event.get("kind") == "battery":
         parts[0] = f"battery heavy load {event['total']}%"
+    elif event.get("kind") == "overload":
+        parts[0] = f"overload CPU {event['cpu_percent']}%, load {event['load']}"
+        if event.get("process"):
+            parts.append(f"{event['process']} {event['cpu']}%")
     parts.append(event["cause"])
     if event.get("action"):
         parts.append("сделал: " + event["action"])
@@ -373,12 +431,15 @@ def log_text(event: dict[str, Any]) -> str:
     return " | ".join(parts)
 
 
-def notify_event(event: dict[str, Any], mac: Mac, dry_run: bool) -> None:
+def notify_event(event: dict[str, Any], mac: Mac, dry_run: bool, extra: dict[str, Any] | None = None) -> None:
     """Title, one line of cause, one line of what was done and one recommendation."""
     if event["kind"] == "battery":
         level = f" ({event['battery_percent']}%)" if event.get("battery_percent") is not None else ""
         subtitle = f"🔋 На батарее{level}, нагрузка {event['total']}%"
         cause = f"Главное: {event['process']} {event['cpu']}% — {event['cause']}" if event.get("process") else event["cause"]
+    elif event["kind"] == "overload":
+        subtitle = f"Общий перегруз: CPU ≈{event['cpu_percent']}%, load {event['load']}"
+        cause = f"Главное: {event['process']} — {event['cause']}" if event.get("process") else event["cause"]
     else:
         subtitle = f"{event['process']} {event['cpu']}% уже {event['minutes']} мин"
         cause = event["cause"][:1].upper() + event["cause"][1:]
@@ -386,6 +447,11 @@ def notify_event(event: dict[str, Any], mac: Mac, dry_run: bool) -> None:
     if event.get("action"):
         lines.append(("✅ " if event.get("action_ok") else "⚠️ ") + event["action"][:1].upper() + event["action"][1:])
     lines.append("💡 " + event["advice"][:1].upper() + event["advice"][1:])
+    if extra:
+        detail = f" · {extra['process']}" if extra.get("process") else ""
+        lines.append(f"Общий перегруз: CPU ≈{extra['cpu_percent']}%, load {extra['load']}{detail}")
+        if extra["advice"] != event["advice"]:
+            lines.append("💡 " + extra["advice"][0].upper() + extra["advice"][1:])
     body = "\n".join(lines)
     if dry_run:
         print(f"[уведомление] {subtitle}\n{body}\n")

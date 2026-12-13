@@ -429,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
             status.update(ok=False, reason=redact(str(error))[:240])
             if str(error).startswith("claude_limit:") and limit is not None:
                 try:
-                    limit.hit("daily-work-summarizer", str(error))
+                    until = limit.hit("daily-work-summarizer", str(error))
                 except Exception:
                     pass
             break
@@ -450,7 +450,8 @@ def main(argv: list[str] | None = None) -> int:
     status["pending"] = len([day for day in outstanding if day not in status["written"]])
     write_json(args.out / "summaries" / "status.json", status)
     print(json.dumps(status, ensure_ascii=False))
-    return 0 if status["ok"] else 1
+    # A recorded limit pause already has its own notice and ends by itself: not a failed job.
+    return 0 if status["ok"] or until else 1
 
 
 if __name__ == "__main__":

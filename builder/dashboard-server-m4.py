@@ -23,8 +23,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from dashboard_builder.cloudflare_access import AccessGate, configured_access_app, discover_access_app
+from dashboard_builder import media_channel_directory
+from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
+from dashboard_builder import media_schedule, media_schedule_runtime
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import assistant as cc_assistant
@@ -53,7 +56,8 @@ from dashboard_builder.live_sessions import projection as live_sessions_projecti
 from dashboard_builder import work_board
 from dashboard_builder.owner_todo import MAX_BODY_BYTES as OWNER_TODO_MAX_BYTES, change_items as change_owner_todo, load_items as load_owner_todo
 import sqlite3
-from dashboard_builder.personal_kanban import Board as PersonalBoard, Conflict as BoardConflict
+from dashboard_builder.personal_kanban import Board as PersonalBoard, Conflict as BoardConflict, warm as personal_kanban_warm
+from dashboard_builder.fast_serve import ShortCache, StaticFile, etag_matches, gzip_body
 from dashboard_builder.shared_task_board import projection as shared_task_board_projection
 from dashboard_builder.genealogy import GenealogyUnavailable, load_genealogy
 from dashboard_builder import rules_library
@@ -83,6 +87,7 @@ from dashboard_builder.campus_archive import (
 
 PORT = 7777
 HOME = Path.home()
+INDEX_PAGE = StaticFile(HOME / 'mac-mini-dashboard' / 'index.html')
 ORCH_FILE = HOME / ".agent-bridge" / "orchestrator.json"
 USAGE_FILE = HOME / ".agent-bridge" / "usage_snapshots.json"
 BUILD_SCRIPT = HOME / "scripts" / "build-agent-dashboard.py"
@@ -740,6 +745,13 @@ def _local_service_snapshot() -> dict:
 
 
 def _bridge_request(method: str, path: str, payload: dict | None = None) -> dict:
+    if method == "GET" and payload is None:
+        return json.loads(json.dumps(BRIDGE_READ_CACHE.get(path, lambda: _bridge_request_live(method, path))))
+    BRIDGE_READ_CACHE.clear()
+    return _bridge_request_live(method, path, payload)
+
+
+def _bridge_request_live(method: str, path: str, payload: dict | None = None) -> dict:
     data = None
     headers = {"Content-Type": "application/json"}
     token = _bridge_api_token()
@@ -1229,7 +1241,20 @@ def _pipeline_report_payload(report_path: Path, include_tail: bool = False) -> d
     return payload
 
 
+# Max 2026-12-09 «очень долго грузится»: the page asks the Mac mini health list several times while it opens,
+# and each answer walks every launchd job. Reads share one answer for a few seconds; any action clears it.
+HEALTH_READ_CACHE = ShortCache(8)
+BRIDGE_READ_CACHE = ShortCache(4)
+
+
 def _health_request(method: str, path: str, payload: dict | None = None) -> dict:
+    if method == "GET" and payload is None:
+        return json.loads(json.dumps(HEALTH_READ_CACHE.get(path, lambda: _health_request_live(method, path))))
+    HEALTH_READ_CACHE.clear()
+    return _health_request_live(method, path, payload)
+
+
+def _health_request_live(method: str, path: str, payload: dict | None = None) -> dict:
     data = None
     headers = {"Content-Type": "application/json"}
     if payload is not None:
@@ -2118,8 +2143,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # Static serving must not bypass the token-gated decision endpoints,
         # including through a private Host, HEAD request or filesystem alias.
         try:
-            target = Path(self.translate_path(self.path)).resolve()
-            targets = [target]
+            translated = Path(self.translate_path(self.path))
+            target = translated.resolve()
+            targets = [Path(os.path.abspath(translated)), target]
             if target.is_dir():
                 # SimpleHTTPRequestHandler selects these implicit index files in
                 # this order. Check the effective file as well as the directory.
@@ -2133,6 +2159,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             claude_private = ((HOME / '.claude-mode').resolve(), (HOME / '.claude').resolve(), RU_VPN_DIR.resolve())
             private_files = {MANAGER_DECISIONS_FILE.resolve(),
                              (JARVIS_VAULT_ROOT / "35-Systems" / "PORTFOLIO-REGISTRY.json").resolve()}
+            # A configured factory database can live outside the normal private state directory.
+            factory_dir = media_factory.default_db_path().parent
+            preview_manifest = factory_dir / "editorial-previews.json"
+            carousel_dir = factory_dir / "instagram-carousels"
+            channel_manifest = factory_dir / media_channel_directory.FILENAME
+            private_files.update({Path(os.path.abspath(channel_manifest)), channel_manifest.resolve()})
+            private_files.update({Path(os.path.abspath(preview_manifest)), preview_manifest.resolve()})
+            carousel_roots = {Path(os.path.abspath(carousel_dir)), carousel_dir.resolve()}
             context_catalog = _context_catalog_path()
             # The entire state directory includes manifests and pending intent
             # payloads. Protect its configured and resolved locations even when
@@ -2143,10 +2177,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # the same folder as /.claude-mode, so compare case-folded paths.
             def _fold(value):
                 return Path(str(value).casefold())
-            roots = [_fold(private_state), *(_fold(root) for root in claude_private), *(_fold(root) for root in context_roots)]
+            roots = [_fold(root) for root in (private_state, *claude_private, *context_roots, *carousel_roots)]
             files = {_fold(item) for item in private_files}
+            channel_parents = {_fold(Path(os.path.abspath(factory_dir))), _fold(factory_dir.resolve())}
             protected = any(
                 _fold(path) in files or any(_fold(path).is_relative_to(root) for root in roots)
+                or (_fold(path.parent) in channel_parents
+                    and path.name.casefold().startswith(media_channel_directory.PRIVATE_PREFIX))
                 for path in targets
             )
         except (OSError, ValueError, RuntimeError):
@@ -2166,7 +2203,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 if not isinstance(payload, dict):
                     raise ValueError('Нужен объект задачи')
-                result = PersonalBoard().apply(payload['action'], payload)
+                board = PersonalBoard()
+                result = board.apply(payload['action'], payload)
             except BoardConflict as exc:
                 self._json_response(409, {'error': str(exc)})
             except (KeyError, TypeError, ValueError):
@@ -2174,7 +2212,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except (OSError, RuntimeError, subprocess.SubprocessError, sqlite3.Error):
                 self._json_response(503, {'error': 'Не удалось подтвердить результат. Обнови доску.'})
             else:
-                self._json_response(200, result)
+                # A board answered from a copy that is being refreshed: the page asks again in a moment.
+                self._json_response(200, result, {'X-Board-Stale': '1'} if board.stale else None)
             return
         if parsed.path == '/api/jarvis-voice/live':
             # SDP offer → GPT-Live answer through the local Jarvis backend (the OpenAI key stays on the Mac mini).
@@ -2329,6 +2368,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path in MEDIA_LINKEDIN_ACTIONS:
             self._handle_media_linkedin_action(parsed.path)
+            return
+        if parsed.path == "/api/media/factory/channel-directory":
+            self._handle_media_channel_directory(write=True)
+            return
+        if parsed.path == "/api/media/factory/schedule":
+            self._handle_media_schedule(write=True)
+            return
+        if parsed.path == "/api/media/factory/schedule/x":
+            self._handle_media_schedule(write=True, platform="x")
+            return
+        if parsed.path in ("/api/media/factory/collect", "/api/media/factory/snapshot", "/api/media/factory/publication"):
+            self._handle_media_factory_post(parsed.path)
             return
         if parsed.path == '/api/manager/campus-archive':
             self._handle_campus_archive_change()
@@ -3104,6 +3155,75 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         self._json_response(status, payload)
 
+    def _handle_media_channel_directory(self, *, write: bool = False):
+        if write:
+            body = self._platform_owner_body(media_channel_directory.EDIT_LIMIT)
+            if body is None:
+                return
+        elif not self._decision_owner_authorized():
+            self._json_response(401, {'error': 'owner_token_required'})
+            return
+        try:
+            result = media_channel_directory.edit(body) if write else media_channel_directory.overview()
+            self._json_response(200, result)
+        except media_channel_directory.DirectoryError as error:
+            self._json_response(error.status, {'error': str(error)})
+
+    def _handle_media_schedule(self, *, write=False, platform="instagram"):
+        if write:
+            # X accepts up to four 1 MiB images as base64 alongside the caption.
+            body = self._platform_owner_body(6 * 1024 * 1024 if platform == "x" else 96 * 1024)
+            if body is None:
+                return
+            if not isinstance(body, dict):
+                self._json_response(400, {"error": "invalid_request"})
+                return
+        elif not self._decision_owner_authorized():
+            self._json_response(401, {"error": "owner_token_required"})
+            return
+        try:
+            if not write:
+                self._json_response(200, media_schedule_runtime.overview(platform))
+                return
+            schedule = media_schedule_runtime.config(platform)
+            if schedule is None:
+                self._json_response(409, {"error": "schedule_unconfigured"})
+                return
+            if set(body) == {"cancel_id"}:
+                result = media_schedule.cancel(schedule, body["cancel_id"])
+            else:
+                result = media_schedule.enqueue(schedule, body)
+            self._json_response(200, result)
+        except media_schedule.ScheduleError as error:
+            self._json_response(error.status, {"error": error.message})
+        except (OSError, ValueError, sqlite3.Error):
+            self._json_response(503, {"error": "schedule_unavailable"})
+
+    def _handle_media_factory_post(self, path: str):
+        body = self._platform_owner_body(64 * 1024)
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._json_response(400, {'error': 'invalid_request'})
+            return
+        try:
+            if path == "/api/media/factory/collect":
+                pages = body.get("pages", 2)
+                if "pages" in body and body["pages"] is None:
+                    raise media_factory.FactoryError(400, "Поле pages должно быть целым числом от 1 до 10")
+                self._json_response(200, media_factory.collect(pages=pages))
+                return
+            if path == "/api/media/factory/snapshot":
+                self._json_response(201, media_factory.add_snapshot(body))
+                return
+            if path == "/api/media/factory/publication":
+                res = media_factory.create_publication(body)
+                self._json_response(201 if res.get("created") else 200, res)
+                return
+        except media_factory.FactoryError as error:
+            self._json_response(error.status, {'error': error.message})
+            return
+
     def _handle_media_linkedin_image(self, candidate_id: str):
         # The post's picture, so Mark sees the whole LinkedIn post (2026-11-02). Owner only.
         try:
@@ -3526,6 +3646,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlsplit(self.path)
+        if parsed.path in ('/', '/index.html'):
+            self._serve_index()
+            return
         if parsed.path == '/kanban':
             self.send_response(302)
             self.send_header('Location', '/?tab=tasks')
@@ -3547,11 +3670,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/jarvis-dock.js':
             # The 🎙 Jarvis button on every Command Center page; code only, no data.
             self.send_response(200)
+            body, zipped = gzip_body(JARVIS_DOCK_JS, self.headers.get('Accept-Encoding'))
             self.send_header('Content-Type', 'text/javascript; charset=utf-8')
-            self.send_header('Content-Length', str(len(JARVIS_DOCK_JS)))
+            self.send_header('Content-Length', str(len(body)))
+            if zipped:
+                self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Vary', 'Accept-Encoding')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.end_headers()
-            self.wfile.write(JARVIS_DOCK_JS)
+            self.wfile.write(body)
             return
         if parsed.path == '/api/jarvis-voice/costs':
             if not self._decision_owner_authorized():
@@ -3717,6 +3844,78 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required'})
                 return
             self._handle_media_personal_file(parse_qs(parsed.query).get('id', [''])[0])
+            return
+        if parsed.path == '/api/media/factory/channel-directory':
+            self._handle_media_channel_directory()
+            return
+        if parsed.path == '/api/media/factory/schedule':
+            self._handle_media_schedule()
+            return
+        if parsed.path == '/api/media/factory/schedule/x':
+            self._handle_media_schedule(platform="x")
+            return
+        if parsed.path == '/api/media/factory':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            qs = parse_qs(parsed.query)
+            self._json_response(200, media_factory.overview(
+                platform=qs.get('platform', ['all'])[0],
+                q=qs.get('q', [''])[0],
+            ))
+            return
+        if parsed.path == '/api/media/factory/item':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            raw_id = parse_qs(parsed.query).get('id', [''])[0]
+            if not raw_id.isdigit():
+                self._json_response(400, {'error': 'invalid_id'})
+                return
+            try:
+                self._json_response(200, media_factory.detail(int(raw_id)))
+            except media_factory.FactoryError as error:
+                self._json_response(error.status, {'error': error.message})
+            return
+        if parsed.path == '/api/media/factory/carousel-slide':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            qs = parse_qs(parsed.query)
+            try:
+                data = media_factory.carousel_slide(qs.get('id', [''])[0], qs.get('slide', [''])[0])
+            except media_factory.FactoryError as error:
+                self._json_response(error.status, {'error': error.message})
+                return
+            if data is None:
+                self._json_response(404, {'error': 'slide_not_found'})
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'image/png')
+            self.send_header('Content-Length', len(data))
+            self.send_header('Cache-Control', 'private, no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if parsed.path == '/api/media/factory/export.csv':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            qs = parse_qs(parsed.query)
+            csv_bytes = media_factory.export_csv(
+                platform=qs.get('platform', ['all'])[0],
+                q=qs.get('q', [''])[0],
+            )
+            stamp = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/csv; charset=utf-8')
+            self.send_header('Content-Disposition', f'attachment; filename="content-factory-{stamp}.csv"')
+            self.send_header('Content-Length', len(csv_bytes))
+            self.send_header('Cache-Control', 'private, no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            self.wfile.write(csv_bytes)
             return
         if parsed.path == '/api/claude-mode':
             if not self._decision_owner_authorized():
@@ -3977,6 +4176,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         parsed = urlsplit(self.path)
+        if parsed.path in ('/', '/index.html'):
+            self._serve_index(head=True)
+            return
         if self._serve_docxx_info_page(parsed.path, head=True):
             return
         if parsed.path in {"/agent-dashboard.html", "/legacy-dashboard.html"}:
@@ -4039,11 +4241,16 @@ python3 ~/scripts/orchestrator_tokens.py update codex 23 '$46' '200' 'Apr 15'
         self.end_headers()
         self.wfile.write(body)
 
-    def _json_response(self, code, data):
-        body = json.dumps(data).encode()
+    def _json_response(self, code, data, headers=None):
+        body, zipped = gzip_body(json.dumps(data).encode(), self.headers.get('Accept-Encoding'))
         self.send_response(code)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', len(body))
+        if zipped:
+            self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Vary', 'Accept-Encoding')
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate')
         self.send_header('Pragma', 'no-cache')
         self.send_header('Expires', '0')
@@ -4052,9 +4259,37 @@ python3 ~/scripts/orchestrator_tokens.py update codex 23 '$46' '200' 'Apr 15'
         self.end_headers()
         self.wfile.write(body)
 
+    def _serve_index(self, *, head: bool = False) -> None:
+        """The page itself: from memory, gzip, and 304 when the browser already has this version."""
+        try:
+            page = INDEX_PAGE.load()
+        except OSError:
+            self.send_error(404)
+            return
+        if etag_matches(self.headers.get('If-None-Match'), page.etag):
+            self.send_response(304)
+            self.send_header('ETag', page.etag)
+            self.send_header('Vary', 'Accept-Encoding')
+            self.end_headers()
+            return
+        body, zipped = page.body(self.headers.get('Accept-Encoding'))
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        if zipped:
+            self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Vary', 'Accept-Encoding')
+        self.send_header('ETag', page.etag)
+        self.end_headers()
+        if not head:
+            self.wfile.write(body)
+
     def end_headers(self):
         parsed = urlsplit(self.path)
-        if parsed.path in {"/", "/index.html", "/agent-dashboard.html", "/legacy-dashboard.html"}:
+        if parsed.path in {"/", "/index.html"}:
+            # Revalidate on every load (a new deploy shows at once) but let an unchanged page come back as 304.
+            self.send_header("Cache-Control", "no-cache, must-revalidate")
+        elif parsed.path in {"/agent-dashboard.html", "/legacy-dashboard.html"}:
             self.send_header("Cache-Control", "no-store, no-cache, max-age=0, must-revalidate")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
@@ -4161,5 +4396,6 @@ class DashboardHTTPServer(http.server.ThreadingHTTPServer):
 
 if __name__ == '__main__':
     server = DashboardHTTPServer(('127.0.0.1', PORT), Handler)
+    threading.Thread(target=personal_kanban_warm, daemon=True).start()
     print(f"Dashboard server on http://localhost:{PORT}")
     server.serve_forever()

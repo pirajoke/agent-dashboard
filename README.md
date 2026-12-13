@@ -71,6 +71,16 @@ The production builder runs on an owner-controlled Mac mini and reads approved l
 
 Source changes belong in `builder/`. Runtime deployment and publication are separate operator actions and are intentionally not performed by CI.
 
+### Art Euphoria publishing queues
+
+On the Mac mini, the owner's `posting-schedule.json` beside the Content Factory database contains the Instagram `account`, an IANA `timezone`, and `week` (`mon` through `sun`, each with three `time` and `source` entries). Keep this file private (`0600`). Accepted sources are `buffer` and `reference`. The owner can add a ready-to-publish carousel in Media → Instagram using its caption and ordered HTTPS JPEG links. The queue reserves the next free slot and shows the publisher's status.
+
+The `com.pirajoke.media-schedule` service uses the same `MEDIA_INSTAGRAM_ACCESS_TOKEN` environment configuration as the direct publisher. The token must belong to the configured professional account and allow content publishing. When there is no provider access, the service makes no external publication calls. Disable the service or remove the private schedule from its active location to stop future sends while keeping the queue and receipts.
+
+Art Euphoria on X uses its own private `posting-schedule-x.json` in the same directory, with account `arteuphoriaclub` and the same calendar schema. In Media → X, add an approved text and one to four ordered JPEG or PNG files of at most 1 MiB each. The scheduler uses `MEDIA_ART_X_ACCESS_TOKEN` from the worker environment and verifies the authorized username before uploading any images. The images are attached to a single post. To pause only X, move its schedule file out of the active location. Slots and idempotency keys are independent by platform.
+
+The X queue defaults to a text limit of 280. The bundled [twitter-text port](builder/twitter_text/README.md) applies X's weighted counting rules locally. Set `max_text_length` to `25000` only after verifying that the Art account supports longer posts through the API. Completed jobs retain a digest for duplicate-request detection, releasing the uploaded image payload from the queue.
+
 ## Security boundary
 
 - Never publish tokens, raw task content, private issue titles, chat messages, local file contents, or unsanitized health payloads.

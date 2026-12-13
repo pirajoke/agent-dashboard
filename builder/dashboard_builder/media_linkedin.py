@@ -105,6 +105,22 @@ def overview(*, home: Path | None = None) -> dict:
             "digests": digests if digests_status == 200 else None}
 
 
+def post_metrics(*, home: Path | None = None) -> dict:
+    try:
+        status, payload = call("GET", "/media-control/post-metrics", timeout=15, home=home)
+    except MediaUnavailable as error:
+        state = "not_configured" if str(error) == "not_configured" else "unavailable"
+        return {"state": state}
+    if status == 404 or (status == 503 and payload.get("detail") in (
+        "News publishing is not configured",
+        "News publishing configuration is incomplete",
+    )):
+        return {"state": "not_configured"}
+    if status == 200 and isinstance(payload, dict):
+        return payload
+    return {"state": "unavailable"}
+
+
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 

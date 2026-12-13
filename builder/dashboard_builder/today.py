@@ -42,7 +42,7 @@ MAX_ACTIONS = 8
 MAX_SPORT_DAYS = 800
 MAX_BODY_BYTES = 512
 JOURNAL_TAIL_BYTES = 128 * 1024
-CARD_TTL_S = 60
+CARD_TTL_S = 15  # cheap now: the board copy is shared with «Задачи» (personal_kanban.IssueCache)
 ACTION_KINDS = {"cc_create": "created", "cc_create_tax": "created", "cc_close": "closed",
                 "pos_close_twin_done": "closed"}
 WEEK_MARKS = {"✅": "done", "✖": "open"}
@@ -113,9 +113,16 @@ def day_cards(today: str) -> list[dict] | None:
     midnight = datetime.combine(date.fromisoformat(today), datetime.min.time(), PARIS).astimezone(timezone.utc)
     try:
         board = Board()
-        closed = board.api("GET", f"{board.root}/issues?labels=command-center&state=closed&per_page=100"
-                                  f"&since={quote(midnight.strftime('%Y-%m-%dT%H:%M:%SZ'))}")
-        cards = [card for card in map(board.task, [*board.issues("open"), *closed])
+        since = midnight.strftime('%Y-%m-%dT%H:%M:%SZ')
+        if board.cache is not None:
+            # The same shared copy as «Задачи» (Max 2026-12-09: «Сегодня» waited on GitHub every minute).
+            issues = [issue for issue in board.all_issues()
+                      if issue.get("state") == "open" or str(issue.get("closed_at") or "") >= since]
+        else:
+            closed = board.api("GET", f"{board.root}/issues?labels=command-center&state=closed&per_page=100"
+                                      f"&since={quote(since)}")
+            issues = [*board.issues("open"), *closed]
+        cards = [card for card in map(board.task, issues)
                  if card and card.get("kind", "task") == "task" and today in (card["plan"], card["due"])]
     except Exception:
         return None
