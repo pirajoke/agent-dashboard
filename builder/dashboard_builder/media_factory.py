@@ -23,6 +23,7 @@ import stat
 import threading
 import urllib.error
 import urllib.request
+import uuid
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -1211,6 +1212,20 @@ def collect(
                 _COLLECT_LOCK.release()
 
 
+def _title_key(text: str | None) -> str:
+    return " ".join(re.sub(r"[\W_]+", " ", _norm_search(text)).split())
+
+
+def _news_candidate_id(platform: str, external_id: str | None) -> str | None:
+    """The news bot's post id behind a LinkedIn publication, so its picture can be shown."""
+    if platform != "linkedin" or not isinstance(external_id, str) or not external_id.startswith("linkedin:"):
+        return None
+    try:
+        return str(uuid.UUID(external_id[len("linkedin:"):]))
+    except ValueError:
+        return None
+
+
 def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None, q: str | None = None) -> tuple[dict[str, float | None], list[dict]]:
     rows = conn.execute(
         """
@@ -1241,6 +1256,16 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
         if r["status"] == "published" and r["views"] is not None and r["views"] > 0:
             by_plat.setdefault(r["platform"], []).append(int(r["views"]))
     medians: dict[str, float | None] = {slug: calc_median(by_plat.get(slug, [])) for slug, *_ in PLATFORMS}
+
+    # Buffer's own records of a news bot post carry no bot id: find it by the same title,
+    # so the card can still show the post's picture.
+    candidates_by_title = {}
+    for r in rows:
+        candidate = _news_candidate_id(r["platform"], r["external_id"])
+        if candidate:
+            key = _title_key(r["title"])
+            if key:
+                candidates_by_title.setdefault(key, candidate)
 
     q_norm = _norm_search(q)
     out: list[dict] = []
@@ -1274,6 +1299,8 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
                 "status": r["status"],
                 "excerpt": r["excerpt"],
                 "thumbnail_url": _telegram_image_url(r["thumbnail_url"]),
+                "candidate_id": _news_candidate_id(r["platform"], r["external_id"]) or (
+                    candidates_by_title.get(_title_key(r["title"])) if r["platform"] == "linkedin" else None),
                 "links": raw_links,
                 "platform": r["platform"],
                 "platform_name": r["platform_name"],
