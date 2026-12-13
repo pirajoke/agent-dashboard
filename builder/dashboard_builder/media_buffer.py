@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
 import json
 from pathlib import Path
 import re
@@ -32,6 +33,7 @@ REFUSED_CODES = {"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED"}
 RATE_LIMIT_WAIT = 15 * 60  # Buffer's shortest window, used when it names no time or fails
 REFUSED_TYPES = {"UnauthorizedError", "NotFoundError", "LimitReachedError"}
 MAX_REPLY = 1024 * 1024
+ASSET_LIFE = timedelta(days=6)  # Buffer deletes files that no post uses after seven days
 # One check right after the send. The queue spaces out the later ones (media_schedule.CHECKS),
 # so a post costs at most five requests: 12 posts a day stay under the Free 2,000 in 30 days.
 FIRST_CHECK = 30
@@ -45,7 +47,7 @@ _POST = "query($id: PostId!) { post(input: {id: $id}) { id status externalLink s
 
 
 _RECENT = ("query($input: PostsInput!) { posts(first: 50, input: $input) "
-           "{ edges { node { id channelId assets { id } } } } }")
+           "{ edges { node { id text channelId assets { id } } } } }")
 
 
 class RateLimited(PublishError):
@@ -90,7 +92,7 @@ class Client:
             if exc.code == 429:
                 raise RateLimited(exc.headers.get("Retry-After")) from None
             raise PublishError(f"provider_http_{exc.code}") from None
-        except (OSError, ValueError):
+        except (OSError, ValueError, HTTPException):
             raise PublishError("provider_response_unavailable") from None
         if not isinstance(result, dict):
             raise PublishError("invalid_provider_response")
@@ -161,7 +163,11 @@ def _public_link(platform: str, account: str, link: object) -> tuple[str, str] |
 
 
 def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[dict]:
-    assets = journal.state.get("buffer_assets", [])
+    now = datetime.now(timezone.utc)
+    started = journal.state.get("buffer_assets_at")
+    if started is None or now - media_direct_publish.parse_timestamp(started) > ASSET_LIFE:
+        journal.save(buffer_assets=[], buffer_assets_at=now.isoformat())
+    assets = journal.state["buffer_assets"]
     for number, data in enumerate(files[len(assets):], len(assets) + 1):
         extension = "png" if data.startswith(b"\x89PNG") else "jpg"
         try:
@@ -251,28 +257,31 @@ def _read(client, query: str, variables: dict) -> dict:
         raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT) from None
 
 
-def _find_created(settings: dict, platform: str, journal, client) -> None:
-    """After a lost reply, find the post that carries exactly the slides uploaded for it."""
+def _find_created(manifest: dict, settings: dict, journal, client) -> None:
+    """After a lost reply, find the one post with this text and exactly the slides uploaded for it."""
     assets = journal.state.get("buffer_assets")
     if not assets:
         # Slides added by link have no identity of their own, and the same text proves nothing.
         raise AwaitingDelivery("awaiting_confirmation")
-    channel_id = settings["channels"][platform]
+    channel_id = settings["channels"][manifest["platform"]]
+    text = manifest["text"] if manifest["platform"] == "x" else manifest["caption"]
     since = media_direct_publish.parse_timestamp(journal.state["pending_at"]) - timedelta(minutes=2)
     found = _read(client, _RECENT, {"input": {
         "organizationId": settings["organization_id"],
         "filter": {"channelIds": [channel_id], "createdAt": {"start": since.isoformat()}},
         "sort": [{"field": "createdAt", "direction": "asc"}],
     }}).get("posts")
+    matches = set()
     for edge in found.get("edges") or [] if isinstance(found, dict) else []:
         node = edge.get("node") if isinstance(edge, dict) else None
         if not isinstance(node, dict) or node.get("channelId") != channel_id:
             continue
         attached = [asset.get("id") for asset in node.get("assets") or [] if isinstance(asset, dict)]
-        if attached == assets and _created_id({"post": node}):
-            journal.save(pending=None, buffer_post=node["id"])
-            return
-    raise AwaitingDelivery("awaiting_confirmation")
+        if attached == assets and str(node.get("text") or "").split() == text.split():
+            matches.add(_created_id({"post": node}))
+    if len(matches) != 1 or None in matches:
+        raise AwaitingDelivery("awaiting_confirmation")
+    journal.save(pending=None, buffer_post=matches.pop())
 
 
 def _delivered(manifest: dict, settings: dict, journal, client) -> dict | None:
@@ -329,7 +338,7 @@ def _publish_locked(manifest, digest, files, journal_path, settings, client, rec
             # From here on the direct Meta and X path refuses this post.
             journal.save(transport="buffer")
         if journal.state.get("pending"):
-            _find_created(settings, manifest["platform"], journal, client)
+            _find_created(manifest, settings, journal, client)
         elif journal.state.get("buffer_post") is None:
             _create(manifest, files, settings, journal, client, guard)
             sleep(FIRST_CHECK)

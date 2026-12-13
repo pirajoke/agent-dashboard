@@ -24,6 +24,7 @@ STALE_CLAIM = timedelta(minutes=30)
 CLAIM_LEASE = timedelta(minutes=12)
 CHECK_LEASE = timedelta(minutes=3)
 CHECKS = (timedelta(minutes=5), STALE_CLAIM)
+CHECK_PATIENCE = timedelta(days=1)
 MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = "id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id"
@@ -247,12 +248,13 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
                 raise ScheduleError("idempotency_conflict", 409)
             return _public_row(row, now)
         # A reloaded form has a new key. The same text and images are never queued beside an
-        # edition that is waiting, published or possibly published.
+        # edition that is waiting, published or possibly published. A post that Buffer refused
+        # to deliver counts too: it can still be retried there.
         row = conn.execute("""
-            SELECT * FROM media_schedule_queue WHERE account = ? AND edition = ?
-                AND (status IN ('queued', 'sending', 'published') OR reason = 'reconciliation_required')
+            SELECT * FROM media_schedule_queue WHERE account = ? AND (edition = ? OR payload = ?)
+                AND status IN ('queued', 'sending', 'published', 'blocked')
             ORDER BY due_at DESC LIMIT 1
-        """, (account, edition)).fetchone()
+        """, (account, edition, _payload_digest(payload))).fetchone()
         if row is not None:
             return _public_row(row, now)
         if platform == "x":
@@ -442,9 +444,12 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         try:
             receipt = publish(manifest)
         except media_direct_publish.CheckLater as error:
-            # Nothing was learned about the post, so this does not use up a check.
-            wait = timedelta(seconds=max(error.seconds, 60))
-            status, reason, lease_until = "sending", "awaiting_confirmation", _stamp(now + wait)
+            # Nothing was learned about the post, so this does not use up a check. A check that
+            # keeps failing for a day, for example with a revoked key, needs a person.
+            age = now - datetime.fromisoformat(row["claimed_at"] or _stamp(now))
+            if str(error) != "buffer_check_failed" or age < CHECK_PATIENCE:
+                wait = timedelta(seconds=max(error.seconds, 60))
+                status, reason, lease_until = "sending", "awaiting_confirmation", _stamp(now + wait)
         except media_direct_publish.AwaitingDelivery:
             age = now - datetime.fromisoformat(row["claimed_at"] or _stamp(now))
             later = next((check - age for check in CHECKS if check > age), None)

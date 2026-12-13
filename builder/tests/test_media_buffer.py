@@ -2,6 +2,7 @@
 
 import base64
 from datetime import datetime, timedelta, timezone
+from http.client import IncompleteRead
 import io
 import json
 import os
@@ -9,7 +10,7 @@ from pathlib import Path
 import stat
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from dashboard_builder import media_buffer, media_direct_publish, media_schedule, media_schedule_runtime
 import media_buffer_setup
@@ -293,9 +294,10 @@ class MediaBufferTest(unittest.TestCase):
         buffer.create_error = "provider_response_unavailable"
         row = self.enqueue("instagram")
         self.tick("instagram", buffer, self.due(row))
-        slides = [{"id": f"asset{n:08d}"} for n in range(1, 9)]
-        buffer.recent = [{"id": "someotherpost001", "channelId": IG, "assets": slides[::-1]},
-                         {"id": "bufferpost000001", "channelId": IG, "assets": slides}]
+        slides, text = [{"id": f"asset{n:08d}"} for n in range(1, 9)], "One candle burns in daylight."
+        buffer.recent = [{"id": "someotherpost001", "channelId": IG, "assets": slides[::-1], "text": text},
+                         {"id": "someotherpost002", "channelId": IG, "assets": slides, "text": "Another"},
+                         {"id": "bufferpost000001", "channelId": IG, "assets": slides, "text": text + "\n"}]
         published, = self.tick("instagram", buffer, self.due(row) + timedelta(minutes=5))
         self.assertEqual((published["status"], len(buffer.created)), ("published", 1))
         self.assertEqual(buffer.lookups[0]["filter"]["channelIds"], [IG])
@@ -339,6 +341,53 @@ class MediaBufferTest(unittest.TestCase):
                 buffer.lookup_error, buffer.status = None, "sent"
                 published, = self.tick("x", buffer, self.due(row) + timedelta(minutes=45))
                 self.assertEqual((published["status"], len(buffer.created)), ("published", 1))
+
+    def test_check_that_fails_for_a_day_needs_a_person_and_keeps_the_edition_reserved(self):
+        buffer = FakeBuffer("x")
+        buffer.status = "sending"
+        row = self.enqueue("x")
+        self.tick("x", buffer, self.due(row))
+        buffer.lookup_error = PublishError("provider_http_401")
+        last, = self.tick("x", buffer, self.due(row) + timedelta(hours=25))
+        self.assertEqual((last["status"], last["reason"]), ("blocked", "reconciliation_required"))
+        self.assertEqual(self.enqueue("x", key="reloaded")["id"], row["id"])
+
+    def test_delivery_error_keeps_the_edition_reserved(self):
+        buffer = FakeBuffer("x")
+        buffer.status = "error"
+        row = self.enqueue("x")
+        self.tick("x", buffer, self.due(row))
+        self.assertEqual(self.enqueue("x", key="reloaded", title="Again")["id"], row["id"])
+
+    def test_old_compacted_rows_still_guard_their_edition(self):
+        row = self.enqueue("x")
+        self.tick("x", FakeBuffer("x"), self.due(row))
+        with media_schedule._db(self.db) as conn, conn:
+            conn.execute("UPDATE media_schedule_queue SET edition = NULL")
+        self.assertEqual(self.enqueue("x", key="reloaded")["id"], row["id"])
+
+    def test_truncated_reply_is_an_unavailable_provider(self):
+        client = media_buffer.Client(KEY)
+        reply = MagicMock()
+        reply.__enter__.return_value.read.side_effect = IncompleteRead(b"{")
+        reply.__exit__.return_value = False
+        with patch.object(client, "_opener", Mock(open=Mock(return_value=reply))), \
+                self.assertRaisesRegex(PublishError, "provider_response_unavailable"):
+            client.graphql("query", {})
+
+    def test_uploads_older_than_buffer_keeps_them_are_made_again(self):
+        buffer = FakeBuffer("instagram")
+        buffer.create_error = "provider_http_429"
+        row = self.enqueue("instagram")
+        moved, = self.tick("instagram", buffer, self.due(row))
+        path = self.db.parent / "journal" / f"{row['id']}.json"
+        state = json.loads(path.read_text())
+        state["buffer_assets_at"] = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+        path.write_text(json.dumps(state))
+        buffer.create_error = None
+        published, = self.tick("instagram", buffer, self.due(moved))
+        self.assertEqual((published["status"], len(buffer.uploads)), ("published", 16))
+        self.assertEqual(buffer.created[-1]["assets"][0]["image"]["id"], "asset00000009")
 
     def test_unreadable_slide_is_not_carried_from_slot_to_slot(self):
         buffer = FakeBuffer("instagram")
