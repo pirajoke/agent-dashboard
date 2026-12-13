@@ -4497,7 +4497,9 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-period { margin: 0; color: var(--g-muted); font-size: 13px; white-space: nowrap; }
 .money-state { margin: 0; }
 .money-body { display: grid; gap: 12px; }
-.money-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.money-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.money-fold { align-self: flex-start; }
+.money-card > ol > li[hidden] { display: none !important; }
 .money-card { grid-column: span 12; min-width: 0; padding: 16px 18px; border-radius: 18px; background: var(--g-card); border: 1px solid var(--g-line);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
 .money-hero { grid-column: span 5; display: flex; flex-direction: column; gap: 6px; }
@@ -15557,7 +15559,38 @@ function moneyRender(data) {
       s.next_on ? `следующее ${moneyDay(s.next_on, true)}` : ''].filter(Boolean).join(' · ') || '—')}</span></div>`
     + `<span class="money-pill" data-status="${mediaEsc(s.status)}">${mediaEsc(MONEY_STATUS[s.status] || s.status)}</span></li>`).join('')
     : '<li><span class="money-muted">Подписок пока не нашёл.</span></li>';
+  moneyFoldAll();
 }
+// Max 2026-12-08 «ограничить объём карточек тем, что можно скрыть и развернуть»: each list shows its first rows
+// and the rest behind «Ещё N»; an opened list stays open on re-render.
+const MONEY_FOLDS = { 'money-due': 4, 'money-budget': 5, 'money-spend-ops': 4, 'money-subs': 4 };
+const moneyOpen = new Set();
+function moneyFoldAll() {
+  Object.entries(MONEY_FOLDS).forEach(([id, shown]) => {
+    const list = document.getElementById(id);
+    if (!list) return;
+    list.parentElement.querySelector(`button[data-money-fold="${id}"]`)?.remove();
+    const rows = [...list.children];
+    const open = moneyOpen.has(id);
+    rows.forEach((row, index) => { row.hidden = !open && index >= shown; });
+    if (rows.length <= shown) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'td-fold money-fold';
+    button.dataset.moneyFold = id;
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = open ? 'Свернуть' : `Ещё ${rows.length - shown}`;
+    list.after(button);
+  });
+}
+document.addEventListener('click', event => {
+  const fold = event.target.closest?.('button[data-money-fold]');
+  if (!fold) return;
+  const id = fold.dataset.moneyFold;
+  if (moneyOpen.has(id)) moneyOpen.delete(id); else moneyOpen.add(id);
+  moneyFoldAll();
+  document.querySelector(`button[data-money-fold="${id}"]`)?.focus();
+});
 document.addEventListener('click', event => {
   const range = event.target.closest('#money-range button[data-days]');
   const cur = event.target.closest('#money-cur button[data-cur]');
