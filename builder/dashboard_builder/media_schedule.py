@@ -328,8 +328,13 @@ def _roll_forward(conn, config: dict, account: str, now: datetime, reason: str) 
                          (due_at, reason, row["id"]))
 
 
+UNAVAILABLE_REASONS = ("waiting_provider", "editorial_filter_unavailable")
+
+
 def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = None,
-                 provider_configured=False) -> list[dict]:
+                 provider_configured=False, unavailable_reason: str = "waiting_provider") -> list[dict]:
+    if unavailable_reason not in UNAVAILABLE_REASONS:
+        raise ScheduleError("invalid_unavailable_reason")
     now = _utc(now)
     is_x = config.get("platform") == "x"
     account = _queue_account(config)
@@ -340,7 +345,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             WHERE account = ? AND status = 'sending' AND claimed_at <= ?
         """, (account, _stamp(now - STALE_CLAIM)))
         _roll_forward(conn, config, account, now,
-                      "waiting_provider" if not provider_configured else "slot_missed")
+                      unavailable_reason if not provider_configured else "slot_missed")
         if is_x:
             _compact_finished_x(conn, account)
         if not provider_configured:

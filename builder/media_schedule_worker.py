@@ -70,7 +70,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
         blocked_topic = _load_blocked_topic(filter_path)
     except (OSError, KeyError, SyntaxError, TypeError, ValueError):
         media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=False)
-        media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False)
+        media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False,
+                                    unavailable_reason="editorial_filter_unavailable")
         return 1
     media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=True)
     request = api_request(platform, token)

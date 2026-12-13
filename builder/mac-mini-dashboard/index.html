@@ -14429,6 +14429,7 @@ function mediaScheduleRender() {
     // A post whose slot passed without a send moves to the next free slot (2026-12-13).
     const moved = row.status === 'queued' && {
       waiting_provider: ` · перенесён: ждёт доступа ${provider}`,
+      editorial_filter_unavailable: ' · перенесён: проверка тем недоступна',
       slot_missed: ' · перенесён: прошлый слот пропущен',
     }[row.reason] || '';
     const label = (labels[row.status] || 'Нужна проверка') + moved;

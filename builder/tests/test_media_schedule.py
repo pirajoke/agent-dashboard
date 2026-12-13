@@ -253,6 +253,17 @@ class MediaScheduleTests(unittest.TestCase):
         self.assertEqual(published['status'], 'published')
         self.assertNotIn('reason', published)
 
+    def test_ec5d_editorial_filter_outage_is_reported_separately_from_missing_access(self):
+        row = self.enqueue('filter')
+        now = utc(row['due_at']) + timedelta(minutes=11)
+        media_schedule.dispatch_due(self.config, None, db_path=self.db, now=now, provider_configured=False,
+                                    unavailable_reason='editorial_filter_unavailable')
+        moved, = self.overview(now=now)['queue']
+        self.assertEqual((moved['status'], moved['reason']), ('queued', 'editorial_filter_unavailable'))
+        with self.assertRaises(media_schedule.ScheduleError):
+            media_schedule.dispatch_due(self.config, None, db_path=self.db, now=now,
+                                        unavailable_reason='anything')
+
     def test_ec5c_post_is_marked_missed_only_when_no_free_slot_remains(self):
         row = self.enqueue('only')
         now = utc(row['due_at']) + timedelta(minutes=11)
