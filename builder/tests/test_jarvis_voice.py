@@ -15,6 +15,8 @@ from unittest.mock import patch
 
 from dashboard_builder import jarvis_voice as V
 from dashboard_builder import jarvis_voice_usage as U
+from dashboard_builder import jarvis_voice_history as H
+from dashboard_builder.jarvis_dock import SCRIPT as DOCK
 from dashboard_builder.jarvis_voice_page import PAGE, CSP
 
 BUILDER = Path(__file__).resolve().parents[1]
@@ -229,7 +231,10 @@ class RouteTests(unittest.TestCase):
                                        ("POST", "/api/jarvis-voice/ask", {"text": "привет"}),
                                        ("POST", "/api/jarvis-voice/reset", {"fresh": True}),
                                        ("POST", "/api/jarvis-voice/usage", {"session_id": "a", "seconds": 5}),
-                                       ("GET", "/api/jarvis-voice/costs", None)):
+                                       ("GET", "/api/jarvis-voice/costs", None),
+                                       ("GET", "/api/jarvis-voice/history", None),
+                                       ("GET", "/api/jarvis-voice/history?id=v123456", None),
+                                       ("POST", "/api/jarvis-voice/history", {"id": "v123456", "turns": []})):
                 self.assertEqual(self.call(method, path, body, token=None)["status"], 401, path)
                 self.assertEqual(self.call(method, path, body, token="wrong")["status"], 401, path)
             live.assert_not_called()
@@ -331,6 +336,108 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(out["month"]["usd"], 3.95)
         self.assertEqual(out["tokens_today"], 1200)
         self.assertEqual(out["models_31d"], [{"model": "claude-sonnet-5-5", "usd": 3.1}])
+
+
+class HistoryTests(unittest.TestCase):
+    """13.12: разговор переживает закрытие панели — история на Mac mini и запись в corp-crm."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "HQ/corp-crm/raw").mkdir(parents=True)
+        self.patches = [patch.object(H, "ROOT", root / "conv"), patch.object(H, "CRM_DIR", root / "HQ/corp-crm/raw/jarvis-voice")]
+        for p in self.patches:
+            p.start()
+        self.root = root
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def turns(self, n=2):
+        t0 = time.mktime((2026, 12, 13, 16, 0, 0, 0, 0, -1)) * 1000
+        base = [{"who": "you", "text": "  Расскажи про   Энди Гроува ", "at": t0},
+                {"who": "voice", "text": "Энди Гроув — сооснователь Intel.", "at": t0 + 4000},
+                {"who": "jarvis", "text": "Подробно: президент с 1979.", "at": t0 + 9000},
+                {"who": "hacker", "text": "x", "at": t0}, {"who": "you", "text": "", "at": t0}]
+        return base[:n] + base[3:]
+
+    def test_save_list_get_and_crm_only_when_ended(self):
+        out = H.save("v123456", self.turns(2), now=time.time())
+        self.assertEqual(out["saved"], True)
+        self.assertIsNone(out["crm"])
+        self.assertFalse((self.root / "HQ/corp-crm/raw/jarvis-voice").exists())
+        conv = H.get("v123456")
+        self.assertEqual([t["who"] for t in conv["turns"]], ["you", "voice"])
+        self.assertEqual(conv["turns"][0]["text"], "Расскажи про Энди Гроува")
+        self.assertEqual(conv["title"], "Расскажи про Энди Гроува")
+        self.assertEqual(oct((self.root / "conv/v123456.json").stat().st_mode & 0o777), "0o600")
+        out = H.save("v123456", self.turns(3), ended=True)
+        self.assertTrue(out["crm"].startswith("corp-crm/raw/jarvis-voice/2026-12-13--1600--jarvis-voice-123456"))
+        md = (self.root / "HQ" / out["crm"]).read_text(encoding="utf-8")
+        self.assertIn("source: jarvis-voice", md)
+        self.assertIn("**Макс** 16:00: Расскажи про Энди Гроува", md)
+        self.assertIn("**Jarvis** 16:00: Подробно", md)
+        # a later shorter copy (another tab) never erases turns
+        H.save("v123456", self.turns(1), ended=True)
+        self.assertEqual(len(H.get("v123456")["turns"]), 3)
+        items = H.listing()["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["turns"], 3)
+        self.assertTrue(items[0]["in_crm"])
+        self.assertEqual(items[0]["preview"], "Подробно: президент с 1979.")
+
+    def test_bad_ids_and_no_crm_folder(self):
+        for bad in ("../x", "a", "v1/../../etc", None, 5):
+            with self.assertRaises(ValueError):
+                H.save(bad, [])
+        self.assertIsNone(H.get("../../etc/passwd"))
+        with self.assertRaises(ValueError):
+            H.save("v123456", "not-a-list")
+        with patch.object(H, "CRM_DIR", self.root / "nope/corp-crm/raw/jarvis-voice"):
+            self.assertIsNone(H.save("v654321", self.turns(2), ended=True)["crm"])
+        self.assertEqual(H.save("v777777", [])["saved"], False)
+
+
+class PageBehaviourTests(unittest.TestCase):
+    """Фразы выключения, «Hey Jarvis», шапка панели — проверка на реальном JS (node), а не по тексту исходника."""
+
+    def node(self, code):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("node not installed")
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_stop_phrases(self):
+        text = PAGE.decode()
+        only = text.split("const STOP_ONLY = ", 1)[1].split(";\n", 1)[0]
+        any_ = text.split("const STOP_ANY = ", 1)[1].split(";\n", 1)[0]
+        phrases = ["Спасибо за работу, выключайся.", "спасибо за работу", "Отключайся", "Стоп!", "Хватит, Джарвис",
+                   "конец связи", "пока, Джарвис", "Thank you, Jarvis", "на сегодня всё",
+                   "Пока не надо", "стоп-лист покажи", "выключи свет в комнате", "расскажи про Intel"]
+        out = self.node(f"const a={only},b={any_};console.log(JSON.stringify({json.dumps(phrases)}.map(p=>a.test(p)||b.test(p))))")
+        self.assertEqual(out, [True] * 9 + [False] * 4)
+
+    def test_wake_word_regex(self):
+        from dashboard_builder.jarvis_dock import WAKE_JS
+        rx = WAKE_JS.split("WAKE = ", 1)[1].split(";\n", 1)[0]
+        said = ["Hey Jarvis", "хей джарвис", "Джарвис, привет", "эй Жарвис", "jarvis", "журнал", "джарвисы молчат тут"]
+        out = self.node(f"const r={rx};console.log(JSON.stringify({json.dumps(said)}.map(s=>r.test(s))))")
+        self.assertEqual(out, [True, True, True, True, True, False, False])
+
+    def test_page_and_dock_wiring(self):
+        page, dock = PAGE.decode(), DOCK.decode()
+        for needle in ("/api/jarvis-voice/history", "jarvis-dock-minimize", "jarvis-dock-off", "jarvis-wake-set",
+                       "makeJarvisWake", "command-center.theme.v3", 'id="m-wake"', 'id="hist"'):
+            self.assertIn(needle, page)
+        for needle in ("jarvis-dock-minimize", "jarvis-wake-set", "jarvis-voice-start", "makeJarvisWake"):
+            self.assertIn(needle, dock)
+        self.assertNotIn("/api/", dock)
+        self.assertNotIn("jd-bar", dock)  # шапка теперь внутри страницы
 
 if __name__ == "__main__":
     unittest.main()
