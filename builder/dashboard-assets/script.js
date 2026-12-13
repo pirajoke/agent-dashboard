@@ -285,16 +285,31 @@
     const SESSION_DONE_MS = 30 * 60 * 1000;
     const SESSION_KEEP_MS = 3 * 60 * 1000;
     const SESSIONS_PER_ROOM = 6;
+    // Shorter than the refresh step, so one hung answer never holds the campus.
+    const REQUEST_LIMIT_MS = 8 * 1000;
     let lastSessions = null;
+    let lastOffice = null;
     let sessionSignature = null;
     let openSessionId = null;
+
+    function campusClock(value) {
+        return new Date(value).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
+    }
+
+    function campusDeadline(parent) {
+        const own = new AbortController();
+        const timer = window.setTimeout(() => own.abort(), REQUEST_LIMIT_MS);
+        parent.addEventListener('abort', () => own.abort(), {once: true});
+        return {signal: own.signal, clear: () => window.clearTimeout(timer)};
+    }
 
     // {kind: 'ready' | 'stale' | 'lost' | 'guest', payload, at}. «stale» is the last answer, kept for a few
     // minutes and shown as old; «guest» is not the owner, so everything about the sessions goes at once.
     async function fetchCampusSessions(signal, generation) {
+        const deadline = campusDeadline(signal);
         try {
             const response = await fetch('/api/live-sessions', {
-                cache: 'no-store', signal, headers: campusOwnerHeaders(),
+                cache: 'no-store', signal: deadline.signal, headers: campusOwnerHeaders(),
             });
             if (response.status === 401 || response.status === 403) {
                 if (generation === refreshGeneration) forgetCampusSessions();
@@ -307,6 +322,8 @@
             }
         } catch (_error) {
             // Told apart below: an old picture or none.
+        } finally {
+            deadline.clear();
         }
         return lastSessions && Date.now() - lastSessions.at < SESSION_KEEP_MS
             ? {kind: 'stale', ...lastSessions}
@@ -315,6 +332,7 @@
 
     function forgetCampusSessions() {
         lastSessions = null;
+        lastOffice = null;
         if (campus.dataset.campusSessions !== 'true') return;
         leaveSessionCampus();
         clearCampusAgents();
@@ -394,12 +412,13 @@
         ].filter(Boolean).join(' · ');
         sessionDetailEl.querySelector('[data-campus-session-title]').textContent = session.title || 'Без названия';
         const last = new Date(session.last_at);
+        const stale = campus.dataset.campusSessionsStale === 'true' && lastSessions;
         const rows = [
-            ['Сейчас', text],
+            [stale ? `Было в ${campusClock(lastSessions.at)}` : 'Сейчас', text],
             ['Что нужно от тебя', figure.status === 'waiting' ? session.need : null],
             ['Проект', session.project],
             ['Последний ответ', session.reply],
-            ['Последний шаг', Number.isNaN(last.getTime()) ? null : last.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})],
+            ['Последний шаг', Number.isNaN(last.getTime()) ? null : campusClock(last)],
         ].filter(([, value]) => value).map(([label, value]) => {
             const row = document.createElement('div');
             const dt = document.createElement('dt');
@@ -461,7 +480,10 @@
         const {figures, shown, hidden} = campusSessionFigures(sessionsPayload);
         const machines = Array.isArray(sessionsPayload.machines) ? sessionsPayload.machines : [];
         const lost = machines.filter((machine) => !machine.fresh).map((machine) => machine.label);
-        const heard = machines.some((machine) => machine.fresh);
+        const heard = machines.filter((machine) => machine.fresh).map((machine) => machine.label);
+        // Nobody works only where a Mac has just said so.
+        const nobody = !heard.length ? 'Не видно, кто работает'
+            : lost.length ? `На ${heard.join(', ')} никто не работает` : 'Сейчас никто не работает';
         const events = payload?.state === 'active' && Array.isArray(payload.events) ? payload.events : [];
         // The counts above cover the sessions that did not fit too, so their state is part of the picture.
         const signature = JSON.stringify([shown, figures.map(({session, status}) => [session.id, status]), lost, heard, stale, events]);
@@ -503,10 +525,9 @@
             [count('idle'), 'Только что закончили'],
         ].filter(([number]) => number).map(([number, label]) => `${label}: ${number}`);
         if (stateEl) {
-            const at = stale ? new Date(sessions.at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'}) : '';
             stateEl.textContent = [
-                stale ? `Нет связи с Mac mini, так было в ${at}` : '',
-                parts.join(' · ') || (heard ? 'Сейчас никто не работает' : 'Не видно, кто работает'),
+                stale ? `Нет связи с Mac mini, так было в ${campusClock(sessions.at)}` : '',
+                parts.join(' · ') || nobody,
                 hidden ? `ещё ${hidden} не поместились, они в «Сессиях»` : '',
                 lost.length ? `нет связи с ${lost.join(', ')}` : '',
                 machines.length ? '' : 'компьютеры ещё ничего не прислали',
@@ -1193,25 +1214,37 @@
             clearCampusAgents();
             setCampusState('loading', 0, 0, 0);
         }
-        const sessionsRequest = fetchCampusSessions(controller.signal, generation);
+        const current = () => generation === refreshGeneration && !document.hidden;
+        // The sessions are drawn as soon as they answer, over the last known tasks of the departments.
+        const sessionsRequest = fetchCampusSessions(controller.signal, generation).then((sessions) => {
+            if (current() && (sessions.payload || campus.dataset.campusSessions === 'true')) {
+                showCampus(lastOffice || {state: 'unavailable', events: []}, sessions);
+            }
+            return sessions;
+        });
+        const deadline = campusDeadline(controller.signal);
         try {
             const response = await fetch('/api/manager/departments', {
                 cache: 'no-store',
-                signal: controller.signal,
+                signal: deadline.signal,
                 headers: campusOwnerHeaders(),
             });
             if (!response.ok) throw new Error('unavailable');
             const payload = await response.json();
+            if (!current()) return;
+            lastOffice = payload;
             const sessions = await sessionsRequest;
-            if (generation !== refreshGeneration || document.hidden) return;
+            if (!current()) return;
             showCampus(payload, sessions);
             renderCampusArchive(payload?.archive);
-        } catch (error) {
-            if (generation !== refreshGeneration || document.hidden || error.name === 'AbortError') return;
+        } catch (_error) {
+            if (!current()) return;
+            lastOffice = null;
             const sessions = await sessionsRequest;
-            if (generation !== refreshGeneration || document.hidden) return;
+            if (!current()) return;
             showCampus({state: 'unavailable', events: []}, sessions);
         } finally {
+            deadline.clear();
             if (generation === refreshGeneration) {
                 refreshInFlight = false;
                 refreshController = null;
@@ -1238,7 +1271,7 @@
     if (projectDetailCloseEl) {
         projectDetailCloseEl.addEventListener('click', () => closeCampusProjectDetails(true));
     }
-    if (refreshEl) refreshEl.addEventListener('click', () => refreshDepartmentCampus());
+    if (refreshEl) refreshEl.addEventListener('click', () => refreshDepartmentCampus(true));
     archiveToggleEl?.addEventListener('click', () => (
         archiveEl?.hidden ? openCampusArchive() : closeCampusArchive(true)
     ));
@@ -1867,7 +1900,7 @@
         stage.append(deptCard);
         let deptOpen = null;
         function renderDeptCard() {
-            if (!deptOpen) { deptCard.hidden = true; return; }
+            if (!deptOpen) { deptCard.hidden = true; deptCard.replaceChildren(); return; }
             const room = ROOMS[deptOpen.id];
             const head = document.createElement('header');
             const title = document.createElement('h3');
@@ -2827,7 +2860,9 @@
         const observer = new MutationObserver((records) => {
             // Ignore the scene's own label updates; only the 2D campus drives sync.
             if (records.every((record) => stage.contains(record.target))) return;
-            if (syncQueued || !active) return;
+            // A hidden scene waits for its turn, except to forget the sessions once they are not for this viewer.
+            const forget = campus.dataset.campusSessions !== 'true' && actors.some((actor) => actor.session);
+            if (syncQueued || (!active && !forget)) return;
             syncQueued = true;
             window.queueMicrotask(() => {
                 syncQueued = false;
