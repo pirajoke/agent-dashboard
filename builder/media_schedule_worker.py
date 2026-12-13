@@ -127,7 +127,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                 time.sleep(5)
         raise AssertionError("unreachable carousel retry state")
 
-    media_schedule.dispatch_due(schedule, publish, db_path=db, provider_configured=True)
+    media_schedule.dispatch_due(schedule, publish, db_path=db, provider_configured=True,
+                                resumable=buffer is not None)
     return 0
 
 

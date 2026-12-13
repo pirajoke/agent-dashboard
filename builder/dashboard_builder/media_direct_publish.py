@@ -392,7 +392,7 @@ def publish(manifest: dict, journal_path: Path, request: Request, record: Record
         raise PublishError("invalid_carousel_images")
     with _locked_journal(journal_path):
         journal = _Journal(journal_path, digest)
-        if journal.state.get("pending"):
+        if journal.state.get("pending") or journal.state.get("transport") is not None:
             raise PublishError("publication_requires_reconciliation")
         if journal.state.get("receipt") is not None:
             return journal.state["receipt"]

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
@@ -23,14 +23,15 @@ from .media_direct_publish import AwaitingDelivery, NotSent, PublishError, Rejec
 
 API_URL = "https://api.buffer.com"
 UPLOAD_URL = "https://uploads.buffer.com/uploads"
-CONFIG_FILE = "art-buffer.json"
 SERVICES = {"instagram": "instagram", "x": "twitter"}
 # Buffer answered without running the request, so nothing can have been created.
 REFUSED = re.compile(r"provider_http_(?:401|403|429)")
+REFUSED_CODES = {"UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "RATE_LIMIT_EXCEEDED"}
+REFUSED_TYPES = {"UnauthorizedError", "NotFoundError", "LimitReachedError"}
 MAX_REPLY = 1024 * 1024
-# Inline checks right after the send; later ones are spaced out to stay inside the Free quota.
-FIRST_CHECKS = (20, 40)
-LATER_CHECK = timedelta(minutes=2)
+# One check right after the send. The queue spaces out the later ones (media_schedule.CHECKS),
+# so a post costs at most five requests: 12 posts a day stay under the Free 2,000 in 30 days.
+FIRST_CHECK = 30
 
 _ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 _CHANNEL = ("query($id: ChannelId!) { channel(input: {id: $id}) "
@@ -38,6 +39,16 @@ _CHANNEL = ("query($id: ChannelId!) { channel(input: {id: $id}) "
 _CREATE = ("mutation($input: CreatePostInput!) { createPost(input: $input) { __typename "
            "... on PostActionSuccess { post { id } } ... on MutationError { message } } }")
 _POST = "query($id: PostId!) { post(input: {id: $id}) { id status externalLink sentAt channelId } }"
+
+
+class GraphQLFailure(PublishError):
+    """Buffer reported errors; `data` may still prove what happened."""
+
+    def __init__(self, errors: object, data: object):
+        super().__init__("provider_graphql_error")
+        rows = errors if isinstance(errors, list) else [errors]
+        self.codes = {(row.get("extensions") or {}).get("code") if isinstance(row, dict) else None for row in rows}
+        self.data = data if isinstance(data, dict) else {}
 
 
 class _NoRedirect(request.HTTPRedirectHandler):
@@ -70,7 +81,7 @@ class Client:
         result = self._send(API_URL, json.dumps({"query": query, "variables": variables}).encode(),
                             {"Content-Type": "application/json"})
         if result.get("errors") or not isinstance(result.get("data"), dict):
-            raise PublishError("provider_graphql_error")
+            raise GraphQLFailure(result.get("errors"), result.get("data"))
         return result["data"]
 
     def upload(self, name: str, data: bytes, organization_id: str) -> dict:
@@ -130,7 +141,7 @@ def _public_link(platform: str, account: str, link: object) -> tuple[str, str] |
     return None
 
 
-def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[str]:
+def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[dict]:
     assets = journal.state.get("buffer_assets", [])
     for number, data in enumerate(files[len(assets):], len(assets) + 1):
         extension = "png" if data.startswith(b"\x89PNG") else "jpg"
@@ -140,7 +151,13 @@ def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[str
             raise PublishError("buffer_asset_not_ready")
         assets = [*assets, asset_id]
         journal.save(buffer_assets=assets)
-    return assets
+    return [{"image": {"id": asset}} for asset in assets]
+
+
+def _created_id(result: object) -> str | None:
+    post = result.get("post") if isinstance(result, dict) else None
+    post_id = post.get("id") if isinstance(post, dict) else None
+    return post_id if isinstance(post_id, str) and _ID.fullmatch(post_id) else None
 
 
 def _create(manifest: dict, files: list[bytes], settings: dict, journal, client, guard) -> None:
@@ -151,7 +168,9 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
         problem = channel_problem(channel, platform=platform, account=manifest["account"])
         if problem:
             raise NotSent(problem)
-        assets = _upload_all(files, settings, journal, client)
+        # Slides added by link are fetched by Buffer itself.
+        assets = (_upload_all(files, settings, journal, client) if files
+                  else [{"image": {"url": url}} for url in manifest["images"]])
         guard()
     except NotSent:
         raise
@@ -163,28 +182,33 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
         "channelId": channel_id,
         "schedulingType": "automatic",
         "mode": "shareNow",
-        "assets": [{"image": {"id": asset}} for asset in assets],
+        "assets": assets,
     }
     if platform == "instagram":
         body["metadata"] = {"instagram": {"type": "post", "shouldShareToFeed": True}}
     journal.save(pending="buffer_post")
+    refused = False
     try:
         result = client.graphql(_CREATE, {"input": body}).get("createPost")
+    except GraphQLFailure as exc:
+        result = exc.data.get("createPost")
+        refused = result is None and exc.codes <= REFUSED_CODES
     except PublishError as exc:
-        if REFUSED.fullmatch(str(exc)):
-            journal.save(pending=None)
-            raise NotSent(str(exc)) from None
-        # A lost reply does not prove that Buffer did not take the post.
-        raise PublishError("publication_requires_reconciliation") from None
-    post = result.get("post") if isinstance(result, dict) else None
-    post_id = post.get("id") if isinstance(post, dict) else None
-    if isinstance(post_id, str) and _ID.fullmatch(post_id):
+        result, refused = None, REFUSED.fullmatch(str(exc)) is not None
+
+    post_id = _created_id(result)
+    if post_id:
         journal.save(pending=None, buffer_post=post_id)
         return
-    if isinstance(result, dict) and isinstance(result.get("message"), str):
-        # A typed error means that Buffer refused this text or media. Sending it again cannot help.
+    kind = result.get("__typename") if isinstance(result, dict) else None
+    if refused or kind in REFUSED_TYPES:
+        journal.save(pending=None)
+        raise NotSent("provider_refused")
+    if kind == "InvalidInputError":
+        # Buffer will never accept this text or media, so another slot cannot help.
         journal.save(pending=None)
         raise Rejected("provider_rejected")
+    # A lost, partial or unexpected reply does not prove that Buffer did not take the post.
     raise PublishError("publication_requires_reconciliation")
 
 
@@ -221,36 +245,37 @@ def publish(manifest: dict, journal_path: Path, settings: dict, client, record: 
     # The slot may move after a NotSent, so it is not part of the post identity.
     manifest = {key: value for key, value in manifest.items() if key != "publish_at"}
     digest, files = media_direct_publish._digest(manifest)
-    if not files or "posts" in manifest:
-        raise Rejected("buffer_needs_uploaded_images")
-    with media_direct_publish._locked_journal(journal_path):
-        journal = media_direct_publish._Journal(journal_path, digest)
-        if journal.state.get("pending"):
-            raise PublishError("publication_requires_reconciliation")
-        if journal.state.get("receipt") is not None:
-            return journal.state["receipt"]
-        if journal.state.get("media_record") is None:
-            waits = (0,)
-            if journal.state.get("buffer_post") is None:
-                _create(manifest, files, settings, journal, client, guard)
-                waits = FIRST_CHECKS
-            else:
-                checked = journal.state.get("checked_at")
-                if checked and datetime.now(timezone.utc) < (
-                        media_direct_publish.parse_timestamp(checked) + LATER_CHECK):
-                    raise AwaitingDelivery("awaiting_confirmation")
-            published = None
-            for wait in waits:
-                if wait:
-                    sleep(wait)
-                journal.save(checked_at=datetime.now(timezone.utc).isoformat())
-                published = _delivered(manifest, settings, journal, client)
-                if published:
-                    break
-            if published is None:
-                raise AwaitingDelivery("awaiting_confirmation")
-            journal.save(media_record={
-                **published, "platform": manifest["platform"], "title": manifest["title"],
-                "status": "published", "source_kind": "buffer",
-            })
-        return media_direct_publish.finish(manifest, journal, record)
+    if "posts" in manifest:
+        raise Rejected("buffer_threads_unsupported")
+    try:
+        with media_direct_publish._locked_journal(journal_path):
+            return _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep)
+    except PublishError as exc:
+        if str(exc) == "publication_in_progress":
+            # Another run holds this post; its journal will answer the next check.
+            raise AwaitingDelivery("awaiting_confirmation") from None
+        raise
+
+
+def _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep) -> dict:
+    journal = media_direct_publish._Journal(journal_path, digest)
+    transport = journal.state.get("transport")
+    if journal.state.get("pending") or (transport != "buffer" and set(journal.state) != {"digest"}):
+        raise PublishError("publication_requires_reconciliation")
+    if journal.state.get("receipt") is not None:
+        return journal.state["receipt"]
+    if journal.state.get("media_record") is None:
+        if transport is None:
+            # From here on the direct Meta and X path refuses this post.
+            journal.save(transport="buffer")
+        if journal.state.get("buffer_post") is None:
+            _create(manifest, files, settings, journal, client, guard)
+            sleep(FIRST_CHECK)
+        published = _delivered(manifest, settings, journal, client)
+        if published is None:
+            raise AwaitingDelivery("awaiting_confirmation")
+        journal.save(media_record={
+            **published, "platform": manifest["platform"], "title": manifest["title"],
+            "status": "published", "source_kind": "buffer",
+        })
+    return media_direct_publish.finish(manifest, journal, record)

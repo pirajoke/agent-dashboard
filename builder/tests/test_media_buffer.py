@@ -54,7 +54,8 @@ class FakeBuffer:
         if "createPost" in query:
             self.created.append(variables["input"])
             if self.create_error:
-                raise PublishError(self.create_error)
+                raise (self.create_error if isinstance(self.create_error, BaseException)
+                       else PublishError(self.create_error))
             return {"createPost": self.create_reply}
         if "post(input" in query:
             self.checks += 1
@@ -69,7 +70,7 @@ class MediaBufferTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.folder = Path(temporary.name)
         self.db = self.folder / "factory.db"
-        env = patch.dict(os.environ, {"CONTENT_FACTORY_DB": str(self.db)})
+        env = patch.dict(os.environ, {"CONTENT_FACTORY_DB": str(self.db), "HOME": str(self.folder)})
         env.start()
         self.addCleanup(env.stop)
         self.record = Mock(return_value={"id": 81})
@@ -78,28 +79,22 @@ class MediaBufferTest(unittest.TestCase):
     def schedule(self, platform):
         return media_schedule.validate_config({**config_input(), "account": ACCOUNTS[platform]}, platform=platform)
 
-    def enqueue(self, platform, slides=None):
+    def enqueue(self, platform, slides=None, key="arnolfini"):
         slides = slides or (8 if platform == "instagram" else 4)
-        body = {"idempotency_key": f"arnolfini-{platform}", "title": "The Arnolfini Portrait",
+        body = {"idempotency_key": f"{key}-{platform}", "title": "The Arnolfini Portrait",
                 "caption": "One candle burns in daylight.", "images": [image(n) for n in range(slides)]}
         return media_schedule.enqueue(self.schedule(platform), body, db_path=self.db, now=NOW)
 
     def tick(self, platform, buffer, at):
         def publish(manifest):
-            return media_buffer.publish(manifest, self.folder / "journal" / f"{manifest['id']}.json", SETTINGS,
+            return media_buffer.publish(manifest, self.db.parent / "journal" / f"{manifest['id']}.json", SETTINGS,
                                         buffer, self.record, sleep=lambda _: None)
 
         return media_schedule.dispatch_due(self.schedule(platform), publish, db_path=self.db, now=at,
-                                           provider_configured=True)
+                                           provider_configured=True, resumable=True)
 
     def due(self, row):
         return datetime.fromisoformat(row["due_at"])
-
-    def allow_next_check(self, row):
-        path = self.folder / "journal" / f"{row['id']}.json"
-        state = json.loads(path.read_text())
-        state["checked_at"] = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-        path.write_text(json.dumps(state))
 
     def test_eight_slide_carousel_and_x_post_publish_with_their_public_links(self):
         expected = {"instagram": "https://www.instagram.com/p/Dg46K1JEQCW/",
@@ -127,12 +122,11 @@ class MediaBufferTest(unittest.TestCase):
         row = self.enqueue("instagram")
         waiting, = self.tick("instagram", buffer, self.due(row))
         self.assertEqual((waiting["status"], waiting["reason"]), ("sending", "awaiting_confirmation"))
-        checks = buffer.checks
-        self.tick("instagram", buffer, self.due(row) + timedelta(seconds=30))
-        self.assertEqual(buffer.checks, checks, "the Free request quota must survive 30-second ticks")
+        for seconds in (30, 60, 240):
+            self.assertEqual(self.tick("instagram", buffer, self.due(row) + timedelta(seconds=seconds)), [])
+        self.assertEqual(buffer.checks, 1, "the Free request quota must survive 30-second ticks")
         buffer.status, buffer.link = "sent", LINKS["instagram"]
-        self.allow_next_check(row)
-        published, = self.tick("instagram", buffer, self.due(row) + timedelta(minutes=3))
+        published, = self.tick("instagram", buffer, self.due(row) + timedelta(minutes=5))
         self.assertEqual(published["status"], "published")
         self.assertEqual(len(buffer.created), 1)
 
@@ -140,11 +134,99 @@ class MediaBufferTest(unittest.TestCase):
         buffer = FakeBuffer("x")
         buffer.status = "sending"
         row = self.enqueue("x")
-        self.tick("x", buffer, self.due(row))
-        self.assertEqual(self.tick("x", buffer, self.due(row) + timedelta(minutes=31)), [])
-        queue = media_schedule.overview(self.schedule("x"), db_path=self.db, now=NOW)["queue"]
-        self.assertEqual((queue[0]["status"], queue[0]["reason"]), ("blocked", "reconciliation_required"))
+        start = self.due(row)
+        statuses = [(seen["status"], seen["reason"]) for minutes in range(60)
+                    for seen in self.tick("x", buffer, start + timedelta(minutes=minutes))]
+        waiting = ("sending", "awaiting_confirmation")
+        self.assertEqual(statuses, [waiting, waiting, ("blocked", "reconciliation_required")])
+        self.assertEqual((len(buffer.created), buffer.checks), (1, 3))
+
+    def test_waiting_post_does_not_hold_back_the_next_one(self):
+        buffer = FakeBuffer("x")
+        buffer.status = "sending"
+        first = self.enqueue("x")
+        second = self.enqueue("x", key="second")
+        self.tick("x", buffer, self.due(first))
+        with media_schedule._db(self.db) as conn, conn:
+            conn.execute("UPDATE media_schedule_queue SET due_at = ? WHERE id = ?",
+                         (media_schedule._stamp(self.due(first) + timedelta(seconds=1)), second["id"]))
+        sent, = self.tick("x", buffer, self.due(first) + timedelta(seconds=30))
+        self.assertEqual((sent["id"], len(buffer.created)), (second["id"], 2))
+
+    def test_crash_after_the_post_resumes_from_the_journal(self):
+        buffer = FakeBuffer("instagram")
+        row = self.enqueue("instagram")
+        buffer.status = "sending"
+        with patch.object(media_schedule, "_verified_receipt", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.tick("instagram", buffer, self.due(row))
+        buffer.status = "sent"
+        self.assertEqual(self.tick("instagram", buffer, self.due(row) + timedelta(minutes=11)), [])
+        published, = self.tick("instagram", buffer, self.due(row) + timedelta(hours=3))
+        self.assertEqual((published["status"], len(buffer.created)), ("published", 1))
+
+    def test_crash_during_the_post_is_never_sent_again(self):
+        buffer = FakeBuffer("x")
+        row = self.enqueue("x")
+        buffer.create_error = KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            self.tick("x", buffer, self.due(row))
+        buffer.create_error = None
+        blocked, = self.tick("x", buffer, self.due(row) + timedelta(hours=1))
+        self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "reconciliation_required"))
         self.assertEqual(len(buffer.created), 1)
+
+    def test_overlapping_run_neither_blocks_nor_overwrites_the_owner(self):
+        buffer = FakeBuffer("instagram")
+        row = self.enqueue("instagram")
+        overlap = []
+
+        class Overlapping(FakeBuffer):
+            def upload(inner, *args):
+                if not overlap:
+                    overlap.append(None)
+                    # The lease ran out while the first run was still uploading.
+                    overlap[0] = self.tick("instagram", buffer, self.due(row) + timedelta(minutes=13))
+                return super().upload(*args)
+
+        slow = Overlapping("instagram")
+        self.tick("instagram", slow, self.due(row))
+        self.assertEqual((overlap[0][0]["status"], overlap[0][0]["reason"]), ("sending", "awaiting_confirmation"))
+        self.assertEqual((len(slow.created), buffer.created), (1, []))
+        published, = self.tick("instagram", buffer, self.due(row) + timedelta(minutes=31))
+        self.assertEqual((published["status"], len(slow.created) + len(buffer.created)), ("published", 1))
+
+    def test_a_post_never_changes_transport(self):
+        post = {"id": "art-x-transport", "platform": "x", "account": ACCOUNTS["x"], "title": "T",
+                "text": "Text", "images": [image(1)]}
+        folder = self.folder / "journal"
+        buffer, request = FakeBuffer("x"), Mock()
+        buffer.status = "sending"
+        with self.assertRaises(media_direct_publish.AwaitingDelivery):
+            media_buffer.publish(post, folder / "a.json", SETTINGS, buffer, self.record, sleep=lambda _: None)
+        with self.assertRaisesRegex(PublishError, "reconciliation"):
+            media_direct_publish.publish(post, folder / "a.json", request, self.record)
+        request.assert_not_called()
+        # A journal that the direct path began has no transport field.
+        digest = media_direct_publish._digest(post)[0]
+        for state in ({"pending": "x_post"}, {"x_post": "2132094019790672050"}, {"account_id": "1"}):
+            media_direct_publish._Journal(folder / "b.json", digest).save(
+                **{"pending": None, "x_post": None, "account_id": None, **state})
+            with self.assertRaisesRegex(PublishError, "reconciliation"):
+                media_buffer.publish(post, folder / "b.json", SETTINGS, buffer, self.record, sleep=lambda _: None)
+        self.assertEqual(len(buffer.created), 1)
+
+    def test_linked_slides_keep_their_order_and_are_fetched_by_buffer(self):
+        links = [f"https://images.example.com/{n}.jpg" for n in range(8)]
+        row = media_schedule.enqueue(
+            self.schedule("instagram"),
+            {"idempotency_key": "linked-slides", "title": "T", "caption": "C", "images": links},
+            db_path=self.db, now=NOW)
+        buffer = FakeBuffer("instagram")
+        published, = self.tick("instagram", buffer, self.due(row))
+        self.assertEqual(published["status"], "published")
+        self.assertEqual([asset["image"] for asset in buffer.created[0]["assets"]], [{"url": url} for url in links])
+        self.assertEqual(buffer.uploads, [])
 
     def test_failure_before_the_post_moves_it_to_the_next_slot_and_reuses_uploads(self):
         buffer = FakeBuffer("instagram")
@@ -160,11 +242,15 @@ class MediaBufferTest(unittest.TestCase):
         self.assertEqual((len(buffer.uploads), len(buffer.created)), (8, 1))
 
     def test_request_refused_by_buffer_is_safe_to_repeat_in_a_later_slot(self):
-        for code in (401, 403, 429):
-            with self.subTest(code=code), tempfile.TemporaryDirectory() as folder:
+        def failure(code):
+            return media_buffer.GraphQLFailure([{"extensions": {"code": code}}], {"createPost": None})
+
+        for error in ("provider_http_401", "provider_http_403", "provider_http_429", failure("UNAUTHORIZED"),
+                      failure("RATE_LIMIT_EXCEEDED")):
+            with self.subTest(error=str(error)), tempfile.TemporaryDirectory() as folder:
                 self.db = Path(folder) / "factory.db"
                 buffer = FakeBuffer("x")
-                buffer.create_error = f"provider_http_{code}"
+                buffer.create_error = error
                 row = self.enqueue("x")
                 moved, = self.tick("x", buffer, self.due(row))
                 self.assertEqual((moved["status"], moved["reason"]), ("queued", "send_failed"))
@@ -173,8 +259,9 @@ class MediaBufferTest(unittest.TestCase):
                 self.assertEqual(published["status"], "published")
 
     def test_lost_create_reply_never_sends_again(self):
-        for failure in ("provider_response_unavailable", "provider_http_500", "provider_graphql_error"):
-            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+        unexpected = media_buffer.GraphQLFailure([{"extensions": {"code": "UNEXPECTED"}}], {"createPost": None})
+        for failure in ("provider_response_unavailable", "provider_http_500", unexpected):
+            with self.subTest(failure=str(failure)), tempfile.TemporaryDirectory() as folder:
                 self.db = Path(folder) / "factory.db"
                 buffer = FakeBuffer("x")
                 buffer.create_error = failure
@@ -184,6 +271,21 @@ class MediaBufferTest(unittest.TestCase):
                 buffer.create_error = None
                 self.assertEqual(self.tick("x", buffer, self.due(row) + timedelta(seconds=30)), [])
                 self.assertEqual(len(buffer.created), 1)
+
+    def test_create_reply_is_read_by_type_and_by_post_id(self):
+        created = {"__typename": "PostActionSuccess", "post": {"id": "bufferpost000001"}}
+        partial = media_buffer.GraphQLFailure([{"extensions": {"code": "UNEXPECTED"}}], {"createPost": created})
+        cases = ((partial, None, "published", None),
+                 (None, {"__typename": "LimitReachedError"}, "queued", "send_failed"),
+                 (None, {"__typename": "UnexpectedError"}, "blocked", "reconciliation_required"),
+                 (None, {"__typename": "RestProxyError"}, "blocked", "reconciliation_required"))
+        for error, reply, status, reason in cases:
+            with self.subTest(status=status, reply=reply), tempfile.TemporaryDirectory() as folder:
+                self.db = Path(folder) / "factory.db"
+                buffer = FakeBuffer("x")
+                buffer.create_error, buffer.create_reply = error, reply
+                done, = self.tick("x", buffer, self.due(self.enqueue("x")))
+                self.assertEqual((done["status"], done.get("reason")), (status, reason))
 
     def test_post_refused_by_buffer_or_the_network_needs_a_person(self):
         refused, failed = FakeBuffer("x"), FakeBuffer("instagram")
@@ -277,7 +379,7 @@ class MediaBufferTest(unittest.TestCase):
             self.assertNotIn(KEY, out.getvalue() + err.getvalue())
             return code, json.loads(out.getvalue())
 
-        path = self.folder / media_buffer.CONFIG_FILE
+        path = self.folder / ".agent-bridge" / "art-buffer.json"
         self.assertEqual(run(), (0, {"connected": ["instagram", "x"], "problems": {}, "saved": False}))
         self.assertFalse(path.exists())
         self.assertEqual(run("--save")[0], 0)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Connect the Art Euphoria calendar to Buffer. The API key is read from stdin only.
+"""Connect the Art Euphoria calendar to Buffer. The API key comes from stdin or a hidden prompt.
 
 Without --save this is a read-only check of the key and its channels. It never posts.
 """
@@ -7,6 +7,7 @@ Without --save this is a read-only check of the key and its channels. It never p
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import sys
@@ -50,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--save", action="store_true", help="Store the checked key for the publishing worker.")
     args = parser.parse_args(argv)
     os.umask(0o077)
-    key = sys.stdin.readline().strip()
+    key = (getpass.getpass("Buffer API key: ") if sys.stdin.isatty() else sys.stdin.readline()).strip()
     try:
         settings, problems = discover(media_buffer.Client(key))
         saved = False

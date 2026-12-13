@@ -20,7 +20,10 @@ SCHEDULE_FILES = {
 
 
 def _read(name: str) -> dict | None:
-    path = media_factory.default_db_path().with_name(name)
+    return _read_private(media_factory.default_db_path().with_name(name))
+
+
+def _read_private(path: Path) -> dict | None:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -48,9 +51,15 @@ def config(platform: str = "instagram") -> dict | None:
     return schedule
 
 
+def buffer_settings_path() -> Path:
+    # Never beside the database: CONTENT_FACTORY_DB may point into a served folder, while the
+    # web server refuses everything under ~/.agent-bridge.
+    return Path.home() / ".agent-bridge" / "art-buffer.json"
+
+
 def buffer_settings(platform: str) -> dict | None:
     """Private Buffer access for this platform; None means that Buffer is not connected."""
-    data = _read(media_buffer.CONFIG_FILE)
+    data = _read_private(buffer_settings_path())
     if data is None:
         return None
     settings = media_buffer.validate_config(data)
@@ -58,7 +67,8 @@ def buffer_settings(platform: str) -> dict | None:
 
 
 def save_buffer_settings(settings: dict) -> Path:
-    path = media_factory.default_db_path().with_name(media_buffer.CONFIG_FILE)
+    path = buffer_settings_path()
+    path.parent.mkdir(mode=0o700, exist_ok=True)
     _write(path, media_buffer.validate_config(settings))
     return path
 

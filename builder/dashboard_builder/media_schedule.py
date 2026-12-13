@@ -19,6 +19,11 @@ from . import media_direct_publish, media_factory
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 GRACE = timedelta(minutes=10)
 STALE_CLAIM = timedelta(minutes=30)
+# A claim outlives any single send. Link checks run at these ages of the claim; after the last
+# one the post needs reconciliation.
+CLAIM_LEASE = timedelta(minutes=12)
+CHECK_LEASE = timedelta(minutes=3)
+CHECKS = (timedelta(minutes=5), STALE_CLAIM)
 MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = "id, title, due_at, status, claimed_at, reason, url, publication_id"
@@ -132,6 +137,14 @@ def _db(db_path: Path | str | None):
                 CREATE UNIQUE INDEX IF NOT EXISTS media_schedule_occupied_slot
                     ON media_schedule_queue (account, due_at) WHERE status <> 'cancelled';
             """)
+            # Who may finish a claimed row and when it is looked at again (2026-12-13).
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(media_schedule_queue)")}
+            if "lease_until" not in columns:
+                try:
+                    conn.execute("ALTER TABLE media_schedule_queue ADD COLUMN lease_until TEXT")
+                except sqlite3.OperationalError as error:
+                    if "duplicate column" not in str(error):
+                        raise
             yield conn
     except (OSError, sqlite3.Error):
         raise ScheduleError("schedule_unavailable", 503) from None
@@ -329,7 +342,8 @@ def _move_to_free_slots(conn, config: dict, account: str, now: datetime, rows, r
                          (row["id"],))
         else:
             conn.execute("""
-                UPDATE media_schedule_queue SET status = 'queued', claimed_at = NULL, due_at = ?, reason = ?
+                UPDATE media_schedule_queue
+                SET status = 'queued', claimed_at = NULL, lease_until = NULL, due_at = ?, reason = ?
                 WHERE id = ?
             """, (due_at, reason, row["id"]))
 
@@ -337,8 +351,34 @@ def _move_to_free_slots(conn, config: dict, account: str, now: datetime, rows, r
 UNAVAILABLE_REASONS = ("waiting_provider", "editorial_filter_unavailable")
 
 
+def _claim(conn, account: str, now: datetime, resumable: bool):
+    """Lease one row: a claimed one whose check is due, otherwise the next post in its slot."""
+    row, lease = None, _stamp(now + CHECK_LEASE)
+    if resumable:
+        row = conn.execute("""
+            SELECT * FROM media_schedule_queue WHERE account = ? AND status = 'sending'
+                AND COALESCE(lease_until, claimed_at) <= ? ORDER BY due_at LIMIT 1
+        """, (account, _stamp(now))).fetchone()
+    if row is not None:
+        conn.execute("UPDATE media_schedule_queue SET lease_until = ? WHERE id = ?", (lease, row["id"]))
+        return row, lease
+    row = conn.execute("""
+        SELECT * FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at <= ?
+        ORDER BY due_at LIMIT 1
+    """, (account, _stamp(now))).fetchone()
+    lease = _stamp(now + CLAIM_LEASE)
+    if row is not None:
+        conn.execute("""
+            UPDATE media_schedule_queue SET status = 'sending', claimed_at = ?, lease_until = ?, reason = NULL
+            WHERE id = ?
+        """, (_stamp(now), lease, row["id"]))
+    return row, lease
+
+
 def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = None,
-                 provider_configured=False, unavailable_reason: str = "waiting_provider") -> list[dict]:
+                 provider_configured=False, unavailable_reason: str = "waiting_provider",
+                 resumable=False) -> list[dict]:
+    """Send or check one post. `resumable` means that publish() never sends the same row twice."""
     if unavailable_reason not in UNAVAILABLE_REASONS:
         raise ScheduleError("invalid_unavailable_reason")
     now = _utc(now)
@@ -346,36 +386,26 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
     account = _queue_account(config)
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        conn.execute("""
-            UPDATE media_schedule_queue SET status = 'blocked', reason = 'reconciliation_required'
-            WHERE account = ? AND status = 'sending' AND claimed_at <= ?
-        """, (account, _stamp(now - STALE_CLAIM)))
+        if not resumable:
+            conn.execute("""
+                UPDATE media_schedule_queue SET status = 'blocked', reason = 'reconciliation_required'
+                WHERE account = ? AND status = 'sending' AND claimed_at <= ?
+                    AND COALESCE(reason, '') <> 'awaiting_confirmation'
+            """, (account, _stamp(now - STALE_CLAIM)))
         _roll_forward(conn, config, account, now,
                       unavailable_reason if not provider_configured else "slot_missed")
         _compact_finished(conn, account)
         if not provider_configured:
             return []
-        # The provider already has this post: ask for its link again, never for a second send.
-        row = conn.execute("""
-            SELECT * FROM media_schedule_queue
-            WHERE account = ? AND status = 'sending' AND reason = 'awaiting_confirmation'
-            ORDER BY due_at LIMIT 1
-        """, (account,)).fetchone()
+        row, lease = _claim(conn, account, now, resumable)
         if row is None:
-            row = conn.execute("""
-                SELECT * FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at <= ?
-                ORDER BY due_at LIMIT 1
-            """, (account, _stamp(now))).fetchone()
-            if row is None:
-                return []
-            conn.execute("UPDATE media_schedule_queue SET status = 'sending', claimed_at = ?, reason = NULL"
-                         " WHERE id = ?", (_stamp(now), row["id"]))
+            return []
 
     # Commit the claim before the network call. Ambiguous delivery must be reconciled by an operator.
     manifest = {**json.loads(row["payload"]), "id": row["id"], "platform": config.get("platform", "instagram"),
                 "account": config["account"], "publish_at": row["due_at"]}
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
-    receipt, not_sent = None, False
+    receipt, not_sent, lease_until = None, False, None
     try:
         if is_x:
             _check_x_length(config, manifest["text"])
@@ -385,7 +415,10 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         try:
             receipt = publish(manifest)
         except media_direct_publish.AwaitingDelivery:
-            status, reason = "sending", "awaiting_confirmation"
+            age = now - datetime.fromisoformat(row["claimed_at"] or _stamp(now))
+            later = next((check - age for check in CHECKS if check > age), None)
+            if later is not None:
+                status, reason, lease_until = "sending", "awaiting_confirmation", _stamp(now + later)
         except media_direct_publish.Rejected:
             reason = "provider_rejected"
         except media_direct_publish.NotSent:
@@ -397,12 +430,17 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
 
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
-        if not_sent:
+        # A run that lost its lease leaves the row to the newer one; the journal keeps the result.
+        owned = conn.execute(
+            "SELECT 1 FROM media_schedule_queue WHERE id = ? AND status = 'sending' AND lease_until = ?",
+            (row["id"], lease)).fetchone()
+        if owned and not_sent:
             _move_to_free_slots(conn, config, account, now, [row], "send_failed")
-        else:
+        elif owned:
             conn.execute("""
-                UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ? WHERE id = ?
-            """, (status, reason, url, publication_id, row["id"]))
+                UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ?, lease_until = ?
+                WHERE id = ?
+            """, (status, reason, url, publication_id, lease_until, row["id"]))
         _compact_finished(conn, account)
         saved = conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
         return [_public_row(saved, now)]
