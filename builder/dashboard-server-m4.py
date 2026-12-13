@@ -64,7 +64,7 @@ from dashboard_builder.genealogy import GenealogyUnavailable, load_genealogy
 from dashboard_builder import rules_library
 from dashboard_builder import weekly_reports
 from dashboard_builder import local_owner
-from dashboard_builder import jarvis_voice, jarvis_voice_usage
+from dashboard_builder import jarvis_voice, jarvis_voice_history, jarvis_voice_usage
 from dashboard_builder.jarvis_dock import SCRIPT as JARVIS_DOCK_JS
 from dashboard_builder.jarvis_voice_page import PAGE as JARVIS_VOICE_PAGE, CSP as JARVIS_VOICE_CSP
 from dashboard_builder.repair_log import MAX_BODY_BYTES as REPAIR_LOG_MAX_BYTES, change_entries as change_repair_log, load_entries as load_repair_log
@@ -2251,6 +2251,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except ValueError as error:
                 self._json_response(400, {'error': str(error)})
             return
+        if parsed.path == '/api/jarvis-voice/history':
+            # The talk's turns (every few seconds and at the end) → history in the panel menu + a corp-crm record.
+            body = self._platform_owner_body(jarvis_voice_history.MAX_BODY)
+            if body is None:
+                return
+            try:
+                saved = jarvis_voice_history.save(
+                    body.get('id'), body.get('turns'), start=body.get('from') or 0, ended=bool(body.get('ended')),
+                    device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', '')))
+                self._json_response(200 if saved.get('ok') else 409, saved)
+            except ValueError as error:
+                self._json_response(400, {'error': str(error)})
+            except OSError:
+                self._json_response(503, {'error': 'history_unwritable'})
+            return
         if parsed.path == '/api/jarvis-voice/reset':
             if self._platform_owner_body(256) is None:
                 return
@@ -3703,6 +3718,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required'})
                 return
             self._json_response(200, jarvis_voice_usage.summary(brain_loader=jarvis_voice.brain_usage_cached))
+            return
+        if parsed.path == '/api/jarvis-voice/history':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            conv_id = parse_qs(parsed.query).get('id', [''])[0]
+            if conv_id:
+                conv = jarvis_voice_history.get(conv_id)
+                self._json_response(200 if conv else 404, conv or {'error': 'unknown_conversation'})
+            else:
+                self._json_response(200, jarvis_voice_history.listing())
             return
         if parsed.path == '/api/jarvis-voice/status':
             if not self._decision_owner_authorized():
