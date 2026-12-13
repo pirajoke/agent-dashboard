@@ -15222,10 +15222,15 @@ async function mediaFactoryCollect(btn) {
     await mediaFactoryLoad();
     const note = document.getElementById('media-factory-action-status');
     if (note && !mediaOwnerDenied) {
-      note.className = 'media-col-status';
-      note.textContent = data.snapshots_added || data.items_added
-        ? `Обновлено: новых цифр ${data.snapshots_added || 0}, новых постов ${data.items_added || 0}.`
-        : 'Новых цифр пока нет: площадки обновляют их не чаще раза в сутки.';
+      const failed = data.status === 'error' || data.status === 'partial';
+      note.className = failed ? 'media-col-status is-bad' : 'media-col-status';
+      note.textContent = data.status === 'error'
+        ? 'Не получилось обновить: площадки сейчас не отвечают.'
+        : data.status === 'partial'
+          ? `Обновлено частично: часть площадок не ответила. Новых цифр ${data.snapshots_added || 0}.`
+          : data.snapshots_added || data.items_added
+            ? `Обновлено: новых цифр ${data.snapshots_added || 0}, новых постов ${data.items_added || 0}.`
+            : 'Новых цифр пока нет: площадки обновляют их не чаще раза в сутки.';
     }
   } catch (err) {
     const note = document.getElementById('media-factory-action-status');
