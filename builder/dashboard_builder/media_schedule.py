@@ -257,7 +257,7 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
             ORDER BY due_at DESC LIMIT 1
         """, (account, edition, _payload_digest(payload))).fetchone()
         if row is not None:
-            return _public_row(row, now)
+            return {**_public_row(row, now), "reused": True}
         if platform == "x":
             _check_x_length(config, body["caption"].strip())
         count = conn.execute(
@@ -437,7 +437,8 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
     receipt, not_sent, lease_until = None, False, None
     try:
-        if is_x:
+        if is_x and row["status"] == "queued":
+            # Only before the first send: a claimed post may already be out under an older limit.
             _check_x_length(config, manifest["text"])
     except ScheduleError as error:
         reason = error.message

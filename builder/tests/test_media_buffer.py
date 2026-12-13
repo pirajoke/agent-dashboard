@@ -368,6 +368,20 @@ class MediaBufferTest(unittest.TestCase):
              "images": [f"https://images.example.com/{n}.jpg" for n in range(8)]}, db_path=self.db, now=NOW)
         self.assertEqual(linked["id"], row["id"])
 
+    def test_lower_text_limit_does_not_release_a_post_already_sent(self):
+        buffer = FakeBuffer("x")
+        buffer.status = "sending"
+        text = "Long text. " * 40
+        short = self.schedule("x")
+        with patch.object(self, "schedule", return_value={**short, "max_text_length": 25_000}):
+            row = self.enqueue("x", caption=text)
+            self.tick("x", buffer, self.due(row))
+        buffer.status = "sent"
+        published, = self.tick("x", buffer, self.due(row) + timedelta(minutes=5))
+        self.assertEqual(published["status"], "published")
+        again = self.enqueue("x", key="reloaded", caption=text)
+        self.assertEqual((again["id"], again["reused"], len(buffer.created)), (row["id"], True, 1))
+
     def test_old_compacted_rows_still_guard_their_edition(self):
         row = self.enqueue("x")
         self.tick("x", FakeBuffer("x"), self.due(row))
