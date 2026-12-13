@@ -382,6 +382,23 @@ class MediaBufferTest(unittest.TestCase):
         again = self.enqueue("x", key="reloaded", caption=text)
         self.assertEqual((again["id"], again["reused"], len(buffer.created)), (row["id"], True, 1))
 
+    def test_renamed_account_keeps_its_editions_reserved(self):
+        row = self.enqueue("instagram")
+        self.tick("instagram", FakeBuffer("instagram"), self.due(row))
+        with patch.dict(ACCOUNTS, {"instagram": "art_euphoria"}):
+            self.assertEqual(self.enqueue("instagram", key="renamed")["id"], row["id"])
+        # The same text on the other network is its own post.
+        self.assertEqual(self.enqueue("x")["status"], "queued")
+
+    def test_repeated_request_tells_when_the_post_is_no_longer_waiting(self):
+        buffer = FakeBuffer("x")
+        buffer.status = "error"
+        row = self.enqueue("x")
+        self.assertNotIn("reused", self.enqueue("x"))
+        self.tick("x", buffer, self.due(row))
+        again = self.enqueue("x")
+        self.assertEqual((again["status"], again["reason"], again["reused"]), ("blocked", "delivery_failed", True))
+
     def test_old_compacted_rows_still_guard_their_edition(self):
         row = self.enqueue("x")
         self.tick("x", FakeBuffer("x"), self.due(row))

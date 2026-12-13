@@ -246,16 +246,18 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         if row is not None:
             if row["payload"] not in (payload, _payload_digest(payload)):
                 raise ScheduleError("idempotency_conflict", 409)
-            return _public_row(row, now)
+            shown = _public_row(row, now)
+            return shown if shown["status"] in ("queued", "sending") else {**shown, "reused": True}
         # A reloaded form has a new key. The same text is never queued beside an edition that is
         # waiting, published or possibly published. A post that Buffer took but could not deliver
         # counts too: it can still be retried there. A draft refused before that can be corrected.
+        # The whole network is searched, because a renamed account keeps its posts.
         row = conn.execute("""
-            SELECT * FROM media_schedule_queue WHERE account = ? AND (edition = ? OR payload = ?)
+            SELECT * FROM media_schedule_queue WHERE (substr(account, 1, 2) = 'x:') = ? AND (edition = ? OR payload = ?)
                 AND (status IN ('queued', 'sending', 'published')
                      OR reason IN ('reconciliation_required', 'delivery_failed'))
             ORDER BY due_at DESC LIMIT 1
-        """, (account, edition, _payload_digest(payload))).fetchone()
+        """, (platform == "x", edition, _payload_digest(payload))).fetchone()
         if row is not None:
             return {**_public_row(row, now), "reused": True}
         if platform == "x":
