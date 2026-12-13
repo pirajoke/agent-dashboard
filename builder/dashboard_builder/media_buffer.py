@@ -26,8 +26,10 @@ UPLOAD_URL = "https://uploads.buffer.com/uploads"
 SERVICES = {"instagram": "instagram", "x": "twitter"}
 # Buffer answered without running the request, so nothing can have been created.
 REFUSED = re.compile(r"provider_http_(?:401|403|429)")
+# The file is too large, of a wrong type or unreadable; another slot will not change that.
+BAD_FILE = re.compile(r"provider_http_(?:413|415|422)")
 REFUSED_CODES = {"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED"}
-RATE_LIMIT_WAIT = 15 * 60  # Buffer's shortest window, used when it names no time
+RATE_LIMIT_WAIT = 15 * 60  # Buffer's shortest window, used when it names no time or fails
 REFUSED_TYPES = {"UnauthorizedError", "NotFoundError", "LimitReachedError"}
 MAX_REPLY = 1024 * 1024
 # One check right after the send. The queue spaces out the later ones (media_schedule.CHECKS),
@@ -43,7 +45,7 @@ _POST = "query($id: PostId!) { post(input: {id: $id}) { id status externalLink s
 
 
 _RECENT = ("query($input: PostsInput!) { posts(first: 50, input: $input) "
-           "{ edges { node { id text channelId } } } }")
+           "{ edges { node { id channelId assets { id } } } } }")
 
 
 class RateLimited(PublishError):
@@ -162,7 +164,12 @@ def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[dic
     assets = journal.state.get("buffer_assets", [])
     for number, data in enumerate(files[len(assets):], len(assets) + 1):
         extension = "png" if data.startswith(b"\x89PNG") else "jpg"
-        asset = client.upload(f"slide-{number:02d}.{extension}", data, settings["organization_id"])
+        try:
+            asset = client.upload(f"slide-{number:02d}.{extension}", data, settings["organization_id"])
+        except PublishError as exc:
+            if BAD_FILE.fullmatch(str(exc)):
+                raise Rejected("provider_rejected") from None
+            raise
         asset_id = asset.get("id")
         if asset.get("status") != "ready" or not isinstance(asset_id, str) or not _ID.fullmatch(asset_id):
             raise PublishError("buffer_asset_not_ready")
@@ -189,7 +196,7 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
         assets = (_upload_all(files, settings, journal, client) if files
                   else [{"image": {"url": url}} for url in manifest["images"]])
         guard()
-    except NotSent:
+    except (NotSent, Rejected):
         raise
     except PublishError as exc:
         raise NotSent(str(exc)) from None
@@ -231,37 +238,41 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
 
 
 def _read(client, query: str, variables: dict) -> dict:
-    """Look something up. A failed look-up says nothing about the post."""
+    """Look something up. A failed look-up says nothing about the post, so it is repeated later."""
     try:
         return client.graphql(query, variables)
     except RateLimited as exc:
         raise CheckLater("buffer_rate_limited", exc.retry_after) from None
     except GraphQLFailure as exc:
-        if "RATE_LIMIT_EXCEEDED" in exc.codes:
-            raise CheckLater("buffer_rate_limited", RATE_LIMIT_WAIT) from None
-        return {}
+        if exc.codes == {"NOT_FOUND"}:
+            return {}
+        raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT) from None
     except PublishError:
-        return {}
+        raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT) from None
 
 
-def _find_created(manifest: dict, settings: dict, journal, client) -> None:
-    """After a lost reply, find the post by its text among those made since the attempt."""
-    channel_id = settings["channels"][manifest["platform"]]
+def _find_created(settings: dict, platform: str, journal, client) -> None:
+    """After a lost reply, find the post that carries exactly the slides uploaded for it."""
+    assets = journal.state.get("buffer_assets")
+    if not assets:
+        # Slides added by link have no identity of their own, and the same text proves nothing.
+        raise AwaitingDelivery("awaiting_confirmation")
+    channel_id = settings["channels"][platform]
     since = media_direct_publish.parse_timestamp(journal.state["pending_at"]) - timedelta(minutes=2)
-    text = manifest["text"] if manifest["platform"] == "x" else manifest["caption"]
     found = _read(client, _RECENT, {"input": {
         "organizationId": settings["organization_id"],
         "filter": {"channelIds": [channel_id], "createdAt": {"start": since.isoformat()}},
         "sort": [{"field": "createdAt", "direction": "asc"}],
     }}).get("posts")
-    edges = found.get("edges") if isinstance(found, dict) else None
-    nodes = [edge.get("node") for edge in edges or [] if isinstance(edge, dict)]
-    ids = {_created_id({"post": node}) for node in nodes
-           if isinstance(node, dict) and node.get("channelId") == channel_id
-           and str(node.get("text") or "").split() == text.split()} - {None}
-    if len(ids) != 1:
-        raise AwaitingDelivery("awaiting_confirmation")
-    journal.save(pending=None, buffer_post=ids.pop())
+    for edge in found.get("edges") or [] if isinstance(found, dict) else []:
+        node = edge.get("node") if isinstance(edge, dict) else None
+        if not isinstance(node, dict) or node.get("channelId") != channel_id:
+            continue
+        attached = [asset.get("id") for asset in node.get("assets") or [] if isinstance(asset, dict)]
+        if attached == assets and _created_id({"post": node}):
+            journal.save(pending=None, buffer_post=node["id"])
+            return
+    raise AwaitingDelivery("awaiting_confirmation")
 
 
 def _delivered(manifest: dict, settings: dict, journal, client) -> dict | None:
@@ -318,7 +329,7 @@ def _publish_locked(manifest, digest, files, journal_path, settings, client, rec
             # From here on the direct Meta and X path refuses this post.
             journal.save(transport="buffer")
         if journal.state.get("pending"):
-            _find_created(manifest, settings, journal, client)
+            _find_created(settings, manifest["platform"], journal, client)
         elif journal.state.get("buffer_post") is None:
             _create(manifest, files, settings, journal, client, guard)
             sleep(FIRST_CHECK)

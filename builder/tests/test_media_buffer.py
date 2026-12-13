@@ -85,9 +85,9 @@ class MediaBufferTest(unittest.TestCase):
     def schedule(self, platform):
         return media_schedule.validate_config({**config_input(), "account": ACCOUNTS[platform]}, platform=platform)
 
-    def enqueue(self, platform, slides=None, key="arnolfini"):
+    def enqueue(self, platform, slides=None, key="arnolfini", title="The Arnolfini Portrait"):
         slides = slides or (8 if platform == "instagram" else 4)
-        body = {"idempotency_key": f"{key}-{platform}", "title": "The Arnolfini Portrait",
+        body = {"idempotency_key": f"{key}-{platform}", "title": title,
                 "caption": "One candle burns in daylight.", "images": [image(n) for n in range(slides)]}
         return media_schedule.enqueue(self.schedule(platform), body, db_path=self.db, now=NOW)
 
@@ -275,7 +275,9 @@ class MediaBufferTest(unittest.TestCase):
                 waiting, = self.tick("x", buffer, self.due(row))
                 self.assertEqual((waiting["status"], waiting["reason"]), ("sending", "awaiting_confirmation"))
                 buffer.create_error = None
-                buffer.recent = [{"id": "someotherpost001", "text": "Another post", "channelId": X}]
+                # Same text, other slides: this is somebody else's post.
+                buffer.recent = [{"id": "someotherpost001", "channelId": X, "assets": [{"id": "asset99999999"}]},
+                                 {"id": "someotherpost002", "channelId": X, "assets": []}]
                 for minutes in (5, 30):
                     blocked, = self.tick("x", buffer, self.due(row) + timedelta(minutes=minutes))
                 self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "reconciliation_required"))
@@ -291,7 +293,9 @@ class MediaBufferTest(unittest.TestCase):
         buffer.create_error = "provider_response_unavailable"
         row = self.enqueue("instagram")
         self.tick("instagram", buffer, self.due(row))
-        buffer.recent = [{"id": "bufferpost000001", "text": "One candle  burns in daylight.\n", "channelId": IG}]
+        slides = [{"id": f"asset{n:08d}"} for n in range(1, 9)]
+        buffer.recent = [{"id": "someotherpost001", "channelId": IG, "assets": slides[::-1]},
+                         {"id": "bufferpost000001", "channelId": IG, "assets": slides}]
         published, = self.tick("instagram", buffer, self.due(row) + timedelta(minutes=5))
         self.assertEqual((published["status"], len(buffer.created)), ("published", 1))
         self.assertEqual(buffer.lookups[0]["filter"]["channelIds"], [IG])
@@ -306,21 +310,74 @@ class MediaBufferTest(unittest.TestCase):
                 done, = self.tick("x", buffer, self.due(self.enqueue("x")))
                 self.assertEqual(done["status"], status)
 
+    def test_lost_reply_with_linked_slides_needs_a_person(self):
+        links = [f"https://images.example.com/{n}.jpg" for n in range(2)]
+        row = media_schedule.enqueue(
+            self.schedule("instagram"),
+            {"idempotency_key": "linked-lost", "title": "T", "caption": "C", "images": links},
+            db_path=self.db, now=NOW)
+        buffer = FakeBuffer("instagram")
+        buffer.create_error = "provider_response_unavailable"
+        for minutes in (0, 5, 30):
+            last, = self.tick("instagram", buffer, self.due(row) + timedelta(minutes=minutes))
+        self.assertEqual((last["status"], last["reason"]), ("blocked", "reconciliation_required"))
+        self.assertEqual((len(buffer.created), buffer.lookups), (1, []))
+
+    def test_failed_last_check_is_repeated(self):
+        for failure in (PublishError("provider_http_503"), PublishError("provider_response_unavailable"),
+                        media_buffer.GraphQLFailure([{"extensions": {"code": "UNAUTHORIZED"}}], None)):
+            with self.subTest(failure=str(failure)), tempfile.TemporaryDirectory() as folder:
+                self.db = Path(folder) / "factory.db"
+                buffer = FakeBuffer("x")
+                buffer.status = "sending"
+                row = self.enqueue("x")
+                for minutes in (0, 5):
+                    self.tick("x", buffer, self.due(row) + timedelta(minutes=minutes))
+                buffer.lookup_error = failure
+                waiting, = self.tick("x", buffer, self.due(row) + timedelta(minutes=30))
+                self.assertEqual(waiting["status"], "sending")
+                buffer.lookup_error, buffer.status = None, "sent"
+                published, = self.tick("x", buffer, self.due(row) + timedelta(minutes=45))
+                self.assertEqual((published["status"], len(buffer.created)), ("published", 1))
+
+    def test_unreadable_slide_is_not_carried_from_slot_to_slot(self):
+        buffer = FakeBuffer("instagram")
+        buffer.upload_error = "provider_http_422"
+        blocked, = self.tick("instagram", buffer, self.due(self.enqueue("instagram")))
+        self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "provider_rejected"))
+        self.assertEqual(buffer.created, [])
+
+    def test_live_queue_gains_the_new_columns_once(self):
+        row = self.enqueue("x")
+        with media_schedule._db(self.db) as conn:
+            for column in ("lease_until", "edition"):
+                values = [tuple(r) for r in conn.execute("SELECT * FROM media_schedule_queue")]
+                names = [r[1] for r in conn.execute("PRAGMA table_info(media_schedule_queue)") if r[1] != column]
+                conn.executescript(f"""
+                    CREATE TABLE old AS SELECT {', '.join(names)} FROM media_schedule_queue;
+                    DROP TABLE media_schedule_queue;
+                    ALTER TABLE old RENAME TO media_schedule_queue;
+                """)
+                self.assertEqual(len(values), 1)
+        self.assertEqual(self.enqueue("x", key="reloaded")["id"], row["id"])
+        published, = self.tick("x", FakeBuffer("x"), self.due(row))
+        self.assertEqual(published["status"], "published")
+
     def test_rate_limited_last_check_waits_for_the_reset(self):
         buffer = FakeBuffer("x")
         buffer.status = "sending"
         row = self.enqueue("x")
         for minutes in (0, 5):
             self.tick("x", buffer, self.due(row) + timedelta(minutes=minutes))
-        buffer.lookup_error = media_buffer.RateLimited("7200")
+        buffer.lookup_error = media_buffer.RateLimited(str(3 * 24 * 3600))
         waiting, = self.tick("x", buffer, self.due(row) + timedelta(minutes=30))
         self.assertEqual(waiting["status"], "sending")
         buffer.lookup_error, buffer.status = None, "sent"
-        self.assertEqual(self.tick("x", buffer, self.due(row) + timedelta(minutes=149)), [])
+        self.assertEqual(self.tick("x", buffer, self.due(row) + timedelta(days=3)), [])
         queue = media_schedule.overview(self.schedule("x"), db_path=self.db,
-                                        now=self.due(row) + timedelta(minutes=149))["queue"]
+                                        now=self.due(row) + timedelta(days=3))["queue"]
         self.assertEqual(queue[0]["status"], "sending")
-        published, = self.tick("x", buffer, self.due(row) + timedelta(minutes=150))
+        published, = self.tick("x", buffer, self.due(row) + timedelta(days=3, minutes=30))
         self.assertEqual((published["status"], len(buffer.created)), ("published", 1))
 
     def test_public_post_survives_a_failed_local_record(self):
@@ -358,7 +415,7 @@ class MediaBufferTest(unittest.TestCase):
     def test_same_edition_from_a_reloaded_form_is_queued_once(self):
         buffer = FakeBuffer("x")
         row = self.enqueue("x")
-        self.assertEqual(self.enqueue("x", key="reloaded")["id"], row["id"])
+        self.assertEqual(self.enqueue("x", key="reloaded", title="Corrected title")["id"], row["id"])
         self.tick("x", buffer, self.due(row))
         again = self.enqueue("x", key="reloaded")
         self.assertEqual((again["id"], again["status"]), (row["id"], "published"))
