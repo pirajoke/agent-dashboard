@@ -55,7 +55,7 @@ def validate_config(raw: dict, *, platform: str = "instagram") -> dict:
     normalized = {}
     for day in DAYS:
         slots = week[day]
-        if not isinstance(slots, list) or len(slots) != 3:
+        if not isinstance(slots, list) or len(slots) not in (3, 6):
             raise ScheduleError("invalid_schedule_day")
         times = {}
         for slot in slots:
@@ -63,7 +63,7 @@ def validate_config(raw: dict, *, platform: str = "instagram") -> dict:
                 raise ScheduleError("invalid_schedule_slot")
             clock, source = slot.get("time"), slot.get("source")
             if (not isinstance(clock, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", clock)
-                    or source not in ("buffer", "reference") or clock in times):
+                    or source not in ("buffer", "reference", "telegram") or clock in times):
                 raise ScheduleError("invalid_schedule_slot")
             times[clock] = source
         normalized[day] = [{"time": clock, "source": times[clock]} for clock in sorted(times)]

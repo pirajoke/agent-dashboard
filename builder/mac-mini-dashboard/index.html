@@ -4518,6 +4518,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-publish-week li { padding: 7px 9px; border: 1px solid var(--mm-line); border-radius: 9px; }
 .media-publish-week time { display: inline-block; margin-right: 7px; font-variant-numeric: tabular-nums; }
 .media-publish-week time[data-source="reference"] { text-decoration: underline dotted; text-underline-offset: 3px; }
+.media-publish-week time[data-source="telegram"] { outline: 1px solid var(--mm-accent); border-radius: 3px; }
 .media-publish-queue { margin: 8px 0; padding: 0; list-style: none; }
 .media-publish-queue li { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; padding: 7px 0; border-bottom: 1px solid var(--mm-line); font-size: 13px; overflow-wrap: anywhere; }
 .media-publish-queue li strong { flex: 1 1 12ch; }
@@ -8322,7 +8323,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
             <details>
               <summary>Слоты на неделю</summary>
               <ul class="media-publish-week" id="media-publish-week"></ul>
-              <p class="media-col-status" id="media-publish-week-hint">Подчёркнутое время взято из расписания другого Instagram-канала в Buffer.</p>
+              <p class="media-col-status" id="media-publish-week-hint" hidden></p>
             </details>
             <ul class="media-publish-queue" id="media-publish-queue" aria-label="Очередь публикаций Art Euphoria"></ul>
             <p class="media-col-status" id="media-publish-schedule-empty">Очередь пуста. Добавь готовую публикацию, чтобы занять ближайший свободный слот.</p>
@@ -14135,7 +14136,6 @@ function mediaScheduleFormMode(platform) {
   document.getElementById('media-publish-schedule-hint').hidden = links.hidden = links.querySelector('textarea').disabled = isX;
   files.hidden = files.disabled = !isX;
   mediaScheduleForm.elements.caption.maxLength = isX ? 25000 : 2200;
-  document.getElementById('media-publish-week-hint').hidden = isX;
 }
 
 function mediaScheduleTime(value, timezone) {
@@ -14174,8 +14174,23 @@ function mediaScheduleRender() {
     : 'В ближайшие семь дней свободных слотов нет.';
   const weekdays = {mon: 'Пн', tue: 'Вт', wed: 'Ср', thu: 'Чт', fri: 'Пт', sat: 'Сб', sun: 'Вс'};
   document.getElementById('media-publish-week').innerHTML = Object.entries(weekdays).map(([key, label]) =>
-    `<li><strong>${label}</strong> ${(data.week[key] || []).map(slot => `<time data-source="${platform === 'x' ? '' : mediaEsc(slot.source)}">${mediaEsc(slot.time)}</time>`).join('')}</li>`
+    `<li><strong>${label}</strong> ${(data.week[key] || []).map(slot => {
+      const telegram = slot.source === 'telegram';
+      const source = platform === 'instagram' || telegram ? mediaEsc(slot.source) : '';
+      const time = mediaEsc(slot.time);
+      const description = telegram ? '<span class="media-sr"> по расписанию Telegram</span>' : '';
+      return `<time datetime="${time}" data-source="${source}">${time}${description}</time>`;
+    }).join('')}</li>`
   ).join('');
+  const hasSource = source => Object.values(data.week).some(slots => slots.some(slot => slot.source === source));
+  const weekHints = [];
+  if (hasSource('telegram')) weekHints.push('В рамке — часы публикаций Telegram.');
+  if (platform === 'instagram' && hasSource('reference')) {
+    weekHints.push('Подчёркнутое время взято из расписания другого Instagram-канала в Buffer.');
+  }
+  const weekHint = document.getElementById('media-publish-week-hint');
+  weekHint.textContent = weekHints.join(' ');
+  weekHint.hidden = !weekHints.length;
   const labels = {queued: 'В плане', sending: 'Отправляется', published: 'Вышло', missed: 'Слот пропущен', blocked: 'Нужна проверка'};
   const queue = data.queue.filter(row => row.status !== 'cancelled');
   document.getElementById('media-publish-schedule-empty').hidden = queue.length > 0;
