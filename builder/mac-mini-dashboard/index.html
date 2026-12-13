@@ -34,6 +34,9 @@ window.ccUiPrefs = (() => {
     'command-center.theme.v3', 'command-center.today-more.v1']);
   const RELOADED_KEY = 'command-center.ui-prefs.reloaded';
   const DISMISSED_KEY = 'command-center.ui-prefs.offer-dismissed';
+  // Max 2026-12-13 pressed «взять отсюда» on the Mac mini instead of the Pro: the first time a device takes the
+  // shared look over its own, its own look is kept here (this device only) so «Вернуть прежний вид» can bring it back.
+  const BACKUP_KEY = 'command-center.ui-prefs.device-backup';
   const api = { state: 'unknown', seeded: false, failed: false, listeners: new Set() };
   let store = null;
   try { store = window.localStorage; } catch (error) { return api; }
@@ -112,6 +115,10 @@ window.ccUiPrefs = (() => {
 
   // Writes the shared values here; true when this device looked different and needs a fresh load.
   function adopt(prefs) {
+    const differs = KEYS.some(key => store.getItem(key) !== (Object.prototype.hasOwnProperty.call(prefs, key) ? prefs[key] : null));
+    if (differs && store.getItem(BACKUP_KEY) === null) {
+      try { setItem.call(store, BACKUP_KEY, JSON.stringify({ saved_at: new Date().toISOString(), prefs: local() })); } catch (error) { /* full storage: no backup */ }
+    }
     let changed = false;
     KEYS.forEach(key => {
       const want = Object.prototype.hasOwnProperty.call(prefs, key) ? prefs[key] : null;
@@ -151,6 +158,19 @@ window.ccUiPrefs = (() => {
     await send({ replace: local() });
     loaded = true;
     pending = {};
+  };
+  api.hasBackup = () => { try { return Boolean(JSON.parse(store.getItem(BACKUP_KEY) || 'null')?.prefs); } catch (error) { return false; } };
+  // Brings back this device's own look from before it first took the shared one, and makes it the shared look.
+  api.restoreBackup = async () => {
+    const backup = JSON.parse(store.getItem(BACKUP_KEY) || 'null');
+    if (!backup || typeof backup.prefs !== 'object') throw new Error('no_backup');
+    const prefs = {};
+    KEYS.forEach(key => { if (typeof backup.prefs[key] === 'string') prefs[key] = backup.prefs[key]; });
+    await send({ replace: prefs });
+    KEYS.forEach(key => { if (key in prefs) setItem.call(store, key, prefs[key]); else removeItem.call(store, key); });
+    removeItem.call(store, BACKUP_KEY);
+    pending = {};
+    location.reload();
   };
   api.offerDismissed = () => { try { return sessionStorage.getItem(DISMISSED_KEY) === '1'; } catch (error) { return false; } };
   api.dismissOffer = () => { try { sessionStorage.setItem(DISMISSED_KEY, '1'); } catch (error) { /* shows again */ } notify(); };
@@ -6143,6 +6163,10 @@ a.wb-card:focus-visible, .wb-more:focus-visible { outline: 2px solid var(--mm-ac
 .cc-sync-offer { position: fixed; z-index: 60; right: 20px; bottom: 20px; display: grid; gap: 8px; width: min(380px, calc(100vw - 32px)); padding: 16px;
   color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 16px; box-shadow: var(--mm-shadow, 0 12px 32px rgba(0,0,0,.16)); }
 .cc-sync-offer[hidden] { display: none; }
+#ui-sync.cm-card { grid-template-columns: 1fr; }
+.cc-sync-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.cc-sync-actions [hidden] { display: none; }
+@media (max-width: 560px) { .cc-sync-actions .cc-sync-btn { white-space: normal; } }
 #section-rules #ui-sync .cm-sub { display: block; }
 .cc-sync-offer b { font-size: 15px; font-weight: 650; }
 .cc-sync-offer p { margin: 0; color: var(--mm-muted); font-size: 13.5px; line-height: 1.45; }
@@ -8303,7 +8327,10 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <p class="cm-line" id="ui-sync-line">Проверяю…</p>
         <p class="cm-sub" id="ui-sync-sub" role="status" aria-live="polite"></p>
       </div>
-      <button type="button" class="cc-sync-btn" id="ui-sync-share">Взять вид отсюда</button>
+      <div class="cc-sync-actions">
+        <button type="button" class="cc-sync-btn" id="ui-sync-share">Взять вид отсюда</button>
+        <button type="button" class="cc-sync-btn cc-sync-btn-ghost" id="ui-sync-restore" hidden>Вернуть прежний вид этого устройства</button>
+      </div>
     </div>
     </div>
     <p class="mm-notice" id="rules-state" role="status" aria-live="polite">Загружаю правила…</p>
@@ -25898,6 +25925,7 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
   const line = document.getElementById('ui-sync-line');
   const sub = document.getElementById('ui-sync-sub');
   const share = document.getElementById('ui-sync-share');
+  const restore = document.getElementById('ui-sync-restore');
   const offer = document.getElementById('ui-sync-offer');
   if (!sync || !sync.listeners) return;
   let busy = false;
@@ -25909,6 +25937,7 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
       ? 'Меню, Платформы, архив и тема общие: что меняешь здесь, появляется на других устройствах.'
       : 'Пока у каждого устройства свой вид. Нажми на том, чей вид нужен везде.';
     share.textContent = sync.seeded ? 'Взять вид отсюда' : 'Сделать общим';
+    restore.hidden = !ready || !sync.hasBackup();
     offer.hidden = !ready || sync.seeded || sync.offerDismissed();
     if (!busy && sync.failed) {
       sub.classList.add('is-warn');
@@ -25940,6 +25969,21 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
     }
   }
   share.addEventListener('click', () => shareHere(share));
+  restore.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    restore.disabled = true;
+    sub.classList.remove('is-warn');
+    sub.textContent = 'Возвращаю вид этого устройства…';
+    try {
+      await sync.restoreBackup();
+    } catch (error) {
+      sub.classList.add('is-warn');
+      sub.textContent = 'Не получилось вернуть. Попробуй ещё раз.';
+      busy = false;
+      restore.disabled = false;
+    }
+  });
   document.getElementById('ui-sync-offer-yes').addEventListener('click', event => shareHere(event.currentTarget));
   document.getElementById('ui-sync-offer-later').addEventListener('click', () => sync.dismissOffer());
   offer.addEventListener('keydown', event => { if (event.key === 'Escape') sync.dismissOffer(); });
