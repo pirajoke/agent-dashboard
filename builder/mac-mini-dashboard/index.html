@@ -4698,6 +4698,10 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-publication-filters [aria-pressed="true"] { border-color: var(--mm-accent); background: var(--mm-selection); color: var(--mm-ink); }
 .media-publication-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; max-height: 420px; overflow: auto; scrollbar-width: thin; }
 .media-publication-list > li[hidden], .media-publication-list:not(:has(> li:not([hidden]))) { display: none; }
+.media-publication-list > .media-publication-day { display: flex; align-items: center; gap: 10px; padding: 6px 2px 0; color: var(--mm-muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.media-publication-list > .media-publication-day:first-child { padding-top: 0; }
+.media-publication-list > .media-publication-day b { color: var(--mm-ink); font-weight: 700; }
+.media-publication-list > .media-publication-day::after { content: ""; flex: 1; height: 1px; background: var(--mm-line); }
 .media-publications .media-publication-empty { padding: 10px 0; color: var(--mm-muted); font-size: 13px; }
 .media-publication-tools { border-top: 1px solid var(--mm-line); min-width: 0; }
 .media-publication-tools > summary { cursor: pointer; padding: 10px 0 0; color: var(--mm-muted); font-size: 13px; font-weight: 650; }
@@ -14754,7 +14758,55 @@ function mediaPublicationState(status) {
 function mediaPublicationRow(channel, status, at, body, className = '', attributes = '') {
   const [, , state] = mediaPublicationState(status);
   const modifier = state === 'published' ? ' is-sent' : status === 'cancelled' ? ' is-cancelled' : '';
-  return { state, at, html: `<li class="media-card${className}${modifier}" data-publication-state="${state}" data-publication-channel="${channel}"${attributes}>${body}</li>` };
+  const ms = Date.parse(at);
+  const when = Number.isFinite(ms) ? ` data-publication-at="${ms}"` : '';
+  return { state, at, html: `<li class="media-card${className}${modifier}" data-publication-state="${state}" data-publication-channel="${channel}"${when}${attributes}>${body}</li>` };
+}
+
+// Max 13.12: «разделй по дням отправку, делай линию типа день номер». Days are numbered
+// 1, 2, 3… in date order over every dated card of the channel, so «День N» stays the
+// same when a filter hides some cards; undated cards share one «Без даты» line.
+function mediaPublicationDayKey(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function mediaPublicationDayLabel(ms) {
+  const day = new Date(ms);
+  const today = new Date();
+  const start = date => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diff = Math.round((start(day) - start(today)) / 86_400_000);
+  const relative = { [-1]: 'вчера', 0: 'сегодня', 1: 'завтра' }[diff];
+  const date = day.toLocaleDateString('ru-RU', {
+    day: 'numeric', month: 'long', weekday: 'short',
+    ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
+  });
+  return relative ? `${relative}, ${date}` : date;
+}
+
+function mediaMarkPublicationDays(list) {
+  list.querySelectorAll(':scope > .media-publication-day').forEach(line => line.remove());
+  const rows = [...list.children];
+  const numbers = new Map([...new Set(rows
+    .filter(row => row.dataset.publicationChannel === mediaChannel && row.dataset.publicationAt)
+    .map(row => mediaPublicationDayKey(Number(row.dataset.publicationAt))))]
+    .sort().map((key, index) => [key, index + 1]));
+  let previous = null;
+  for (const row of rows) {
+    if (row.hidden) continue;
+    const ms = Number(row.dataset.publicationAt);
+    const key = row.dataset.publicationAt ? mediaPublicationDayKey(ms) : 'undated';
+    if (key === previous) continue;
+    previous = key;
+    const line = document.createElement('li');
+    line.className = 'media-publication-day';
+    line.setAttribute('role', 'separator');
+    line.innerHTML = key === 'undated'
+      ? '<span class="media-publication-day-label"><b>Без даты</b></span>'
+      : `<span class="media-publication-day-label"><b>День ${numbers.get(key)}</b> · ${mediaEsc(mediaPublicationDayLabel(ms))}</span>`;
+    line.setAttribute('aria-label', line.textContent);
+    row.before(line);
+  }
 }
 
 function mediaDeliverySummary({ platform, title, status, at, art = '', image = '', strip = '', text = '' }) {
@@ -16510,11 +16562,12 @@ function mediaFilterPublications() {
     button.setAttribute('aria-pressed', String(button.dataset.mediaPublicationFilter === mediaPublicationFilter));
   }
   let hasVisible = false;
-  for (const row of list.children) {
+  for (const row of list.querySelectorAll(':scope > .media-card')) {
     row.hidden = row.dataset.publicationChannel !== mediaChannel
       || (mediaPublicationFilter !== 'all' && row.dataset.publicationState !== mediaPublicationFilter);
     hasVisible ||= !row.hidden;
   }
+  mediaMarkPublicationDays(list);
   const empty = document.getElementById('media-publication-empty');
   empty.hidden = hasVisible;
   empty.textContent = hasVisible ? '' : mediaPublicationFilter === 'all'

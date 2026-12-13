@@ -147,6 +147,14 @@ async function check(browser, width) {
     assert.deepEqual(await visibleCards().locator('.media-car-title').allTextContents(),
       ['Telegram queued', 'telegram published', 'Legacy undated plan'],
       'An undated plan should not push the published photo down the feed');
+    const days = await list.locator('.media-publication-day:visible').allTextContents();
+    assert.match(days[0], /^День \d+ · /, `Expected a numbered day line first, got ${days}`);
+    assert.equal(days.at(-1), 'Без даты', 'The undated plan should sit under its own line');
+    assert.equal(await list.locator('.media-publication-day:visible + .media-publication-day').count(), 0,
+      'Two day lines in a row means an empty day');
+    await filter('published').click();
+    assert.equal(await list.locator('.media-publication-day:visible').count(), 1, 'One published card, one day line');
+    await filter('all').click();
     await selectChannel('x');
     await filter('review').click();
     assert.equal(await visibleCards().count(), 1);
@@ -194,7 +202,7 @@ async function check(browser, width) {
     await calendar.getByLabel('Подпись', {exact: true}).fill('Композиция');
     await calendar.getByLabel('Ссылки на JPEG').fill('https://example.com/1.jpg\nhttps://example.com/2.jpg');
     await calendar.getByRole('button', {name: 'Запланировать публикацию'}).click();
-    await calendar.getByText('Карусель добавлена в очередь.').waitFor();
+    await calendar.getByText('Публикация добавлена в очередь.').waitFor();
     assert.equal(schedule.queue.length, 1);
     await calendar.getByRole('button', {name: 'Убрать из очереди'}).click();
     await calendar.getByText('Слот освобождён.').waitFor();
