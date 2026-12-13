@@ -204,12 +204,13 @@ _HTML = r"""<!doctype html>
   const mainBtn = $('main'), muteBtn = $('mute'), freshBtn = $('fresh'), menu = $('menu'), moreBtn = $('more');
   const APPEND_LIMIT = 1400;
   // «Спасибо за работу, выключайся» и похожие (Макс 13.12). Короткие слова — только целой фразой, длинные — где угодно.
-  const STOP_ONLY = /^\s*(стоп|хватит|отбой|пока|stop|bye|goodbye|закончи(м)?( разговор)?|всё|все|на сегодня (всё|все))[\s.!,]*(джарвис|jarvis)?[\s.!]*$/i;
-  const STOP_ANY = /(выключайся|выключись|отключайся|отключись|спасибо за работу|конец связи|заканчиваем разговор|закончим разговор|до свидания,? (джарвис|jarvis)|пока,? (джарвис|jarvis)|thank you,? jarvis|thanks,? jarvis|goodbye,? jarvis|that'?s all,? jarvis)/i;
-  const isStop = t => STOP_ONLY.test(t || '') || STOP_ANY.test(t || '');
+  const STOP_ONLY = /^\s*(стоп|хватит|отбой|пока|stop|bye|goodbye|закончи(м)?( разговор)?|это (всё|все)|на сегодня (всё|все))[\s.!,]*(джарвис|jarvis)?[\s.!]*$/i;
+  // Длинные фразы — в конце короткой реплики (до 7 слов): «передай команде спасибо за работу» не выключает.
+  const STOP_END = /(выключайся|выключись|отключайся|отключись|спасибо за работу|конец связи|заканчиваем разговор|закончим разговор|до свидания|thank you|thanks|goodbye|that'?s all)[\s.!,]*(джарвис|jarvis)?[\s.!]*$/i;
+  const isStop = t => { t = (t || '').trim(); return STOP_ONLY.test(t) || (STOP_END.test(t) && t.split(/\s+/).length <= 7); };
   let pc = null, dc = null, mic = null, audio = null, transcript = [], activeDelegation = null, muted = false, counter = 0;
   let userBuf = '', userBubble = null, voiceBuf = '', voiceBubble = null, settleTimer = null, voiceTimer = null, speaking = false, probe = null;
-  let turns = [], convId = null, saveTimer = null, localWake = null;
+  let turns = [], convId = null, saveTimer = null, localWake = null, savedCount = 0, saving = null;
 
   const params = new URLSearchParams(location.search), EMBED = params.get('embed') === '1' && window.parent !== window;
   if (EMBED) document.body.classList.add('embed');
@@ -243,13 +244,27 @@ _HTML = r"""<!doctype html>
     turns.push({ who, text, at: Date.now() }); scheduleSave();
   }
   function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveNow(false), 4000); }
+  // Шлём только новые реплики (from = сколько уже на Mac mini): тело маленькое, keepalive переживает закрытие вкладки.
   function saveNow(ended) {
     clearTimeout(saveTimer);
-    if (!convId || !turns.length) return;
-    const body = JSON.stringify({ id: convId, turns, ended: !!ended });
-    fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', keepalive: body.length < 60000,
-      headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
+    if (!convId || !turns.length) return Promise.resolve();
+    const id = convId, from = Math.min(savedCount, turns.length), part = turns.slice(from);
+    if (!part.length && !ended) return Promise.resolve();
+    const body = JSON.stringify({ id, from, turns: part, ended: !!ended });
+    const bytes = new TextEncoder().encode(body).length;
+    const run = () => fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', keepalive: bytes < 60000,
+      headers: { 'Content-Type': 'application/json' }, body }).then(async r => {
+        const d = await r.json().catch(() => ({}));
+        if (id !== convId) return;
+        if (r.ok) { savedCount = d.have ?? (from + part.length); saveFailed(false); }
+        else if (r.status === 409) { savedCount = 0; saveNow(ended); }
+        else saveFailed(true);
+      }).catch(() => { if (id === convId) saveFailed(true); });
+    saving = (saving || Promise.resolve()).then(run, run);
+    return saving;
   }
+  let failNoted = false;
+  function saveFailed(bad) { if (bad && !failNoted) { failNoted = true; note('⚠️ Не сохраняется на Mac mini — разговор пока только в этой вкладке'); } if (!bad) failNoted = false; }
 
   // ---------- состояние ----------
   const STATE_TEXT = { idle: 'готов', connecting: 'подключаюсь…', listening: 'слушаю', speaking: 'говорю', thinking: 'думаю…' };
@@ -290,7 +305,7 @@ _HTML = r"""<!doctype html>
   async function onDelegation(id) {
     const { prompt, context } = delegationPrompt();
     if (isStop(prompt)) { stop('phrase'); return; }
-    activeDelegation = id; lastDelegationAt = Date.now(); setState('thinking', 'Jarvis смотрит на Mac mini…');
+    const conv = convId; activeDelegation = id; lastDelegationAt = Date.now(); setState('thinking', 'Jarvis смотрит на Mac mini…');
     think(id, 'Jarvis уже смотрит, это займёт несколько секунд.');
     let job;
     try { job = await api('POST', '/api/jarvis-voice/ask', { text: prompt, context }); }
@@ -312,6 +327,7 @@ _HTML = r"""<!doctype html>
       if (activeDelegation !== id) return;
       if (st.state === 'done') {
         const text = st.text || 'Готово.';
+        if (conv !== convId) return;
         speak(id, text); bubble('jarvis', text); addTurn('jarvis', text); activeDelegation = null; setState(speaking ? 'speaking' : 'listening', 'Слушаю'); return;
       }
       if (st.state === 'error') { speak(id, 'Jarvis не ответил: ' + (st.error || 'ошибка')); activeDelegation = null; setState('listening', 'Ошибка: ' + (st.error || '')); return; }
@@ -332,7 +348,7 @@ _HTML = r"""<!doctype html>
   const ACTION = /(запомни|запиши|сохрани|добавь в (мои )?слова|пришли|скинь|отправь мне|напомни|remember|save this|send me)/i;
   let lastDelegationAt = 0;
   function ensureBrain(text) {
-    const said = Date.now();
+    const said = Date.now(), conv = convId;
     setTimeout(async () => {
       if (finished || lastDelegationAt >= said || activeDelegation) return;
       const { context } = delegationPrompt();
@@ -342,7 +358,7 @@ _HTML = r"""<!doctype html>
         for (let i = 0; i < 260; i++) {
           await new Promise(r => setTimeout(r, 900));
           const st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id));
-          if (st.state === 'done') { const t = st.text || 'Готово.'; bubble('jarvis', t); addTurn('jarvis', t); return; }
+          if (st.state === 'done') { if (conv !== convId) return; const t = st.text || 'Готово.'; bubble('jarvis', t); addTurn('jarvis', t); return; }
           if (st.state === 'error') { note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка')); return; }
         }
       } catch (e) { note('⚠️ Jarvis недоступен: ' + e.message); }
@@ -389,7 +405,7 @@ _HTML = r"""<!doctype html>
 
   async function start() {
     if (!convId || !turns.length) convId = newConvId();
-    if (turns.length) { convId = newConvId(); turns = []; log.textContent = ''; document.body.classList.remove('has-log'); }
+    if (turns.length) { convId = newConvId(); turns = []; savedCount = 0; log.textContent = ''; document.body.classList.remove('has-log'); }
     setState('connecting', 'Подключаюсь к Jarvis…');
     try {
       const st = await api('GET', '/api/jarvis-voice/status');
@@ -429,7 +445,7 @@ _HTML = r"""<!doctype html>
   // Один разговор на браузер: новый (например, по «Hey Jarvis») закрывает старый в другой вкладке.
   const bc = 'BroadcastChannel' in window ? new BroadcastChannel('jarvis-voice') : null;
   if (bc) bc.onmessage = e => { if (e.data && e.data.type === 'started' && talk && e.data.id !== talk.id) stop(); };
-  window.addEventListener('pagehide', () => { report(); flushUser(); flushVoice(); saveNow(!finished ? false : true); });
+  window.addEventListener('pagehide', () => { report(); flushUser(); flushVoice(); saveNow(true); });
   function cleanup() {
     report(); talk = null; clearInterval(beat); beat = null;
     clearInterval(probe); if (probe && probe.ctx) probe.ctx.close().catch(() => {}); probe = null; speaking = false;
@@ -459,7 +475,7 @@ _HTML = r"""<!doctype html>
   async function fresh() {
     transcript = []; activeDelegation = null;
     try { await api('POST', '/api/jarvis-voice/reset', { fresh: true }); } catch (e) { note('⚠️ ' + e.message); return; }
-    if (finished) { flushUser(); flushVoice(); saveNow(true); turns = []; convId = null; log.textContent = ''; document.body.classList.remove('has-log'); setState('idle', 'Новый разговор: Jarvis начнёт с чистого листа.'); }
+    if (finished) { flushUser(); flushVoice(); saveNow(true); turns = []; savedCount = 0; convId = null; log.textContent = ''; document.body.classList.remove('has-log'); setState('idle', 'Новый разговор: Jarvis начнёт с чистого листа.'); }
     else note('Новый разговор: Jarvis начнёт с чистого листа');
   }
   freshBtn.addEventListener('click', fresh);
@@ -483,7 +499,7 @@ _HTML = r"""<!doctype html>
   $('min').addEventListener('click', () => toParent({ type: 'jarvis-dock-minimize' }));
   // «Выключить» закрывает панель сразу: разговор сначала закрывается и сохраняется как законченный (с записью в CRM).
   $('off').addEventListener('click', () => { if (!finished) { send({ type: 'session.close' }); finish('close_requested'); }
-    setTimeout(() => toParent({ type: 'jarvis-dock-off' }), 300); });
+    Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]).then(() => toParent({ type: 'jarvis-dock-off' })); });
 
   // «Hey Jarvis»: во встроенной панели слушает кнопка снаружи, на отдельной странице — сама страница.
   const wakeItem = $('m-wake'), wakeSub = $('m-wake-sub');

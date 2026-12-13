@@ -22,9 +22,11 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("JARVIS_VOICE_HISTORY_DIR", Path.home() / ".agent-bridge/jarvis-voice/conversations"))
 CRM_DIR = Path(os.environ.get("JARVIS_VOICE_CRM_DIR", Path.home() / "HQ/corp-crm/raw/jarvis-voice"))
-MAX_TURNS = 400
+MAX_TURNS = 3000          # stored per talk (≈ several hours of speech)
+MAX_BATCH = 400           # turns per request: the page sends only what is new
 MAX_TEXT = 4000
-MAX_BODY = MAX_TURNS * (MAX_TEXT + 200)
+MAX_BODY = MAX_BATCH * (MAX_TEXT * 2 + 200)
+STALE_S = 600             # a talk silent this long is over (tab closed mid-talk): it goes to the CRM too
 LIST_LIMIT = 60
 WHO = {"you": "Макс", "voice": "Jarvis (голос)", "jarvis": "Jarvis"}
 _ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
@@ -39,7 +41,7 @@ def _turns(raw) -> list[dict]:
     if not isinstance(raw, list):
         raise ValueError("invalid_turns")
     out = []
-    for item in raw[:MAX_TURNS]:
+    for item in raw[:MAX_BATCH]:
         if not isinstance(item, dict) or item.get("who") not in WHO:
             continue
         text = _clean(item.get("text"))
@@ -78,34 +80,47 @@ def _write_private(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def save(conv_id: str, turns, *, ended: bool = False, device: str = "other", now: float | None = None) -> dict:
-    """Сохранить (или дописать) разговор. Повторные вызовы с тем же id заменяют реплики целиком."""
+def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: str = "other",
+         now: float | None = None) -> dict:
+    """Сохранить реплики разговора, начиная с номера `start` (страница шлёт только новое).
+
+    start = сколько реплик сервер уже знает. Меньше — реплики с этого места заменяются; больше — 409, страница
+    пришлёт всё заново. Законченный разговор (ended) с репликами Макса пишется в corp-crm.
+    """
     path = _path(conv_id)
     clean = _turns(turns)
+    try:
+        start = int(start or 0)
+    except (TypeError, ValueError):
+        raise ValueError("invalid_start") from None
     now = now if now is not None else time.time()
     with _lock:
         try:
             old = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             old = {}
-        started = old.get("started") or (clean[0]["at"] / 1000 if clean and clean[0]["at"] else now)
-        if not clean and not old:
-            return {"ok": True, "saved": False}
-        if len(clean) < len(old.get("turns") or []):
-            clean = old["turns"]  # a late, shorter copy from another tab never erases what was said
+        have = old.get("turns") or []
+        if start < 0 or start > len(have):
+            return {"ok": False, "error": "resend_all", "have": len(have)}
+        merged = have[:start] + clean
+        truncated = len(merged) > MAX_TURNS
+        merged = merged[:MAX_TURNS]
+        if not merged and not old:
+            return {"ok": True, "saved": False, "have": 0}
+        started = old.get("started") or (merged[0]["at"] / 1000 if merged and merged[0]["at"] else now)
         data = {"id": conv_id, "started": round(float(started), 3), "updated": round(now, 3),
                 "ended": bool(ended or old.get("ended")), "device": device or old.get("device") or "other",
-                "title": _title(clean), "turns": clean, "crm": old.get("crm")}
-        if data["ended"] and any(t["who"] == "you" for t in clean):
+                "title": _title(merged), "turns": merged, "crm": old.get("crm")}
+        if data["ended"]:
             data["crm"] = _write_crm(data) or data.get("crm")
         _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
-    return {"ok": True, "saved": True, "crm": data.get("crm")}
+    return {"ok": True, "saved": True, "have": len(merged), "crm": data.get("crm"), "truncated": truncated}
 
 
 def _write_crm(data: dict) -> str | None:
     """Запись разговора в corp-crm/raw/jarvis-voice. None, если corp-crm на этом Mac нет."""
     crm_root = CRM_DIR.parent.parent
-    if not crm_root.is_dir():
+    if not crm_root.is_dir() or not any(t["who"] == "you" for t in data["turns"]):
         return None
     lt = time.localtime(data["started"])
     name = time.strftime("%Y-%m-%d--%H%M", lt) + f"--jarvis-voice-{data['id'][-6:]}.md"
@@ -124,15 +139,32 @@ def _write_crm(data: dict) -> str | None:
     target = CRM_DIR / name
     try:
         CRM_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(".md.tmp")
-        tmp.write_text("\n".join(head + lines).rstrip() + "\n", encoding="utf-8")
-        os.replace(tmp, target)
+        _write_private(target, "\n".join(head + lines).rstrip() + "\n")
     except OSError:
         return None
     return f"corp-crm/raw/jarvis-voice/{name}"
 
 
-def listing(limit: int = LIST_LIMIT) -> dict:
+def _close_stale(now: float) -> None:
+    """Разговор, оборванный закрытием вкладки, считается законченным через STALE_S и тоже уходит в CRM."""
+    for path in ROOT.glob("*.json"):
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if d.get("ended") or now - float(d.get("updated") or 0) < STALE_S:
+            continue
+        with _lock:
+            d["ended"] = True
+            d["crm"] = _write_crm(d) or d.get("crm")
+            _write_private(path, json.dumps(d, ensure_ascii=False, indent=1))
+
+
+def listing(limit: int = LIST_LIMIT, now: float | None = None) -> dict:
+    try:
+        _close_stale(now if now is not None else time.time())
+    except OSError:
+        pass
     items = []
     try:
         files = sorted(ROOT.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]

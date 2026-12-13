@@ -20,21 +20,24 @@ const makeJarvisWake = (onWake, onChange) => {
   const KEY = 'jarvis.wake.v1', WAKE = /(^|[^а-яёa-z])(джарвис|jarvis|жарвис|джервис|джарвиз|джарви)([^а-яёa-z]|$)/i;
   const w = { supported: !!SR, on: false, listening: false, blocked: false, paused: false };
   let rec = null, retry = 0, timer = null;
+  const visible = () => document.visibilityState !== 'hidden';
   try { w.on = !!SR && localStorage.getItem(KEY) === 'on'; } catch (e) {}
   const tell = () => { try { onChange && onChange({ supported: w.supported, on: w.on, listening: w.listening, blocked: w.blocked }); } catch (e) {} };
   function begin() {
     clearTimeout(timer);
-    if (!SR || !w.on || w.paused || rec) { tell(); return; }
+    // Слушает только видимая вкладка: скрытые не перебивают друг друга и не зовут Jarvis в фоне.
+    if (!SR || !w.on || w.paused || rec || !visible()) { tell(); return; }
     rec = new SR(); rec.lang = 'ru-RU'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 3;
-    rec.onstart = () => { w.listening = true; w.blocked = false; retry = 0; tell(); };
-    rec.onresult = e => {
+    rec.onstart = () => { w.listening = true; w.blocked = false; tell(); };
+    rec.onresult = e => { retry = 0;
       for (let i = e.resultIndex; i < e.results.length; i++) for (let a = 0; a < e.results[i].length; a++) {
         if (WAKE.test(e.results[i][a].transcript || '')) { stopRec(); w.paused = true; tell(); onWake(); return; }
       }
     };
-    rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { w.blocked = true; w.on = false; save(); } };
+    rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { w.blocked = true; w.on = false; save(); }
+      else if (e.error === 'aborted' || e.error === 'audio-capture' || e.error === 'network') retry = Math.max(retry, 3); };
     rec.onend = () => { rec = null; w.listening = false; tell();
-      if (w.on && !w.paused) { retry = Math.min(retry + 1, 6); timer = setTimeout(begin, retry < 3 ? 300 : 2000 * retry); } };
+      if (w.on && !w.paused && visible()) { retry = Math.min(retry + 1, 8); timer = setTimeout(begin, retry < 3 ? 300 : 1500 * retry); } };
     try { rec.start(); } catch (e) { rec = null; timer = setTimeout(begin, 1500); }
   }
   function stopRec() { clearTimeout(timer); if (rec) { const r = rec; rec = null; r.onend = null; try { r.abort(); } catch (e) {} } w.listening = false; }
@@ -43,6 +46,7 @@ const makeJarvisWake = (onWake, onChange) => {
   w.pause = () => { w.paused = true; stopRec(); tell(); };
   w.resume = () => { w.paused = false; begin(); };
   w.state = () => ({ supported: w.supported, on: w.on, listening: w.listening, blocked: w.blocked });
+  document.addEventListener('visibilitychange', () => { if (visible()) { retry = 0; begin(); } else stopRec(); tell(); });
   if (w.on) setTimeout(begin, 800);
   return w;
 };
@@ -88,7 +92,7 @@ SCRIPT = (r"""(() => {
   const label = btn.querySelector('#jd-label'), ear = btn.querySelector('#jd-ear');
   const LABELS = { off: 'Jarvis', idle: 'Jarvis', connecting: 'Подключаюсь…', listening: 'Слушает',
                    thinking: 'Думает…', speaking: 'Говорит' };
-  let frame = null, talking = false;
+  let frame = null, talking = false, watchdog = null;
   const toFrame = msg => { if (frame && frame.contentWindow) try { frame.contentWindow.postMessage(msg, location.origin); } catch (e) {} };
   const wake = makeJarvisWake(() => { open(true); }, s => {
     btn.dataset.wake = s.on ? 'on' : 'off';
@@ -96,6 +100,7 @@ SCRIPT = (r"""(() => {
     toFrame(Object.assign({ type: 'jarvis-wake-state' }, s));
   });
   function setState(s) {
+    clearTimeout(watchdog);
     btn.dataset.state = s; label.textContent = LABELS[s] || LABELS.off;
     talking = !['off', 'idle'].includes(s);
     if (talking) wake.pause(); else wake.resume();
@@ -111,6 +116,8 @@ SCRIPT = (r"""(() => {
       toFrame({ type: 'jarvis-voice-start' });
     }
     panel.hidden = false; btn.setAttribute('aria-expanded', 'true');
+    // Окно не ответило (страница входа, сбой загрузки) — через 15 с кнопка снова «Jarvis» и «Hey Jarvis» слушает.
+    if (autostart) { clearTimeout(watchdog); watchdog = setTimeout(() => { if (btn.dataset.state === 'connecting') setState('idle'); }, 15000); }
   }
   function minimize() { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
   function off() { if (frame) { frame.remove(); frame = null; } setState('off'); minimize(); }

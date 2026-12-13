@@ -2257,9 +2257,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if body is None:
                 return
             try:
-                self._json_response(200, jarvis_voice_history.save(
-                    body.get('id'), body.get('turns'), ended=bool(body.get('ended')),
-                    device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', ''))))
+                saved = jarvis_voice_history.save(
+                    body.get('id'), body.get('turns'), start=body.get('from') or 0, ended=bool(body.get('ended')),
+                    device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', '')))
+                self._json_response(200 if saved.get('ok') else 409, saved)
             except ValueError as error:
                 self._json_response(400, {'error': str(error)})
             except OSError:

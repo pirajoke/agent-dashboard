@@ -373,15 +373,17 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(conv["turns"][0]["text"], "Расскажи про Энди Гроува")
         self.assertEqual(conv["title"], "Расскажи про Энди Гроува")
         self.assertEqual(oct((self.root / "conv/v123456.json").stat().st_mode & 0o777), "0o600")
-        out = H.save("v123456", self.turns(3), ended=True)
+        out = H.save("v123456", self.turns(3)[2:3], start=2, ended=True)
         self.assertTrue(out["crm"].startswith("corp-crm/raw/jarvis-voice/2026-12-13--1600--jarvis-voice-123456"))
         md = (self.root / "HQ" / out["crm"]).read_text(encoding="utf-8")
         self.assertIn("source: jarvis-voice", md)
         self.assertIn("**Макс** 16:00: Расскажи про Энди Гроува", md)
         self.assertIn("**Jarvis** 16:00: Подробно", md)
-        # a later shorter copy (another tab) never erases turns
-        H.save("v123456", self.turns(1), ended=True)
+        # only new turns are sent; a start past what the server has asks for everything again
+        self.assertEqual(H.save("v123456", [], start=9), {"ok": False, "error": "resend_all", "have": 3})
+        H.save("v123456", [], start=3, ended=True)
         self.assertEqual(len(H.get("v123456")["turns"]), 3)
+        self.assertEqual(oct((self.root / "HQ" / out["crm"]).stat().st_mode & 0o777), "0o600")
         items = H.listing()["items"]
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["turns"], 3)
@@ -399,6 +401,14 @@ class HistoryTests(unittest.TestCase):
             self.assertIsNone(H.save("v654321", self.turns(2), ended=True)["crm"])
         self.assertEqual(H.save("v777777", [])["saved"], False)
 
+    def test_tab_closed_mid_talk_goes_to_crm_later(self):
+        now = time.time()
+        H.save("v888888", self.turns(2), now=now - 2 * H.STALE_S)
+        H.save("v999999", self.turns(2), now=now)
+        items = {i["id"]: i for i in H.listing(now=now)["items"]}
+        self.assertTrue(items["v888888"]["ended"] and items["v888888"]["in_crm"])
+        self.assertFalse(items["v999999"]["ended"])
+
 
 class PageBehaviourTests(unittest.TestCase):
     """Фразы выключения, «Hey Jarvis», шапка панели — проверка на реальном JS (node), а не по тексту исходника."""
@@ -415,12 +425,14 @@ class PageBehaviourTests(unittest.TestCase):
     def test_stop_phrases(self):
         text = PAGE.decode()
         only = text.split("const STOP_ONLY = ", 1)[1].split(";\n", 1)[0]
-        any_ = text.split("const STOP_ANY = ", 1)[1].split(";\n", 1)[0]
+        any_ = text.split("const STOP_END = ", 1)[1].split(";\n", 1)[0]
         phrases = ["Спасибо за работу, выключайся.", "спасибо за работу", "Отключайся", "Стоп!", "Хватит, Джарвис",
                    "конец связи", "пока, Джарвис", "Thank you, Jarvis", "на сегодня всё",
-                   "Пока не надо", "стоп-лист покажи", "выключи свет в комнате", "расскажи про Intel"]
-        out = self.node(f"const a={only},b={any_};console.log(JSON.stringify({json.dumps(phrases)}.map(p=>a.test(p)||b.test(p))))")
-        self.assertEqual(out, [True] * 9 + [False] * 4)
+                   "Пока не надо", "стоп-лист покажи", "выключи свет в комнате", "расскажи про Intel", "Все",
+                   "передай команде большое спасибо за их хорошую работу и спасибо за работу",
+                   "давай закончим разговор про бюджет и перейдём к найму"]
+        out = self.node(f"const a={only},b={any_};console.log(JSON.stringify({json.dumps(phrases)}.map(p=>a.test(p.trim())||(b.test(p.trim())&&p.trim().split(/\\s+/).length<=7))))")
+        self.assertEqual(out, [True] * 9 + [False] * 7)
 
     def test_wake_word_regex(self):
         from dashboard_builder.jarvis_dock import WAKE_JS
