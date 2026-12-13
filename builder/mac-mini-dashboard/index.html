@@ -4502,6 +4502,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-period { margin: 0; color: var(--g-muted); font-size: 13px; white-space: nowrap; }
 .money-state { margin: 0; }
 .money-body { display: grid; gap: 12px; }
+.money-body[hidden] { display: none; }
 .money-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
 .money-card { grid-column: span 12; min-width: 0; padding: 16px 18px; border-radius: 18px; background: var(--g-card); border: 1px solid var(--g-line);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
@@ -15612,19 +15613,20 @@ function moneyDonut() {
 function moneyRenderReconciliation(summary) {
   const card = document.getElementById('money-reconciliation');
   card.hidden = !summary;
-  if (!summary) return;
-  const [year, month] = summary.month.split('-').map(Number);
-  document.getElementById('money-reconciliation-period').textContent = `${MONEY_MONTHS[month - 1]} ${year}`;
+  const [year, month] = summary ? summary.month.split('-').map(Number) : [];
+  document.getElementById('money-reconciliation-period').textContent = summary ? `${MONEY_MONTHS[month - 1]} ${year}` : '';
   for (const key of ['rows', 'matched', 'missing', 'disputed', 'not_covered']) {
-    document.getElementById(`money-reconciliation-${key}`).textContent = summary[key].toLocaleString('ru-RU');
+    document.getElementById(`money-reconciliation-${key}`).textContent = summary ? summary[key].toLocaleString('ru-RU') : '';
   }
+  const coverage = document.getElementById('money-reconciliation-coverage');
+  coverage.textContent = '';
+  if (!summary) return;
   const source = {
     recent: 'Выборка до 30 последних операций.',
     local_state: 'Локальная история Jarvis. Охват оценён по банковским SMS.',
     complete: 'Снимок истории за указанный период.',
   }[summary.source];
-  document.getElementById('money-reconciliation-coverage').textContent =
-    `${source} Дней в пределах охвата: ${summary.covered_days} из ${summary.days_in_month}.`;
+  coverage.textContent = `${source} Дней в пределах охвата: ${summary.covered_days} из ${summary.days_in_month}.`;
 }
 function moneyRender(data) {
   moneyData = data;
@@ -15786,6 +15788,8 @@ async function moneyLoad() {
     const response = await fetch(MONEY_API, { headers: mmHeaders(), cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
+      moneyData = null;
+      moneyRenderReconciliation(null);
       body.hidden = true;
       state.hidden = false;
       state.textContent = 'Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.';
@@ -15797,6 +15801,8 @@ async function moneyLoad() {
     body.hidden = false;
     moneyRender(data);
   } catch (_) {
+    moneyData = null;
+    moneyRenderReconciliation(null);
     body.hidden = true;
     state.hidden = false;
     state.textContent = 'Данные о деньгах сейчас не загрузились. Ничего не показываю, чтобы не гадать.';
