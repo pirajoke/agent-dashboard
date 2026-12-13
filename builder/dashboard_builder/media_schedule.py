@@ -23,6 +23,7 @@ MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = "id, title, due_at, status, claimed_at, reason, url, publication_id"
 X_DEFAULT_TEXT_LIMIT = 280
+COMPACT_ABOVE = 128 * 1024
 
 
 class ScheduleError(ValueError):
@@ -159,9 +160,10 @@ def _draft(body: dict, platform: str) -> tuple[str, str, str]:
     else:
         if not isinstance(caption, str) or not 1 <= len(caption.strip()) <= 2200:
             raise ScheduleError("invalid_caption")
-        if (not isinstance(images, list) or not 2 <= len(images) <= 20
-                or not all(map(media_direct_publish._https_url, images))):
-            raise ScheduleError("invalid_carousel_images")
+        try:
+            media_direct_publish.validate_carousel(images)
+        except media_direct_publish.PublishError as error:
+            raise ScheduleError(str(error)) from None
         payload = {"title": title, "caption": caption.strip(), "images": images}
     return key, title, json.dumps(payload, ensure_ascii=False)
 
@@ -187,13 +189,14 @@ def _payload_digest(payload: str) -> str:
     return "sha256:" + sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _compact_finished_x(conn, account: str) -> None:
-    # Keep the idempotency key and digest, not a second copy of the images.
+def _compact_finished(conn, account: str) -> None:
+    # Keep the idempotency key and digest, not a second copy of the images. Instagram rows
+    # with public links are small and stay readable.
     for row in conn.execute("""
         SELECT id, payload FROM media_schedule_queue
         WHERE account = ? AND status IN ('published', 'blocked', 'missed', 'cancelled')
-            AND substr(payload, 1, 1) = '{'
-    """, (account,)):
+            AND substr(payload, 1, 1) = '{' AND (substr(account, 1, 2) = 'x:' OR length(payload) > ?)
+    """, (account, COMPACT_ABOVE)).fetchall():
         conn.execute("UPDATE media_schedule_queue SET payload = ? WHERE id = ?",
                      (_payload_digest(row["payload"]), row["id"]))
 
@@ -209,9 +212,7 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
             "SELECT * FROM media_schedule_queue WHERE account = ? AND request_key = ?", (account, key),
         ).fetchone()
         if row is not None:
-            if row["payload"] != payload and (
-                platform != "x" or row["payload"] != _payload_digest(payload)
-            ):
+            if row["payload"] not in (payload, _payload_digest(payload)):
                 raise ScheduleError("idempotency_conflict", 409)
             return _public_row(row, now)
         if platform == "x":
@@ -253,8 +254,7 @@ def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = No
         if row["status"] not in ("queued", "cancelled"):
             raise ScheduleError("job_already_claimed", 409)
         conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (job_id,))
-        if config.get("platform") == "x":
-            _compact_finished_x(conn, _queue_account(config))
+        _compact_finished(conn, _queue_account(config))
         return {**_public_row(row, now), "status": "cancelled"}
 
 
@@ -310,7 +310,11 @@ def _roll_forward(conn, config: dict, account: str, now: datetime, reason: str) 
         SELECT id FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at < ?
         ORDER BY due_at, id
     """, (account, _stamp(now - GRACE))).fetchall()
-    if not expired:
+    _move_to_free_slots(conn, config, account, now, expired, reason)
+
+
+def _move_to_free_slots(conn, config: dict, account: str, now: datetime, rows, reason: str) -> None:
+    if not rows:
         return
     occupied = {row[0] for row in conn.execute(
         "SELECT due_at FROM media_schedule_queue WHERE account = ? AND due_at > ? AND status <> 'cancelled'",
@@ -318,14 +322,16 @@ def _roll_forward(conn, config: dict, account: str, now: datetime, reason: str) 
     )}
     free = (slot["due_at"] for due, slot in _calendar(config, now, 35)
             if due > now and slot["due_at"] not in occupied)
-    for row in expired:
+    for row in rows:
         due_at = next(free, None)
         if due_at is None:
             conn.execute("UPDATE media_schedule_queue SET status = 'missed', reason = 'no_free_slot' WHERE id = ?",
                          (row["id"],))
         else:
-            conn.execute("UPDATE media_schedule_queue SET due_at = ?, reason = ? WHERE id = ?",
-                         (due_at, reason, row["id"]))
+            conn.execute("""
+                UPDATE media_schedule_queue SET status = 'queued', claimed_at = NULL, due_at = ?, reason = ?
+                WHERE id = ?
+            """, (due_at, reason, row["id"]))
 
 
 UNAVAILABLE_REASONS = ("waiting_provider", "editorial_filter_unavailable")
@@ -346,24 +352,30 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         """, (account, _stamp(now - STALE_CLAIM)))
         _roll_forward(conn, config, account, now,
                       unavailable_reason if not provider_configured else "slot_missed")
-        if is_x:
-            _compact_finished_x(conn, account)
+        _compact_finished(conn, account)
         if not provider_configured:
             return []
+        # The provider already has this post: ask for its link again, never for a second send.
         row = conn.execute("""
-            SELECT * FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at <= ?
+            SELECT * FROM media_schedule_queue
+            WHERE account = ? AND status = 'sending' AND reason = 'awaiting_confirmation'
             ORDER BY due_at LIMIT 1
-        """, (account, _stamp(now))).fetchone()
+        """, (account,)).fetchone()
         if row is None:
-            return []
-        conn.execute("UPDATE media_schedule_queue SET status = 'sending', claimed_at = ? WHERE id = ?",
-                     (_stamp(now), row["id"]))
+            row = conn.execute("""
+                SELECT * FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at <= ?
+                ORDER BY due_at LIMIT 1
+            """, (account, _stamp(now))).fetchone()
+            if row is None:
+                return []
+            conn.execute("UPDATE media_schedule_queue SET status = 'sending', claimed_at = ?, reason = NULL"
+                         " WHERE id = ?", (_stamp(now), row["id"]))
 
     # Commit the claim before the network call. Ambiguous delivery must be reconciled by an operator.
     manifest = {**json.loads(row["payload"]), "id": row["id"], "platform": config.get("platform", "instagram"),
                 "account": config["account"], "publish_at": row["due_at"]}
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
-    receipt = None
+    receipt, not_sent = None, False
     try:
         if is_x:
             _check_x_length(config, manifest["text"])
@@ -372,16 +384,25 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
     else:
         try:
             receipt = publish(manifest)
+        except media_direct_publish.AwaitingDelivery:
+            status, reason = "sending", "awaiting_confirmation"
+        except media_direct_publish.Rejected:
+            reason = "provider_rejected"
+        except media_direct_publish.NotSent:
+            not_sent = True
         except Exception:
             pass
     if _verified_receipt(receipt, manifest):
         status, reason, url, publication_id = "published", None, receipt["url"], receipt["publication_id"]
 
     with _db(db_path) as conn, conn:
-        conn.execute("""
-            UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ? WHERE id = ?
-        """, (status, reason, url, publication_id, row["id"]))
-        if is_x:
-            _compact_finished_x(conn, account)
+        conn.execute("BEGIN IMMEDIATE")
+        if not_sent:
+            _move_to_free_slots(conn, config, account, now, [row], "send_failed")
+        else:
+            conn.execute("""
+                UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ? WHERE id = ?
+            """, (status, reason, url, publication_id, row["id"]))
+        _compact_finished(conn, account)
         saved = conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
         return [_public_row(saved, now)]

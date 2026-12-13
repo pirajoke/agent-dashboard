@@ -14377,7 +14377,8 @@ function mediaScheduleRender() {
   mediaScheduleSection.hidden = !data || mediaOwnerDenied;
   if (mediaScheduleSection.hidden) return;
   mediaScheduleFormMode(platform);
-  const provider = platform === 'x' ? 'X API' : 'Meta';
+  // Both Art channels publish through Buffer (Mark 2026-12-13).
+  const provider = 'Buffer';
   document.getElementById('media-publish-schedule-title').textContent =
     `Art Euphoria · ${platform === 'x' ? 'X' : 'Instagram'}`;
   const ready = data.state === 'ready';
@@ -14431,8 +14432,12 @@ function mediaScheduleRender() {
       waiting_provider: ` · перенесён: ждёт доступа ${provider}`,
       editorial_filter_unavailable: ' · перенесён: проверка тем недоступна',
       slot_missed: ' · перенесён: прошлый слот пропущен',
+      send_failed: ' · перенесён: не удалось отправить, повторим в этот слот',
     }[row.reason] || '';
-    const label = (labels[row.status] || 'Нужна проверка') + moved;
+    const detail = row.status === 'sending' && row.reason === 'awaiting_confirmation'
+      ? ' · ждём ссылку на пост' : row.status === 'blocked' && row.reason === 'provider_rejected'
+      ? ` · ${provider} отклонил пост` : moved;
+    const label = (labels[row.status] || 'Нужна проверка') + detail;
     return `<li><strong>${mediaEsc(row.title)}</strong><time datetime="${mediaEsc(row.due_at)}">${mediaEsc(mediaScheduleTime(row.due_at, data.timezone))}</time><span>${mediaEsc(label)}</span>${control}</li>`;
   }).join('');
 }

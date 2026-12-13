@@ -9,7 +9,7 @@ from pathlib import Path
 import stat
 import tempfile
 
-from . import media_factory, media_schedule
+from . import media_buffer, media_factory, media_schedule
 
 
 ART_X_ACCOUNT = "arteuphoriaclub"
@@ -48,6 +48,21 @@ def config(platform: str = "instagram") -> dict | None:
     return schedule
 
 
+def buffer_settings(platform: str) -> dict | None:
+    """Private Buffer access for this platform; None means that Buffer is not connected."""
+    data = _read(media_buffer.CONFIG_FILE)
+    if data is None:
+        return None
+    settings = media_buffer.validate_config(data)
+    return settings if platform in settings["channels"] else None
+
+
+def save_buffer_settings(settings: dict) -> Path:
+    path = media_factory.default_db_path().with_name(media_buffer.CONFIG_FILE)
+    _write(path, media_buffer.validate_config(settings))
+    return path
+
+
 def _health(platform: str) -> dict:
     try:
         health = _read(SCHEDULE_FILES[platform][1]) or {}
@@ -76,6 +91,11 @@ def record_health(*, provider_configured: bool, editorial_filter: bool, platform
     path = media_factory.default_db_path().with_name(SCHEDULE_FILES[platform][1])
     payload = {"checked_at": datetime.now(timezone.utc).isoformat(),
                "provider_configured": provider_configured, "editorial_filter": editorial_filter}
+    _write(path, payload)
+
+
+def _write(path: Path, payload: dict) -> None:
+    # NamedTemporaryFile creates the file readable by its owner only.
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
         try:
             json.dump(payload, handle)

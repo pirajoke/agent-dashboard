@@ -26,11 +26,25 @@ MAX_JOURNAL_BYTES = 256 * 1024
 X_POST_TEXT_LIMIT = 25_000
 X_POST_IMAGE_LIMIT = 4
 X_POST_IMAGE_BYTES = 1024 * 1024
+CAROUSEL_FILE_LIMIT = 10
+CAROUSEL_FILE_BYTES = 2 * 1024 * 1024
 IMAGE_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 
 
 class PublishError(ValueError):
     """A redacted failure safe to display in the owner console."""
+
+
+class NotSent(PublishError):
+    """Nothing reached the social network, so the post can take a later slot."""
+
+
+class AwaitingDelivery(PublishError):
+    """The provider accepted the post; only its public link is missing."""
+
+
+class Rejected(PublishError):
+    """The provider refused this post, and sending it again cannot help."""
 
 
 def parse_timestamp(value: object) -> datetime:
@@ -66,21 +80,35 @@ def validate_x_post(text: object, images: object) -> list[bytes]:
         raise PublishError("invalid_x_post_text")
     if not isinstance(images, list) or not 1 <= len(images) <= X_POST_IMAGE_LIMIT:
         raise PublishError("invalid_x_post_images")
+    return _decode_images(images, X_POST_IMAGE_BYTES, "invalid_x_post_images")
 
-    max_encoded_bytes = 4 * ((X_POST_IMAGE_BYTES + 2) // 3)
+
+def _decode_images(images: list, max_bytes: int, reason: str) -> list[bytes]:
+    max_encoded_bytes = 4 * ((max_bytes + 2) // 3)
     files = []
     for image in images:
         if not isinstance(image, str) or len(image) > max_encoded_bytes:
-            raise PublishError("invalid_x_post_images")
+            raise PublishError(reason)
         try:
             data = base64.b64decode(image, validate=True)
         except ValueError:
-            raise PublishError("invalid_x_post_images") from None
-        if (len(data) > X_POST_IMAGE_BYTES or not data.startswith(IMAGE_SIGNATURES)
+            raise PublishError(reason) from None
+        if (len(data) > max_bytes or not data.startswith(IMAGE_SIGNATURES)
                 or base64.b64encode(data).decode("ascii") != image):
-            raise PublishError("invalid_x_post_images")
+            raise PublishError(reason)
         files.append(data)
     return files
+
+
+def validate_carousel(images: object) -> list[bytes]:
+    """Accept public HTTPS slides (Meta) or uploaded files (Buffer), never a mix of the two."""
+    if not isinstance(images, list) or not 2 <= len(images) <= 20:
+        raise PublishError("invalid_carousel_images")
+    if all(map(_https_url, images)):
+        return []
+    if len(images) > CAROUSEL_FILE_LIMIT:
+        raise PublishError("invalid_carousel_images")
+    return _decode_images(images, CAROUSEL_FILE_BYTES, "invalid_carousel_images")
 
 
 def _https_url(value: object) -> bool:
@@ -124,8 +152,7 @@ def _digest(manifest: dict) -> tuple[str, list[bytes]]:
         caption, images = manifest.get("caption"), manifest.get("images")
         if not isinstance(caption, str):
             raise PublishError("invalid_caption")
-        if not isinstance(images, list) or not 2 <= len(images) <= 20 or not all(map(_https_url, images)):
-            raise PublishError("invalid_carousel_images")
+        files = validate_carousel(images)
     elif "posts" in manifest:
         posts = manifest.get("posts")
         if not isinstance(posts, list) or not posts:
@@ -360,6 +387,9 @@ def _x_thread_payload(manifest: dict, files: list[bytes], journal: _Journal, req
 def publish(manifest: dict, journal_path: Path, request: Request, record: Record) -> dict:
     """Return a verified receipt, resuming only steps that cannot duplicate a post."""
     digest, files = _digest(manifest)
+    if manifest["platform"] == "instagram" and files:
+        # Meta downloads slides from public links; uploaded files only go through Buffer.
+        raise PublishError("invalid_carousel_images")
     with _locked_journal(journal_path):
         journal = _Journal(journal_path, digest)
         if journal.state.get("pending"):
@@ -381,16 +411,22 @@ def publish(manifest: dict, journal_path: Path, request: Request, record: Record
                 "status": "published", "source_kind": "direct-publisher",
             }
             journal.save(media_record=row)
-        try:
-            result = record(row)
-        except Exception:
-            raise PublishError("media_record_unavailable") from None
-        record_id = result.get("id") if isinstance(result, dict) else None
-        if type(record_id) is not int or record_id <= 0:
-            raise PublishError("invalid_media_receipt")
-        receipt = {
-            "id": manifest["id"], "platform": row["platform"], "status": "published",
-            "external_id": row["external_id"], "url": row["url"], "publication_id": record_id,
-        }
-        journal.save(receipt=receipt)
-        return receipt
+        return finish(manifest, journal, record)
+
+
+def finish(manifest: dict, journal: _Journal, record: Record) -> dict:
+    """Write the published post to «Медиа» and keep the receipt in its journal."""
+    row = journal.state["media_record"]
+    try:
+        result = record(row)
+    except Exception:
+        raise PublishError("media_record_unavailable") from None
+    record_id = result.get("id") if isinstance(result, dict) else None
+    if type(record_id) is not int or record_id <= 0:
+        raise PublishError("invalid_media_receipt")
+    receipt = {
+        "id": manifest["id"], "platform": row["platform"], "status": "published",
+        "external_id": row["external_id"], "url": row["url"], "publication_id": record_id,
+    }
+    journal.save(receipt=receipt)
+    return receipt

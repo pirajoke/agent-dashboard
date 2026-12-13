@@ -1,0 +1,256 @@
+"""Publish one Art Euphoria post through Buffer and wait for its public link.
+
+Buffer holds the social network access, so this path needs neither a Meta app nor paid X API
+credits. Every attempt ends in one of three states, and only the first may be sent again:
+nothing was sent (NotSent), Buffer has the post (AwaitingDelivery), or the outcome is unknown.
+"""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import re
+import time
+from urllib import error, request
+from urllib.parse import urlsplit
+
+from . import media_direct_publish
+from .media_direct_publish import AwaitingDelivery, NotSent, PublishError, Rejected
+
+
+API_URL = "https://api.buffer.com"
+UPLOAD_URL = "https://uploads.buffer.com/uploads"
+CONFIG_FILE = "art-buffer.json"
+SERVICES = {"instagram": "instagram", "x": "twitter"}
+# Buffer answered without running the request, so nothing can have been created.
+REFUSED = re.compile(r"provider_http_(?:401|403|429)")
+MAX_REPLY = 1024 * 1024
+# Inline checks right after the send; later ones are spaced out to stay inside the Free quota.
+FIRST_CHECKS = (20, 40)
+LATER_CHECK = timedelta(minutes=2)
+
+_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+_CHANNEL = ("query($id: ChannelId!) { channel(input: {id: $id}) "
+            "{ id name service type isDisconnected isLocked organizationId } }")
+_CREATE = ("mutation($input: CreatePostInput!) { createPost(input: $input) { __typename "
+           "... on PostActionSuccess { post { id } } ... on MutationError { message } } }")
+_POST = "query($id: PostId!) { post(input: {id: $id}) { id status externalLink sentAt channelId } }"
+
+
+class _NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, message, headers, new_url):
+        return None
+
+
+class Client:
+    """Minimal Buffer client: GraphQL calls and one-request file uploads."""
+
+    def __init__(self, api_key: str):
+        self._key = api_key
+        self._opener = request.build_opener(request.ProxyHandler({}), _NoRedirect())
+
+    def _send(self, url: str, data: bytes, headers: dict) -> dict:
+        req = request.Request(url, data=data, method="POST",
+                              headers={"Authorization": f"Bearer {self._key}", **headers})
+        try:
+            with self._opener.open(req, timeout=60) as reply:
+                result = json.loads(reply.read(MAX_REPLY + 1))
+        except error.HTTPError as exc:
+            raise PublishError(f"provider_http_{exc.code}") from None
+        except (OSError, ValueError):
+            raise PublishError("provider_response_unavailable") from None
+        if not isinstance(result, dict):
+            raise PublishError("invalid_provider_response")
+        return result
+
+    def graphql(self, query: str, variables: dict) -> dict:
+        result = self._send(API_URL, json.dumps({"query": query, "variables": variables}).encode(),
+                            {"Content-Type": "application/json"})
+        if result.get("errors") or not isinstance(result.get("data"), dict):
+            raise PublishError("provider_graphql_error")
+        return result["data"]
+
+    def upload(self, name: str, data: bytes, organization_id: str) -> dict:
+        def encoded(value: str) -> str:
+            return base64.b64encode(value.encode()).decode("ascii")
+
+        return self._send(UPLOAD_URL, data, {
+            "Tus-Resumable": "1.0.0",
+            "Content-Type": "application/offset+octet-stream",
+            "Upload-Length": str(len(data)),
+            "Upload-Metadata": f"filename {encoded(name)},organizationId {encoded(organization_id)}",
+        })
+
+
+def validate_config(raw: object) -> dict:
+    """Return the private Buffer settings, or raise ValueError without echoing any of them."""
+    if not isinstance(raw, dict):
+        raise ValueError("invalid_buffer_config")
+    key, organization, channels = raw.get("api_key"), raw.get("organization_id"), raw.get("channels")
+    if not isinstance(key, str) or not re.fullmatch(r"[\x21-\x7e]{16,4096}", key):
+        raise ValueError("invalid_buffer_key")
+    if not isinstance(organization, str) or not _ID.fullmatch(organization):
+        raise ValueError("invalid_buffer_organization")
+    if (not isinstance(channels, dict) or not channels or not set(channels) <= set(SERVICES)
+            or not all(isinstance(value, str) and _ID.fullmatch(value) for value in channels.values())):
+        raise ValueError("invalid_buffer_channels")
+    return {"api_key": key, "organization_id": organization, "channels": dict(channels)}
+
+
+def channel_problem(channel: object, *, platform: str, account: str) -> str | None:
+    """Explain why a Buffer channel cannot publish for this account on its own."""
+    if not isinstance(channel, dict) or channel.get("service") != SERVICES[platform]:
+        return "buffer_channel_mismatch"
+    if str(channel.get("name") or "").lstrip("@").casefold() != account.casefold():
+        return "buffer_channel_mismatch"
+    if channel.get("isDisconnected") is not False or channel.get("isLocked") is not False:
+        return "buffer_channel_disconnected"
+    if platform == "instagram" and channel.get("type") == "profile":
+        # Personal profiles only get a phone reminder; nothing would be published.
+        return "buffer_instagram_needs_professional_account"
+    return None
+
+
+def _public_link(platform: str, account: str, link: object) -> tuple[str, str] | None:
+    if not media_direct_publish._https_url(link):
+        return None
+    parts = urlsplit(link)
+    host = (parts.hostname or "").removeprefix("www.")
+    if platform == "x":
+        match = re.fullmatch(r"/[A-Za-z0-9_]+/status/([1-9][0-9]{0,31})/?", parts.path)
+        if host in ("x.com", "twitter.com") and match:
+            return match[1], f"https://x.com/{account}/status/{match[1]}"
+        return None
+    match = re.fullmatch(r"(?:/[A-Za-z0-9_.]+)?/p/([A-Za-z0-9_-]+)/?", parts.path)
+    if host == "instagram.com" and match:
+        return match[1], f"https://www.instagram.com/p/{match[1]}/"
+    return None
+
+
+def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[str]:
+    assets = journal.state.get("buffer_assets", [])
+    for number, data in enumerate(files[len(assets):], len(assets) + 1):
+        extension = "png" if data.startswith(b"\x89PNG") else "jpg"
+        asset = client.upload(f"slide-{number:02d}.{extension}", data, settings["organization_id"])
+        asset_id = asset.get("id")
+        if asset.get("status") != "ready" or not isinstance(asset_id, str) or not _ID.fullmatch(asset_id):
+            raise PublishError("buffer_asset_not_ready")
+        assets = [*assets, asset_id]
+        journal.save(buffer_assets=assets)
+    return assets
+
+
+def _create(manifest: dict, files: list[bytes], settings: dict, journal, client, guard) -> None:
+    platform = manifest["platform"]
+    channel_id = settings["channels"][platform]
+    try:
+        channel = client.graphql(_CHANNEL, {"id": channel_id}).get("channel")
+        problem = channel_problem(channel, platform=platform, account=manifest["account"])
+        if problem:
+            raise NotSent(problem)
+        assets = _upload_all(files, settings, journal, client)
+        guard()
+    except NotSent:
+        raise
+    except PublishError as exc:
+        raise NotSent(str(exc)) from None
+
+    body = {
+        "text": manifest["text"] if platform == "x" else manifest["caption"],
+        "channelId": channel_id,
+        "schedulingType": "automatic",
+        "mode": "shareNow",
+        "assets": [{"image": {"id": asset}} for asset in assets],
+    }
+    if platform == "instagram":
+        body["metadata"] = {"instagram": {"type": "post", "shouldShareToFeed": True}}
+    journal.save(pending="buffer_post")
+    try:
+        result = client.graphql(_CREATE, {"input": body}).get("createPost")
+    except PublishError as exc:
+        if REFUSED.fullmatch(str(exc)):
+            journal.save(pending=None)
+            raise NotSent(str(exc)) from None
+        # A lost reply does not prove that Buffer did not take the post.
+        raise PublishError("publication_requires_reconciliation") from None
+    post = result.get("post") if isinstance(result, dict) else None
+    post_id = post.get("id") if isinstance(post, dict) else None
+    if isinstance(post_id, str) and _ID.fullmatch(post_id):
+        journal.save(pending=None, buffer_post=post_id)
+        return
+    if isinstance(result, dict) and isinstance(result.get("message"), str):
+        # A typed error means that Buffer refused this text or media. Sending it again cannot help.
+        journal.save(pending=None)
+        raise Rejected("provider_rejected")
+    raise PublishError("publication_requires_reconciliation")
+
+
+def _delivered(manifest: dict, settings: dict, journal, client) -> dict | None:
+    platform = manifest["platform"]
+    try:
+        post = client.graphql(_POST, {"id": journal.state["buffer_post"]}).get("post")
+    except PublishError:
+        return None
+    if (not isinstance(post, dict) or post.get("id") != journal.state["buffer_post"]
+            or post.get("channelId") != settings["channels"][platform]):
+        return None
+    if post.get("status") == "error":
+        raise Rejected("provider_delivery_failed")
+    link = _public_link(platform, manifest["account"], post.get("externalLink"))
+    if post.get("status") != "sent" or link is None:
+        return None
+    try:
+        when = media_direct_publish.parse_timestamp(post.get("sentAt"))
+        if when.tzinfo is None:
+            raise ValueError
+    except (TypeError, ValueError):
+        when = datetime.now(timezone.utc)
+    return {
+        "external_id": link[0], "url": link[1], "published_at": when.isoformat(),
+        "format": "пост" if platform == "x" else "карусель",
+        "excerpt": manifest["text"] if platform == "x" else manifest["caption"],
+    }
+
+
+def publish(manifest: dict, journal_path: Path, settings: dict, client, record: Callable[[dict], dict], *,
+            guard: Callable[[], None] = lambda: None, sleep: Callable[[float], None] = time.sleep) -> dict:
+    """Send once, then return a verified receipt; safe to call again for the same queue row."""
+    # The slot may move after a NotSent, so it is not part of the post identity.
+    manifest = {key: value for key, value in manifest.items() if key != "publish_at"}
+    digest, files = media_direct_publish._digest(manifest)
+    if not files or "posts" in manifest:
+        raise Rejected("buffer_needs_uploaded_images")
+    with media_direct_publish._locked_journal(journal_path):
+        journal = media_direct_publish._Journal(journal_path, digest)
+        if journal.state.get("pending"):
+            raise PublishError("publication_requires_reconciliation")
+        if journal.state.get("receipt") is not None:
+            return journal.state["receipt"]
+        if journal.state.get("media_record") is None:
+            waits = (0,)
+            if journal.state.get("buffer_post") is None:
+                _create(manifest, files, settings, journal, client, guard)
+                waits = FIRST_CHECKS
+            else:
+                checked = journal.state.get("checked_at")
+                if checked and datetime.now(timezone.utc) < (
+                        media_direct_publish.parse_timestamp(checked) + LATER_CHECK):
+                    raise AwaitingDelivery("awaiting_confirmation")
+            published = None
+            for wait in waits:
+                if wait:
+                    sleep(wait)
+                journal.save(checked_at=datetime.now(timezone.utc).isoformat())
+                published = _delivered(manifest, settings, journal, client)
+                if published:
+                    break
+            if published is None:
+                raise AwaitingDelivery("awaiting_confirmation")
+            journal.save(media_record={
+                **published, "platform": manifest["platform"], "title": manifest["title"],
+                "status": "published", "source_kind": "buffer",
+            })
+        return media_direct_publish.finish(manifest, journal, record)

@@ -15,7 +15,9 @@ import sys
 from threading import Lock
 import time
 
-from dashboard_builder import media_direct_publish, media_factory, media_schedule, media_schedule_runtime
+from dashboard_builder import (
+    media_buffer, media_direct_publish, media_factory, media_schedule, media_schedule_runtime,
+)
 from media_direct_publish import TOKEN_NAMES, api_request
 
 
@@ -61,7 +63,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     token = os.environ.get(token_name, "").strip()
     filter_path = Path.home() / "ai-singularity-news-bot" / "app" / "services" / "topic_guard.py"
     db = media_factory.default_db_path()
-    if not token:
+    buffer = media_schedule_runtime.buffer_settings(platform)
+    if buffer is None and not token:
         media_schedule_runtime.record_health(platform=platform, provider_configured=False,
                                              editorial_filter=filter_path.is_file())
         media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False)
@@ -74,7 +77,7 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                                     unavailable_reason="editorial_filter_unavailable")
         return 1
     media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=True)
-    request = api_request(platform, token)
+    request = api_request(platform, token) if buffer is None else None
 
     def record(row: dict) -> dict:
         if platform == "x":
@@ -87,6 +90,23 @@ def _process_schedule(platform: str, schedule: dict) -> int:
             raise media_direct_publish.PublishError("editorial_topic_blocked")
         journal = db.parent / "direct-publisher" / f'{manifest["id"]}.json'
         deadline = media_direct_publish.parse_timestamp(manifest["publish_at"]) + media_schedule.GRACE
+
+        def buffer_guard() -> None:
+            if datetime.now(timezone.utc) > deadline:
+                raise media_direct_publish.NotSent("slot_expired")
+            if not release_has_worker(platform=platform) or media_schedule_runtime.config(platform) != schedule:
+                raise media_direct_publish.NotSent("schedule_inactive")
+
+        if buffer is not None:
+            try:
+                return media_buffer.publish(manifest, journal, buffer, media_buffer.Client(buffer["api_key"]),
+                                            record, guard=buffer_guard)
+            except media_direct_publish.AwaitingDelivery:
+                raise
+            except media_direct_publish.PublishError as error:
+                # Reason codes are fixed strings without post text or credentials.
+                print(f"{platform}_buffer_{error}", file=sys.stderr)
+                raise
 
         def request_in_slot(method: str, path: str, body: dict | None) -> dict:
             guarded = path in ("/2/media/upload", "/2/tweets") if platform == "x" else path.endswith("/media_publish")

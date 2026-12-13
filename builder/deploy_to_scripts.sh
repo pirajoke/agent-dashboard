@@ -23,6 +23,7 @@ cp "$SRC_DIR/infra_change_collector.py" "$SCRIPTS_DIR/infra_change_collector.py"
 cp "$SRC_DIR/live_sessions_collector.py" "$SCRIPTS_DIR/live_sessions_collector.py"
 cp "$SRC_DIR/media_direct_publish.py" "$SCRIPTS_DIR/media_direct_publish.py"
 cp "$SRC_DIR/media_schedule_worker.py" "$SCRIPTS_DIR/media_schedule_worker.py"
+cp "$SRC_DIR/media_buffer_setup.py" "$SCRIPTS_DIR/media_buffer_setup.py"
 cp "$SRC_DIR/daily_work_summarizer.py" "$SCRIPTS_DIR/daily_work_summarizer.py"
 cp "$SRC_DIR/auto_deploy.py" "$SCRIPTS_DIR/auto_deploy.py"
 cp "$SRC_DIR/launchd_watchdog.py" "$SCRIPTS_DIR/launchd_watchdog.py"
@@ -80,7 +81,7 @@ python3 -m py_compile docxx_suggest.py
 python3 -m py_compile claude_mode_switch.py ru_vpn_switch.py
 python3 -m py_compile retire_job_mail.py
 python3 -m py_compile live_sessions_collector.py
-python3 -m py_compile media_direct_publish.py media_schedule_worker.py
+python3 -m py_compile media_direct_publish.py media_schedule_worker.py media_buffer_setup.py
 python3 build-agent-dashboard.py
 
 if [[ "${DASHBOARD_RESTART_SERVER:-1}" == "1" ]] && launchctl print "gui/$(id -u)/$SERVER_LABEL" >/dev/null 2>&1; then

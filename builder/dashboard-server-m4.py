@@ -3204,8 +3204,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_media_schedule(self, *, write=False, platform="instagram"):
         if write:
-            # X accepts up to four 1 MiB images as base64 alongside the caption.
-            body = self._platform_owner_body(6 * 1024 * 1024 if platform == "x" else 96 * 1024)
+            # X takes up to four 1 MiB images as base64, Instagram up to ten 2 MiB slides.
+            body = self._platform_owner_body((6 if platform == "x" else 28) * 1024 * 1024)
             if body is None:
                 return
             if not isinstance(body, dict):
