@@ -654,6 +654,11 @@ def prepare_live_sessions():
          "Проверка Doctolib закончена: свободных окон нет.", "codex://threads/0199aaaa-bbbb-cccc-dddd-eeeeffff0006"),
         ("codex", "Приложение Codex", "Добавить парсер Doctolib", "doctolib", "stopped", 50,
          "Сначала проверю страницу записи, потом настрою парсер.", "codex://threads/0199aaaa-bbbb-cccc-dddd-eeeeffff0007"),
+        # A busy campus: two sessions in one room, and rooms that stay empty.
+        ("claude", "Терминал", "Штаб: правила и память", "hq", "working", 0, None, None),
+        ("claude", "Терминал", "Медиа: карусель на неделю", "media", "working", 0, None, None),
+        ("codex", "Терминал", "Публикации: десять вариантов", "media", "working", 1, None, None),
+        ("claude", "Терминал", "Магазин: новая шапка сайта", "shop", "working", 0, None, None),
     ]
     sessions = [{"id": f"0199aaaa-bbbb-cccc-dddd-eeeeffff00{index:02d}", "tool": tool, "app": app, "title": title,
                  "project": project, "branch": None, "state": state, "started_at": at(minutes + 30), "last_at": at(minutes),
@@ -661,9 +666,9 @@ def prepare_live_sessions():
                 for index, (tool, app, title, project, state, minutes, reply, link) in enumerate(rows)]
     SERVER.LIVE_SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
     (SERVER.LIVE_SESSIONS_DIR / "mac-mini.json").write_text(json.dumps(
-        {"schema": 1, "machine": "mac-mini", "collected_at": at(0), "sessions": sessions[:4] + sessions[5:]}))
+        {"schema": 1, "machine": "mac-mini", "collected_at": at(0), "sessions": sessions[:4] + sessions[5:8]}))
     (SERVER.LIVE_SESSIONS_DIR / "macbook-pro.json").write_text(json.dumps(
-        {"schema": 1, "machine": "macbook-pro", "collected_at": at(0), "sessions": sessions[4:5]}))
+        {"schema": 1, "machine": "macbook-pro", "collected_at": at(0), "sessions": sessions[4:5] + sessions[8:]}))
 
 
 if __name__ == "__main__":

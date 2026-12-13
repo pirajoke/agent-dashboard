@@ -60,7 +60,7 @@ DEPARTMENT_DISPLAY_LABELS = {
     "Центр управления": "Центр управления",
     "Sales": "Продажи",
     "Development": "Разработка",
-    "Design": "Дизайн",
+    "Design": "Дизайн и медиа",
     "Infrastructure": "Инфраструктура",
     "Internal": "Знания",
     "Finance": "Финансы",
@@ -839,6 +839,13 @@ def build_department_campus_html() -> str:
             <footer data-campus-detail-archive-row hidden>
                 <button type="button" data-campus-detail-archive>Убрать в архив</button>
             </footer>
+        </aside>
+        <aside class="campus-details campus-session-detail" data-campus-session-detail
+            id="campus-session-details" hidden aria-labelledby="campus-session-title">
+            <header><div><span data-campus-session-who></span><h3 id="campus-session-title" data-campus-session-title></h3></div>
+            <button type="button" data-campus-session-close aria-label="Закрыть сведения о чате">×</button></header>
+            <dl data-campus-session-rows></dl>
+            <a data-campus-session-link hidden></a>
         </aside>
         <aside class="campus-details campus-project-detail" data-campus-project-detail
             id="campus-project-details" role="dialog" hidden

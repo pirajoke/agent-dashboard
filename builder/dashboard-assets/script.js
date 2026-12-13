@@ -207,7 +207,7 @@
         uncertain: 'department',
     });
     // Mark 2026-10-24: department names in plain Russian on screen (the data keeps the English labels).
-    const campusDepartmentNames = {Sales: 'Продажи', Development: 'Разработка', Design: 'Дизайн', Infrastructure: 'Инфраструктура', Internal: 'Знания', Finance: 'Финансы'};
+    const campusDepartmentNames = {Sales: 'Продажи', Development: 'Разработка', Design: 'Дизайн и медиа', Infrastructure: 'Инфраструктура', Internal: 'Знания', Finance: 'Финансы'};
     // Mark 2026-10-28: agent roles in Russian too (the data keeps COORDINATOR, BUILDER…).
     const campusRoleNames = {
         COORDINATOR: 'Координатор', RESEARCHER: 'Исследователь', BUILDER: 'Разработчик', DESIGNER: 'Дизайнер',
@@ -273,6 +273,212 @@
     let refreshInFlight = false;
     let refreshController = null;
     let refreshGeneration = 0;
+
+    // ── Живые чаты (Max 2026-12-13) ──
+    // «Показывать, кто работает»: one figure per open Claude Code or Codex session on his Macs, from the same
+    // owner-only /api/live-sessions as «Сессии». Without it (a guest) the campus shows verified tasks as before.
+    const sessionDetailEl = campus.querySelector('[data-campus-session-detail]');
+    const sessionDetailRowsEl = campus.querySelector('[data-campus-session-rows]');
+    const sessionDetailLinkEl = campus.querySelector('[data-campus-session-link]');
+    const SESSION_TOOLS = {claude: 'Claude', codex: 'Codex'};
+    const SESSION_LINK = /^(?:https:\/\/claude\.ai\/code\/session_[A-Za-z0-9_-]+|codex:\/\/threads\/[A-Za-z0-9_.-]+)$/;
+    const SESSION_DONE_MS = 30 * 60 * 1000;
+    const SESSION_KEEP_MS = 3 * 60 * 1000;
+    const SESSIONS_PER_ROOM = 6;
+    let lastSessions = null;
+    let sessionSignature = null;
+    let openSessionId = null;
+
+    async function fetchCampusSessions(signal) {
+        try {
+            const response = await fetch('/api/live-sessions', {
+                cache: 'no-store', signal, headers: campusOwnerHeaders(),
+            });
+            if (response.status === 401) { lastSessions = null; return null; }
+            const payload = response.ok ? await response.json() : null;
+            if (payload?.state === 'ready' && Array.isArray(payload.sessions)) {
+                lastSessions = {at: Date.now(), payload};
+                return payload;
+            }
+        } catch (_error) {
+            // One lost answer keeps the last picture for a few minutes, then the campus says so.
+        }
+        return lastSessions && Date.now() - lastSessions.at < SESSION_KEEP_MS ? lastSessions.payload : null;
+    }
+
+    // Who gets a figure: whoever works, whoever needs Max, and whoever finished in the last half hour.
+    // A Claude tool call that is out for long is only maybe a permission question, so it raises no sign.
+    function campusSessionFigures(payload) {
+        const rank = {waiting: 0, running: 1, uncertain: 2, idle: 3};
+        const rooms = {};
+        const figures = [];
+        let hidden = 0;
+        payload.sessions.forEach((session) => {
+            if (!session || typeof session.id !== 'string' || !SESSION_TOOLS[session.tool]) return;
+            let status = null;
+            let text = '';
+            if (session.state === 'working') [status, text] = ['running', 'работает'];
+            else if (session.state === 'approve' && session.tool === 'claude') [status, text] = ['uncertain', 'долгий шаг'];
+            else if (session.state === 'approve' || (session.state === 'waiting' && !session.quiet)) {
+                [status, text] = ['waiting', 'ждёт тебя'];
+            } else if (session.state === 'done' && Date.now() - Date.parse(session.last_at) < SESSION_DONE_MS) {
+                [status, text] = ['idle', 'закончил'];
+            }
+            if (status) figures.push({session, status, text});
+        });
+        figures.sort((a, b) => rank[a.status] - rank[b.status] || a.session.id.localeCompare(b.session.id));
+        const shown = figures.filter(({session}) => {
+            rooms[session.department] = (rooms[session.department] || 0) + 1;
+            if (rooms[session.department] <= SESSIONS_PER_ROOM) return true;
+            hidden += 1;
+            return false;
+        });
+        return {figures, shown, hidden};
+    }
+
+    function closeCampusSession(returnFocus) {
+        openSessionId = null;
+        if (!sessionDetailEl || sessionDetailEl.hidden) return;
+        sessionDetailEl.hidden = true;
+        campus.querySelectorAll('[data-campus-session]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
+        if (returnFocus && lastTrigger?.isConnected) lastTrigger.focus();
+        notifyCampusContentHeight();
+    }
+
+    function openCampusSession(button, figure, moveFocus = true) {
+        if (!sessionDetailEl || !sessionDetailRowsEl) return;
+        closeCampusDetails(false);
+        closeCampusProjectDetails(false);
+        campus.querySelectorAll('[data-campus-session]').forEach((other) => other.setAttribute('aria-expanded', String(other === button)));
+        const {session, text} = figure;
+        lastTrigger = button;
+        openSessionId = session.id;
+        sessionDetailEl.querySelector('[data-campus-session-who]').textContent = [
+            SESSION_TOOLS[session.tool], session.app, session.machine,
+        ].filter(Boolean).join(' · ');
+        sessionDetailEl.querySelector('[data-campus-session-title]').textContent = session.title || 'Без названия';
+        const last = new Date(session.last_at);
+        const rows = [
+            ['Сейчас', text],
+            ['Что нужно от тебя', figure.status === 'waiting' ? session.need : null],
+            ['Проект', session.project],
+            ['Последний ответ', session.reply],
+            ['Последний шаг', Number.isNaN(last.getTime()) ? null : last.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'})],
+        ].filter(([, value]) => value).map(([label, value]) => {
+            const row = document.createElement('div');
+            const dt = document.createElement('dt');
+            const dd = document.createElement('dd');
+            dt.textContent = label;
+            dd.textContent = value;
+            row.append(dt, dd);
+            return row;
+        });
+        sessionDetailRowsEl.replaceChildren(...rows);
+        if (sessionDetailLinkEl) {
+            const link = typeof session.link === 'string' && SESSION_LINK.test(session.link) ? session.link : null;
+            sessionDetailLinkEl.hidden = !link;
+            sessionDetailLinkEl.removeAttribute('href');
+            if (link) {
+                const web = link.startsWith('https://');
+                sessionDetailLinkEl.href = link;
+                sessionDetailLinkEl.target = web ? '_blank' : '_self';
+                sessionDetailLinkEl.rel = 'noopener';
+                sessionDetailLinkEl.textContent = web ? 'Открыть в Claude' : `Открыть в Codex на ${session.machine}`;
+            }
+        }
+        // In the 3D view the card opens over the scene, next to the figure, not below the fold.
+        const scene = campus.classList.contains('is-3d-view') ? campus.querySelector('[data-campus-3d]') : null;
+        sessionDetailEl.classList.toggle('is-over-scene', Boolean(scene));
+        if (scene) {
+            sessionDetailEl.style.setProperty('--campus-scene-top', `${scene.offsetTop}px`);
+            sessionDetailEl.style.setProperty('--campus-scene-height', `${scene.offsetHeight}px`);
+        }
+        sessionDetailEl.hidden = false;
+        if (moveFocus) sessionDetailEl.querySelector('[data-campus-session-close]')?.focus();
+        notifyCampusContentHeight();
+    }
+
+    function createSessionFigure(figure) {
+        const {session, status, text} = figure;
+        const title = session.title || 'Без названия';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `campus-agent campus-session is-${status} is-${session.tool}`;
+        Object.assign(button.dataset, {
+            campusLiveAgent: '', campusSession: session.id, campusAgentId: session.tool.toUpperCase(),
+            campusDepartmentId: session.department, campusTaskId: session.id, campusRouteId: `session:${session.id}`,
+            campusStatus: status, campusProject: title, campusDestination: 'department', campusMoving: 'false',
+        });
+        button.setAttribute('aria-label', `${title}, ${SESSION_TOOLS[session.tool]}, ${session.machine}, ${text}`);
+        button.setAttribute('aria-controls', 'campus-session-details');
+        button.setAttribute('aria-expanded', 'false');
+        const sprite = document.createElement('span');
+        sprite.className = 'campus-agent-sprite';
+        sprite.setAttribute('aria-hidden', 'true');
+        const name = document.createElement('strong');
+        name.textContent = title;
+        const state = document.createElement('span');
+        state.className = 'campus-agent-status';
+        state.textContent = `${SESSION_TOOLS[session.tool]} · ${text}`;
+        button.append(sprite, name, state);
+        button.addEventListener('click', () => openCampusSession(button, figure));
+        return button;
+    }
+
+    function renderSessionCampus(payload, sessionsPayload) {
+        const {figures, shown, hidden} = campusSessionFigures(sessionsPayload);
+        const lost = (sessionsPayload.machines || []).filter((machine) => !machine.fresh).map((machine) => machine.label);
+        const events = payload?.state === 'active' && Array.isArray(payload.events) ? payload.events : [];
+        const signature = JSON.stringify([shown, hidden, lost, events]);
+        if (campus.dataset.campusSessions === 'true' && signature === sessionSignature) return;
+        const reopen = openSessionId;
+        clearCampusAgents();
+        sessionSignature = signature;
+        campus.dataset.campusSessions = 'true';
+        campus.dataset.campusNativeRoster = JSON.stringify(shown.map(({session}) => ({
+            routeId: `session:${session.id}`, project: session.title || 'Без названия',
+        })));
+        // A task of MAIN MANAGER still lights its project folder; the figures are the sessions themselves.
+        events.forEach((event) => {
+            const folder = Object.prototype.hasOwnProperty.call(statusLabels, event?.status) ? projectFolderForEvent(event) : null;
+            if (folder) activateCampusProjectFolder(folder, event);
+        });
+        const busyRooms = new Set(shown.map(({session}) => session.department));
+        rosterEls.forEach((resident) => {
+            resident.hidden = busyRooms.has(resident.dataset.campusResidentDepartment);
+        });
+        if (managerStatusEl) managerStatusEl.textContent = busyRooms.has('hq') ? 'смотрит за чатами' : 'ожидает задач';
+        shown.forEach((figure) => {
+            const room = campus.querySelector(`[data-department-id="${CSS.escape(String(figure.session.department))}"] [data-campus-zone-agents]`);
+            if (!room) return;
+            const button = createSessionFigure(figure);
+            room.append(button);
+            if (figure.session.id === reopen) openCampusSession(button, figure, false);
+        });
+        const count = (status) => figures.filter((figure) => figure.status === status).length;
+        const parts = [
+            [count('running') + count('uncertain'), 'Работают'], [count('waiting'), 'Ждут тебя'], [count('idle'), 'Только что закончили'],
+        ].filter(([number]) => number).map(([number, label]) => `${label}: ${number}`);
+        if (stateEl) {
+            stateEl.textContent = [
+                parts.join(' · ') || 'Сейчас никто не работает',
+                hidden ? `ещё ${hidden} не поместились, они в «Сессиях»` : '',
+                lost.length ? `нет связи с ${lost.join(', ')}` : '',
+            ].filter(Boolean).join(' · ');
+        }
+        if (countEl) countEl.hidden = true;
+        campus.dataset.campusState = figures.length ? 'active' : 'empty';
+        notifyCampusContentHeight();
+    }
+
+    function leaveSessionCampus() {
+        if (campus.dataset.campusSessions !== 'true') return;
+        delete campus.dataset.campusSessions;
+        delete campus.dataset.campusNativeRoster;
+        sessionSignature = null;
+        closeCampusSession(false);
+    }
+
     const journeySignatures = new Set();
     const nativeJourneySignatures = new Set();
 
@@ -341,6 +547,7 @@
         if (routeLayerEl) routeLayerEl.replaceChildren();
         closeCampusDetails(false);
         closeCampusProjectDetails(false);
+        closeCampusSession(false);
         resetCampusProjectFolders();
         setManagerPresence();
         lastTrigger = null;
@@ -484,6 +691,7 @@
     function openCampusDetails(button, event) {
         if (!detailEl) return;
         closeCampusProjectDetails(false);
+        closeCampusSession(false);
         if (lastTrigger && lastTrigger !== button) {
             lastTrigger.setAttribute('aria-expanded', 'false');
         }
@@ -512,6 +720,7 @@
     function openCampusProjectDetails(folder) {
         if (!projectDetailEl) return;
         closeCampusDetails(false);
+        closeCampusSession(false);
         if (lastTrigger && lastTrigger !== folder) {
             lastTrigger.setAttribute('aria-expanded', 'false');
         }
@@ -920,8 +1129,12 @@
         const controller = new AbortController();
         refreshController = controller;
         refreshInFlight = true;
-        clearCampusAgents();
-        setCampusState('loading', 0, 0, 0);
+        // With live sessions on screen the figures keep walking until the new answer is here.
+        if (campus.dataset.campusSessions !== 'true') {
+            clearCampusAgents();
+            setCampusState('loading', 0, 0, 0);
+        }
+        const sessionsRequest = fetchCampusSessions(controller.signal);
         try {
             const response = await fetch('/api/manager/departments', {
                 cache: 'no-store',
@@ -930,12 +1143,25 @@
             });
             if (!response.ok) throw new Error('unavailable');
             const payload = await response.json();
+            const sessions = await sessionsRequest;
             if (generation !== refreshGeneration || document.hidden) return;
-            renderDepartmentCampus(payload);
+            if (sessions) {
+                renderSessionCampus(payload, sessions);
+            } else {
+                leaveSessionCampus();
+                renderDepartmentCampus(payload);
+            }
             renderCampusArchive(payload?.archive);
         } catch (error) {
             if (generation !== refreshGeneration || document.hidden || error.name === 'AbortError') return;
-            renderDepartmentCampus({state: 'unavailable', events: []});
+            const sessions = await sessionsRequest;
+            if (generation !== refreshGeneration || document.hidden) return;
+            if (sessions) {
+                renderSessionCampus(null, sessions);
+            } else {
+                leaveSessionCampus();
+                renderDepartmentCampus({state: 'unavailable', events: []});
+            }
         } finally {
             if (generation === refreshGeneration) {
                 refreshInFlight = false;
@@ -958,6 +1184,8 @@
     }
 
     if (closeEl) closeEl.addEventListener('click', () => closeCampusDetails(true));
+    campus.querySelector('[data-campus-session-close]')
+        ?.addEventListener('click', () => closeCampusSession(true));
     if (projectDetailCloseEl) {
         projectDetailCloseEl.addEventListener('click', () => closeCampusProjectDetails(true));
     }
@@ -986,6 +1214,11 @@
         if (event.key === 'Escape' && archiveEl && !archiveEl.hidden) {
             event.preventDefault();
             closeCampusArchive(true);
+            return;
+        }
+        if (event.key === 'Escape' && sessionDetailEl && !sessionDetailEl.hidden) {
+            event.preventDefault();
+            closeCampusSession(true);
             return;
         }
         if (event.key === 'Escape' && projectDetailEl && !projectDetailEl.hidden) {
@@ -1158,6 +1391,9 @@
             INFRASTRUCTURE: {shirt: '#7c838e', pants: '#22252b', skin: '#e3b693', hair: '#e8e6e1'},
             VAULT: {shirt: '#8a6bb0', pants: '#26242c', skin: '#8d5a3b', hair: '#1f1a17'},
             ANALYST: {shirt: '#3f9a8f', pants: '#24282a', skin: '#6f4630', hair: '#151515'},
+            // Live sessions: the shirt says whose session it is.
+            CLAUDE: {shirt: '#d97757', pants: '#3a2c22', skin: '#f0c9a4', hair: '#5a3b27'},
+            CODEX: {shirt: '#4b83e8', pants: '#26262e', skin: '#e9bf98', hair: '#2a2a2a'},
         };
         const ROOMS = {
             sales: {x: -8.25, z: -6, w: 6.5, d: 6.5, tint: '#f3dcc0'},
@@ -1600,14 +1836,18 @@
                     : (actor.homeRoom === room.id || actor.room === room.id))
             )).forEach((actor) => {
                 const li = document.createElement('li');
-                const name = document.createElement('strong');
-                name.textContent = actor.projectLabel
+                const name = document.createElement(actor.session ? 'button' : 'strong');
+                if (actor.session) {
+                    name.type = 'button';
+                    name.addEventListener('click', () => { deptOpen = null; renderDeptCard(); actor.button?.click(); });
+                }
+                name.textContent = actor.session ? actor.projectLabel : actor.projectLabel
                     ? `${actor.projectLabel} · ${actor.name}`
                     : actor.name;
                 const state = document.createElement('small');
                 state.textContent = actor.label?.el.querySelector('small')?.textContent?.replace(/^·\s*/, '') || 'ожидает задач';
                 li.append(name, state);
-                if (actor.routeId && actor.routeId !== 'main-manager') {
+                if (actor.routeId && actor.routeId !== 'main-manager' && !actor.session) {
                     const archive = document.createElement('button');
                     archive.type = 'button';
                     archive.className = 'campus-3d-dept-archive';
@@ -1764,6 +2004,7 @@
             return {department: resident.dataset.campusResidentDepartment, name: (name || agentId).trim()};
         }
 
+        let narrowStage = false;
         const actors = [];
         const residents = new Map();
         const liveActors = new Map();
@@ -1793,11 +2034,12 @@
                 label: null,
                 bubble: null,
             };
+            // A session keeps its name above its own spot, so the names stay readable while the figures walk.
             actor.label = addLabel('agent', {
-                copy: (out) => out.copy(actor.position).setY(2.45),
+                copy: (out) => out.copy(actor.spot || actor.position).setY(actor.spot && (narrowStage || actor.label.front) ? 0 : 2.45),
             }, null);
             actor.bubble = addLabel('bubble', {
-                copy: (out) => out.copy(actor.position).setY(3.1),
+                copy: (out) => out.copy(actor.spot || actor.position).setY(actor.spot ? 2.45 : 3.1),
             }, null);
             actor.bubble.visible = false;
             actor.label.el.addEventListener('click', () => {
@@ -1846,9 +2088,35 @@
             return points;
         }
 
+        // Sessions stand in two columns in front of the desks, each on a spot of its own.
+        function sessionSpot(roomId, index, total) {
+            const room = ROOMS[roomId];
+            if (!room) return null;
+            const column = index % 2;
+            const row = Math.floor(index / 2);
+            return {
+                key: `session:${roomId}:${index}:${total > 4}`,
+                row,
+                // The front row carries its names under the feet, so they do not hide the row behind.
+                front: row > 0 && row === Math.floor((total - 1) / 2),
+                point: new THREE.Vector3(
+                    room.x + (column - 0.5) * room.w * 0.54,
+                    0,
+                    room.farZ + 2.7 + row * (total > 4 ? 1.55 : 2.4),
+                ),
+                room: roomId,
+                facing: 0,
+            };
+        }
+
         function destinationFor(button, slotIndex) {
             const status = button.dataset.campusStatus;
             const agentId = button.dataset.campusAgentId;
+            if (button.dataset.campusSession) {
+                const department = button.dataset.campusDepartmentId;
+                const total = campus.querySelectorAll(`[data-campus-session][data-campus-department-id="${department}"]`).length;
+                return sessionSpot(department, slotIndex, total);
+            }
             if (agentId === 'COORDINATOR' && coordinator) {
                 return {key: 'hq-desk', point: coordinator.home.clone(), room: 'hq', facing: Math.PI};
             }
@@ -1941,6 +2209,7 @@
             const state = campus.dataset.campusState || 'loading';
             const nativeRosterValue = campus.dataset.campusNativeRoster;
             const nativeRosterDeclared = typeof nativeRosterValue === 'string';
+            const sessionsDeclared = campus.dataset.campusSessions === 'true';
             if (state === 'loading' && nativeRosterDeclared) {
                 actors.forEach((actor) => {
                     actor.suspended = true;
@@ -2054,7 +2323,10 @@
                     }
                     liveActors.set(key, actor);
                 }
-                const slotKey = button.getAttribute('data-campus-destination');
+                const isSession = Boolean(button.dataset.campusSession);
+                const slotKey = isSession
+                    ? `session:${button.dataset.campusDepartmentId}`
+                    : button.getAttribute('data-campus-destination');
                 slotCounters[slotKey] = (slotCounters[slotKey] || 0) + 1;
                 const destination = destinationFor(button, slotCounters[slotKey] - 1);
                 actor.button = button;
@@ -2069,15 +2341,35 @@
                 const role = button.querySelector('strong')?.textContent || actor.name;
                 const statusText = button.querySelector('.campus-agent-status')?.textContent || '';
                 const actorLabel = actor.projectLabel ? `${actor.projectLabel} · ${role}` : role;
-                setLabelText(actor.label, actorLabel, describeStatus(status, statusText));
+                actor.session = isSession;
+                actor.asks = isSession && status === 'waiting';
+                if (isSession) {
+                    setLabelText(actor.label, role, statusText);
+                    actor.label.el.classList.add('is-session', `is-${agentId.toLowerCase()}`);
+                    setLabelText(actor.bubble, 'Нужен твой ответ');
+                    actor.bubble.el.classList.add('is-ask');
+                } else {
+                    setLabelText(actor.label, actorLabel, describeStatus(status, statusText));
+                }
                 actor.label.el.dataset.clickable = 'true';
                 actor.label.el.classList.add('is-live');
                 const verifiedActivity = !nativeRosterDeclared || status === 'running';
-                actor.person.ring.visible = verifiedActivity;
-                if (verifiedActivity) {
+                actor.person.ring.visible = verifiedActivity || actor.asks;
+                if (actor.asks) {
+                    actor.person.ring.material.color.setHex(0xe6a23c);
+                } else if (isSession) {
+                    actor.person.ring.material.color.setHex(0x5fae74);
+                } else if (verifiedActivity) {
                     actor.person.ring.material.color.setHex(STATUS_COLORS[status] || 0xe6a23c);
                 }
                 if (!destination) return;
+                if (isSession) {
+                    actor.spot = destination.point.clone();
+                    actor.label.row = destination.row;
+                    actor.label.front = destination.front;
+                    actor.bubble.el.classList.toggle('is-front', destination.front);
+                    if (status !== 'running') actor.steps = [];
+                }
                 const changed = actor.destinationKey !== destination.key || actor.status !== status;
                 const moving = button.dataset.campusMoving === 'true' && !reducedMotion.matches;
                 if (changed && moving && actor !== coordinator) {
@@ -2096,6 +2388,7 @@
                 // Cap new tasks at three lanes, but let a known task take a higher-precedence event.
                 if (
                     verifiedActivity
+                    && !isSession
                     && agentId !== 'COORDINATOR'
                     && (current ? rank < current.rank : primaryByTask.size < 3)
                 ) {
@@ -2105,7 +2398,10 @@
 
             residents.forEach((actor) => {
                 if (Array.from(liveActors.values()).includes(actor)) return;
-                if (nativeRosterDeclared) {
+                // Among live sessions the residents only keep the empty rooms, and they stand still.
+                const emptyRoom = sessionsDeclared && !Array.from(wanted.values())
+                    .some((button) => button.dataset.campusDepartmentId === actor.homeRoom);
+                if (nativeRosterDeclared && !emptyRoom) {
                     actor.suspended = true;
                     actor.person.group.visible = false;
                     actor.label.visible = false;
@@ -2122,7 +2418,8 @@
                 const managerStatus = actor === coordinator
                     ? campus.querySelector('[data-campus-manager-status]')?.textContent
                     : null;
-                setLabelText(actor.label, actor.name, `· ${(managerStatus || 'ожидает задач').trim()}`);
+                setLabelText(actor.label, actor.name, sessionsDeclared ? 'без задач' : `· ${(managerStatus || 'ожидает задач').trim()}`);
+                if (emptyRoom) placeActor(actor, actor.home, actor.homeFacing);
                 actor.label.el.classList.remove('is-live');
                 delete actor.label.el.dataset.clickable;
                 actor.person.ring.visible = false;
@@ -2135,6 +2432,16 @@
 
         // ── Motion (only verified active/testing work moves) ──
         const scratch = new THREE.Vector3();
+        // A working session walks to and fro by its own spot, with short stops.
+        function pace(actor, time) {
+            const spot = actor.spot;
+            if (!spot) return;
+            actor.paceAt ??= time + Math.random() * 1.5;
+            if (time < actor.paceAt) return;
+            actor.paceSide = actor.paceSide === 1 ? -1 : 1;
+            actor.steps = [{to: spot.clone().setX(spot.x + actor.paceSide * 0.55), stroll: true, facing: 0}];
+            actor.paceAt = time + 1.4 + Math.random() * 1.2;
+        }
         function advanceActors(dt, time) {
             let animating = false;
             actors.forEach((actor) => {
@@ -2148,7 +2455,10 @@
                 }
                 // Mark 2026-10-23: people at rest stroll a little inside their own room now and then.
                 // Their label still says they wait for tasks; only verified events send them elsewhere.
-                if (actor.mode === 'idle' && !actor.meeting && actor !== coordinator && !actor.steps.length && actor.room === actor.homeRoom && actor.home && ROOMS[actor.homeRoom]) {
+                // Among live sessions nobody strolls for nothing: there walking means working.
+                if (actor.asks) actor.bubble.visible = true;
+                if (actor.session && actor.status === 'running' && !actor.steps.length) pace(actor, time);
+                if (campus.dataset.campusSessions !== 'true' && actor.mode === 'idle' && !actor.meeting && actor !== coordinator && !actor.steps.length && actor.room === actor.homeRoom && actor.home && ROOMS[actor.homeRoom]) {
                     actor.strollAt = actor.strollAt || time + 4 + Math.random() * 10;
                     if (time >= actor.strollAt) {
                         const room = ROOMS[actor.homeRoom];
@@ -2207,7 +2517,7 @@
                 }
                 // Breathing, blinking and looking around keep the room alive.
                 if (actor.mode === 'idle' || actor.mode === 'arrived' || actor.mode === 'meet') animating = true;
-                const working = actor.mode === 'arrived'
+                const working = actor.mode === 'arrived' && !actor.session
                     && (actor.status === 'active' || actor.status === 'testing' || actor.status === 'running');
                 if (working) {
                     animating = true;
@@ -2252,7 +2562,10 @@
                 arms[0].rotation.x = -1.05 + Math.sin(actor.phase * 1.3) * 0.14;
                 arms[1].rotation.x = -1.05 + Math.sin(actor.phase * 1.3 + 1.8) * 0.14;
                 head.rotation.y = Math.sin(time * 0.9) * 0.18;
-            } else if (actor.mode === 'arrived' && actor.status && actor.status !== 'done') {
+            } else if (actor.asks && calm) {
+                // A raised hand: this one waits for Max.
+                arms[1].rotation.x = -2.7 + Math.sin(time * 3 + seed) * 0.15;
+            } else if (actor.mode === 'arrived' && actor.status && actor.status !== 'done' && !actor.session) {
                 arms[0].rotation.x = -0.35;
                 arms[1].rotation.x = -0.35;
             }
@@ -2266,6 +2579,7 @@
             // Portrait stages turn the campus a quarter so the long boulevard
             // runs down the screen instead of shrinking to fit the width.
             const narrow = aspect < 1.1;
+            narrowStage = narrow;
             const azimuth = view.azimuth + (narrow ? Math.PI / 2 : 0);
             const elevation = narrow ? Math.max(view.elevation, 1.12) : view.elevation;
             const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
@@ -2305,7 +2619,10 @@
                 if (offscreen) return;
                 const x = (projected.x * 0.5 + 0.5) * width;
                 const y = (-projected.y * 0.5 + 0.5) * height;
-                label.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+                // On a phone the name of a session goes under its feet: above it is the name of the room.
+                const session = label.el.classList.contains('is-session');
+                const under = session && (narrowStage || label.front);
+                label.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${under ? `${4 + (narrowStage ? (label.row || 0) * 17 : 0)}px` : '-100%'})`;
                 label.el.style.zIndex = String(Math.round((1 - projected.z) * 100000));
             });
             if (focusAnchor) {
@@ -2334,7 +2651,7 @@
                     if (last) { placeActor(actor, last.to, last.facing ?? actor.facing);
                         if (last.room !== undefined) actor.room = last.room;
                     }
-                    actor.bubble.visible = false;
+                    actor.bubble.visible = Boolean(actor.asks);
                     if (actor.mode === 'walk' || actor.mode === 'meet') actor.mode = 'arrived';
                     poseActor(actor, false, now / 1000);
                 });

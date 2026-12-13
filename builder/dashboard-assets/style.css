@@ -4432,6 +4432,7 @@ tr:last-child td { border-bottom: none; }
 
 .campus-refresh,
 .campus-details [data-campus-detail-close],
+.campus-details [data-campus-session-close],
 .campus-details [data-campus-project-detail-close] {
     min-width: 44px;
     min-height: 44px;
@@ -4448,6 +4449,7 @@ tr:last-child td { border-bottom: none; }
 
 .campus-refresh:focus-visible,
 .campus-details [data-campus-detail-close]:focus-visible,
+.campus-details [data-campus-session-close]:focus-visible,
 .campus-details [data-campus-project-detail-close]:focus-visible,
 .campus-project-folder:focus-visible,
 .campus-agent:focus-visible {
@@ -5632,7 +5634,7 @@ html, body { background: #fffcf6; color: #24292b; }
 .department-campus .section-count, .campus-subtitle { color: #6c6a63; }
 .campus-state { color: #6c6a63; border-bottom-color: #e6dccc; font-family: inherit; font-size: 0.78rem; }
 .campus-refresh, .campus-view-toggle,
-.campus-details [data-campus-detail-close], .campus-details [data-campus-project-detail-close] {
+.campus-details [data-campus-detail-close], .campus-details [data-campus-session-close], .campus-details [data-campus-project-detail-close] {
     border: 1px solid #d4c6b1; border-radius: 10px; background: #fffcf6; color: #0a7f93;
 }
 .campus-refresh:hover, .campus-view-toggle:hover { background: #f1eadf; }
@@ -5665,6 +5667,37 @@ html, body { background: #fffcf6; color: #24292b; }
 .campus-agent { background: #fffcf6; color: #24292b; }
 .campus-task-lane, .campus-details, .campus-3d-label { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 
+/* Live sessions (Max 2026-12-13): walking means working; the colour says Claude or Codex, and so does the text. */
+.department-campus[data-campus-sessions] .campus-resident.is-wandering, .department-campus[data-campus-sessions] .campus-resident.is-wandering .campus-resident-sprite { animation: none; }
+.department-campus[data-campus-sessions] .campus-resident { opacity: 0.6; }
+.campus-agent.is-claude { --campus-sprite-x: -288px; --campus-sprite-step-x: -320px; --campus-sprite-y: -192px; }
+.campus-agent.is-codex { --campus-sprite-x: -96px; --campus-sprite-step-x: -128px; --campus-sprite-y: -64px; }
+.campus-session.is-claude strong { color: #a8472a; }
+.campus-session.is-codex strong { color: #2c5fbf; }
+.campus-session.is-running .campus-agent-sprite { animation: campusSpriteStep 0.58s steps(1, end) infinite; }
+.campus-3d-label.is-session { max-width: 116px; border-left-width: 4px; }
+.campus-3d-label.is-session.is-claude { border-color: #d97757; }
+.campus-3d-label.is-session.is-codex { border-color: #4b83e8; }
+.campus-3d-label.is-session strong { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.campus-3d-label.is-bubble.is-ask { margin-top: -48px; border-color: #e6a23c; background: #e6a23c; color: #24292b; }
+.campus-3d-labels.is-compact .campus-3d-label.is-session { max-width: 104px; }
+.campus-3d-labels.is-compact .campus-3d-label.is-session strong { display: block; white-space: nowrap; }
+.campus-3d-labels.is-compact .campus-3d-label.is-session small { display: none; }
+.campus-3d-labels.is-compact .campus-3d-label.is-bubble.is-ask, .campus-3d-label.is-bubble.is-ask.is-front { margin-top: 0; }
+.department-campus { position: relative; }
+.campus-session-detail.is-over-scene { position: absolute; z-index: 200001; top: calc(var(--campus-scene-top, 0px) + 14px); right: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(var(--campus-scene-height, 480px) - 28px); margin: 0; overflow: auto; box-shadow: 0 10px 30px rgba(60, 45, 20, 0.16); }
+.campus-session-detail dd { white-space: pre-line; overflow-wrap: anywhere; }
+.campus-session-detail header span, .campus-session-detail dt { color: #6c6a63; font-family: inherit; font-size: 0.72rem; }
+:root[data-theme="dark"] .campus-session-detail header span, :root[data-theme="dark"] .campus-session-detail dt { color: #a69d90; }
+.campus-agent.campus-session { max-width: 124px; }
+.campus-session strong { font-size: 0.62rem; }
+.campus-session .campus-agent-status { color: #57554f; font-size: 0.56rem; }
+:root[data-theme="dark"] .campus-session.is-claude strong { color: #f0a188; }
+:root[data-theme="dark"] .campus-session.is-codex strong { color: #9dbdf7; }
+:root[data-theme="dark"] .campus-session .campus-agent-status { color: #c9c0b3; }
+.campus-session-detail > a { display: inline-flex; align-items: center; min-height: 44px; margin: 10px 14px 14px; padding: 0 16px; border-radius: 10px; background: #0a7f93; color: #fff; font-weight: 650; text-decoration: none; }
+.campus-session-detail > a[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .campus-session.is-running .campus-agent-sprite { animation: none; } }
 .campus-3d-label.is-department { cursor: pointer; pointer-events: auto; }
 .campus-3d-label.is-department:hover, .campus-3d-label.is-department:focus-visible { border-color: #0a7f93; outline: none; }
 .campus-3d-dept { position: absolute; z-index: 200000; top: 14px; right: 14px; width: min(320px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow: auto; padding: 14px 16px 16px; color: #24292b; background: rgba(255, 252, 246, 0.97); border: 1px solid #e6dccc; border-radius: 16px; box-shadow: 0 10px 30px rgba(60, 45, 20, 0.16); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -5720,7 +5753,7 @@ html, body { background: #fffcf6; color: #24292b; }
 :root[data-theme="dark"] .campus-state, :root[data-theme="dark"] .campus-stage-3d { border-color: #332e27; }
 :root[data-theme="dark"] .campus-refresh, :root[data-theme="dark"] .campus-view-toggle, :root[data-theme="dark"] .campus-archive-toggle,
 :root[data-theme="dark"] .campus-fullscreen,
-:root[data-theme="dark"] .campus-details [data-campus-detail-close], :root[data-theme="dark"] .campus-details [data-campus-project-detail-close],
+:root[data-theme="dark"] .campus-details [data-campus-detail-close], :root[data-theme="dark"] .campus-details [data-campus-session-close], :root[data-theme="dark"] .campus-details [data-campus-project-detail-close],
 :root[data-theme="dark"] .campus-archive li button, :root[data-theme="dark"] .campus-details [data-campus-detail-archive],
 :root[data-theme="dark"] .campus-3d-dept li .campus-3d-dept-archive, :root[data-theme="dark"] .campus-department-picker select {
     color: #3cc7d9; background: #221f1a; border-color: #4a4238;
