@@ -4521,6 +4521,9 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-chip { padding: 8px 12px; border-radius: 12px; min-width: 0; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-chip span { display: block; font-size: 12px; color: var(--g-muted); }
 .money-chip b { display: block; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.money-reconciliation-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); margin: 0 0 8px; padding: 0; }
+.money-reconciliation-stats dt { color: var(--g-muted); font-size: 12px; }
+.money-reconciliation-stats dd { margin: 2px 0 0; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .money-access { margin: 10px 0 0; font-size: 12px; color: var(--g-muted); }
 .money-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--g-soft); }
 .money-seg button { border: 0; background: transparent; color: var(--g-muted); font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 9px; cursor: pointer; }
@@ -8524,6 +8527,20 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
             </header>
             <div class="money-seg money-cur" role="group" aria-label="Валюта" id="money-cur"></div>
             <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
+          </article>
+          <article class="money-card" id="money-reconciliation" aria-labelledby="money-reconciliation-title" hidden>
+            <header class="money-card-head">
+              <h3 id="money-reconciliation-title">Сверка с выпиской</h3>
+              <span class="money-muted" id="money-reconciliation-period"></span>
+            </header>
+            <dl class="money-chips money-reconciliation-stats">
+              <div class="money-chip"><dt>Расходных строк</dt><dd id="money-reconciliation-rows"></dd></div>
+              <div class="money-chip"><dt>Совпали</dt><dd id="money-reconciliation-matched"></dd></div>
+              <div class="money-chip"><dt>Без совпадения</dt><dd id="money-reconciliation-missing"></dd></div>
+              <div class="money-chip"><dt>Нужна проверка</dt><dd id="money-reconciliation-disputed"></dd></div>
+              <div class="money-chip"><dt>Вне охвата</dt><dd id="money-reconciliation-not_covered"></dd></div>
+            </dl>
+            <p class="money-muted" id="money-reconciliation-coverage"></p>
           </article>
           <article class="money-card money-due" aria-labelledby="money-due-title">
             <header class="money-card-head"><h3 id="money-due-title">К оплате</h3><span class="money-muted" id="money-due-note"></span></header>
@@ -15592,6 +15609,23 @@ function moneyDonut() {
   document.getElementById('money-legend').innerHTML = split.length ? split.map((p, i) => `<li><i style="background:${pal[i % pal.length]}"></i>`
     + `<span>${mediaEsc(p.label)}</span><b>${mediaEsc(moneyFmt(p.amount, moneyCur, 0))}</b></li>`).join('') : '<li><span class="money-muted">В этом месяце трат нет.</span></li>';
 }
+function moneyRenderReconciliation(summary) {
+  const card = document.getElementById('money-reconciliation');
+  card.hidden = !summary;
+  if (!summary) return;
+  const [year, month] = summary.month.split('-').map(Number);
+  document.getElementById('money-reconciliation-period').textContent = `${MONEY_MONTHS[month - 1]} ${year}`;
+  for (const key of ['rows', 'matched', 'missing', 'disputed', 'not_covered']) {
+    document.getElementById(`money-reconciliation-${key}`).textContent = summary[key].toLocaleString('ru-RU');
+  }
+  const source = {
+    recent: 'Выборка до 30 последних операций.',
+    local_state: 'Локальная история Jarvis. Охват оценён по банковским SMS.',
+    complete: 'Снимок истории за указанный период.',
+  }[summary.source];
+  document.getElementById('money-reconciliation-coverage').textContent =
+    `${source} Дней в пределах охвата: ${summary.covered_days} из ${summary.days_in_month}.`;
+}
 function moneyRender(data) {
   moneyData = data;
   const subs = data.subscriptions || {};
@@ -15622,6 +15656,7 @@ function moneyRender(data) {
   curBox.innerHTML = chartCurs.length > 1 ? chartCurs.map(c => `<button type="button" data-cur="${mediaEsc(c)}" aria-pressed="${c === moneyCur}">${mediaEsc(MONEY_SYM[c] || c)}</button>`).join('') : '';
   moneyChart();
   moneyDonut();
+  moneyRenderReconciliation(data.reconciliation);
   moneyRenderFinance(data.finance);
   const alerts = Array.isArray(subs.alerts) ? subs.alerts : [];
   const aicon = { failed: '🔴', renewal: '🔁', price: '📈' };

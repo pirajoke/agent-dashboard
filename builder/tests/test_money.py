@@ -23,6 +23,35 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(data["state"], "ready")
         self.assertEqual(data["subscriptions"]["services"], [])
         self.assertEqual(data["spend"]["access"], "never")
+        self.assertIsNone(data["reconciliation"])
+
+    def test_reconciliation_returns_only_validated_counts(self):
+        report = self.base / "statement-reconciliation.json"
+        counts = {"rows": 12, "matched": 8, "missing": 1, "disputed": 1, "not_covered": 2}
+        payload = {
+            "schema": "statement-reconcile/1", "month": "2026-11",
+            "snapshot": {"kind": "local_state", "account": "private account"},
+            "coverage": {"month_days_covered": 19},
+            "spend": counts,
+            "rows": [{"description": "private description", "amount": 12.34}],
+        }
+        report.write_text(json.dumps(payload))
+        self.assertEqual(money.overview(self.base)["reconciliation"], {
+            "month": "2026-11", "source": "local_state", "covered_days": 19, "days_in_month": 30, **counts,
+        })
+
+        for invalid in (
+            {"month": "2026-13"},
+            {"snapshot": {"kind": "unexpected"}},
+            {"coverage": {"month_days_covered": 31}},
+            {"spend": {**counts, "rows": 11}},
+            {"spend": {**counts, "matched": -1}},
+            {"spend": {**counts, "disputed": True}},
+            {"spend": {**counts, "missing": "3"}},
+        ):
+            with self.subTest(invalid=invalid):
+                report.write_text(json.dumps({**payload, **invalid}))
+                self.assertIsNone(money.overview(self.base)["reconciliation"])
 
     def test_reads_and_sanitizes(self):
         (self.base / "subscriptions-mail.json").write_text(json.dumps({

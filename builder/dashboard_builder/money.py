@@ -5,6 +5,7 @@
 
   ~/.agent-bridge/subscriptions-mail.json   сервисы из обеих почт: статус, цена, цикл, следующее продление, тревоги
   ~/.agent-bridge/spend-sms.json            траты из SMS банков: сегодня / неделя / месяц, где больше всего, последние
+  ~/.agent-bridge/statement-reconciliation.json   агрегированный отчёт локальной сверки с выпиской
 
 Command Center ничего не отменяет и не оплачивает: кнопок действий с деньгами нет.
 """
@@ -15,7 +16,8 @@ import math
 import os
 import tempfile
 import threading
-from datetime import datetime
+from calendar import monthrange
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -242,5 +244,35 @@ def mark(body: Any, base: Path | None = None) -> dict:
     return {"state": "ready", "id": did, "status": status}
 
 
+def reconciliation(base: Path | None = None) -> dict | None:
+    report = _read((base or _base()) / "statement-reconciliation.json")
+    month = report.get("month")
+    snapshot, spend_rows, coverage = (report.get(key) for key in ("snapshot", "spend", "coverage"))
+    if report.get("schema") != "statement-reconcile/1" or not all(
+        isinstance(section, dict) for section in (snapshot, spend_rows, coverage)
+    ):
+        return None
+
+    source = _pick(snapshot.get("kind"), {"recent", "local_state", "complete"})
+    if not isinstance(month, str) or len(month) != 7 or source is None:
+        return None
+    try:
+        first = date.fromisoformat(f"{month}-01")
+    except ValueError:
+        return None
+
+    counts = {key: spend_rows.get(key) for key in ("rows", "matched", "missing", "disputed", "not_covered")}
+    if any(type(value) is not int or not 0 <= value < 2**53 for value in counts.values()):
+        return None
+    if counts["matched"] + counts["missing"] + counts["disputed"] + counts["not_covered"] != counts["rows"]:
+        return None
+    days_in_month = monthrange(first.year, first.month)[1]
+    covered_days = coverage.get("month_days_covered")
+    if type(covered_days) is not int or not 0 <= covered_days <= days_in_month:
+        return None
+    return {"month": month, "source": source, "days_in_month": days_in_month, "covered_days": covered_days, **counts}
+
+
 def overview(base: Path | None = None) -> dict:
-    return {"state": "ready", "subscriptions": subscriptions(base), "spend": spend(base), "finance": finance(base)}
+    return {"state": "ready", "subscriptions": subscriptions(base), "spend": spend(base), "finance": finance(base),
+            "reconciliation": reconciliation(base)}
