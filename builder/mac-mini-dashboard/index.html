@@ -22,6 +22,147 @@ document.documentElement.dataset.theme = 'light';
 try {
   if (localStorage.getItem('command-center.theme.v3') === 'dark') document.documentElement.dataset.theme = 'dark';
 } catch (error) { /* stays light */ }
+// Max 2026-12-13 «не синхронизированы … мак про и мак мини по всем вкладкам … сделай как на мак про»: the menu,
+// Platforms, services archive, theme and other look choices lived only in this browser, so every computer showed
+// its own site. They are mirrored on the Mac mini (/api/ui-prefs, owner only) and every device takes them from
+// there; localStorage stays the fast copy read during load. Nothing is shared until one device says «взять отсюда».
+window.ccUiPrefs = (() => {
+  const KEYS = Object.freeze([
+    'command-center.tab-names.v2', 'command-center.tab-order.v2', 'command-center.tab-menu-count.v2',
+    'command-center.platform-order.v1', 'command-center.platform-archive.v1', 'command-center.platform-card-scale.v1',
+    'command-center.service-archive.v1', 'command-center.service-style.v1', 'command-center.links-hidden.v1',
+    'command-center.theme.v3', 'command-center.today-more.v1']);
+  const RELOADED_KEY = 'command-center.ui-prefs.reloaded';
+  const DISMISSED_KEY = 'command-center.ui-prefs.offer-dismissed';
+  const api = { state: 'unknown', seeded: false, failed: false, listeners: new Set() };
+  let store = null;
+  try { store = window.localStorage; } catch (error) { return api; }
+  const setItem = Storage.prototype.setItem;
+  const removeItem = Storage.prototype.removeItem;
+  let server = null; // the shared values as last read or written, once the store is seeded
+  let pending = {};
+  let timer = null;
+  let loaded = false;
+
+  function headers(json) {
+    const result = json ? { 'Content-Type': 'application/json' } : {};
+    try {
+      const token = store.getItem('command-center.jarvis-run-token');
+      if (token) result['X-Dashboard-Run-Token'] = token;
+    } catch (error) { /* Access sign-in still works */ }
+    return result;
+  }
+  function local() {
+    const values = {};
+    KEYS.forEach(key => { const value = store.getItem(key); if (value !== null) values[key] = value; });
+    return values;
+  }
+  function notify() { api.listeners.forEach(listener => { try { listener(api); } catch (error) { /* one view */ } }); }
+  function remember(record) {
+    server = { ...(record.prefs || {}) };
+    api.seeded = Boolean(record.seeded);
+    api.state = 'ready';
+    notify();
+  }
+  async function send(body) {
+    const response = await fetch('/api/ui-prefs', { method: 'POST', headers: headers(true), credentials: 'same-origin',
+      cache: 'no-store', keepalive: JSON.stringify(body).length < 60000, body: JSON.stringify(body) });
+    if (!response.ok) throw new Error(String(response.status));
+    remember(await response.json());
+  }
+  // One write at a time, compared with what the Mac mini confirmed, so a quick second change is never
+  // mistaken for «already saved». A failed write goes back into the queue and is retried; the card says so.
+  let inflight = false;
+  function schedule(delay) {
+    if (loaded && server && !timer && !inflight && Object.keys(pending).length) timer = setTimeout(flush, delay);
+  }
+  function flush() {
+    timer = null;
+    if (!loaded || !server || inflight) return;
+    const change = {};
+    Object.entries(pending).forEach(([key, value]) => { if ((server[key] ?? null) !== value) change[key] = value; });
+    pending = {};
+    if (!Object.keys(change).length) return;
+    inflight = true;
+    send({ set: change }).then(() => {
+      inflight = false;
+      if (api.failed) { api.failed = false; notify(); }
+      schedule(400);
+    }, () => {
+      inflight = false;
+      pending = { ...change, ...pending };
+      api.failed = true;
+      notify();
+      schedule(5000);
+    });
+  }
+  function queue(key, value) {
+    if (!KEYS.includes(key)) return;
+    pending[key] = value;
+    schedule(400);
+  }
+  Storage.prototype.setItem = function (key, value) {
+    setItem.call(this, key, value);
+    if (this === store) queue(String(key), String(value));
+  };
+  Storage.prototype.removeItem = function (key) {
+    removeItem.call(this, key);
+    if (this === store) queue(String(key), null);
+  };
+
+  // Writes the shared values here; true when this device looked different and needs a fresh load.
+  function adopt(prefs) {
+    let changed = false;
+    KEYS.forEach(key => {
+      const want = Object.prototype.hasOwnProperty.call(prefs, key) ? prefs[key] : null;
+      if (store.getItem(key) === want) return;
+      changed = true;
+      if (want === null) removeItem.call(store, key); else setItem.call(store, key, want);
+    });
+    return changed;
+  }
+  async function refresh() {
+    let response;
+    try {
+      response = await fetch('/api/ui-prefs', { headers: headers(false), credentials: 'same-origin', cache: 'no-store' });
+    } catch (error) { api.state = 'offline'; notify(); return; }
+    if (!response.ok || response.redirected) { api.state = response.status === 401 ? 'owner_required' : 'offline'; notify(); return; }
+    const record = await response.json();
+    remember(record);
+    if (!record.seeded) { loaded = true; pending = {}; return; }
+    if (adopt(record.prefs || {})) {
+      pending = {};
+      let reloaded = null;
+      try { reloaded = sessionStorage.getItem(RELOADED_KEY); } catch (error) { /* no guard: still once per stamp below */ }
+      if (reloaded !== record.updated_at) {
+        try { sessionStorage.setItem(RELOADED_KEY, record.updated_at || ''); } catch (error) { /* reload once anyway */ }
+        location.reload();
+        return;
+      }
+    }
+    loaded = true;
+    schedule(400);
+  }
+
+  api.keys = KEYS;
+  api.refresh = refresh;
+  // «Взять вид отсюда»: this device's look becomes the shared one; the others take it on their next load.
+  api.shareThisDevice = async () => {
+    await send({ replace: local() });
+    loaded = true;
+    pending = {};
+  };
+  api.offerDismissed = () => { try { return sessionStorage.getItem(DISMISSED_KEY) === '1'; } catch (error) { return false; } };
+  api.dismissOffer = () => { try { sessionStorage.setItem(DISMISSED_KEY, '1'); } catch (error) { /* shows again */ } notify(); };
+  refresh();
+  // Back to a tab that was open while another device changed the look: take the new look.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && api.seeded && !timer && !inflight && !Object.keys(pending).length) refresh();
+  });
+  // Leaving the page right after a change: send it now (keepalive) instead of after the short pause.
+  window.addEventListener('pagehide', () => { if (timer) { clearTimeout(timer); flush(); } });
+  return api;
+})();
 // Max 2026-12-08 «видно старую версию, которая появляется на несколько секунд»: Safari paints this big page
 // in parts, so the static «Сегодня» placeholder showed before the script picked the real tab. Tabs stay hidden
 // until the first tab is chosen (cc-booting is removed there), at most 4 s if a script fails.
@@ -5992,6 +6133,21 @@ a.wb-card:focus-visible, .wb-more:focus-visible { outline: 2px solid var(--mm-ac
 .cm-log ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
 .cm-log li time { font-variant-numeric: tabular-nums; margin-right: 6px; }
 @media (max-width: 560px) { .cm-card { grid-template-columns: 1fr; } }
+.cc-sync-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 6px 16px; border: 1px solid var(--mm-accent); border-radius: 999px;
+  background: var(--mm-accent); color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; white-space: nowrap; }
+.cc-sync-btn:not(:disabled):hover { filter: brightness(1.08); }
+.cc-sync-btn:disabled { opacity: .6; cursor: progress; }
+.cc-sync-btn:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.cc-sync-btn-ghost { background: var(--mm-surface); color: var(--mm-ink); border-color: var(--mm-control-line, var(--mm-line)); }
+.cc-sync-btn-ghost:not(:disabled):hover { filter: none; background: var(--mm-surface-hover); }
+.cc-sync-offer { position: fixed; z-index: 60; right: 20px; bottom: 20px; display: grid; gap: 8px; width: min(380px, calc(100vw - 32px)); padding: 16px;
+  color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 16px; box-shadow: var(--mm-shadow, 0 12px 32px rgba(0,0,0,.16)); }
+.cc-sync-offer[hidden] { display: none; }
+#section-rules #ui-sync .cm-sub { display: block; }
+.cc-sync-offer b { font-size: 15px; font-weight: 650; }
+.cc-sync-offer p { margin: 0; color: var(--mm-muted); font-size: 13.5px; line-height: 1.45; }
+.cc-sync-offer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@media (max-width: 720px) { .cc-sync-offer { right: 16px; left: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); width: auto; } }
 .arch-kpis { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .arch-kpi { display: inline-flex; align-items: baseline; gap: 7px; padding: 7px 12px; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 12px; color: var(--mm-muted); font-size: 13px; }
 .arch-kpi b { color: var(--mm-ink); font-size: 18px; font-weight: 750; }
@@ -8139,6 +8295,15 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <button type="button" class="cm-switch" id="ru-vpn-switch" role="switch" aria-checked="false" aria-labelledby="ru-vpn-label" disabled></button>
       </label>
       <details class="cm-log"><summary>Журнал переключений</summary><ol id="ru-vpn-log"></ol></details>
+    </div>
+    <!-- Max 2026-12-13 «сделай как на мак про»: one look of the site on every device. Owner only. -->
+    <div class="cm-card" id="ui-sync" hidden>
+      <div>
+        <h3 class="cm-title">Один вид на всех устройствах</h3>
+        <p class="cm-line" id="ui-sync-line">Проверяю…</p>
+        <p class="cm-sub" id="ui-sync-sub" role="status" aria-live="polite"></p>
+      </div>
+      <button type="button" class="cc-sync-btn" id="ui-sync-share">Взять вид отсюда</button>
     </div>
     </div>
     <p class="mm-notice" id="rules-state" role="status" aria-live="polite">Загружаю правила…</p>
@@ -25717,5 +25882,70 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
 </script>
 
 <script src="/jarvis-dock.js" defer></script>
+<!-- Max 2026-12-13: asked once per device until the look is shared. -->
+<div class="cc-sync-offer" id="ui-sync-offer" role="dialog" aria-labelledby="ui-sync-offer-title" aria-describedby="ui-sync-offer-text" hidden>
+  <b id="ui-sync-offer-title">Один вид на всех устройствах</b>
+  <p id="ui-sync-offer-text">Взять меню, порядок, архив и тему с этого устройства? Остальные (Mac mini, телефон) станут такими же.</p>
+  <div class="cc-sync-offer-actions">
+    <button type="button" class="cc-sync-btn cc-sync-btn-ghost" id="ui-sync-offer-later">Не сейчас</button>
+    <button type="button" class="cc-sync-btn" id="ui-sync-offer-yes">Да, взять отсюда</button>
+  </div>
+</div>
+<script>
+(() => {
+  const sync = window.ccUiPrefs;
+  const card = document.getElementById('ui-sync');
+  const line = document.getElementById('ui-sync-line');
+  const sub = document.getElementById('ui-sync-sub');
+  const share = document.getElementById('ui-sync-share');
+  const offer = document.getElementById('ui-sync-offer');
+  if (!sync || !sync.listeners) return;
+  let busy = false;
+  let shownFailed = false;
+  function render() {
+    const ready = sync.state === 'ready';
+    card.hidden = !ready;
+    line.textContent = sync.seeded
+      ? 'Меню, Платформы, архив и тема общие: что меняешь здесь, появляется на других устройствах.'
+      : 'Пока у каждого устройства свой вид. Нажми на том, чей вид нужен везде.';
+    share.textContent = sync.seeded ? 'Взять вид отсюда' : 'Сделать общим';
+    offer.hidden = !ready || sync.seeded || sync.offerDismissed();
+    if (!busy && sync.failed) {
+      sub.classList.add('is-warn');
+      sub.textContent = 'Mac mini сейчас не сохранил изменение. Повторяю сам; другие устройства пока его не видят.';
+      shownFailed = true;
+    } else if (shownFailed && !sync.failed) {
+      sub.classList.remove('is-warn');
+      sub.textContent = '';
+      shownFailed = false;
+    }
+  }
+  async function shareHere(button) {
+    if (busy) return;
+    busy = true;
+    button.disabled = true;
+    sub.classList.remove('is-warn');
+    sub.textContent = 'Сохраняю…';
+    try {
+      await sync.shareThisDevice();
+      sub.textContent = 'Готово: другие устройства возьмут этот вид при следующем открытии.';
+    } catch (error) {
+      sub.classList.add('is-warn');
+      sub.textContent = 'Не сохранилось. Попробуй ещё раз.';
+      card.hidden = false;
+    } finally {
+      busy = false;
+      button.disabled = false;
+      render();
+    }
+  }
+  share.addEventListener('click', () => shareHere(share));
+  document.getElementById('ui-sync-offer-yes').addEventListener('click', event => shareHere(event.currentTarget));
+  document.getElementById('ui-sync-offer-later').addEventListener('click', () => sync.dismissOffer());
+  offer.addEventListener('keydown', event => { if (event.key === 'Escape') sync.dismissOffer(); });
+  sync.listeners.add(render);
+  render();
+})();
+</script>
 </body>
 </html>

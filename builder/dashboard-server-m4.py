@@ -51,6 +51,7 @@ from dashboard_builder.platform_resources import owner_projects_projection, plat
 from dashboard_builder.work_tools import work_tools_projection
 from dashboard_builder.platform_edits import MAX_BODY_BYTES as PLATFORM_EDITS_MAX_BYTES, load_edits, save_card_edit
 from dashboard_builder.machine_layout import MAX_BODY_BYTES as MACHINE_LAYOUT_MAX_BYTES, load_layout, save_layout
+from dashboard_builder.ui_prefs import MAX_BODY_BYTES as UI_PREFS_MAX_BYTES, load_prefs as load_ui_prefs, save_prefs as save_ui_prefs
 from dashboard_builder.platform_cards import MAX_BODY_BYTES as PLATFORM_CARDS_MAX_BYTES, change_cards, load_cards
 from dashboard_builder.live_sessions import projection as live_sessions_projection
 from dashboard_builder import work_board
@@ -99,6 +100,7 @@ MANAGER_DECISIONS_FILE = HOME / ".agent-bridge" / "command-center-decisions.json
 PLATFORM_EDITS_FILE = HOME / ".agent-bridge" / "platform-edits.json"
 PLATFORM_CARDS_FILE = HOME / ".agent-bridge" / "platform-cards.json"
 MACHINE_LAYOUT_FILE = HOME / ".agent-bridge" / "machine-layout.json"
+UI_PREFS_FILE = HOME / ".agent-bridge" / "ui-prefs.json"
 GROWTH_EDITS_JOURNAL = HOME / ".agent-bridge" / "growth-edits.jsonl"
 OWNER_TODO_FILE = HOME / ".agent-bridge" / "owner-todo.json"
 # Claude Code permission mode on this Mac mini (Mark 2026-11-17): the site only drops a request into the
@@ -2285,6 +2287,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/api/machine-layout':
             self._handle_machine_layout_save()
             return
+        if parsed.path == '/api/ui-prefs':
+            self._handle_ui_prefs_save()
+            return
         if parsed.path == '/api/growth':
             self._handle_growth_edit()
             return
@@ -3114,6 +3119,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except OSError:
             self._json_response(503, {'error': 'machine_layout_unavailable'})
 
+    def _handle_ui_prefs_save(self):
+        # Max 2026-12-13: one look (menu, Platforms, theme…) on every device; same owner guard as Platforms.
+        body = self._platform_owner_body(UI_PREFS_MAX_BYTES)
+        if body is None:
+            return
+        try:
+            self._json_response(200, {'state': 'ready', **save_ui_prefs(UI_PREFS_FILE, body)})
+        except ValueError as error:
+            self._json_response(409 if str(error) == 'not_seeded' else 400,
+                                {'error': 'not_seeded' if str(error) == 'not_seeded' else 'invalid_ui_prefs'})
+        except OSError:
+            self._json_response(503, {'error': 'ui_prefs_unavailable'})
+
     def _handle_platform_edits_save(self):
         body = self._platform_owner_body(PLATFORM_EDITS_MAX_BYTES)
         if body is None:
@@ -3773,6 +3791,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
                 return
             self._json_response(200, {'state': 'ready', **load_layout(MACHINE_LAYOUT_FILE)})
+            return
+        if parsed.path == '/api/ui-prefs':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            self._json_response(200, {'state': 'ready', **load_ui_prefs(UI_PREFS_FILE)})
             return
         if parsed.path == '/api/platform-edits':
             if not self._decision_owner_authorized():
