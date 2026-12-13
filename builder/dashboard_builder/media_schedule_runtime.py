@@ -9,7 +9,7 @@ from pathlib import Path
 import stat
 import tempfile
 
-from . import media_factory, media_schedule
+from . import media_buffer, media_factory, media_schedule
 
 
 ART_X_ACCOUNT = "arteuphoriaclub"
@@ -20,7 +20,10 @@ SCHEDULE_FILES = {
 
 
 def _read(name: str) -> dict | None:
-    path = media_factory.default_db_path().with_name(name)
+    return _read_private(media_factory.default_db_path().with_name(name))
+
+
+def _read_private(path: Path) -> dict | None:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -46,6 +49,28 @@ def config(platform: str = "instagram") -> dict | None:
     if platform == "x" and schedule["account"] != ART_X_ACCOUNT:
         raise ValueError("unexpected_schedule_account")
     return schedule
+
+
+def buffer_settings_path() -> Path:
+    # Never beside the database: CONTENT_FACTORY_DB may point into a served folder, while the
+    # web server refuses everything under ~/.agent-bridge.
+    return Path.home() / ".agent-bridge" / "art-buffer.json"
+
+
+def buffer_settings(platform: str) -> dict | None:
+    """Private Buffer access for this platform; None means that Buffer is not connected."""
+    data = _read_private(buffer_settings_path())
+    if data is None:
+        return None
+    settings = media_buffer.validate_config(data)
+    return settings if platform in settings["channels"] else None
+
+
+def save_buffer_settings(settings: dict) -> Path:
+    path = buffer_settings_path()
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    _write(path, media_buffer.validate_config(settings))
+    return path
 
 
 def _health(platform: str) -> dict:
@@ -76,6 +101,11 @@ def record_health(*, provider_configured: bool, editorial_filter: bool, platform
     path = media_factory.default_db_path().with_name(SCHEDULE_FILES[platform][1])
     payload = {"checked_at": datetime.now(timezone.utc).isoformat(),
                "provider_configured": provider_configured, "editorial_filter": editorial_filter}
+    _write(path, payload)
+
+
+def _write(path: Path, payload: dict) -> None:
+    # NamedTemporaryFile creates the file readable by its owner only.
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
         try:
             json.dump(payload, handle)

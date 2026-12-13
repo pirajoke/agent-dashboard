@@ -53,7 +53,7 @@ class MediaScheduleTests(unittest.TestCase):
         return {
             'idempotency_key': f'wave-plan-{suffix}',
             'title': f'Hokusai study {suffix}',
-            'caption': 'A crest in the foreground echoes the mountain.',
+            'caption': f'A crest in the foreground echoes the mountain. {suffix}',
             'images': [
                 f'https://images.example.com/{suffix}/wave.jpg',
                 f'https://images.example.com/{suffix}/fuji.jpg',

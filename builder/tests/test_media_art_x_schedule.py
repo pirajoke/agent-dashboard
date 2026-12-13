@@ -135,7 +135,7 @@ class MediaArtXScheduleTest(unittest.TestCase):
         mismatches = ("https://x.com/ai_singularitx/status/101", f"https://x.com/{ACCOUNT}/status/102")
         for index, url in enumerate((None, *mismatches)):
             with self.subTest(index=index):
-                row = self.enqueue(x, idempotency_key=f"art-ambiguous-{index}")
+                row = self.enqueue(x, idempotency_key=f"art-ambiguous-{index}", caption=f"Edition {index}")
                 due = datetime.fromisoformat(row["due_at"])
                 publish = (
                     Mock(side_effect=TimeoutError("Provider might have already accepted this post"))
