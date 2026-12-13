@@ -23,6 +23,7 @@ import stat
 import threading
 import urllib.error
 import urllib.request
+import uuid
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -143,6 +144,10 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             links_json TEXT,
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
             UNIQUE(platform_id, external_id)
+        );
+        CREATE TABLE IF NOT EXISTS publication_candidates (
+            publication_id INTEGER PRIMARY KEY REFERENCES publications(id) ON DELETE CASCADE,
+            candidate_id TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS telegram_post_images (
             publication_id INTEGER PRIMARY KEY REFERENCES publications(id) ON DELETE CASCADE,
@@ -875,6 +880,13 @@ def _import_post_metrics(
                    WHERE id = ? AND (published_at IS NULL OR status != 'published')""",
                 (published_at, pub_id),
             )
+        candidate = _news_candidate_id(platform, f"linkedin:{row.get('candidate_id')}")
+        if candidate:
+            conn.execute(
+                """INSERT INTO publication_candidates (publication_id, candidate_id) VALUES (?, ?)
+                   ON CONFLICT(publication_id) DO UPDATE SET candidate_id = excluded.candidate_id""",
+                (pub_id, candidate),
+            )
         if conn.execute(
             """SELECT 1 FROM metric_snapshots WHERE publication_id = ? AND captured_at = ?
                AND collector_run_id IS NOT NULL""",
@@ -1211,11 +1223,25 @@ def collect(
                 _COLLECT_LOCK.release()
 
 
+def _title_key(text: str | None) -> str:
+    return " ".join(re.sub(r"[\W_]+", " ", _norm_search(text)).split())
+
+
+def _news_candidate_id(platform: str, external_id: str | None) -> str | None:
+    """The news bot's post id behind a LinkedIn publication, so its picture can be shown."""
+    if platform != "linkedin" or not isinstance(external_id, str) or not external_id.startswith("linkedin:"):
+        return None
+    try:
+        return str(uuid.UUID(external_id[len("linkedin:"):]))
+    except ValueError:
+        return None
+
+
 def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None, q: str | None = None) -> tuple[dict[str, float | None], list[dict]]:
     rows = conn.execute(
         """
         SELECT p.id, p.external_id, p.title, p.format, p.url, p.published_at, p.source_kind, p.status, p.excerpt, p.links_json,
-               img.thumbnail_url,
+               img.thumbnail_url, pc.candidate_id AS linked_candidate,
                pl.slug AS platform, pl.name AS platform_name, pl.metric_label,
                c.id AS chain_id, c.slug AS chain_slug, c.title AS chain_title,
                s1.views, s1.likes, s1.comments, s1.reposts, s1.captured_at,
@@ -1225,6 +1251,7 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
         JOIN platforms pl ON pl.id = p.platform_id
         LEFT JOIN chains c ON c.id = p.chain_id
         LEFT JOIN telegram_post_images img ON img.publication_id = p.id
+        LEFT JOIN publication_candidates pc ON pc.publication_id = p.id
         LEFT JOIN metric_snapshots s1 ON s1.id = (
             SELECT id FROM metric_snapshots WHERE publication_id = p.id ORDER BY captured_at DESC, id DESC LIMIT 1
         )
@@ -1241,6 +1268,16 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
         if r["status"] == "published" and r["views"] is not None and r["views"] > 0:
             by_plat.setdefault(r["platform"], []).append(int(r["views"]))
     medians: dict[str, float | None] = {slug: calc_median(by_plat.get(slug, [])) for slug, *_ in PLATFORMS}
+
+    # Buffer's own records of a news bot post carry no bot id: find it by the same title,
+    # so the card can still show the post's picture.
+    candidates_by_title = {}
+    for r in rows:
+        candidate = _news_candidate_id(r["platform"], r["external_id"])
+        if candidate:
+            key = _title_key(r["title"])
+            if key:
+                candidates_by_title.setdefault(key, candidate)
 
     q_norm = _norm_search(q)
     out: list[dict] = []
@@ -1274,6 +1311,9 @@ def _query_publications(conn: sqlite3.Connection, *, platform: str | None = None
                 "status": r["status"],
                 "excerpt": r["excerpt"],
                 "thumbnail_url": _telegram_image_url(r["thumbnail_url"]),
+                "candidate_id": _news_candidate_id(r["platform"], r["external_id"])
+                or _news_candidate_id(r["platform"], f"linkedin:{r['linked_candidate']}") or (
+                    candidates_by_title.get(_title_key(r["title"])) if r["platform"] == "linkedin" else None),
                 "links": raw_links,
                 "platform": r["platform"],
                 "platform_name": r["platform_name"],
