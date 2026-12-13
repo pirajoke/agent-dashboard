@@ -41,7 +41,7 @@ SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
 # project. A session that says nothing about itself stands in «Разработка».
 DEPARTMENT_RULES = tuple((department, re.compile(pattern, re.IGNORECASE)) for department, pattern in (
     ("development", r"offrys|job.?radar"),
-    ("design", r"media|медиа|публикац|постинг|\bпост(?:ы|ов)?\b|instagram|linkedin|news|новост|singularity|euphoria"
+    ("design", r"\bmedia\b|\bмедиа(?![нтц])|публикац|постинг|\bпост(?:ы|ов)?\b|instagram|linkedin|\bnews|новост|singularity|euphoria"
                r"|design|дизайн|figma|макет|лендинг|landing|maxim-site|pixel"),
     ("finance", r"financ|финанс|деньг|бюджет|налог|accountable|urssaf|бухгалт"),
     ("hq", r"\bhq\b|штаб|main.?manager|координа"),

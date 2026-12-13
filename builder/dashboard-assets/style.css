@@ -5674,7 +5674,7 @@ html, body { background: #fffcf6; color: #24292b; }
 .campus-agent.is-codex { --campus-sprite-x: -96px; --campus-sprite-step-x: -128px; --campus-sprite-y: -64px; }
 .campus-session.is-claude strong { color: #a8472a; }
 .campus-session.is-codex strong { color: #2c5fbf; }
-.campus-session.is-running .campus-agent-sprite { animation: campusSpriteStep 0.58s steps(1, end) infinite; }
+.department-campus:not([data-campus-sessions-stale="true"]) .campus-session.is-running .campus-agent-sprite { animation: campusSpriteStep 0.58s steps(1, end) infinite; }
 .campus-3d-label.is-session { max-width: 116px; border-left-width: 4px; }
 .campus-3d-label.is-session.is-claude { border-color: #d97757; }
 .campus-3d-label.is-session.is-codex { border-color: #4b83e8; }
@@ -5697,7 +5697,7 @@ html, body { background: #fffcf6; color: #24292b; }
 :root[data-theme="dark"] .campus-session .campus-agent-status { color: #c9c0b3; }
 .campus-session-detail > a { display: inline-flex; align-items: center; min-height: 44px; margin: 10px 14px 14px; padding: 0 16px; border-radius: 10px; background: #0a7f93; color: #fff; font-weight: 650; text-decoration: none; }
 .campus-session-detail > a[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .campus-session.is-running .campus-agent-sprite { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .department-campus .campus-session.is-running .campus-agent-sprite { animation: none !important; } }
 .campus-3d-label.is-department { cursor: pointer; pointer-events: auto; }
 .campus-3d-label.is-department:hover, .campus-3d-label.is-department:focus-visible { border-color: #0a7f93; outline: none; }
 .campus-3d-dept { position: absolute; z-index: 200000; top: 14px; right: 14px; width: min(320px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow: auto; padding: 14px 16px 16px; color: #24292b; background: rgba(255, 252, 246, 0.97); border: 1px solid #e6dccc; border-radius: 16px; box-shadow: 0 10px 30px rgba(60, 45, 20, 0.16); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }

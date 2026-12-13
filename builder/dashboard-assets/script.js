@@ -289,21 +289,36 @@
     let sessionSignature = null;
     let openSessionId = null;
 
-    async function fetchCampusSessions(signal) {
+    // {kind: 'ready' | 'stale' | 'lost' | 'guest', payload, at}. «stale» is the last answer, kept for a few
+    // minutes and shown as old; «guest» is not the owner, so everything about the sessions goes at once.
+    async function fetchCampusSessions(signal, generation) {
         try {
             const response = await fetch('/api/live-sessions', {
                 cache: 'no-store', signal, headers: campusOwnerHeaders(),
             });
-            if (response.status === 401) { lastSessions = null; return null; }
+            if (response.status === 401 || response.status === 403) {
+                if (generation === refreshGeneration) forgetCampusSessions();
+                return {kind: 'guest'};
+            }
             const payload = response.ok ? await response.json() : null;
             if (payload?.state === 'ready' && Array.isArray(payload.sessions)) {
-                lastSessions = {at: Date.now(), payload};
-                return payload;
+                if (generation === refreshGeneration) lastSessions = {at: Date.now(), payload};
+                return {kind: 'ready', payload};
             }
         } catch (_error) {
-            // One lost answer keeps the last picture for a few minutes, then the campus says so.
+            // Told apart below: an old picture or none.
         }
-        return lastSessions && Date.now() - lastSessions.at < SESSION_KEEP_MS ? lastSessions.payload : null;
+        return lastSessions && Date.now() - lastSessions.at < SESSION_KEEP_MS
+            ? {kind: 'stale', ...lastSessions}
+            : {kind: 'lost'};
+    }
+
+    function forgetCampusSessions() {
+        lastSessions = null;
+        if (campus.dataset.campusSessions !== 'true') return;
+        leaveSessionCampus();
+        clearCampusAgents();
+        setCampusState('unavailable', 0, 0, 0);
     }
 
     // Who gets a figure: whoever works, whoever needs Max, and whoever finished in the last half hour.
@@ -319,7 +334,7 @@
             let text = '';
             if (session.state === 'working') [status, text] = ['running', 'работает'];
             else if (session.state === 'approve' && session.tool === 'claude') [status, text] = ['uncertain', 'долгий шаг'];
-            else if (session.state === 'approve' || (session.state === 'waiting' && !session.quiet)) {
+            else if (session.state === 'approve' || session.state === 'waiting') {
                 [status, text] = ['waiting', 'ждёт тебя'];
             } else if (session.state === 'done' && Date.now() - Date.parse(session.last_at) < SESSION_DONE_MS) {
                 [status, text] = ['idle', 'закончил'];
@@ -340,10 +355,31 @@
         openSessionId = null;
         if (!sessionDetailEl || sessionDetailEl.hidden) return;
         sessionDetailEl.hidden = true;
+        // Nothing of a closed session stays in the page.
+        sessionDetailRowsEl?.replaceChildren();
+        sessionDetailEl.querySelector('[data-campus-session-who]').textContent = '';
+        sessionDetailEl.querySelector('[data-campus-session-title]').textContent = '';
+        if (sessionDetailLinkEl) {
+            sessionDetailLinkEl.hidden = true;
+            sessionDetailLinkEl.removeAttribute('href');
+            sessionDetailLinkEl.textContent = '';
+        }
         campus.querySelectorAll('[data-campus-session]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
         if (returnFocus && lastTrigger?.isConnected) lastTrigger.focus();
         notifyCampusContentHeight();
     }
+
+    // In the 3D view the card opens over the scene, next to the figure, not below the fold.
+    function placeCampusSession() {
+        if (!sessionDetailEl) return;
+        const scene = campus.classList.contains('is-3d-view') ? campus.querySelector('[data-campus-3d]') : null;
+        sessionDetailEl.classList.toggle('is-over-scene', Boolean(scene));
+        if (!scene) return;
+        sessionDetailEl.style.setProperty('--campus-scene-top', `${scene.offsetTop}px`);
+        sessionDetailEl.style.setProperty('--campus-scene-height', `${scene.offsetHeight}px`);
+    }
+    // The 3D switch calls this when the view changes under an open card.
+    campus.campusPlaceSession = placeCampusSession;
 
     function openCampusSession(button, figure, moveFocus = true) {
         if (!sessionDetailEl || !sessionDetailRowsEl) return;
@@ -386,13 +422,7 @@
                 sessionDetailLinkEl.textContent = web ? 'Открыть в Claude' : `Открыть в Codex на ${session.machine}`;
             }
         }
-        // In the 3D view the card opens over the scene, next to the figure, not below the fold.
-        const scene = campus.classList.contains('is-3d-view') ? campus.querySelector('[data-campus-3d]') : null;
-        sessionDetailEl.classList.toggle('is-over-scene', Boolean(scene));
-        if (scene) {
-            sessionDetailEl.style.setProperty('--campus-scene-top', `${scene.offsetTop}px`);
-            sessionDetailEl.style.setProperty('--campus-scene-height', `${scene.offsetHeight}px`);
-        }
+        placeCampusSession();
         sessionDetailEl.hidden = false;
         if (moveFocus) sessionDetailEl.querySelector('[data-campus-session-close]')?.focus();
         notifyCampusContentHeight();
@@ -425,16 +455,26 @@
         return button;
     }
 
-    function renderSessionCampus(payload, sessionsPayload) {
+    function renderSessionCampus(payload, sessions) {
+        const sessionsPayload = sessions.payload;
+        const stale = sessions.kind === 'stale';
         const {figures, shown, hidden} = campusSessionFigures(sessionsPayload);
-        const lost = (sessionsPayload.machines || []).filter((machine) => !machine.fresh).map((machine) => machine.label);
+        const machines = Array.isArray(sessionsPayload.machines) ? sessionsPayload.machines : [];
+        const lost = machines.filter((machine) => !machine.fresh).map((machine) => machine.label);
+        const heard = machines.some((machine) => machine.fresh);
         const events = payload?.state === 'active' && Array.isArray(payload.events) ? payload.events : [];
-        const signature = JSON.stringify([shown, hidden, lost, events]);
+        // The counts above cover the sessions that did not fit too, so their state is part of the picture.
+        const signature = JSON.stringify([shown, figures.map(({session, status}) => [session.id, status]), lost, heard, stale, events]);
         if (campus.dataset.campusSessions === 'true' && signature === sessionSignature) return;
         const reopen = openSessionId;
+        // A redraw must not take the keyboard away from an open card or from a figure.
+        const focusedControl = sessionDetailEl?.contains(document.activeElement) ? document.activeElement : null;
+        const focusedSession = document.activeElement?.dataset?.campusSession || null;
         clearCampusAgents();
         sessionSignature = signature;
         campus.dataset.campusSessions = 'true';
+        // Old news stands still: walking means «works now».
+        campus.dataset.campusSessionsStale = String(stale);
         campus.dataset.campusNativeRoster = JSON.stringify(shown.map(({session}) => ({
             routeId: `session:${session.id}`, project: session.title || 'Без названия',
         })));
@@ -454,16 +494,22 @@
             const button = createSessionFigure(figure);
             room.append(button);
             if (figure.session.id === reopen) openCampusSession(button, figure, false);
+            if (figure.session.id === focusedSession) button.focus({preventScroll: true});
         });
+        if (focusedControl && openSessionId && !focusedControl.hidden) focusedControl.focus({preventScroll: true});
         const count = (status) => figures.filter((figure) => figure.status === status).length;
         const parts = [
-            [count('running') + count('uncertain'), 'Работают'], [count('waiting'), 'Ждут тебя'], [count('idle'), 'Только что закончили'],
+            [count('running'), 'Работают'], [count('waiting'), 'Ждут тебя'], [count('uncertain'), 'Долгий шаг'],
+            [count('idle'), 'Только что закончили'],
         ].filter(([number]) => number).map(([number, label]) => `${label}: ${number}`);
         if (stateEl) {
+            const at = stale ? new Date(sessions.at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'}) : '';
             stateEl.textContent = [
-                parts.join(' · ') || 'Сейчас никто не работает',
+                stale ? `Нет связи с Mac mini, так было в ${at}` : '',
+                parts.join(' · ') || (heard ? 'Сейчас никто не работает' : 'Не видно, кто работает'),
                 hidden ? `ещё ${hidden} не поместились, они в «Сессиях»` : '',
                 lost.length ? `нет связи с ${lost.join(', ')}` : '',
+                machines.length ? '' : 'компьютеры ещё ничего не прислали',
             ].filter(Boolean).join(' · ');
         }
         if (countEl) countEl.hidden = true;
@@ -474,9 +520,22 @@
     function leaveSessionCampus() {
         if (campus.dataset.campusSessions !== 'true') return;
         delete campus.dataset.campusSessions;
+        delete campus.dataset.campusSessionsStale;
         delete campus.dataset.campusNativeRoster;
         sessionSignature = null;
         closeCampusSession(false);
+    }
+
+    function showCampus(payload, sessions) {
+        if (sessions.payload) {
+            renderSessionCampus(payload, sessions);
+            return;
+        }
+        leaveSessionCampus();
+        renderDepartmentCampus(payload);
+        if (sessions.kind === 'lost' && stateEl) {
+            stateEl.textContent = `Нет связи с чатами Claude и Codex, не видно, кто работает · ${stateEl.textContent}`;
+        }
     }
 
     const journeySignatures = new Set();
@@ -1134,7 +1193,7 @@
             clearCampusAgents();
             setCampusState('loading', 0, 0, 0);
         }
-        const sessionsRequest = fetchCampusSessions(controller.signal);
+        const sessionsRequest = fetchCampusSessions(controller.signal, generation);
         try {
             const response = await fetch('/api/manager/departments', {
                 cache: 'no-store',
@@ -1145,23 +1204,13 @@
             const payload = await response.json();
             const sessions = await sessionsRequest;
             if (generation !== refreshGeneration || document.hidden) return;
-            if (sessions) {
-                renderSessionCampus(payload, sessions);
-            } else {
-                leaveSessionCampus();
-                renderDepartmentCampus(payload);
-            }
+            showCampus(payload, sessions);
             renderCampusArchive(payload?.archive);
         } catch (error) {
             if (generation !== refreshGeneration || document.hidden || error.name === 'AbortError') return;
             const sessions = await sessionsRequest;
             if (generation !== refreshGeneration || document.hidden) return;
-            if (sessions) {
-                renderSessionCampus(null, sessions);
-            } else {
-                leaveSessionCampus();
-                renderDepartmentCampus({state: 'unavailable', events: []});
-            }
+            showCampus({state: 'unavailable', events: []}, sessions);
         } finally {
             if (generation === refreshGeneration) {
                 refreshInFlight = false;
@@ -1332,6 +1381,7 @@
         } else {
             focusEl.hidden = true;
         }
+        campus.campusPlaceSession?.();
         postContentHeight();
     }
 
@@ -2004,6 +2054,16 @@
             return {department: resident.dataset.campusResidentDepartment, name: (name || agentId).trim()};
         }
 
+        // Figures come and go with the sessions, so each one gives its GPU memory back. The colours made by
+        // material() are shared by the whole scene and stay.
+        function disposePerson(person) {
+            const shared = new Set(materials.values());
+            person.group.traverse((node) => {
+                node.geometry?.dispose();
+                if (node.material && !shared.has(node.material)) node.material.dispose();
+            });
+        }
+
         let narrowStage = false;
         const actors = [];
         const residents = new Map();
@@ -2297,6 +2357,7 @@
                     placeActor(actor, actor.home, actor.homeFacing);
                 } else {
                     scene.remove(actor.person.group);
+                    disposePerson(actor.person);
                     actor.label.el.remove();
                     actor.bubble.el.remove();
                     labels.splice(labels.indexOf(actor.label), 1);
@@ -2457,7 +2518,9 @@
                 // Their label still says they wait for tasks; only verified events send them elsewhere.
                 // Among live sessions nobody strolls for nothing: there walking means working.
                 if (actor.asks) actor.bubble.visible = true;
-                if (actor.session && actor.status === 'running' && !actor.steps.length) pace(actor, time);
+                const stale = campus.dataset.campusSessionsStale === 'true';
+                if (actor.session && stale) actor.steps = [];
+                if (actor.session && actor.status === 'running' && !stale && !actor.steps.length) pace(actor, time);
                 if (campus.dataset.campusSessions !== 'true' && actor.mode === 'idle' && !actor.meeting && actor !== coordinator && !actor.steps.length && actor.room === actor.homeRoom && actor.home && ROOMS[actor.homeRoom]) {
                     actor.strollAt = actor.strollAt || time + 4 + Math.random() * 10;
                     if (time >= actor.strollAt) {
@@ -2780,6 +2843,7 @@
                 'data-campus-project-status',
                 'data-campus-manager-state',
                 'data-campus-native-roster',
+                'data-campus-sessions-stale',
             ],
         });
         reducedMotion.addEventListener?.('change', requestRender);

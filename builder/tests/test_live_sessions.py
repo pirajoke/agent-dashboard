@@ -265,7 +265,8 @@ class CampusRoomTests(unittest.TestCase):
                 ("Brainstorm: 10 пультов публикаций", "без проекта", "design"), ("HQ FIXING", "t3-d0c041ea", "hq"),
                 ("НАГРУЗКА НА МАК", "без проекта", "infrastructure"), ("Бюджет месяца", None, "finance"),
                 ("Без имени", "financial-os", "finance"), ("Новый клиент", "", "sales"),
-                ("Документы для семьи", None, "internal"), (None, None, "development")):
+                ("Документы для семьи", None, "internal"),
+                ("Immediate fix in invoicing", "finance", "finance"), ("Медиана ответов", "offrys", "development"), (None, None, "development")):
             with self.subTest(title=title):
                 self.assertEqual(department_of(title, project), room)
 
@@ -296,7 +297,8 @@ class CampusRoomTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         result = json.loads(done.stdout)
         # A long Claude step is only maybe a question, so it never says «Нужен твой ответ».
-        self.assertEqual(result["shown"], {"ask": "waiting", "need": "waiting", "work": "running", "long": "uncertain", "done": "idle"})
+        self.assertEqual(result["shown"], {"ask": "waiting", "need": "waiting", "old-need": "waiting", "work": "running",
+                                           "long": "uncertain", "done": "idle"})
         # A crowded room keeps whoever needs an answer and says how many did not fit.
         self.assertEqual(result["crowd"], [6, 2, "c7"])
 
