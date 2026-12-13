@@ -166,6 +166,10 @@ window.ccUiPrefs = (() => {
     if (!backup || typeof backup.prefs !== 'object') throw new Error('no_backup');
     const prefs = {};
     KEYS.forEach(key => { if (typeof backup.prefs[key] === 'string') prefs[key] = backup.prefs[key]; });
+    // Drop queued changes and let a write already on its way finish, so it cannot land after the restore.
+    if (timer) { clearTimeout(timer); timer = null; }
+    pending = {};
+    while (inflight) await new Promise(resolve => setTimeout(resolve, 100));
     await send({ replace: prefs });
     KEYS.forEach(key => { if (key in prefs) setItem.call(store, key, prefs[key]); else removeItem.call(store, key); });
     removeItem.call(store, BACKUP_KEY);
