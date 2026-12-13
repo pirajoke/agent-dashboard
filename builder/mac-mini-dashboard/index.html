@@ -22171,6 +22171,8 @@ function weeklyCard(week, open) {
       ? `<p class="weekly-rest">Ещё работали: ${mmEsc(story.rest.slice(0, 8).join(', '))}${story.rest.length > 8 ? ` и ещё ${story.rest.length - 8}` : ''}</p>` : '';
     const top = story ? items + rest : '<p class="weekly-empty">Итог этой недели ещё не собран.</p>';
     const dirList = week.directions || [];
+    const inDirs = new Set(dirList.flatMap(dir => dir.waiting || []).map(text => String(text).trim().toLowerCase()));
+    const ownWaiting = (week.waiting || []).filter(text => !inDirs.has(String(text).trim().toLowerCase()));
     const dirs = dirList.map(dir => {
       const others = (dir.projects || []).filter(p => p.toLowerCase() !== String(dir.name).toLowerCase());
       const part = (label, list, cls = '') => list && list.length
@@ -22181,8 +22183,8 @@ function weeklyCard(week, open) {
     body = top
       + (dirs ? `<details class="weekly-fold weekly-by-dir"><summary>По направлениям · ${dirList.length}</summary><div class="weekly-dirs">${dirs}</div></details>`
         : (story ? '' : '<p class="weekly-empty">Заметок от проектов за эту неделю нет.</p>'))
-      // «Ждёт тебя» is already inside the directions; alone only when there are none.
-      + (!dirs && (week.waiting || []).length ? `<details class="weekly-fold"><summary>Ждёт тебя · ${week.waiting.length}</summary>${weeklyList(week.waiting)}</details>` : '');
+      // Owner to-dos come from a different source than the directions' «Ждёт тебя»; only exact repeats are dropped.
+      + (ownWaiting.length ? `<details class="weekly-fold"><summary>Ждёт тебя · ${ownWaiting.length}</summary>${weeklyList(ownWaiting)}</details>` : '');
   }
   const gist = story && story.gist ? `<p class="weekly-gist">${mmEsc(story.gist)}</p>` : '';
   return `<details class="weekly-week"${open ? ' open' : ''}><summary><span class="weekly-head"><h3>${mmEsc(week.title || week.week)}</h3>${when ? `<span class="td-chip">${mmEsc(when)}</span>` : ''}</span>${gist}</summary>${body}</details>`;
