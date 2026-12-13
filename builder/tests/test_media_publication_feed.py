@@ -197,7 +197,7 @@ async function check(browser, width) {
     const calendar = panel.locator('#media-publish-schedule');
     await calendar.getByText('Слоты на неделю').click();
     assert.equal(await calendar.locator('.media-publish-week time:visible').count(), 21);
-    assert.match(await calendar.innerText(), /Нужен доступ Meta/);
+    assert.match(await calendar.innerText(), /Нужен доступ Buffer/);
     await calendar.getByText('Добавить готовую карусель').click();
     await calendar.getByLabel('Заголовок').fill('Работа художника');
     await calendar.getByLabel('Подпись', {exact: true}).fill('Композиция');

@@ -30,6 +30,7 @@ from dashboard_builder import media_personal
 from dashboard_builder import media_schedule, media_schedule_runtime
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
+from dashboard_builder import iterations as iterations_view
 from dashboard_builder import assistant as cc_assistant
 from dashboard_builder import telephony as telephony_view
 from dashboard_builder.manager_events import project_manager_event
@@ -2337,6 +2338,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except OSError:
                 self._json_response(503, {'error': 'telephony_unavailable'})
             return
+        if parsed.path == '/api/iterations':
+            # Max 2026-12-13 «используй итерации»: отметить, поправить, добавить пункт итерации. Owner only;
+            # пишет один приватный файл ~/.agent-bridge/iterations.json.
+            body = self._platform_owner_body(iterations_view.MAX_BODY_BYTES)
+            if body is None:
+                return
+            try:
+                self._json_response(200, iterations_view.change(body))
+            except LookupError as error:
+                self._json_response(404, {'error': 'iteration_not_found', 'reason': str(error)})
+            except ValueError as error:
+                self._json_response(400, {'error': 'invalid_iteration_change', 'reason': str(error)})
+            except OSError:
+                self._json_response(503, {'error': 'iterations_unavailable'})
+            return
         if parsed.path == '/api/today/sport':
             # Отметка «тренировка была» за день. Owner only; пишет один файл today-sport.json.
             body = self._platform_owner_body(today_view.MAX_BODY_BYTES)
@@ -3204,8 +3220,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_media_schedule(self, *, write=False, platform="instagram"):
         if write:
-            # X accepts up to four 1 MiB images as base64 alongside the caption.
-            body = self._platform_owner_body(6 * 1024 * 1024 if platform == "x" else 96 * 1024)
+            # X takes up to four 1 MiB images as base64, Instagram up to ten 2 MiB slides.
+            body = self._platform_owner_body((6 if platform == "x" else 28) * 1024 * 1024)
             if body is None:
                 return
             if not isinstance(body, dict):
@@ -3866,6 +3882,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return
             job = CC_ASSISTANT.get(parse_qs(parsed.query).get('id', [''])[0])
             self._json_response(200 if job else 404, job or {'error': 'unknown_question'})
+            return
+        if parsed.path == '/api/iterations':
+            # «Итерации» плана жизни: неделя, месяц, год, 5 лет, видение. Owner only.
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            self._json_response(200, iterations_view.overview())
             return
         if parsed.path == '/api/today':
             # Max 2026-12-06: «Сегодня» — погода, главные дела, уровни Тело · Дела · Общение из данных Jarvis.

@@ -36,7 +36,7 @@ def draft(platform, index):
     return {
         "idempotency_key": f"art-cadence-{platform}-{index}",
         "title": f"Art study {index}",
-        "caption": "Look closely at the brushwork.",
+        "caption": f"Look closely at the brushwork. {index}",
         "images": images,
     }
 
