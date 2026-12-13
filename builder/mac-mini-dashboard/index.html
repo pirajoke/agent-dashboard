@@ -14515,7 +14515,9 @@ async function mediaScheduleWrite(platform, body, control) {
     await mediaScheduleLoad(guard);
     if (guard.denied) return false;
     if (mediaScheduleFormPlatform === platform) {
-      mediaScheduleResult.textContent = body.cancel_id ? 'Слот освобождён.' : 'Публикация добавлена в очередь.';
+      mediaScheduleResult.textContent = body.cancel_id ? 'Слот освобождён.'
+        : ['queued', 'sending'].includes(receipt.status) ? 'Публикация добавлена в очередь.'
+        : 'Этот выпуск уже вышел или проверяется, второй раз он не уйдёт.';
     }
     return true;
   } catch (_) {

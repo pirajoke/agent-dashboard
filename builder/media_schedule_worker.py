@@ -101,11 +101,10 @@ def _process_schedule(platform: str, schedule: dict) -> int:
             try:
                 return media_buffer.publish(manifest, journal, buffer, media_buffer.Client(buffer["api_key"]),
                                             record, guard=buffer_guard)
-            except media_direct_publish.AwaitingDelivery:
-                raise
             except media_direct_publish.PublishError as error:
                 # Reason codes are fixed strings without post text or credentials.
-                print(f"{platform}_buffer_{error}", file=sys.stderr)
+                if str(error) != "awaiting_confirmation":
+                    print(f"{platform}_buffer_{error}", file=sys.stderr)
                 raise
 
         def request_in_slot(method: str, path: str, body: dict | None) -> dict:

@@ -26,7 +26,7 @@ CHECK_LEASE = timedelta(minutes=3)
 CHECKS = (timedelta(minutes=5), STALE_CLAIM)
 MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
-ROW_COLUMNS = "id, title, due_at, status, claimed_at, reason, url, publication_id"
+ROW_COLUMNS = "id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id"
 X_DEFAULT_TEXT_LIMIT = 280
 COMPACT_ABOVE = 128 * 1024
 
@@ -186,7 +186,7 @@ def _public_row(row, now: datetime) -> dict:
     for key in ("reason", "url", "publication_id"):
         if row[key] is not None:
             result[key] = row[key]
-    if result["status"] == "sending" and row["claimed_at"] <= _stamp(now - STALE_CLAIM):
+    if result["status"] == "sending" and max(row["claimed_at"], row["lease_until"] or "") <= _stamp(now - STALE_CLAIM):
         result.update(status="blocked", reason="reconciliation_required")
     return result
 
@@ -204,10 +204,11 @@ def _payload_digest(payload: str) -> str:
 
 def _compact_finished(conn, account: str) -> None:
     # Keep the idempotency key and digest, not a second copy of the images. Instagram rows
-    # with public links are small and stay readable.
+    # with public links are small and stay readable. An unresolved post keeps its draft.
     for row in conn.execute("""
         SELECT id, payload FROM media_schedule_queue
         WHERE account = ? AND status IN ('published', 'blocked', 'missed', 'cancelled')
+            AND COALESCE(reason, '') <> 'reconciliation_required'
             AND substr(payload, 1, 1) = '{' AND (substr(account, 1, 2) = 'x:' OR length(payload) > ?)
     """, (account, COMPACT_ABOVE)).fetchall():
         conn.execute("UPDATE media_schedule_queue SET payload = ? WHERE id = ?",
@@ -227,6 +228,15 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         if row is not None:
             if row["payload"] not in (payload, _payload_digest(payload)):
                 raise ScheduleError("idempotency_conflict", 409)
+            return _public_row(row, now)
+        # A reloaded form has a new key. The same edition is never queued beside one that is
+        # waiting, published or possibly published.
+        row = conn.execute("""
+            SELECT * FROM media_schedule_queue WHERE account = ? AND payload IN (?, ?)
+                AND (status IN ('queued', 'sending', 'published') OR reason = 'reconciliation_required')
+            ORDER BY due_at DESC LIMIT 1
+        """, (account, payload, _payload_digest(payload))).fetchone()
+        if row is not None:
             return _public_row(row, now)
         if platform == "x":
             _check_x_length(config, body["caption"].strip())
@@ -369,9 +379,9 @@ def _claim(conn, account: str, now: datetime, resumable: bool):
     lease = _stamp(now + CLAIM_LEASE)
     if row is not None:
         conn.execute("""
-            UPDATE media_schedule_queue SET status = 'sending', claimed_at = ?, lease_until = ?, reason = NULL
+            UPDATE media_schedule_queue SET status = 'sending', claimed_at = ?, lease_until = ?, reason = ?
             WHERE id = ?
-        """, (_stamp(now), lease, row["id"]))
+        """, (_stamp(now), lease, "awaiting_confirmation" if resumable else None, row["id"]))
     return row, lease
 
 
@@ -414,6 +424,10 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
     else:
         try:
             receipt = publish(manifest)
+        except media_direct_publish.CheckLater as error:
+            # Nothing was learned about the post, so this does not use up a check.
+            wait = timedelta(seconds=min(max(error.seconds, 60), 24 * 60 * 60))
+            status, reason, lease_until = "sending", "awaiting_confirmation", _stamp(now + wait)
         except media_direct_publish.AwaitingDelivery:
             age = now - datetime.fromisoformat(row["claimed_at"] or _stamp(now))
             later = next((check - age for check in CHECKS if check > age), None)

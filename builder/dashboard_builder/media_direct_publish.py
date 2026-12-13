@@ -43,6 +43,14 @@ class AwaitingDelivery(PublishError):
     """The provider accepted the post; only its public link is missing."""
 
 
+class CheckLater(AwaitingDelivery):
+    """The check itself could not run; repeat it after `seconds`."""
+
+    def __init__(self, reason: str, seconds: int = 60):
+        super().__init__(reason)
+        self.seconds = seconds
+
+
 class Rejected(PublishError):
     """The provider refused this post, and sending it again cannot help."""
 
@@ -388,8 +396,8 @@ def publish(manifest: dict, journal_path: Path, request: Request, record: Record
     """Return a verified receipt, resuming only steps that cannot duplicate a post."""
     digest, files = _digest(manifest)
     if manifest["platform"] == "instagram" and files:
-        # Meta downloads slides from public links; uploaded files only go through Buffer.
-        raise PublishError("invalid_carousel_images")
+        # Meta downloads slides from public links; uploaded files wait in the queue for Buffer.
+        raise NotSent("invalid_carousel_images")
     with _locked_journal(journal_path):
         journal = _Journal(journal_path, digest)
         if journal.state.get("pending") or journal.state.get("transport") is not None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
@@ -18,7 +18,7 @@ from urllib import error, request
 from urllib.parse import urlsplit
 
 from . import media_direct_publish
-from .media_direct_publish import AwaitingDelivery, NotSent, PublishError, Rejected
+from .media_direct_publish import AwaitingDelivery, CheckLater, NotSent, PublishError, Rejected
 
 
 API_URL = "https://api.buffer.com"
@@ -26,7 +26,8 @@ UPLOAD_URL = "https://uploads.buffer.com/uploads"
 SERVICES = {"instagram": "instagram", "x": "twitter"}
 # Buffer answered without running the request, so nothing can have been created.
 REFUSED = re.compile(r"provider_http_(?:401|403|429)")
-REFUSED_CODES = {"UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "RATE_LIMIT_EXCEEDED"}
+REFUSED_CODES = {"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED"}
+RATE_LIMIT_WAIT = 15 * 60  # Buffer's shortest window, used when it names no time
 REFUSED_TYPES = {"UnauthorizedError", "NotFoundError", "LimitReachedError"}
 MAX_REPLY = 1024 * 1024
 # One check right after the send. The queue spaces out the later ones (media_schedule.CHECKS),
@@ -41,13 +42,27 @@ _CREATE = ("mutation($input: CreatePostInput!) { createPost(input: $input) { __t
 _POST = "query($id: PostId!) { post(input: {id: $id}) { id status externalLink sentAt channelId } }"
 
 
+_RECENT = ("query($input: PostsInput!) { posts(first: 50, input: $input) "
+           "{ edges { node { id text channelId } } } }")
+
+
+class RateLimited(PublishError):
+    def __init__(self, retry_after: object):
+        super().__init__("provider_http_429")
+        value = str(retry_after or "").strip()
+        self.retry_after = int(value) if re.fullmatch(r"[0-9]{1,8}", value) else RATE_LIMIT_WAIT
+
+
 class GraphQLFailure(PublishError):
     """Buffer reported errors; `data` may still prove what happened."""
 
     def __init__(self, errors: object, data: object):
         super().__init__("provider_graphql_error")
         rows = errors if isinstance(errors, list) else [errors]
-        self.codes = {(row.get("extensions") or {}).get("code") if isinstance(row, dict) else None for row in rows}
+        rows = [row if isinstance(row, dict) else {} for row in rows]
+        self.codes = {(row.get("extensions") or {}).get("code") for row in rows}
+        # An error below the mutation (for example at createPost.post.id) means that it did run.
+        self.before_execution = all(row.get("path") in (None, [], ["createPost"]) for row in rows)
         self.data = data if isinstance(data, dict) else {}
 
 
@@ -70,6 +85,8 @@ class Client:
             with self._opener.open(req, timeout=60) as reply:
                 result = json.loads(reply.read(MAX_REPLY + 1))
         except error.HTTPError as exc:
+            if exc.code == 429:
+                raise RateLimited(exc.headers.get("Retry-After")) from None
             raise PublishError(f"provider_http_{exc.code}") from None
         except (OSError, ValueError):
             raise PublishError("provider_response_unavailable") from None
@@ -186,13 +203,13 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
     }
     if platform == "instagram":
         body["metadata"] = {"instagram": {"type": "post", "shouldShareToFeed": True}}
-    journal.save(pending="buffer_post")
+    journal.save(pending="buffer_post", pending_at=datetime.now(timezone.utc).isoformat())
     refused = False
     try:
         result = client.graphql(_CREATE, {"input": body}).get("createPost")
     except GraphQLFailure as exc:
         result = exc.data.get("createPost")
-        refused = result is None and exc.codes <= REFUSED_CODES
+        refused = result is None and exc.before_execution and exc.codes <= REFUSED_CODES
     except PublishError as exc:
         result, refused = None, REFUSED.fullmatch(str(exc)) is not None
 
@@ -209,15 +226,47 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
         journal.save(pending=None)
         raise Rejected("provider_rejected")
     # A lost, partial or unexpected reply does not prove that Buffer did not take the post.
-    raise PublishError("publication_requires_reconciliation")
+    # The entry stays pending, and the next checks look for the post instead of sending again.
+    raise AwaitingDelivery("awaiting_confirmation")
+
+
+def _read(client, query: str, variables: dict) -> dict:
+    """Look something up. A failed look-up says nothing about the post."""
+    try:
+        return client.graphql(query, variables)
+    except RateLimited as exc:
+        raise CheckLater("buffer_rate_limited", exc.retry_after) from None
+    except GraphQLFailure as exc:
+        if "RATE_LIMIT_EXCEEDED" in exc.codes:
+            raise CheckLater("buffer_rate_limited", RATE_LIMIT_WAIT) from None
+        return {}
+    except PublishError:
+        return {}
+
+
+def _find_created(manifest: dict, settings: dict, journal, client) -> None:
+    """After a lost reply, find the post by its text among those made since the attempt."""
+    channel_id = settings["channels"][manifest["platform"]]
+    since = media_direct_publish.parse_timestamp(journal.state["pending_at"]) - timedelta(minutes=2)
+    text = manifest["text"] if manifest["platform"] == "x" else manifest["caption"]
+    found = _read(client, _RECENT, {"input": {
+        "organizationId": settings["organization_id"],
+        "filter": {"channelIds": [channel_id], "createdAt": {"start": since.isoformat()}},
+        "sort": [{"field": "createdAt", "direction": "asc"}],
+    }}).get("posts")
+    edges = found.get("edges") if isinstance(found, dict) else None
+    nodes = [edge.get("node") for edge in edges or [] if isinstance(edge, dict)]
+    ids = {_created_id({"post": node}) for node in nodes
+           if isinstance(node, dict) and node.get("channelId") == channel_id
+           and str(node.get("text") or "").split() == text.split()} - {None}
+    if len(ids) != 1:
+        raise AwaitingDelivery("awaiting_confirmation")
+    journal.save(pending=None, buffer_post=ids.pop())
 
 
 def _delivered(manifest: dict, settings: dict, journal, client) -> dict | None:
     platform = manifest["platform"]
-    try:
-        post = client.graphql(_POST, {"id": journal.state["buffer_post"]}).get("post")
-    except PublishError:
-        return None
+    post = _read(client, _POST, {"id": journal.state["buffer_post"]}).get("post")
     if (not isinstance(post, dict) or post.get("id") != journal.state["buffer_post"]
             or post.get("channelId") != settings["channels"][platform]):
         return None
@@ -253,14 +302,14 @@ def publish(manifest: dict, journal_path: Path, settings: dict, client, record: 
     except PublishError as exc:
         if str(exc) == "publication_in_progress":
             # Another run holds this post; its journal will answer the next check.
-            raise AwaitingDelivery("awaiting_confirmation") from None
+            raise CheckLater(str(exc)) from None
         raise
 
 
 def _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep) -> dict:
     journal = media_direct_publish._Journal(journal_path, digest)
     transport = journal.state.get("transport")
-    if journal.state.get("pending") or (transport != "buffer" and set(journal.state) != {"digest"}):
+    if transport != "buffer" and set(journal.state) != {"digest"}:
         raise PublishError("publication_requires_reconciliation")
     if journal.state.get("receipt") is not None:
         return journal.state["receipt"]
@@ -268,7 +317,9 @@ def _publish_locked(manifest, digest, files, journal_path, settings, client, rec
         if transport is None:
             # From here on the direct Meta and X path refuses this post.
             journal.save(transport="buffer")
-        if journal.state.get("buffer_post") is None:
+        if journal.state.get("pending"):
+            _find_created(manifest, settings, journal, client)
+        elif journal.state.get("buffer_post") is None:
             _create(manifest, files, settings, journal, client, guard)
             sleep(FIRST_CHECK)
         published = _delivered(manifest, settings, journal, client)
@@ -278,4 +329,8 @@ def _publish_locked(manifest, digest, files, journal_path, settings, client, rec
             **published, "platform": manifest["platform"], "title": manifest["title"],
             "status": "published", "source_kind": "buffer",
         })
-    return media_direct_publish.finish(manifest, journal, record)
+    try:
+        return media_direct_publish.finish(manifest, journal, record)
+    except PublishError as exc:
+        # The post is public; only the local record is missing, and its data is in the journal.
+        raise CheckLater(str(exc)) from None
