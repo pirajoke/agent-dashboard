@@ -387,6 +387,13 @@ class MediaBufferTest(unittest.TestCase):
         self.tick("instagram", FakeBuffer("instagram"), self.due(row))
         with patch.dict(ACCOUNTS, {"instagram": "art_euphoria"}):
             self.assertEqual(self.enqueue("instagram", key="renamed")["id"], row["id"])
+            waiting = self.enqueue("instagram", key="waiting", caption="Queued before the rename.")
+        moved = self.enqueue("instagram", key="moved", caption="Queued before the rename.")
+        self.assertNotIn("reused", moved)
+        with media_schedule._db(self.db) as conn:
+            self.assertEqual([tuple(r) for r in conn.execute(
+                "SELECT id, status FROM media_schedule_queue WHERE id IN (?, ?) ORDER BY status",
+                (waiting["id"], moved["id"]))], [(waiting["id"], "cancelled"), (moved["id"], "queued")])
         # The same text on the other network is its own post.
         self.assertEqual(self.enqueue("x")["status"], "queued")
 

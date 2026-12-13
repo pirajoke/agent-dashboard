@@ -257,7 +257,10 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
                      OR reason IN ('reconciliation_required', 'delivery_failed'))
             ORDER BY due_at DESC LIMIT 1
         """, (platform == "x", edition, _payload_digest(payload))).fetchone()
-        if row is not None:
+        if row is not None and row["status"] == "queued" and row["account"] != account:
+            # Nobody sends for the old handle any more, so the draft moves to the new one.
+            conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (row["id"],))
+        elif row is not None:
             return {**_public_row(row, now), "reused": True}
         if platform == "x":
             _check_x_length(config, body["caption"].strip())
