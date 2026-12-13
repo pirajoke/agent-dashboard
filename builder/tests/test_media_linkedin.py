@@ -498,7 +498,7 @@ class CancelPlannedPostUiTest(unittest.TestCase):
         out = json.loads(result.stdout.strip().splitlines()[-1])
         a, b = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
         self.assertEqual(out["errors"], [])
-        self.assertEqual((out["start"]["cancel"], out["start"]["restore"]), ([a, b], []))
+        self.assertEqual((sorted(out["start"]["cancel"]), out["start"]["restore"]), ([a, b], []))
         # Keyboard «Отменить»: the request goes out, the card moves into the cancelled state in the feed, focus lands on «Вернуть».
         for view in (out["cancelled"], out["reloaded"]):
             self.assertEqual((view["cancel"], view["restore"]), ([b], [a]))

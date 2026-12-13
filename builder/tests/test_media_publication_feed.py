@@ -152,6 +152,7 @@ async function check(browser, width) {
     assert.equal(days.at(-1), 'Без даты', 'The undated plan should sit under its own line');
     assert.equal(await list.locator('.media-publication-day:visible + .media-publication-day').count(), 0,
       'Two day lines in a row means an empty day');
+    assert.equal(new Set(days).size, days.length, `A day is split into several sections: ${days}`);
     await filter('published').click();
     assert.equal(await list.locator('.media-publication-day:visible').count(), 1, 'One published card, one day line');
     await filter('all').click();

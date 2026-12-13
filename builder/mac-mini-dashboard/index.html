@@ -14765,21 +14765,19 @@ function mediaPublicationRow(channel, status, at, body, className = '', attribut
 
 // Max 13.12: «разделй по дням отправку, делай линию типа день номер». Days are numbered
 // 1, 2, 3… in date order over every dated card of the channel, so «День N» stays the
-// same when a filter hides some cards; undated cards share one «Без даты» line.
+// same when a filter hides some cards. Days follow Paris time, like the card times.
 function mediaPublicationDayKey(ms) {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
 }
 
 function mediaPublicationDayLabel(ms) {
-  const day = new Date(ms);
-  const today = new Date();
-  const start = date => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  const diff = Math.round((start(day) - start(today)) / 86_400_000);
+  const key = mediaPublicationDayKey(ms);
+  const todayKey = mediaPublicationDayKey(Date.now());
+  const diff = Math.round((Date.parse(key) - Date.parse(todayKey)) / 86_400_000);
   const relative = { [-1]: 'вчера', 0: 'сегодня', 1: 'завтра' }[diff];
-  const date = day.toLocaleDateString('ru-RU', {
+  const date = mediaParis(new Date(ms), {
     day: 'numeric', month: 'long', weekday: 'short',
-    ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
+    ...(key.slice(0, 4) !== todayKey.slice(0, 4) ? { year: 'numeric' } : {}),
   });
   return relative ? `${relative}, ${date}` : date;
 }
@@ -14795,14 +14793,15 @@ function mediaMarkPublicationDays(list) {
   for (const row of rows) {
     if (row.hidden) continue;
     const ms = Number(row.dataset.publicationAt);
-    const key = row.dataset.publicationAt ? mediaPublicationDayKey(ms) : 'undated';
+    const key = row.dataset.publicationAt ? mediaPublicationDayKey(ms)
+      : row.dataset.publicationState === 'review' ? 'review' : 'undated';
     if (key === previous) continue;
     previous = key;
     const line = document.createElement('li');
     line.className = 'media-publication-day';
     line.setAttribute('role', 'separator');
-    line.innerHTML = key === 'undated'
-      ? '<span class="media-publication-day-label"><b>Без даты</b></span>'
+    line.innerHTML = !row.dataset.publicationAt
+      ? `<span class="media-publication-day-label"><b>${key === 'review' ? 'На проверке' : 'Без даты'}</b></span>`
       : `<span class="media-publication-day-label"><b>День ${numbers.get(key)}</b> · ${mediaEsc(mediaPublicationDayLabel(ms))}</span>`;
     line.setAttribute('aria-label', line.textContent);
     row.before(line);
@@ -16533,7 +16532,12 @@ function mediaRenderPublicationFeed({ keepDigests = false } = {}) {
       ...publications.filter(pub => !matchedIds.has(pub.id)).map(mediaFactoryPublicationCardHtml),
       ...digestRows,
     ];
-    return items.sort((a, b) => order(a) - order(b)
+    // Cards of one day stay together under one «День N» line, newest day first.
+    const dated = row => Number.isFinite(Date.parse(row.at));
+    const group = row => !dated(row) ? (row.state === 'review' ? 0 : 2) : 1;
+    const day = row => dated(row) ? mediaPublicationDayKey(Date.parse(row.at)) : '';
+    return items.sort((a, b) => group(a) - group(b) || day(b).localeCompare(day(a))
+      || order(a) - order(b)
       || (a.state === 'planned' ? time(a) - time(b) : time(b) - time(a)));
   });
   const digestKey = row => `${row.dataset.channel}:${row.dataset.id}`;
