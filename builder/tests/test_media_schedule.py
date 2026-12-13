@@ -211,8 +211,55 @@ class MediaScheduleTests(unittest.TestCase):
         publish.assert_called_once()
         manifest, = publish.call_args.args
         self.assertEqual(manifest['id'], in_grace['id'])
-        states = {row['id']: row['status'] for row in self.overview(now=now)['queue']}
-        self.assertEqual(states, {expired['id']: 'missed', in_grace['id']: 'published'})
+        rows = {row['id']: row for row in self.overview(now=now)['queue']}
+        self.assertEqual(rows[in_grace['id']]['status'], 'published')
+        # The expired post waits for the next free slot instead of being lost.
+        moved = rows[expired['id']]
+        self.assertEqual((moved['status'], moved['reason']), ('queued', 'slot_missed'))
+        self.assertGreater(utc(moved['due_at']), now)
+
+    def test_ec5b_without_provider_posts_wait_in_order_for_the_next_free_slots(self):
+        first = self.enqueue('first')
+        second = self.enqueue('second')
+        later = self.enqueue('later')
+        # Both early slots pass while there is no API access; the third is still ahead.
+        now = utc(second['due_at']) + timedelta(minutes=11)
+        self.assertLess(now, utc(later['due_at']))
+
+        self.assertEqual(self.dispatch(None, now, configured=False), [])
+        rows = {row['id']: row for row in self.overview(now=now)['queue']}
+        self.assertEqual(rows[later['id']]['due_at'], later['due_at'])
+        self.assertNotIn('reason', rows[later['id']])
+        moved = [rows[first['id']], rows[second['id']]]
+        self.assertEqual({(row['status'], row['reason']) for row in moved}, {('queued', 'waiting_provider')})
+        # Original order is kept, and no slot is shared with the post already planned.
+        self.assertLess(utc(later['due_at']), utc(moved[0]['due_at']))
+        self.assertLess(utc(moved[0]['due_at']), utc(moved[1]['due_at']))
+
+        # A second tick before the new slot changes nothing.
+        self.dispatch(None, now + timedelta(minutes=1), configured=False)
+        again = {row['id']: row['due_at'] for row in self.overview(now=now)['queue']}
+        self.assertEqual(again[first['id']], moved[0]['due_at'])
+
+        # Once access appears, the waiting post goes out in its new slot exactly once.
+        publish = Mock(return_value=RECEIPT)
+        due = utc(moved[0]['due_at'])
+        self.dispatch(publish, due)
+        self.dispatch(publish, due + timedelta(minutes=1))
+        publish.assert_called_once()
+        manifest, = publish.call_args.args
+        self.assertEqual((manifest['id'], manifest['publish_at']), (first['id'], moved[0]['due_at']))
+        published = {row['id']: row for row in self.overview(now=due)['queue']}[first['id']]
+        self.assertEqual(published['status'], 'published')
+        self.assertNotIn('reason', published)
+
+    def test_ec5c_post_is_marked_missed_only_when_no_free_slot_remains(self):
+        row = self.enqueue('only')
+        now = utc(row['due_at']) + timedelta(minutes=11)
+        full = dict(self.config, week={day: [] for day in DAYS})
+        media_schedule.dispatch_due(full, None, db_path=self.db, now=now, provider_configured=False)
+        missed, = self.overview(now=now)['queue']
+        self.assertEqual((missed['status'], missed['reason']), ('missed', 'no_free_slot'))
 
     def test_err2_ambiguous_network_failure_blocks_and_does_not_retry(self):
         due = utc(self.enqueue()['due_at'])
