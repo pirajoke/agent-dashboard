@@ -482,8 +482,11 @@
         const lost = machines.filter((machine) => !machine.fresh).map((machine) => machine.label);
         const heard = machines.filter((machine) => machine.fresh).map((machine) => machine.label);
         // Nobody works only where a Mac has just said so.
-        const nobody = !heard.length ? 'Не видно, кто работает'
-            : lost.length ? `На ${heard.join(', ')} никто не работает` : 'Сейчас никто не работает';
+        let nobody = 'Не видно, кто работает';
+        if (heard.length) {
+            const where = lost.length ? `На ${heard.join(', ')} никто` : stale ? 'Никто' : 'Сейчас никто';
+            nobody = `${where} не ${stale ? 'работал' : 'работает'}`;
+        }
         const events = payload?.state === 'active' && Array.isArray(payload.events) ? payload.events : [];
         // The counts above cover the sessions that did not fit too, so their state is part of the picture.
         const signature = JSON.stringify([shown, figures.map(({session, status}) => [session.id, status]), lost, heard, stale, events]);
