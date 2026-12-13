@@ -559,3 +559,35 @@ class AutoCollectScheduleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewsCandidatePictureTests(unittest.TestCase):
+    """Max 13.12: «ты не показываешь фотки» — LinkedIn cards must know the bot post behind them."""
+
+    def test_linkedin_publications_carry_the_bot_post_id(self):
+        conn = media_factory.open_db(":memory:")
+        try:
+            bot_id = "11111111-1111-4111-8111-111111111111"
+            with conn:
+                media_factory._upsert_publication_in_tx(conn, {
+                    "platform": "linkedin", "external_id": f"linkedin:{bot_id}",
+                    "title": "⚙️ Inco AI raised $45M", "status": "published"})
+                media_factory._upsert_publication_in_tx(conn, {
+                    "platform": "linkedin", "external_id": "buffer:share:1",
+                    "url": "https://www.linkedin.com/feed/update/urn:li:share:1",
+                    "title": "Inco AI raised $45M", "status": "published"})
+                media_factory._upsert_publication_in_tx(conn, {
+                    "platform": "linkedin", "external_id": "buffer:share:2",
+                    "url": "https://www.linkedin.com/feed/update/urn:li:share:2",
+                    "title": "Another post", "status": "published"})
+                media_factory._upsert_publication_in_tx(conn, {
+                    "platform": "linkedin", "external_id": "linkedin:not-a-uuid",
+                    "title": "Odd id", "status": "published"})
+            _, pubs = media_factory._query_publications(conn)
+            by_ext = {p["external_id"]: p["candidate_id"] for p in pubs}
+            self.assertEqual(by_ext[f"linkedin:{bot_id}"], bot_id)
+            self.assertEqual(by_ext["buffer:share:1"], bot_id)
+            self.assertIsNone(by_ext["buffer:share:2"])
+            self.assertIsNone(by_ext["linkedin:not-a-uuid"])
+        finally:
+            conn.close()

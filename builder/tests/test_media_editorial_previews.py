@@ -16,7 +16,7 @@ from dashboard_builder import media_factory
 PAGE = Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html"
 DELIVERY_FUNCTIONS = (
     "mediaEsc", "mediaDeliverySummary", "mediaEditorialCards", "mediaOpenEditorialPreview",
-    "mediaFactoryPublicationCardHtml", "mediaFactoryRenderPanels",
+    "mediaFactoryNewsArt", "mediaFactoryPublicationCardHtml", "mediaFactoryRenderPanels",
     "mediaFactoryTelegramImage", "mediaLinkedinPublicationRows", "mediaCardAction",
     "mediaChannelPublicationRows", "mediaDigestHtml", "mediaDigestCover",
     "mediaPublicationState", "mediaPublicationRow", "mediaRenderPublicationFeed",

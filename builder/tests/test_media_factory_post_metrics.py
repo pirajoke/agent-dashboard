@@ -101,6 +101,17 @@ class BufferPostMetricsCollectorTests(unittest.TestCase):
                 self.assertEqual(post["published_at"], PUBLISHED_AT)
                 self.assertEqual(post["captured_at"], OBSERVED_AT)
 
+    def test_linkedin_card_keeps_the_bot_post_id_for_its_picture(self):
+        # Max 13.12: «ты не показываешь фотки» — Buffer rows name the bot post behind them.
+        bot_id = "44444444-4444-4444-8444-444444444444"
+        self.collect(post_metrics_fn=lambda: platform_results(linkedin=[
+            observation(candidate_id=bot_id),
+            observation("https://www.linkedin.com/feed/update/urn:li:share:2/", title="Other",
+                        candidate_id="not-a-uuid"),
+        ]))
+        ids = {post["title"]: post["candidate_id"] for post in self.publications("linkedin")}
+        self.assertEqual(ids, {"Buffer title": bot_id, "Other": None})
+
     def test_ac_reuses_cards_and_preserves_history_on_identical_buffer_refresh(self):
         conn = media_factory.open_db(self.db)
         try:
