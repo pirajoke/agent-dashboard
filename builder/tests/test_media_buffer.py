@@ -86,10 +86,11 @@ class MediaBufferTest(unittest.TestCase):
     def schedule(self, platform):
         return media_schedule.validate_config({**config_input(), "account": ACCOUNTS[platform]}, platform=platform)
 
-    def enqueue(self, platform, slides=None, key="arnolfini", title="The Arnolfini Portrait"):
+    def enqueue(self, platform, slides=None, key="arnolfini", title="The Arnolfini Portrait",
+                caption="One candle burns in daylight."):
         slides = slides or (8 if platform == "instagram" else 4)
         body = {"idempotency_key": f"{key}-{platform}", "title": title,
-                "caption": "One candle burns in daylight.", "images": [image(n) for n in range(slides)]}
+                "caption": caption, "images": [image(n) for n in range(slides)]}
         return media_schedule.enqueue(self.schedule(platform), body, db_path=self.db, now=NOW)
 
     def tick(self, platform, buffer, at, resumable=True):
@@ -152,7 +153,7 @@ class MediaBufferTest(unittest.TestCase):
         buffer = FakeBuffer("x")
         buffer.status = "sending"
         first = self.enqueue("x")
-        second = self.enqueue("x", slides=1, key="second")
+        second = self.enqueue("x", key="second", caption="Another edition.")
         self.tick("x", buffer, self.due(first))
         with media_schedule._db(self.db) as conn, conn:
             conn.execute("UPDATE media_schedule_queue SET due_at = ? WHERE id = ?",
@@ -359,6 +360,14 @@ class MediaBufferTest(unittest.TestCase):
         self.tick("x", buffer, self.due(row))
         self.assertEqual(self.enqueue("x", key="reloaded", title="Again")["id"], row["id"])
 
+    def test_same_text_with_linked_slides_is_the_same_edition(self):
+        row = self.enqueue("instagram")
+        linked = media_schedule.enqueue(
+            self.schedule("instagram"),
+            {"idempotency_key": "linked-again", "title": "T", "caption": "One candle burns\nin daylight.",
+             "images": [f"https://images.example.com/{n}.jpg" for n in range(8)]}, db_path=self.db, now=NOW)
+        self.assertEqual(linked["id"], row["id"])
+
     def test_old_compacted_rows_still_guard_their_edition(self):
         row = self.enqueue("x")
         self.tick("x", FakeBuffer("x"), self.due(row))
@@ -395,6 +404,8 @@ class MediaBufferTest(unittest.TestCase):
         blocked, = self.tick("instagram", buffer, self.due(self.enqueue("instagram")))
         self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "provider_rejected"))
         self.assertEqual(buffer.created, [])
+        corrected = self.enqueue("instagram", slides=7, key="corrected")
+        self.assertEqual((corrected["status"], corrected["id"] != blocked["id"]), ("queued", True))
 
     def test_live_queue_gains_the_new_columns_once(self):
         row = self.enqueue("x")
@@ -488,10 +499,10 @@ class MediaBufferTest(unittest.TestCase):
         refused, failed = FakeBuffer("x"), FakeBuffer("instagram")
         refused.create_reply = {"__typename": "InvalidInputError", "message": "Text is too long"}
         failed.status = "error"
-        for platform, buffer in (("x", refused), ("instagram", failed)):
+        for platform, buffer, reason in (("x", refused, "provider_rejected"), ("instagram", failed, "delivery_failed")):
             with self.subTest(platform=platform):
                 blocked, = self.tick(platform, buffer, self.due(self.enqueue(platform)))
-                self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "provider_rejected"))
+                self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", reason))
 
     def test_wrong_locked_or_personal_channel_gets_no_upload_and_no_post(self):
         changes = ({"name": "technoosingularity"}, {"service": "facebook"}, {"isDisconnected": True},

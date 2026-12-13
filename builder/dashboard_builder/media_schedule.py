@@ -214,9 +214,9 @@ def _payload_digest(payload: str) -> str:
 
 
 def _edition(payload: str) -> str:
-    # What readers see. The title is only a label in «Медиа», so it does not make a new post.
+    # One text is one post, however its title reads and its images were attached (files or links).
     draft = json.loads(payload)
-    return _payload_digest(json.dumps([draft.get("text", draft.get("caption")), draft["images"]], ensure_ascii=False))
+    return _payload_digest(" ".join(draft.get("text", draft.get("caption")).split()))
 
 
 def _compact_finished(conn, account: str) -> None:
@@ -247,12 +247,13 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
             if row["payload"] not in (payload, _payload_digest(payload)):
                 raise ScheduleError("idempotency_conflict", 409)
             return _public_row(row, now)
-        # A reloaded form has a new key. The same text and images are never queued beside an
-        # edition that is waiting, published or possibly published. A post that Buffer refused
-        # to deliver counts too: it can still be retried there.
+        # A reloaded form has a new key. The same text is never queued beside an edition that is
+        # waiting, published or possibly published. A post that Buffer took but could not deliver
+        # counts too: it can still be retried there. A draft refused before that can be corrected.
         row = conn.execute("""
             SELECT * FROM media_schedule_queue WHERE account = ? AND (edition = ? OR payload = ?)
-                AND status IN ('queued', 'sending', 'published', 'blocked')
+                AND (status IN ('queued', 'sending', 'published')
+                     OR reason IN ('reconciliation_required', 'delivery_failed'))
             ORDER BY due_at DESC LIMIT 1
         """, (account, edition, _payload_digest(payload))).fetchone()
         if row is not None:
@@ -455,8 +456,8 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             later = next((check - age for check in CHECKS if check > age), None)
             if later is not None:
                 status, reason, lease_until = "sending", "awaiting_confirmation", _stamp(now + later)
-        except media_direct_publish.Rejected:
-            reason = "provider_rejected"
+        except media_direct_publish.Rejected as error:
+            reason = "delivery_failed" if str(error) == "delivery_failed" else "provider_rejected"
         except media_direct_publish.NotSent:
             not_sent = True
         except Exception:

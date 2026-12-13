@@ -14436,7 +14436,8 @@ function mediaScheduleRender() {
     }[row.reason] || '';
     const detail = row.status === 'sending' && row.reason === 'awaiting_confirmation'
       ? ' · ждём ссылку на пост' : row.status === 'blocked' && row.reason === 'provider_rejected'
-      ? ` · ${provider} отклонил пост` : moved;
+      ? ` · ${provider} отклонил пост` : row.status === 'blocked' && row.reason === 'delivery_failed'
+      ? ` · соцсеть не приняла пост, повтор только в ${provider}` : moved;
     const label = (labels[row.status] || 'Нужна проверка') + detail;
     return `<li><strong>${mediaEsc(row.title)}</strong><time datetime="${mediaEsc(row.due_at)}">${mediaEsc(mediaScheduleTime(row.due_at, data.timezone))}</time><span>${mediaEsc(label)}</span>${control}</li>`;
   }).join('');

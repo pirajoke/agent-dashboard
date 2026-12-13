@@ -252,9 +252,15 @@ def _read(client, query: str, variables: dict) -> dict:
     except GraphQLFailure as exc:
         if exc.codes == {"NOT_FOUND"}:
             return {}
+        if "RATE_LIMIT_EXCEEDED" in exc.codes:
+            raise CheckLater("buffer_rate_limited", RATE_LIMIT_WAIT) from None
         raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT) from None
     except PublishError:
         raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT) from None
+
+
+def _lines(text: object) -> str:
+    return str(text or "").replace("\r\n", "\n").strip()
 
 
 def _find_created(manifest: dict, settings: dict, journal, client) -> None:
@@ -277,7 +283,7 @@ def _find_created(manifest: dict, settings: dict, journal, client) -> None:
         if not isinstance(node, dict) or node.get("channelId") != channel_id:
             continue
         attached = [asset.get("id") for asset in node.get("assets") or [] if isinstance(asset, dict)]
-        if attached == assets and str(node.get("text") or "").split() == text.split():
+        if attached == assets and _lines(node.get("text")) == _lines(text):
             matches.add(_created_id({"post": node}))
     if len(matches) != 1 or None in matches:
         raise AwaitingDelivery("awaiting_confirmation")
@@ -291,7 +297,7 @@ def _delivered(manifest: dict, settings: dict, journal, client) -> dict | None:
             or post.get("channelId") != settings["channels"][platform]):
         return None
     if post.get("status") == "error":
-        raise Rejected("provider_delivery_failed")
+        raise Rejected("delivery_failed")
     link = _public_link(platform, manifest["account"], post.get("externalLink"))
     if post.get("status") != "sent" or link is None:
         return None
