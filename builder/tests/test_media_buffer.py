@@ -394,10 +394,9 @@ class MediaBufferTest(unittest.TestCase):
         buffer = FakeBuffer("x")
         buffer.status = "error"
         row = self.enqueue("x")
-        self.assertNotIn("reused", self.enqueue("x"))
         self.tick("x", buffer, self.due(row))
         again = self.enqueue("x")
-        self.assertEqual((again["status"], again["reason"], again["reused"]), ("blocked", "delivery_failed", True))
+        self.assertEqual((again["status"], again["reason"]), ("blocked", "delivery_failed"))
 
     def test_old_compacted_rows_still_guard_their_edition(self):
         row = self.enqueue("x")

@@ -14515,13 +14515,15 @@ async function mediaScheduleWrite(platform, body, control) {
     }
     await mediaScheduleLoad(guard);
     if (guard.denied) return false;
+    const added = !receipt.reused && ['queued', 'sending'].includes(receipt.status);
     if (mediaScheduleFormPlatform === platform) {
       mediaScheduleResult.textContent = body.cancel_id ? 'Слот освобождён.'
-        : !receipt.reused ? 'Публикация добавлена в очередь.'
+        : added ? 'Публикация добавлена в очередь.'
         : receipt.status === 'queued' ? 'Пост с таким текстом уже в очереди. Чтобы заменить картинки, убери его и добавь снова.'
+        : receipt.status === 'blocked' ? 'Этот пост остановлен. Причина указана в очереди ниже.'
         : 'Пост с таким текстом уже вышел или проверяется, второй раз он не уйдёт.';
     }
-    return !receipt.reused;
+    return Boolean(body.cancel_id) || added;
   } catch (_) {
     if (!guard.denied && mediaScheduleFormPlatform === platform) {
       mediaScheduleResult.textContent = 'Ответ потерялся. Обнови очередь или повтори запрос с тем же выпуском.';
