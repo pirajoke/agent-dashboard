@@ -34,7 +34,7 @@ window.ccUiPrefs = (() => {
     'command-center.theme.v3', 'command-center.today-more.v1']);
   const RELOADED_KEY = 'command-center.ui-prefs.reloaded';
   const DISMISSED_KEY = 'command-center.ui-prefs.offer-dismissed';
-  const api = { state: 'unknown', seeded: false, listeners: new Set() };
+  const api = { state: 'unknown', seeded: false, failed: false, listeners: new Set() };
   let store = null;
   try { store = window.localStorage; } catch (error) { return api; }
   const setItem = Storage.prototype.setItem;
@@ -70,18 +70,36 @@ window.ccUiPrefs = (() => {
     if (!response.ok) throw new Error(String(response.status));
     remember(await response.json());
   }
+  // One write at a time, compared with what the Mac mini confirmed, so a quick second change is never
+  // mistaken for «already saved». A failed write goes back into the queue and is retried; the card says so.
+  let inflight = false;
+  function schedule(delay) {
+    if (loaded && server && !timer && !inflight && Object.keys(pending).length) timer = setTimeout(flush, delay);
+  }
   function flush() {
     timer = null;
-    if (!loaded || !server) return;
+    if (!loaded || !server || inflight) return;
     const change = {};
     Object.entries(pending).forEach(([key, value]) => { if ((server[key] ?? null) !== value) change[key] = value; });
     pending = {};
-    if (Object.keys(change).length) send({ set: change }).catch(() => { /* the next change or load tries again */ });
+    if (!Object.keys(change).length) return;
+    inflight = true;
+    send({ set: change }).then(() => {
+      inflight = false;
+      if (api.failed) { api.failed = false; notify(); }
+      schedule(400);
+    }, () => {
+      inflight = false;
+      pending = { ...change, ...pending };
+      api.failed = true;
+      notify();
+      schedule(5000);
+    });
   }
   function queue(key, value) {
     if (!KEYS.includes(key)) return;
     pending[key] = value;
-    if (loaded && server && !timer) timer = setTimeout(flush, 400);
+    schedule(400);
   }
   Storage.prototype.setItem = function (key, value) {
     setItem.call(this, key, value);
@@ -123,7 +141,7 @@ window.ccUiPrefs = (() => {
       }
     }
     loaded = true;
-    if (Object.keys(pending).length && !timer) timer = setTimeout(flush, 400);
+    schedule(400);
   }
 
   api.keys = KEYS;
@@ -139,8 +157,10 @@ window.ccUiPrefs = (() => {
   refresh();
   // Back to a tab that was open while another device changed the look: take the new look.
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && api.seeded && !timer && !Object.keys(pending).length) refresh();
+    if (!document.hidden && api.seeded && !timer && !inflight && !Object.keys(pending).length) refresh();
   });
+  // Leaving the page right after a change: send it now (keepalive) instead of after the short pause.
+  window.addEventListener('pagehide', () => { if (timer) { clearTimeout(timer); flush(); } });
   return api;
 })();
 // Max 2026-12-08 «видно старую версию, которая появляется на несколько секунд»: Safari paints this big page
@@ -25866,6 +25886,7 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
   const offer = document.getElementById('ui-sync-offer');
   if (!sync || !sync.listeners) return;
   let busy = false;
+  let shownFailed = false;
   function render() {
     const ready = sync.state === 'ready';
     card.hidden = !ready;
@@ -25874,6 +25895,15 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
       : 'Пока у каждого устройства свой вид. Нажми на том, чей вид нужен везде.';
     share.textContent = sync.seeded ? 'Взять вид отсюда' : 'Сделать общим';
     offer.hidden = !ready || sync.seeded || sync.offerDismissed();
+    if (!busy && sync.failed) {
+      sub.classList.add('is-warn');
+      sub.textContent = 'Mac mini сейчас не сохранил изменение. Повторяю сам; другие устройства пока его не видят.';
+      shownFailed = true;
+    } else if (shownFailed && !sync.failed) {
+      sub.classList.remove('is-warn');
+      sub.textContent = '';
+      shownFailed = false;
+    }
   }
   async function shareHere(button) {
     if (busy) return;
