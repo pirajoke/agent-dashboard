@@ -302,8 +302,39 @@ def _verified_receipt(receipt: object, manifest: dict) -> bool:
     )
 
 
+def _roll_forward(conn, config: dict, account: str, now: datetime, reason: str) -> None:
+    # Mark 2026-12-13: a post whose slot passed without a send (no API access yet, worker
+    # offline) waits for the next free slot of the same calendar instead of being lost.
+    # It never catches up immediately: the new slot is strictly in the future.
+    expired = conn.execute("""
+        SELECT id FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at < ?
+        ORDER BY due_at, id
+    """, (account, _stamp(now - GRACE))).fetchall()
+    if not expired:
+        return
+    occupied = {row[0] for row in conn.execute(
+        "SELECT due_at FROM media_schedule_queue WHERE account = ? AND due_at > ? AND status <> 'cancelled'",
+        (account, _stamp(now)),
+    )}
+    free = (slot["due_at"] for due, slot in _calendar(config, now, 35)
+            if due > now and slot["due_at"] not in occupied)
+    for row in expired:
+        due_at = next(free, None)
+        if due_at is None:
+            conn.execute("UPDATE media_schedule_queue SET status = 'missed', reason = 'no_free_slot' WHERE id = ?",
+                         (row["id"],))
+        else:
+            conn.execute("UPDATE media_schedule_queue SET due_at = ?, reason = ? WHERE id = ?",
+                         (due_at, reason, row["id"]))
+
+
+UNAVAILABLE_REASONS = ("waiting_provider", "editorial_filter_unavailable")
+
+
 def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = None,
-                 provider_configured=False) -> list[dict]:
+                 provider_configured=False, unavailable_reason: str = "waiting_provider") -> list[dict]:
+    if unavailable_reason not in UNAVAILABLE_REASONS:
+        raise ScheduleError("invalid_unavailable_reason")
     now = _utc(now)
     is_x = config.get("platform") == "x"
     account = _queue_account(config)
@@ -313,10 +344,8 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             UPDATE media_schedule_queue SET status = 'blocked', reason = 'reconciliation_required'
             WHERE account = ? AND status = 'sending' AND claimed_at <= ?
         """, (account, _stamp(now - STALE_CLAIM)))
-        conn.execute("""
-            UPDATE media_schedule_queue SET status = 'missed', reason = 'slot_expired'
-            WHERE account = ? AND status = 'queued' AND due_at < ?
-        """, (account, _stamp(now - GRACE)))
+        _roll_forward(conn, config, account, now,
+                      unavailable_reason if not provider_configured else "slot_missed")
         if is_x:
             _compact_finished_x(conn, account)
         if not provider_configured:

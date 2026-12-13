@@ -14426,7 +14426,14 @@ function mediaScheduleRender() {
     const control = row.status === 'queued'
       ? `<button type="button" class="media-card-act" data-schedule-cancel="${mediaEsc(row.id)}">Убрать из очереди</button>`
       : url ? `<a class="media-card-act" href="${mediaEsc(url)}" target="_blank" rel="noopener noreferrer">Открыть пост</a>` : '';
-    return `<li><strong>${mediaEsc(row.title)}</strong><time datetime="${mediaEsc(row.due_at)}">${mediaEsc(mediaScheduleTime(row.due_at, data.timezone))}</time><span>${labels[row.status] || 'Нужна проверка'}</span>${control}</li>`;
+    // A post whose slot passed without a send moves to the next free slot (2026-12-13).
+    const moved = row.status === 'queued' && {
+      waiting_provider: ` · перенесён: ждёт доступа ${provider}`,
+      editorial_filter_unavailable: ' · перенесён: проверка тем недоступна',
+      slot_missed: ' · перенесён: прошлый слот пропущен',
+    }[row.reason] || '';
+    const label = (labels[row.status] || 'Нужна проверка') + moved;
+    return `<li><strong>${mediaEsc(row.title)}</strong><time datetime="${mediaEsc(row.due_at)}">${mediaEsc(mediaScheduleTime(row.due_at, data.timezone))}</time><span>${mediaEsc(label)}</span>${control}</li>`;
   }).join('');
 }
 
