@@ -520,8 +520,14 @@
         if (campus.dataset.campusSessions === 'true' && signature === sessionSignature) return;
         const reopen = openSessionId;
         // A redraw must not take the keyboard away from an open card or from a figure.
-        const focusedControl = sessionDetailEl?.contains(document.activeElement) ? document.activeElement : null;
+        const focusedControl = [sessionDetailEl, detailEl, projectDetailEl].some((card) => card?.contains(document.activeElement))
+            ? document.activeElement : null;
         const focusedSession = document.activeElement?.dataset?.campusSession || null;
+        const focusedTask = document.activeElement?.matches?.('button.campus-task-lane') ? document.activeElement.dataset.campusTaskId : null;
+        // The chats report every few seconds; that is no reason to close a task or a project under Max's eyes.
+        const reopenTask = detailEl && !detailEl.hidden ? detailFields.task_id.textContent : null;
+        const reopenProject = projectDetailEl && !projectDetailEl.hidden
+            ? projectFolderEls.find((folder) => folder.getAttribute('aria-expanded') === 'true') : null;
         clearCampusAgents();
         sessionSignature = signature;
         campus.dataset.campusSessions = 'true';
@@ -542,6 +548,11 @@
         });
         tasks.forEach((event) => activateCampusProjectFolder(projectFolderForEvent(event), event));
         renderCampusTaskLanes(tasks, true);
+        if (reopenProject && reopenProject.dataset.campusProjectArchived !== 'true') openCampusProjectDetails(reopenProject, false);
+        taskLanesEl?.querySelectorAll('button.campus-task-lane').forEach((lane) => {
+            if (lane.dataset.campusTaskId === reopenTask) lane.click();
+            if (lane.dataset.campusTaskId === focusedTask) lane.focus({preventScroll: true});
+        });
         const busyRooms = new Set(shown.map(({session}) => session.department));
         rosterEls.forEach((resident) => {
             resident.hidden = busyRooms.has(resident.dataset.campusResidentDepartment);
@@ -565,7 +576,7 @@
             if (figure.key === reopen) openCampusSession(button, figure, false);
             if (figure.key === focusedSession) button.focus({preventScroll: true});
         });
-        if (focusedControl && openSessionId && !focusedControl.hidden) focusedControl.focus({preventScroll: true});
+        if (focusedControl?.offsetParent) focusedControl.focus({preventScroll: true});
         const count = (status) => figures.filter((figure) => figure.status === status).length;
         const parts = [
             [count('running'), 'Работают'], [count('waiting'), 'Ждут тебя'], [count('uncertain'), 'Долгий шаг'],
@@ -875,7 +886,7 @@
         notifyCampusContentHeight();
     }
 
-    function openCampusProjectDetails(folder) {
+    function openCampusProjectDetails(folder, moveFocus = true) {
         if (!projectDetailEl) return;
         closeCampusDetails(false);
         closeCampusSession(false);
@@ -932,7 +943,7 @@
             projectArchiveEl.dataset.campusArchiveRoute = folder.dataset.campusProjectRoute || '';
         }
         projectDetailEl.hidden = false;
-        projectDetailCloseEl?.focus();
+        if (moveFocus) projectDetailCloseEl?.focus();
         notifyCampusContentHeight();
     }
 
@@ -1059,6 +1070,7 @@
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'campus-task-lane';
+            button.dataset.campusTaskId = taskId;
             button.setAttribute('aria-controls', 'campus-agent-details');
             button.setAttribute('aria-expanded', 'false');
             const name = document.createElement('strong');
@@ -2135,8 +2147,10 @@
                 const h = document.createElement('h4'); h.textContent = 'Проекты';
                 parts.push(h, projects);
             }
+            const focused = Array.from(deptCard.querySelectorAll('button')).indexOf(document.activeElement);
             deptCard.replaceChildren(...parts);
             deptCard.hidden = false;
+            if (focused >= 0) deptCard.querySelectorAll('button')[focused]?.focus({preventScroll: true});
         }
         labels.filter((label) => label.el.classList.contains('is-department')).forEach((label) => {
             label.el.dataset.clickable = 'true';
