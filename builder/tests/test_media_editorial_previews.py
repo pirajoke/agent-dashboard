@@ -62,7 +62,7 @@ DELIVERY_STUBS = r"""
   mediaPostHead: () => '', mediaPluralViews: () => 'просмотров',
   MEDIA_CARS: { queued: ['В очереди', 'is-info'] },
   MEDIA_CHANNELS: ['linkedin', 'telegram', 'x', 'personal'],
-  mediaFilterPublications() {},
+  mediaFilterPublications() {}, mediaConsoleRender() {}, mediaConsoleClear() {}, mediaConsoleCover: () => '',
   MEDIA_DIGEST_LIMITS: { telegram: 10000, linkedin: 3000, x: 280 },
   mediaDigestCount: (channel, text) => text.length, mediaDigestDay: () => 'Сегодня',
   URL,

@@ -62,6 +62,7 @@ const factory = {
 
 async function check(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
+  await page.addInitScript(() => { try { localStorage.setItem('media-view', 'channels'); } catch (_) {} });
   const errors = [];
   const due = '2026-12-13T10:52:00.000000+00:00';
   const clockSlots = [{time: '11:52', source: 'buffer'}, {time: '18:41', source: 'buffer'}, {time: '21:41', source: 'reference'}];

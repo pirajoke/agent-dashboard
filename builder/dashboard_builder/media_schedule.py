@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from contextlib import contextmanager, closing
 from datetime import datetime, time, timedelta, timezone
 from hashlib import sha256
@@ -9,6 +10,8 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
+import tempfile
 from urllib.parse import urlsplit
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -27,7 +30,13 @@ CHECKS = (timedelta(minutes=5), STALE_CLAIM)
 CHECK_PATIENCE = timedelta(days=1)
 MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
-ROW_COLUMNS = "id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id"
+ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
+               "has_draft, cover IS NOT NULL AS has_cover")
+# The post reached the provider, or may have: it never goes back into the plan from here.
+SENT_REASONS = ("reconciliation_required", "delivery_failed")
+# A stopped or refused draft keeps its slides this long, so the owner can still bring it back.
+RESTORE_FOR = timedelta(days=7)
+JOB_ID = re.compile(r"media-scheduled-[a-f0-9]{32}")
 X_DEFAULT_TEXT_LIMIT = 280
 COMPACT_ABOVE = 128 * 1024
 
@@ -116,21 +125,31 @@ def _calendar(config: dict, now: datetime, days: int):
                 yield due, {**slot, "date": day.isoformat(), "due_at": _stamp(due)}
 
 
+COLUMNS = {
+    "lease_until": "TEXT",  # when a claimed row is looked at again
+    "edition": "TEXT",  # what a row publishes
+    "text": "TEXT",
+    "image_count": "INTEGER",
+    "has_draft": "INTEGER",  # 1 while the payload still holds the slides; it can be 28 MB, so it is not read for this
+    "cover": "BLOB",  # a small first picture that outlives the draft
+}
+
+
 def _add_columns(conn) -> None:
-    """2026-12-13: when a claimed row is looked at again, and what a row publishes."""
     def missing() -> set:
-        return {"lease_until", "edition"} - {row[1] for row in conn.execute("PRAGMA table_info(media_schedule_queue)")}
+        return set(COLUMNS) - {row[1] for row in conn.execute("PRAGMA table_info(media_schedule_queue)")}
 
     if not missing():
         return
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         for column in sorted(missing()):
-            conn.execute(f"ALTER TABLE media_schedule_queue ADD COLUMN {column} TEXT")
+            conn.execute(f"ALTER TABLE media_schedule_queue ADD COLUMN {column} {COLUMNS[column]}")
         for row in conn.execute(
                 "SELECT id, payload FROM media_schedule_queue WHERE substr(payload, 1, 1) = '{'").fetchall():
-            conn.execute("UPDATE media_schedule_queue SET edition = ? WHERE id = ?",
-                         (_edition(row["payload"]), row["id"]))
+            draft = json.loads(row["payload"])
+            conn.execute("UPDATE media_schedule_queue SET edition = ?, text = ?, image_count = ?, has_draft = 1 WHERE id = ?",
+                         (_edition(row["payload"]), _text(draft), len(draft["images"]), row["id"]))
 
 
 @contextmanager
@@ -199,7 +218,18 @@ def _public_row(row, now: datetime) -> dict:
             result[key] = row[key]
     if result["status"] == "sending" and max(row["claimed_at"], row["lease_until"] or "") <= _stamp(now - STALE_CLAIM):
         result.update(status="blocked", reason="reconciliation_required")
-    return result
+    return {**result, "text": row["text"] or "", "image_count": row["image_count"] or 0,
+            "has_cover": bool(row["has_cover"]), "has_draft": bool(row["has_draft"]), "actions": _actions(row)}
+
+
+def _actions(row) -> list[str]:
+    """What the owner can still do with this row; the page shows exactly these buttons."""
+    if row["status"] == "queued":
+        return ["cancel", "now", "move", "edit"]
+    if row["status"] not in ("missed", "blocked", "cancelled"):
+        return []
+    again = ["restore", "edit"] if row["has_draft"] and row["reason"] not in SENT_REASONS else []
+    return again if row["status"] == "cancelled" else [*again, "cancel"]
 
 
 def _check_x_length(config: dict, text: str) -> None:
@@ -213,22 +243,56 @@ def _payload_digest(payload: str) -> str:
     return "sha256:" + sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _text(draft: dict) -> str:
+    return draft["text"] if "text" in draft else draft["caption"]
+
+
 def _edition(payload: str) -> str:
     # One text is one post, however its title reads and its images were attached (files or links).
-    draft = json.loads(payload)
-    return _payload_digest(" ".join(draft.get("text", draft.get("caption")).split()))
+    return _payload_digest(" ".join(_text(json.loads(payload)).split()))
 
 
-def _compact_finished(conn, account: str) -> None:
+def _same_post(conn, platform: str, edition: str, payload: str, job_id: str = ""):
+    """Another row with this text that is waiting, published or possibly published.
+
+    The whole network is searched, because a renamed account keeps its posts. A post that Buffer
+    took but could not deliver counts too: it can still be retried there.
+    """
+    return conn.execute("""
+        SELECT * FROM media_schedule_queue WHERE (substr(account, 1, 2) = 'x:') = ? AND (edition = ? OR payload = ?)
+            AND (status IN ('queued', 'sending', 'published')
+                 OR reason IN ('reconciliation_required', 'delivery_failed')) AND id <> ?
+        ORDER BY due_at DESC LIMIT 1
+    """, (platform == "x", edition, _payload_digest(payload), job_id)).fetchone()
+
+
+def _cover(images: list) -> bytes | None:
+    """A small JPEG of the first uploaded slide. Without macOS `sips` the page shows an icon."""
+    if images[0].startswith("https://"):
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder) / "slide", Path(folder) / "cover.jpg"
+            source.write_bytes(base64.b64decode(images[0]))
+            subprocess.run(["/usr/bin/sips", "-Z", "640", "-s", "format", "jpeg", "-s", "formatOptions", "70",
+                            str(source), "--out", str(target)], capture_output=True, timeout=20, check=True)
+            return target.read_bytes()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _compact_finished(conn, account: str, now: datetime) -> None:
     # Keep the idempotency key and digest, not a second copy of the images. Instagram rows
-    # with public links are small and stay readable. An unresolved post keeps its draft.
+    # with public links are small and stay readable. An unresolved post keeps its draft, and a
+    # stopped one keeps it for RESTORE_FOR.
     for row in conn.execute("""
         SELECT id, payload FROM media_schedule_queue
         WHERE account = ? AND status IN ('published', 'blocked', 'missed', 'cancelled')
             AND COALESCE(reason, '') <> 'reconciliation_required'
-            AND substr(payload, 1, 1) = '{' AND (substr(account, 1, 2) = 'x:' OR length(payload) > ?)
-    """, (account, COMPACT_ABOVE)).fetchall():
-        conn.execute("UPDATE media_schedule_queue SET payload = ? WHERE id = ?",
+            AND (status = 'published' OR reason = 'delivery_failed' OR due_at < ?)
+            AND has_draft = 1 AND (substr(account, 1, 2) = 'x:' OR length(payload) > ?)
+    """, (account, _stamp(now - RESTORE_FOR), COMPACT_ABOVE)).fetchall():
+        conn.execute("UPDATE media_schedule_queue SET payload = ?, has_draft = 0 WHERE id = ?",
                      (_payload_digest(row["payload"]), row["id"]))
 
 
@@ -238,30 +302,30 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
     edition = _edition(payload)
     now = _utc(now)
     account = _queue_account(config)
+    cover = _cover(body["images"])
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT * FROM media_schedule_queue WHERE account = ? AND request_key = ?", (account, key),
+            f"SELECT {ROW_COLUMNS}, payload FROM media_schedule_queue WHERE account = ? AND request_key = ?",
+            (account, key),
         ).fetchone()
         if row is not None:
             if row["payload"] not in (payload, _payload_digest(payload)):
                 raise ScheduleError("idempotency_conflict", 409)
             return _public_row(row, now)
         # A reloaded form has a new key. The same text is never queued beside an edition that is
-        # waiting, published or possibly published. A post that Buffer took but could not deliver
-        # counts too: it can still be retried there. A draft refused before that can be corrected.
-        # The whole network is searched, because a renamed account keeps its posts.
-        row = conn.execute("""
-            SELECT * FROM media_schedule_queue WHERE (substr(account, 1, 2) = 'x:') = ? AND (edition = ? OR payload = ?)
-                AND (status IN ('queued', 'sending', 'published')
-                     OR reason IN ('reconciliation_required', 'delivery_failed'))
-            ORDER BY due_at DESC LIMIT 1
-        """, (platform == "x", edition, _payload_digest(payload))).fetchone()
+        # waiting, published or possibly published. A draft refused before that can be corrected.
+        row = _same_post(conn, platform, edition, payload)
         if row is not None and row["status"] == "queued" and row["account"] != account:
             # Nobody sends for the old handle any more, so the draft moves to the new one.
             conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (row["id"],))
         elif row is not None:
-            return {**_public_row(row, now), "reused": True}
+            return {**_public_row(_row(conn, row["id"]), now), "reused": True}
+        # This text is planned again, so its earlier refused copy no longer waits for a decision.
+        conn.execute("""
+            UPDATE media_schedule_queue SET status = 'cancelled'
+            WHERE account = ? AND edition = ? AND status IN ('missed', 'blocked')
+        """, (account, edition))
         if platform == "x":
             _check_x_length(config, body["caption"].strip())
         count = conn.execute(
@@ -270,26 +334,37 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         ).fetchone()[0]
         if count >= MAX_QUEUED:
             raise ScheduleError("queue_full", 409)
-        occupied = {row[0] for row in conn.execute(
-            "SELECT due_at FROM media_schedule_queue WHERE account = ? AND due_at > ? AND status <> 'cancelled'",
-            (account, _stamp(now)),
-        )}
-        due_at = next((slot["due_at"] for due, slot in _calendar(config, now, 35)
-                       if due > now and slot["due_at"] not in occupied), None)
+        due_at = next(_free_slots(conn, config, account, now), None)
         if due_at is None:
             raise ScheduleError("no_free_slot", 409)
         job_id = f"media-scheduled-{uuid4().hex}"
         conn.execute("""
-            INSERT INTO media_schedule_queue (id, account, request_key, payload, edition, title, due_at, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued')
-        """, (job_id, account, key, payload, edition, title, due_at))
-        return {"id": job_id, "title": title, "due_at": due_at, "status": "queued"}
+            INSERT INTO media_schedule_queue
+                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover, has_draft)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, 1)
+        """, (job_id, account, key, payload, edition, title, due_at,
+              _text(json.loads(payload)), len(body["images"]), cover))
+        return _public_row(_row(conn, job_id), now)
 
 
-def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = None) -> dict:
-    if not isinstance(job_id, str) or not re.fullmatch(r"media-scheduled-[a-f0-9]{32}", job_id):
+def _row(conn, job_id: str):
+    return conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (job_id,)).fetchone()
+
+
+def _free_slots(conn, config: dict, account: str, now: datetime):
+    occupied = {row[0] for row in conn.execute(
+        "SELECT due_at FROM media_schedule_queue WHERE account = ? AND due_at > ? AND status <> 'cancelled'",
+        (account, _stamp(now)),
+    )}
+    return (slot["due_at"] for due, slot in _calendar(config, now, 35)
+            if due > now and slot["due_at"] not in occupied)
+
+
+@contextmanager
+def _owned_row(config: dict, job_id: object, action: str, db_path, now: datetime):
+    """One row in a write transaction, only while `action` is still possible for it."""
+    if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
         raise ScheduleError("invalid_job_id")
-    now = _utc(now)
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -298,11 +373,125 @@ def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = No
         ).fetchone()
         if row is None:
             raise ScheduleError("job_not_found", 404)
-        if row["status"] not in ("queued", "cancelled"):
+        # Repeating a stop or a return after a lost reply is harmless.
+        done = {"cancel": "cancelled", "restore": "queued"}.get(action) == row["status"]
+        if not done and action not in _actions(row):
             raise ScheduleError("job_already_claimed", 409)
-        conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (job_id,))
-        _compact_finished(conn, _queue_account(config))
-        return {**_public_row(row, now), "status": "cancelled"}
+        yield conn, row
+
+
+def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = None) -> dict:
+    """Stop a planned post, or take a refused one off the owner's list. The reason stays."""
+    now = _utc(now)
+    with _owned_row(config, job_id, "cancel", db_path, now) as (conn, row):
+        conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (row["id"],))
+        _compact_finished(conn, _queue_account(config), now)
+        return _public_row(_row(conn, row["id"]), now)
+
+
+def restore(config: dict, job_id: str, *, db_path=None, now: datetime | None = None) -> dict:
+    """Return a stopped post to its own slot, or to the next free one when that is gone."""
+    now = _utc(now)
+    account = _queue_account(config)
+    with _owned_row(config, job_id, "restore", db_path, now) as (conn, row):
+        if row["status"] == "queued":
+            return _public_row(row, now)
+        saved = conn.execute("SELECT edition, payload FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
+        if _same_post(conn, config.get("platform", "instagram"), saved["edition"], saved["payload"], row["id"]):
+            raise ScheduleError("duplicate_post", 409)
+        free = list(_free_slots(conn, config, account, now))
+        if not free:
+            raise ScheduleError("no_free_slot", 409)
+        _plan(conn, row["id"], row["due_at"] if row["due_at"] in free else free[0])
+        return _public_row(_row(conn, row["id"]), now)
+
+
+def _plan(conn, job_id: str, due_at: str) -> None:
+    conn.execute("""
+        UPDATE media_schedule_queue
+        SET status = 'queued', claimed_at = NULL, lease_until = NULL, reason = NULL, due_at = ? WHERE id = ?
+    """, (due_at, job_id))
+
+
+def move(config: dict, job_id: str, due_at: object, *, db_path=None, now: datetime | None = None) -> dict:
+    """Give a planned post another free slot of the same calendar."""
+    now = _utc(now)
+    with _owned_row(config, job_id, "move", db_path, now) as (conn, row):
+        if due_at != row["due_at"]:
+            if due_at not in _free_slots(conn, config, _queue_account(config), now):
+                raise ScheduleError("slot_unavailable", 409)
+            _plan(conn, row["id"], due_at)
+        return _public_row(_row(conn, row["id"]), now)
+
+
+def publish_now(config: dict, job_id: str, *, db_path=None, now: datetime | None = None) -> dict:
+    """Make a planned post due at once. The worker sends it like any other, exactly once."""
+    now = _utc(now)
+    with _owned_row(config, job_id, "now", db_path, now) as (conn, row):
+        if datetime.fromisoformat(row["due_at"]) > now:
+            _plan(conn, row["id"], _stamp(now))
+        return _public_row(_row(conn, row["id"]), now)
+
+
+def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None,
+         now: datetime | None = None) -> dict:
+    """Save the owner's wording with the same slides."""
+    now = _utc(now)
+    platform = config.get("platform", "instagram")
+    with _owned_row(config, job_id, "edit", db_path, now) as (conn, row):
+        images = json.loads(conn.execute(
+            "SELECT payload FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()[0])["images"]
+        _, title, payload = _draft(
+            {"idempotency_key": "owner-edit", "title": title, "caption": text, "images": images}, platform)
+        text, edition = _text(json.loads(payload)), _edition(payload)
+        if platform == "x":
+            _check_x_length(config, text)
+        if _same_post(conn, platform, edition, payload, row["id"]):
+            raise ScheduleError("duplicate_post", 409)
+        # The delivery journal belongs to one exact text. Nothing was sent under the old id, so
+        # the new wording gets its own, and a page that still shows the old one cannot act on it.
+        job_id = f"media-scheduled-{uuid4().hex}"
+        conn.execute("""
+            UPDATE media_schedule_queue SET id = ?, title = ?, text = ?, payload = ?, edition = ? WHERE id = ?
+        """, (job_id, title, text, payload, edition, row["id"]))
+        return _public_row(_row(conn, job_id), now)
+
+
+def act(config: dict, body: dict, *, db_path=None, now: datetime | None = None) -> dict:
+    """One owner request from the page: an action on a row, or a new post."""
+    keys, options = set(body), {"db_path": db_path, "now": now}
+    if keys == {"cancel_id"}:
+        return cancel(config, body["cancel_id"], **options)
+    if keys == {"restore_id"}:
+        return restore(config, body["restore_id"], **options)
+    if keys == {"now_id"}:
+        return publish_now(config, body["now_id"], **options)
+    if keys == {"move_id", "due_at"}:
+        return move(config, body["move_id"], body["due_at"], **options)
+    if keys == {"edit_id", "title", "text"}:
+        return edit(config, body["edit_id"], body["title"], body["text"], **options)
+    return enqueue(config, body, **options)
+
+
+def image(config: dict, job_id: object, number: object, *, db_path=None) -> tuple[bytes, str] | None:
+    """Slide 1, 2, … of a kept draft, or the small cover as number 0."""
+    if (not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id)
+            or not isinstance(number, str) or not re.fullmatch(r"[0-9]{1,2}", number)):
+        raise ScheduleError("invalid_image")
+    number = int(number)
+    with _db(db_path) as conn:
+        row = conn.execute("SELECT cover, CASE WHEN ? > 0 THEN payload END AS payload "
+                           "FROM media_schedule_queue WHERE id = ? AND account = ?",
+                           (number, job_id, _queue_account(config))).fetchone()
+    if row is None:
+        return None
+    if number == 0:
+        return (row["cover"], "image/jpeg") if row["cover"] else None
+    slides = json.loads(row["payload"])["images"] if row["payload"].startswith("{") else []
+    if number > len(slides) or slides[number - 1].startswith("https://"):
+        return None
+    data = base64.b64decode(slides[number - 1])
+    return data, "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
 
 
 def overview(config: dict, *, db_path=None, now: datetime | None = None, provider_configured=False) -> dict:
@@ -363,12 +552,7 @@ def _roll_forward(conn, config: dict, account: str, now: datetime, reason: str) 
 def _move_to_free_slots(conn, config: dict, account: str, now: datetime, rows, reason: str) -> None:
     if not rows:
         return
-    occupied = {row[0] for row in conn.execute(
-        "SELECT due_at FROM media_schedule_queue WHERE account = ? AND due_at > ? AND status <> 'cancelled'",
-        (account, _stamp(now)),
-    )}
-    free = (slot["due_at"] for due, slot in _calendar(config, now, 35)
-            if due > now and slot["due_at"] not in occupied)
+    free = _free_slots(conn, config, account, now)
     for row in rows:
         due_at = next(free, None)
         if due_at is None:
@@ -428,7 +612,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             """, (account, _stamp(now - STALE_CLAIM)))
         _roll_forward(conn, config, account, now,
                       unavailable_reason if not provider_configured else "slot_missed")
-        _compact_finished(conn, account)
+        _compact_finished(conn, account, now)
         if not provider_configured:
             return []
         row, lease = _claim(conn, account, now, resumable)
@@ -462,7 +646,8 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             if later is not None:
                 status, reason, lease_until = "sending", "awaiting_confirmation", _stamp(now + later)
         except media_direct_publish.Rejected as error:
-            reason = "delivery_failed" if str(error) == "delivery_failed" else "provider_rejected"
+            known = ("delivery_failed", "editorial_topic_blocked")
+            reason = str(error) if str(error) in known else "provider_rejected"
         except media_direct_publish.NotSent:
             not_sent = True
         except Exception:
@@ -483,6 +668,6 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
                 UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ?, lease_until = ?
                 WHERE id = ?
             """, (status, reason, url, publication_id, lease_until, row["id"]))
-        _compact_finished(conn, account)
+        _compact_finished(conn, account, now)
         saved = conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
         return [_public_row(saved, now)]

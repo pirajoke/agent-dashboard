@@ -87,7 +87,7 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     def publish(manifest: dict) -> dict:
         text = manifest["text"] if platform == "x" else manifest["caption"]
         if blocked_topic(manifest["title"], text):
-            raise media_direct_publish.PublishError("editorial_topic_blocked")
+            raise media_direct_publish.Rejected("editorial_topic_blocked")
         journal = db.parent / "direct-publisher" / f'{manifest["id"]}.json'
         deadline = media_direct_publish.parse_timestamp(manifest["publish_at"]) + media_schedule.GRACE
 

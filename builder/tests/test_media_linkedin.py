@@ -429,6 +429,7 @@ const overview = () => {
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  await page.addInitScript(() => { try { localStorage.setItem('media-view', 'channels'); } catch (_) {} });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.route('http://dashboard.test/**', route => {
     const url = new URL(route.request().url());
