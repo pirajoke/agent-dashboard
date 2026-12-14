@@ -53,6 +53,7 @@ const sample = merchant => ({
       { kind: 'renewal', service: 'Fixture renewal', text: 'Fixture due soon', date: day },
       { kind: 'price', service: 'Fixture price change', text: 'Fixture new price' },
     ],
+    failures: [{ kind: 'failed', service: 'Fixture failed backup', text: 'Оплата не прошла' }],
   },
 });
 const operation = (date, time, kind, amount, currency, merchant) => ({ date, time, kind, amount, currency, merchant });
@@ -270,6 +271,7 @@ async function check(browser, width) {
     assert.equal(await mark.evaluate(button => document.activeElement === button), true);
     assert.equal(await hidden.locator('[data-id="fixture-failed"][data-money-mark="open"]').isVisible(), true);
     assert.doesNotMatch(await attention.textContent(), /Fixture failed payment/);
+    assert.match(await attention.textContent(), /Fixture failed backup/);
 
     await rotate();
     await calls(13);

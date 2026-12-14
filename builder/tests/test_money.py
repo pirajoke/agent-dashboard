@@ -1,6 +1,7 @@
 """«Деньги» (Max 2026-12-03): подписки из почты и траты из SMS банков — owner only, read only."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -138,6 +139,39 @@ class OverviewTests(unittest.TestCase):
                 money.mark(bad, self.base)
         with self.assertRaises(LookupError):
             money.mark({"id": "ffffffffffff", "status": "paid"}, self.base)
+
+    def test_failed_subscriptions_use_full_identity_before_display_truncation(self):
+        prefix = "A" * 85
+        covered, independent = prefix + " first", prefix + " second"
+        day = "2026-12-10"
+        payment_id = hashlib.sha1(f"failed|{covered}|{day}".encode()).hexdigest()[:12]
+        (self.base / "subscriptions-mail.json").write_text(json.dumps({
+            "services": [
+                {"service": covered, "status": "failed"},
+                {"service": independent, "status": "failed"},
+                {"service": "Fixture without an alert", "status": "failed"},
+            ],
+            "alerts": [
+                {"service": covered, "kind": "failed", "text": "first"},
+                {"service": independent, "kind": "failed", "text": "second"},
+            ],
+        }))
+        (self.base / "finance-agent.json").write_text(json.dumps({
+            "updated_at": "2026-12-11T09:00:00+01:00",
+            "due": [{"id": payment_id, "kind": "failed", "status": "due", "source": "mail",
+                     "title": f"Не прошла оплата: {covered}"[:80], "due": day}],
+        }))
+        for mark in ("open", "ignored", "open"):
+            with self.subTest(mark=mark):
+                money.mark({"id": payment_id, "status": mark}, self.base)
+                data = money.overview(self.base)
+                subs = data["subscriptions"]
+                self.assertEqual([a["service"] for a in subs["alerts"]], [prefix[:40], prefix[:40]])
+                self.assertCountEqual(
+                    [f["text"] for f in subs["failures"]], ["second", "Оплата не прошла"],
+                )
+                bucket = "hidden" if mark == "ignored" else "due"
+                self.assertEqual([d["id"] for d in data["finance"][bucket]], [payment_id])
 
     def test_parallel_marks_are_not_lost(self):
         import threading

@@ -5075,6 +5075,10 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   .money-subs-list .money-pill { grid-column: 2 / -1; justify-self: start; }
   .money-subs-list li { grid-template-columns: 30px minmax(0, 1fr); }
   .money-donut-wrap { grid-template-columns: 1fr; justify-items: center; } .money-legend { width: 100%; } }
+@media (max-width: 380px) {
+  .money-budget-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .money-budget-row span:last-child { text-align: left; }
+}
 /* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
 .tel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 /* A SIM looks like a bank card: operator colour, logo, chip, number. */
@@ -16644,29 +16648,13 @@ function moneyRender(data) {
   moneyDonut();
   const services = (Array.isArray(subs.services) ? subs.services : []).filter(s => s.status !== 'stale');
   const alerts = Array.isArray(subs.alerts) ? subs.alerts : [];
-  const serviceKey = name => name.trim().normalize('NFC').toLowerCase();
-  const failed = new Map(alerts.filter(a => a.kind === 'failed').map(a => [serviceKey(a.service), a]));
-  for (const service of services) {
-    const key = serviceKey(service.service);
-    if (service.status === 'failed' && !failed.has(key)) {
-      failed.set(key, { kind: 'failed', service: service.service, text: 'Оплата не прошла' });
-    }
-  }
-  const finance = data.finance || {};
-  if (finance.updated_at) {
-    // Both records come from the subscriptions journal. A marked bill owns the failure too.
-    for (const payment of [...(finance.due || []), ...(finance.hidden || [])]) {
-      if (payment.kind !== 'failed') continue;
-      const service = Array.from(payment.title.replace(/^не прошла оплата:\s*/i, '')).slice(0, 40).join('');
-      failed.delete(serviceKey(service));
-    }
-  }
+  const failed = Array.isArray(subs.failures) ? subs.failures : alerts.filter(a => a.kind === 'failed');
   const alertRow = a => `<li data-kind="${mediaEsc(a.kind)}">${moneyIcon(a.kind === 'failed' ? 'refund' : 'sub')}`
     + `<div class="money-op-main"><b>${mediaEsc(a.service)}</b><span>${mediaEsc(a.text)}</span></div>`
     + `${a.date ? `<time class="money-muted" datetime="${mediaEsc(a.date)}">${mediaEsc(moneyDay(a.date))}</time>` : ''}</li>`;
-  document.getElementById('money-alerts').innerHTML = Array.from(failed.values(), alertRow).join('');
+  document.getElementById('money-alerts').innerHTML = failed.map(alertRow).join('');
   document.getElementById('money-archive-alerts').innerHTML = alerts.filter(a => a.kind !== 'failed').map(alertRow).join('');
-  moneyRenderFinance(finance, failed.size > 0);
+  moneyRenderFinance(data.finance, failed.length > 0);
   moneyRenderOperations(spend, now);
   const totals = moneyCurrencies(subs.monthly_totals || {}).map(c => moneyFmt(subs.monthly_totals[c], c)).join(' + ');
   document.getElementById('money-subs-note').textContent = totals ? `≈ ${totals} в месяц` : 'из обеих почт';
