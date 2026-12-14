@@ -120,6 +120,7 @@
         departmentSelect.addEventListener('change', () => {
             closeCampusDetails(false);
             closeCampusProjectDetails(false);
+            closeCampusSession(false);
             selectCampusDepartment();
         });
         selectCampusDepartment();
