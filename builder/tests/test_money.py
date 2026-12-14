@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +25,35 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(data["state"], "ready")
         self.assertEqual(data["subscriptions"]["services"], [])
         self.assertEqual(data["spend"]["access"], "never")
+        self.assertIsNone(data["reconciliation"])
+
+    def test_reconciliation_returns_only_validated_counts(self):
+        report = self.base / "statement-reconciliation.json"
+        counts = {"rows": 12, "matched": 8, "missing": 1, "disputed": 1, "not_covered": 2}
+        payload = {
+            "schema": "statement-reconcile/1", "month": "2026-11",
+            "snapshot": {"kind": "local_state", "account": "private account"},
+            "coverage": {"month_days_covered": 19},
+            "spend": counts,
+            "rows": [{"description": "private description", "amount": 12.34}],
+        }
+        report.write_text(json.dumps(payload))
+        self.assertEqual(money.overview(self.base)["reconciliation"], {
+            "month": "2026-11", "source": "local_state", "covered_days": 19, "days_in_month": 30, **counts,
+        })
+
+        for invalid in (
+            {"month": "2026-13"},
+            {"snapshot": {"kind": "unexpected"}},
+            {"coverage": {"month_days_covered": 31}},
+            {"spend": {**counts, "rows": 11}},
+            {"spend": {**counts, "matched": -1}},
+            {"spend": {**counts, "disputed": True}},
+            {"spend": {**counts, "missing": "3"}},
+        ):
+            with self.subTest(invalid=invalid):
+                report.write_text(json.dumps({**payload, **invalid}))
+                self.assertIsNone(money.overview(self.base)["reconciliation"])
 
     def test_reads_and_sanitizes(self):
         (self.base / "subscriptions-mail.json").write_text(json.dumps({
@@ -194,6 +225,40 @@ class OverviewTests(unittest.TestCase):
 
 
 class PageTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node is required for money view behavior checks")
+    def test_owner_access_loss_clears_the_reconciliation_card(self):
+        render = PAGE[PAGE.index("function moneyRenderReconciliation("):PAGE.index("function moneyRender(data)")]
+        load = PAGE[PAGE.index("async function moneyLoad()"):PAGE.index("const MEDIA_PERSONAL_API")]
+        subprocess.run(["node", "-e", render + load + """
+            const assert = require('node:assert/strict');
+            const elements = new Map();
+            const document = { getElementById(id) {
+              if (!elements.has(id)) elements.set(id, {hidden: false, textContent: ''});
+              return elements.get(id);
+            } };
+            const MONEY_MONTHS = Array(12).fill('month');
+            const MONEY_API = '/api/money';
+            const mmHeaders = () => ({});
+            let moneyData = {private: true}, moneyLoading = false;
+            const number = document.getElementById('money-reconciliation-matched');
+            async function verify() {
+              for (const unauthorised of [true, false]) {
+                moneyData = {private: true};
+                moneyRenderReconciliation({month:'2026-11',source:'recent',rows:3,matched:3,missing:0,
+                  disputed:0,not_covered:0,covered_days:30,days_in_month:30});
+                assert.equal(number.textContent, '3');
+                globalThis.fetch = async () => ({status: unauthorised ? 401 : 500,
+                  ok: false, json: async () => ({})});
+                await moneyLoad();
+                assert.equal(document.getElementById('money-body').hidden, true);
+                assert.equal(document.getElementById('money-reconciliation').hidden, true);
+                assert.equal(number.textContent, '');
+                assert.equal(moneyData, null);
+              }
+            }
+            verify().catch(error => { console.error(error); process.exitCode = 1; });
+        """], check=True, capture_output=True, text=True, timeout=10)
+
     def test_tab_section_and_loader(self):
         self.assertIn('id="section-money"', PAGE)
         self.assertIn("['money', 'Деньги']", PAGE)
