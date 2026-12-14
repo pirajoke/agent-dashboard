@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -24,9 +25,9 @@ WEEK = {day: [{"time": time, "source": "buffer"} for time in ("09:00", "12:00", 
 LINKEDIN_ID = "11111111-1111-4111-8111-111111111111"
 
 
-def config(platform):
+def config(platform, account="art_test"):
     return media_schedule.validate_config(
-        {"account": "art_test", "timezone": "Europe/Paris", "week": WEEK, "platform": platform}, platform=platform)
+        {"account": account, "timezone": "Europe/Paris", "week": WEEK, "platform": platform}, platform=platform)
 
 
 class ConsoleServer:
@@ -37,6 +38,7 @@ class ConsoleServer:
         self.slide = base64.b64encode(slide).decode()
         self.configs = {name: config(name) for name in ("instagram", "x")}
         self.linkedin = "draft"
+        self.numbers = {}  # posts a day of every lane
         self.requests = []
         self.denied = False
         self.ready = True
@@ -89,6 +91,11 @@ class ConsoleServer:
     def at(hours):
         return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
 
+    @staticmethod
+    def lane(path):
+        return {"/api/media/factory/schedule": "instagram", "/api/media/factory/schedule/x": "x",
+                "/api/media/factory/schedule/x-ai": "x-ai", "/api/media/factory/schedule/instagram-ai": "instagram-ai"}.get(path)
+
     def close(self):
         self.http.shutdown()
         self.http.server_close()
@@ -108,7 +115,7 @@ class ConsoleServer:
             for name, value in query.items():
                 setattr(self, name, int(value))
             return 200, {}
-        if (path == "/api/media/linkedin" and not self.news) or (path.startswith("/api/media/factory/schedule") and not self.queue) or (
+        if (path == "/api/media/linkedin" and not self.news) or (self.lane(path) in self.configs and not self.queue) or (
                 path == "/api/media/factory" and not self.factory):
             return 503, {"error": "unavailable"}
         if path == "/api/media/linkedin":
@@ -126,9 +133,9 @@ class ConsoleServer:
         if path == "/api/media/factory/schedule/image":
             found = media_schedule.image(self.configs[query["platform"]], query["id"], query["n"], db_path=self.db)
             return (200, *found) if found else (404, {"error": "image_not_found"})
-        if path in ("/api/media/factory/schedule", "/api/media/factory/schedule/x"):
-            schedule = self.configs["x" if path.endswith("/x") else "instagram"]
-            return 200, {**media_schedule.overview(schedule, db_path=self.db, provider_configured=self.ready),
+        if self.lane(path) in self.configs:
+            schedule = self.configs[self.lane(path)]
+            return 200, {**self.numbers.get(self.lane(path), {}), **media_schedule.overview(schedule, db_path=self.db, provider_configured=self.ready),
                          "state": "ready", "worker_online": True, "provider_configured": self.ready, "editorial_filter": True}
         return 404, {}
 
@@ -141,8 +148,11 @@ class ConsoleServer:
         if path.startswith("/api/media/linkedin/"):
             self.linkedin = {"cancel": "cancelled", "restore": "draft"}[path.rsplit("/", 1)[1]]
             return 200, {"id": LINKEDIN_ID, "state": self.linkedin}
+        if set(body) == {"per_day"}:
+            self.numbers[self.lane(path)].update(body)
+            return 200, self.numbers[self.lane(path)]
         try:
-            return 200, media_schedule.act(self.configs["x" if path.endswith("/x") else "instagram"], body, db_path=self.db)
+            return 200, media_schedule.act(self.configs[self.lane(path)], body, db_path=self.db)
         except media_schedule.ScheduleError as error:
             return error.status, {"error": error.message}
 
@@ -231,7 +241,7 @@ const [url, slide] = process.argv.slice(2);
   const plus = page.locator('.mc-week [data-mc-add]').last();
   const wanted = await plus.getAttribute('data-mc-add');
   await plus.click();
-  await dialog.getByLabel('Куда').selectOption('x');
+  await dialog.getByLabel('Art Euphoria · X').check();
   await dialog.getByLabel('Название для себя').fill('Новый пост из недели');
   await dialog.getByLabel('Текст поста').fill('Новый текст');
   await dialog.getByLabel('Картинки по порядку').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(slide, 'base64') });
@@ -385,6 +395,8 @@ const [url, slide] = process.argv.slice(2);
   await page.waitForFunction(() => !document.getElementById('mc-alert').textContent);
 
   // The news service refuses the owner too: private posts leave the page, the words stay readable.
+  // A load still on its way would let the owner in again: in this server only writing is refused.
+  await page.waitForFunction(() => !mediaLoading && !mediaFactoryLoading);
   await fetch(new URL('/set?post_status=401', url));
   await row('plan', 'Новость для LinkedIn').getByRole('button', { name: /Остановить/ }).click();
   await toast('Нужен вход владельца');
@@ -454,7 +466,7 @@ const [url, slide] = process.argv.slice(2);
   });
   const compose = async title => {
     await page.locator('#mc-new').click();
-    await dialog.getByLabel('Куда').selectOption('instagram');
+    await dialog.getByLabel('Art Euphoria · Instagram').check();
     await dialog.getByLabel('Название для себя').fill(title);
     await dialog.getByLabel('Текст поста').fill(`${title}, текст`);
   };
@@ -1222,6 +1234,204 @@ const [url, nextAt] = process.argv.slice(2);
 """
 
 
+LANES_SCRIPT = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url, shots] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url);
+  const plan = page.locator('#mc-console [data-mc-col="plan"]');
+  const dialog = page.locator('#media-post-dialog');
+  const shot = async name => { if (shots) await page.screenshot({ path: `${shots}/${name}.png` }); };
+  const toast = page.locator('#mc-toast');
+
+  // Two projects post at the same time with the same title, and stay two posts.
+  await plan.getByText('AI пост для X').waitFor();
+  assert.equal(await plan.getByText('Одинаковый заголовок').count(), 2);
+  assert.equal(await page.locator('#mc-alert').innerText(), '');
+
+  // A draft of a connected account is its own draft, not one of an unknown account.
+  assert.equal(await page.evaluate(() => mcItems.find(item => item.preview != null).connected), true);
+
+  // Every channel has its number of posts a day, and only the changed ones are sent.
+  await page.locator('#mc-settings').click();
+  const limits = page.locator('#media-settings-dialog');
+  const rows = limits.locator('.media-lanes .media-limit-top:visible');
+  assert.deepEqual(await rows.locator('h4').evaluateAll(nodes => nodes.map(node => [node.firstChild.textContent, node.lastChild.textContent].join(' '))),
+    ['Instagram Art Euphoria', 'X Art Euphoria', 'Instagram AI Singularity', 'X AI Singularity']);
+  assert.deepEqual(await rows.locator('input').evaluateAll(nodes => nodes.map(node => node.value)), ['1', '1', '1', '3']);
+  const save = limits.getByRole('button', { name: 'Сохранить' });
+  const more = limits.getByRole('button', { name: 'X AI Singularity: на один пост больше' });
+  const less = limits.getByRole('button', { name: 'Instagram Art Euphoria: на один пост меньше' });
+  assert.equal(await more.getAttribute('aria-disabled'), 'true');
+  assert.equal(await save.getAttribute('aria-disabled'), 'true');
+  const sent = [];
+  page.on('request', request => { if (request.method() === 'POST') sent.push([new URL(request.url()).pathname, request.postDataJSON()]); });
+  await less.click();
+  assert.equal(await less.getAttribute('aria-disabled'), 'true');  // none at all is a choice too
+  const field = limits.getByRole('spinbutton', { name: 'Постов в X AI Singularity в день' });
+  for (const wrong of ['', '4', '1.5']) {
+    await field.fill(wrong);
+    assert.match(await page.locator('#media-lanes-help').innerText(), /X AI Singularity: можно от 0 до 3/);
+    await save.click();
+    assert.match(await page.locator('#media-settings-status').innerText(), /Проверь числа/);
+  }
+  await field.fill('2');
+  await page.route('**/schedule/x-ai', route => route.request().method() === 'POST' ? route.fulfill({ status: 503, json: {} }) : route.fallback());
+  await save.click();
+  await limits.getByText('Не сохранилось. Попробуй ещё раз.').waitFor();
+  await page.unroute('**/schedule/x-ai');
+  await shot('limits-1440');
+  await save.click();
+  await limits.waitFor({ state: 'hidden' });
+  assert.deepEqual(sent, [['/api/media/factory/schedule', { per_day: 0 }], ['/api/media/factory/schedule/x-ai', { per_day: 2 }], ['/api/media/factory/schedule/x-ai', { per_day: 2 }]]);
+  await page.locator('[data-mc-net-only="x"]').click();
+  await plan.getByRole('button', { name: /Art: 1, AI: 2 в день/ }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'media-per-day-x');
+  // A queue that stops answering while the window is open is not a change of its number.
+  assert.deepEqual(await page.evaluate(() => {
+    const was = mediaScheduleData['x-ai'];
+    mediaScheduleData['x-ai'] = { state: 'unavailable' };
+    const body = mediaSettingsBody();
+    mediaScheduleData['x-ai'] = was;
+    return body;
+  }), {});
+  await page.keyboard.press('Escape');
+  await page.locator('[data-mc-net-only=""]').click();
+  await shot('console-1440');
+
+  // «Лента»: the post stands under its own account, the Art Euphoria column does not have it.
+  await page.locator('[data-mc-view="feed"]').click();
+  const column = label => page.locator(`#mc-feed-columns > [aria-label="${label}"]`);
+  await column('AI Singularity, X').getByText('AI text for X').waitFor();
+  assert.equal(await column('Art Euphoria, X').getByText('AI text for X').count(), 0);
+  assert.match(await column('AI Singularity, X').innerText(), /@ai_singularitx/);
+  assert.match(await column('AI Singularity, X').innerText(), /Draft for the connected account/);
+  assert.match(await column('AI Singularity, Instagram').innerText(), /Вышло раньше/);
+  assert.equal(await page.locator('#mc-feed-columns').getByText('не подключён').count(), 0);
+  await shot('feed-1440');
+
+  // «Неделя»: a free time says which accounts it is free for, and the form offers all of them.
+  await page.locator('[data-mc-view="week"]').click();
+  assert.equal(await page.locator('#mc-calendar .mc-date .mc-entry:visible', { hasText: 'Одинаковый заголовок' }).count(), 2);
+  assert.equal(await page.locator('#mc-calendar .mc-week .mc-free').last().getAttribute('title'), 'Свободно: Art Euphoria в Instagram и X, AI Singularity в Instagram и X');
+  await shot('week-1440');
+  await page.locator('#mc-new').click();
+  assert.deepEqual(await dialog.getByRole('radio').evaluateAll(all => all.map(one => one.ariaLabel)), ['Art Euphoria · Instagram', 'Art Euphoria · X', 'AI Singularity · Instagram', 'AI Singularity · X']);
+  assert.equal(await dialog.getByRole('radio', { checked: true }).getAttribute('aria-label'), 'Art Euphoria · Instagram');
+  assert.match(await dialog.locator('[data-mc-files]').innerText(), /^Instagram берёт от 2 до 10/);
+  const picture = { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
+  await dialog.getByLabel('Картинки по порядку').setInputFiles(Array(5).fill(picture));
+  assert.equal(await dialog.locator('.mc-thumbs img').count(), 5);
+  await dialog.getByLabel('AI Singularity · X').check();
+  assert.match(await dialog.locator('[data-mc-limit]').innerText(), /\/ 280/);
+  assert.equal(await dialog.locator('[data-mc-files].is-bad').innerText(), 'X берёт от 1 до 4. Сейчас 5.');
+  await dialog.getByRole('button', { name: 'Отмена' }).click();
+  assert.equal(await dialog.isVisible(), false);
+  // What is typed or chosen while the pictures are read does not change the post that was sent, and the answer names its account.
+  const planned = [];
+  await page.route('**/schedule/x-ai', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    planned.push(route.request().postDataJSON());
+    return route.fulfill({ json: { id: 901, due_at: '2030-01-02T18:00:00.000000+00:00' } });
+  });
+  await page.locator('#mc-new').click();
+  await dialog.getByLabel('AI Singularity · X').check();
+  await dialog.getByLabel('Название для себя').fill('Быстрый пост');
+  await dialog.getByLabel('Текст поста').fill('Текст в момент нажатия');
+  await dialog.getByLabel('Картинки по порядку').setInputFiles([picture]);
+  await page.evaluate(() => {
+    const form = document.querySelector('[data-mc-compose]');
+    form.requestSubmit();
+    form.text.value = 'Дописано позже';
+    form.text.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.getByText(/В плане, AI Singularity в X: .*19:00/).waitFor();
+  assert.deepEqual(planned.map(body => [body.caption, /^[0-9a-f]{32}$/.test(body.idempotency_key)]), [['Текст в момент нажатия', true]]);
+  await page.unroute('**/schedule/x-ai');
+  // A network nobody plans by hand does not take the button away.
+  await page.locator('[data-mc-view="console"]').click();
+  for (const net of ['telegram', 'linkedin']) {
+    await page.locator(`[data-mc-net-only="${net}"]`).click();
+    await page.locator('#mc-new').click();
+    assert.equal(await dialog.getByRole('radio').count(), 4, net);
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('[data-mc-net-only=""]').click();
+  // The form stays inside the phone with the longest words its button can say.
+  for (const width of [430, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(() => mcCompose(document.getElementById('mc-new'), '2030-09-29T21:00:00.000000+00:00'));
+    for (const words of ['', 'Поставить на ближайшее свободное']) {
+      if (words) await dialog.locator('.mc-btn.is-pri').evaluate((node, text) => { node.textContent = text; }, words);
+      const wide = await page.evaluate(() => [...document.querySelectorAll('#media-post-dialog-list, #media-post-dialog-list *')]
+        .filter(node => !node.closest('.cc-visually-hidden, svg') && (node.getBoundingClientRect().right > innerWidth + 1 || (node.matches('#media-post-dialog-list, .mc-btn, small') && node.scrollWidth > node.clientWidth + 1)))
+        .map(node => node.className || node.tagName));
+      assert.deepEqual(wide, [], `the form is wider than ${width}`);
+    }
+    await shot(`compose-${width}`);
+    await page.keyboard.press('Escape');
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Stopping it speaks to the queue of that account.
+  await page.locator('[data-mc-view="console"]').click();
+  sent.length = 0;
+  await plan.getByText('AI пост для X').click();
+  await dialog.getByRole('button', { name: 'Остановить' }).click();
+  await page.waitForFunction(() => mcItems.some(item => item.title === 'AI пост для X' && item.state === 'stopped'));
+  assert.equal(sent[0][0], '/api/media/factory/schedule/x-ai');
+  await page.keyboard.press('Escape');
+
+  // «Каналы»: Instagram has two rubrics now, each with its own queue and timetable.
+  await page.locator('[data-mc-view="channels"]').click();
+  await page.evaluate(() => mediaShowChannel('instagram'));
+  const list = page.locator('#media-publication-list > .media-card:visible');
+  const all = await list.count();
+  await page.locator('[data-media-stream="singularity"]').click();
+  assert((await list.allInnerTexts()).every(text => /AI|Вышло раньше/.test(text)), await list.allInnerTexts());
+  assert((await list.count()) >= 2 && (await list.count()) < all);
+  await page.locator('#media-publication-tools > summary').click();
+  assert.equal(await page.locator('#media-publish-schedule-title').innerText(), 'AI Singularity · Instagram');
+  await page.locator('[data-media-stream="art"]').click();
+  assert.equal(await page.locator('#media-publish-schedule-title').innerText(), 'Art Euphoria · Instagram');
+  assert(!(await list.allInnerTexts()).some(text => text.includes('AI Singularity')));
+
+  // On a phone the numbers fit.
+  await page.locator('[data-mc-view="console"]').click();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator('#mc-settings').click();
+    assert(await page.locator('#media-settings-form').evaluate(node => node.scrollWidth <= node.clientWidth), `the numbers overflow at ${width}`);
+    assert(await rows.locator('h4').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth)), `a network name is cut at ${width}`);
+    await field.scrollIntoViewIfNeeded();
+    await shot(`limits-${width}`);
+    await page.keyboard.press('Escape');
+    // Every word of the network bar stays whole and in its line.
+    const bar = await page.locator('#mc-nets button').evaluateAll(nodes => nodes.map(node => ({
+      top: node.querySelector('.mc-net')?.getBoundingClientRect().top,
+      cut: [...node.querySelectorAll('b, small')].some(word => word.scrollWidth > word.clientWidth + 1 || word.getBoundingClientRect().right > node.getBoundingClientRect().right + 1),
+    })));
+    assert.equal(new Set(bar.map(({ top }) => top).filter(Boolean)).size, 1, `the signs left their line at ${width}`);
+    assert.deepEqual(bar.filter(({ cut }) => cut), [], `a word of the bar is cut at ${width}`);
+  }
+
+  // One project without access is named, the other is not blamed for it.
+  await page.route('**/schedule/x-ai', async route => { const response = await route.fetch(); await route.fulfill({ json: { ...await response.json(), provider_configured: false } }); });
+  await page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+  await page.locator('#mc-alert').getByText('AI Singularity в X сейчас не выходит: нет доступа к Buffer').waitFor();
+  assert(!(await page.locator('#mc-alert').innerText()).includes('Art Euphoria'));
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
 class MediaConsoleTest(unittest.TestCase):
     def test_owner_runs_every_channel_from_one_screen(self):
@@ -1321,6 +1531,27 @@ class MediaConsoleTest(unittest.TestCase):
             script = Path(tmp) / "late.cjs"
             script.write_text(LATE_ANSWERS, encoding="utf-8")
             result = subprocess.run([shutil.which("node"), str(script), server.url],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_two_projects_share_the_console_and_never_each_other(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            server.configs.update({"instagram-ai": config("instagram", "ai_singularitinst"), "x-ai": config("x", "ai_singularitx")})
+            server.numbers = {lane: {"per_day": 3 if lane == "x-ai" else 1, "max_per_day": 3} for lane in server.configs}
+            server.previews = [{"platform": "x", "title": "Черновик", "account": "@ai_singularitx", "text": "Draft for the connected account"}]
+            server.publications = [{
+                "id": 8, "platform": "instagram_ai", "status": "published", "title": "Вышло раньше", "views": 5, "external_id": "ig8",
+                "url": "https://www.instagram.com/p/AbC/", "excerpt": "Вышло раньше", "published_at": server.at(-3)}]
+            server.add("x", "Одинаковый заголовок", "Один текст", 1)
+            server.add("x-ai", "Одинаковый заголовок", "Один текст", 1)
+            server.add("x-ai", "AI пост для X", "AI text for X", 1)
+            server.add("instagram", "Кувшинки", "Моне", 2)
+            server.add("instagram-ai", "AI карусель", "Как работает память модели", 2)
+            script = Path(tmp) / "lanes.cjs"
+            script.write_text(LANES_SCRIPT, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url, os.environ.get("CONSOLE_SHOTS", "")],
                                     capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
 

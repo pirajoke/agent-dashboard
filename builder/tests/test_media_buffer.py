@@ -640,7 +640,7 @@ class MediaBufferTest(unittest.TestCase):
 
     def test_setup_finds_both_channels_and_saves_a_private_file_without_printing_the_key(self):
         for platform in ACCOUNTS:
-            path = self.folder / media_schedule_runtime.SCHEDULE_FILES[platform][0]
+            path = self.folder / media_schedule_runtime.LANES[platform].config
             path.touch(mode=0o600)
             path.write_text(json.dumps({**config_input(), "account": ACCOUNTS[platform]}))
         rows = [FakeBuffer("instagram").channel, FakeBuffer("x").channel]
