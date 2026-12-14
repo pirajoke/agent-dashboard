@@ -29,6 +29,7 @@ CHECK_LEASE = timedelta(minutes=3)
 CHECKS = (timedelta(minutes=5), STALE_CLAIM)
 CHECK_PATIENCE = timedelta(days=1)
 MAX_QUEUED = 90
+# Finished posts shown with the queue. A post that waits or needs the owner is never left out.
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
                "substr(payload, 1, 1) = '{' AS has_draft, cover IS NOT NULL AS has_cover")
@@ -511,11 +512,13 @@ def overview(config: dict, *, db_path=None, now: datetime | None = None, provide
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN")
         queue = [_public_row(row, now) for row in conn.execute(f"""
-            SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE account = ?
+            SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE account = ? AND (
+                status IN ('queued', 'sending', 'blocked', 'missed') OR id IN (
+                    SELECT id FROM media_schedule_queue WHERE account = ? AND status IN ('published', 'cancelled')
+                    ORDER BY due_at DESC, id LIMIT ?))
             ORDER BY CASE status WHEN 'queued' THEN 0 WHEN 'sending' THEN 0 ELSE 1 END,
                 CASE WHEN status IN ('queued', 'sending') THEN due_at END, due_at DESC, id
-            LIMIT ?
-        """, (account, DISPLAY_LIMIT))]
+        """, (account, account, DISPLAY_LIMIT))]
         last_slot = calendar[-1][1]["due_at"]
         occupied = {row["due_at"]: _public_row(row, now) for row in conn.execute(f"""
             SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE account = ? AND status <> 'cancelled'

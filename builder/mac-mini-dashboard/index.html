@@ -15566,6 +15566,10 @@ const MEDIA_STATES = {
 const MEDIA_CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 let mediaSlots = [];
 let mediaSavedSlots = [];
+// What the owner typed into a digest and has not saved yet. It outlives every redraw, also when the service is down.
+const mediaDigestEdits = new Map();
+// The news service can answer and still not give today's posts or the digest.
+let mediaNewsGaps = { posts: false, digests: false };
 let mediaReview = [];
 let mediaNews = [];
 let mediaLoading = false;
@@ -16158,6 +16162,8 @@ function mediaDenyOwner(guard) {
   if (guard) guard.denied = true;
   if (mediaLoadGuard) mediaLoadGuard.denied = true;
   mediaOwnerDenied = true;
+  mediaDigestEdits.clear();
+  mediaSlots = [...mediaSavedSlots];
   mediaLoading = false;
   mediaFactorySeq += 1;
   mediaFactoryLoading = false;
@@ -16352,24 +16358,32 @@ function mediaDigestCover(item) {
   return '';
 }
 
+// The unsaved text of one version, or null. A digest that is already decided has nothing left to save.
+function mediaDigestEdit(item, channel) {
+  const text = mediaDigestEdits.get(`${channel}:${item.id}`);
+  return text != null && item.editable && text.trim() !== String(item[channel]?.text || '').trim() ? text : null;
+}
+
 function mediaDigestHtml(item, channel, telegram = null) {
   const version = item[channel] || {};
   const status = telegram?.published ? 'published' : item.editable && version.state === 'draft' ? 'review' : version.state;
   const text = String(version.text || '');
   const limit = MEDIA_DIGEST_LIMITS[channel];
-  const count = mediaDigestCount(channel, text);
   const editable = item.editable && version.state !== 'missing';
-  const preview = text ? `<p class="media-digest-text">${mediaEsc(text)}</p>`
+  const unsaved = editable ? mediaDigestEdit(item, channel) : null;
+  const count = mediaDigestCount(channel, unsaved ?? text);
+  const preview = text ? `<p class="media-digest-text"${unsaved == null ? '' : ' hidden'}>${mediaEsc(text)}</p>`
     : `<p class="media-digest-text is-empty">${mediaEsc(version.reason ? `Версии нет: ${MEDIA_REASONS[version.reason] || 'модель не справилась'}.` : 'Версии нет.')}</p>`;
   const edit = editable ? `
-    <div class="media-digest-edit" hidden>
+    <div class="media-digest-edit"${unsaved == null ? ' hidden' : ''}>
       <label class="media-sr" for="media-digest-${channel}-${mediaEsc(item.id)}">Текст для ${channel}</label>
-      <textarea id="media-digest-${channel}-${mediaEsc(item.id)}" data-digest-text maxlength="${limit * 2}">${mediaEsc(text)}</textarea>
+      <textarea id="media-digest-${channel}-${mediaEsc(item.id)}" data-digest-text maxlength="${limit * 2}">
+${mediaEsc(unsaved ?? text)}</textarea>
       <div class="media-digest-editbar"><span class="media-digest-count${count > limit ? ' is-over' : ''}" data-digest-count>${count} / ${limit}</span>
         <button type="button" class="media-ghost" data-digest-save>Сохранить</button></div>
     </div>` : '';
   const actions = item.editable ? `
-      ${editable ? '<button type="button" class="media-ghost" data-digest-edit aria-expanded="false">Изменить</button>' : ''}
+      ${editable ? `<button type="button" class="media-ghost" data-digest-edit aria-expanded="${unsaved != null}">${unsaved == null ? 'Изменить' : 'Готово'}</button>` : ''}
       <button type="button" class="media-ghost" data-digest-decide="no">✖ Не публиковать</button>
       <button type="button" class="media-primary" data-digest-decide="yes">✅ Одобрить</button>` : '';
   const at = version.published_at || version.sent_at || telegram?.published?.published_at || version.due_at;
@@ -16404,14 +16418,19 @@ async function mediaDigestAction(button) {
       if (mediaDigestCount(channel, text) > MEDIA_DIGEST_LIMITS[channel]) throw new Error('Текст длиннее лимита');
       status.textContent = 'Сохраняю…';
       await mediaPost('digest-text', { id, channel, text });
+      mediaDigestSaved(id, channel, text);
       status.textContent = 'Сохранено';
     } else {
       const approve = button.dataset.digestDecide === 'yes';
+      const digest = (mediaDigests?.items || []).find(item => item.id === id);
+      const other = approve && digest && ['telegram', 'linkedin', 'x'].find(net => net !== channel && mediaDigestEdit(digest, net) != null);
+      if (other) throw new Error(`в версии для ${MC_NETS[other][0]} есть несохранённая правка, сначала сохрани её`);
       if (approve && card.querySelector('[data-digest-text]')) {
         // Save what is on screen first: ✅ must publish exactly what the owner sees.
         const text = card.querySelector('[data-digest-text]').value;
         if (text.trim() !== String((mediaDigests?.items || []).find(i => i.id === id)?.[channel]?.text || '').trim()) {
           await mediaPost('digest-text', { id, channel, text });
+          mediaDigestSaved(id, channel, text);
         }
       }
       status.textContent = approve ? 'Одобряю…' : 'Отменяю…';
@@ -16427,6 +16446,13 @@ async function mediaDigestAction(button) {
   }
 }
 
+// The service has this text now. Typing that went on meanwhile stays an unsaved edit.
+function mediaDigestSaved(id, channel, text) {
+  const version = (mediaDigests?.items || []).find(item => item.id === id)?.[channel];
+  if (version) version.text = text;
+  if (mediaDigestEdits.get(`${channel}:${id}`) === text) mediaDigestEdits.delete(`${channel}:${id}`);
+}
+
 function mediaRender(data) {
   const schedule = data.schedule || {};
   mediaSettings = schedule.settings || null;
@@ -16435,9 +16461,11 @@ function mediaRender(data) {
   mediaRenderComments(data.comments);
   mediaChannelPosts = Array.isArray(data.today?.channel) ? data.today.channel : [];
   mediaRenderDigests(data.digests);
+  mediaNewsGaps = { posts: !data.today, digests: !data.digests };
   mediaRenderPublicationFeed();
+  const slotsEdited = JSON.stringify(mediaSlots) !== JSON.stringify(mediaSavedSlots);
   mediaSavedSlots = [...(schedule.slots || [])];
-  mediaSlots = [...mediaSavedSlots];
+  if (!slotsEdited) mediaSlots = [...mediaSavedSlots];
   mediaRenderSlots();
   document.getElementById('media-mode-note').textContent = schedule.mode === 'owner_slots'
     ? 'Время Парижа. К каждому слоту бот берёт самую свежую новость и передаёт её в Buffer за 15 минут.'
@@ -17564,6 +17592,7 @@ function mediaInit() {
     const area = event.target.closest('[data-digest-text]');
     if (!area) return;
     const card = area.closest('.media-digest');
+    mediaDigestEdits.set(`${card.dataset.channel}:${card.dataset.id}`, area.value);
     const counter = card.querySelector('[data-digest-count]');
     const limit = MEDIA_DIGEST_LIMITS[card.dataset.channel];
     const count = mediaDigestCount(card.dataset.channel, area.value);
@@ -17609,6 +17638,7 @@ function mediaInit() {
     const status = document.getElementById('media-slots-status');
     try {
       await mediaPost('schedule', { slots: mediaSlots });
+      mediaSavedSlots = [...mediaSlots];
       row.classList.add('is-ok');
       await mediaLoad();
       row.hidden = false;
@@ -17741,6 +17771,10 @@ const MC_ERRORS = {
   invalid_x_post_text: 'Нужен текст поста.', invalid_carousel_images: 'Instagram примет от 2 до 10 картинок до 2 МБ.',
   invalid_x_post_images: 'X примет от 1 до 4 картинок до 1 МБ.', queue_full: 'Очередь заполнена.',
 };
+// Posts of the news service that did not go out, or may have. They are decided outside, so they leave the list after three days.
+const mcFailed = (version, net) => !['failed', 'ambiguous', 'reconcile_required'].includes(version.state) || Date.parse(version.due_at) < Date.now() - 3 * 864e5 ? ''
+  : version.state === 'failed' ? `Пост не вышел в ${MC_NETS[net][0]}. Повтори его через бота или опубликуй вручную.`
+  : `Неясно, вышел ли пост в ${MC_NETS[net][0]}. Проверь аккаунт: второй раз сам он не уйдёт.`;
 const RECENT_WORK = 7 * 864e5;
 const MC_ART = { instagram: 'Art Euphoria', x: 'Art Euphoria' };
 const mcDigestAccount = net => net === 'linkedin' ? 'GRACHEV AI STUDIO' : 'AI Singularity';
@@ -17750,7 +17784,7 @@ let mcAccount = '';
 let mcLoadedAt = 0;
 let mcOutAll = false;
 let mcDay = 0;
-let mcBusy = false;
+const mcRunning = new Set();
 let mcToastTimer = 0;
 
 // The plan says «выйдет само» only until its time; after that the source has to confirm it.
@@ -17758,7 +17792,8 @@ const mcLate = item => item.state === 'plan' && !item.sending && Date.parse(item
 // What this page cannot see right now. An empty list from a source that did not answer is not an empty plan.
 function mcUnseen() {
   const answered = document.getElementById('section-media').hasAttribute('data-news-ready');
-  return { loading: !mcLoadedAt, news: Boolean(mcLoadedAt) && !answered, queues: ['instagram', 'x'].filter(platform => mediaScheduleData[platform]?.state === 'unavailable'),
+  const gone = Boolean(mcLoadedAt) && !answered;
+  return { loading: !mcLoadedAt, news: gone || (answered && mediaNewsGaps.posts), digests: gone || (answered && mediaNewsGaps.digests), queues: ['instagram', 'x'].filter(platform => mediaScheduleData[platform]?.state === 'unavailable'),
     out: Boolean(mcLoadedAt) && !mediaFactoryData, stale: mediaFactoryStale };
 }
 
@@ -17816,6 +17851,7 @@ function mcCollect() {
     items.push(item);
   });
   const digestIds = new Set();
+  const telegram = publications.filter(pub => pub.platform === 'telegram');
   for (const digest of mediaDigests?.items || []) {
     digestIds.add(digest.id);
     const versions = ['telegram', 'linkedin', 'x'].filter(net => digest[net]);
@@ -17828,18 +17864,25 @@ function mcCollect() {
       continue;
     }
     for (const net of versions) {
+      const why = mcFailed(digest[net], net);
+      const sent = why && net === 'telegram' && mediaTelegramPublicationMatch({ id: digest.id, title, messageId: digest.telegram.message_id }, telegram, new Set()).published;
+      if (why && !sent) {
+        items.push({ key: `digest:${digest.id}:${net}`, state: 'decide', net, account: mcDigestAccount(net), title, at: digest[net].due_at,
+          text: digest[net].text || '', actions: [], why });
+        continue;
+      }
       if (!['scheduled', 'approved', 'queued'].includes(digest[net].state) || !(Date.parse(digest[net].due_at) > recent)) continue;
       items.push({ key: `digest:${digest.id}:${net}`, state: 'plan', net, account: mcDigestAccount(net), title, at: digest[net].due_at,
         text: digest[net].text || '', digest, actions: [], handed: true });
     }
   }
-  const telegram = publications.filter(pub => pub.platform === 'telegram');
   for (const post of mediaChannelPosts) {
-    if (digestIds.has(post.id) || !['scheduled', 'approved', 'queued'].includes(post.state)) continue;
+    const why = mcFailed(post, 'telegram');
+    if (digestIds.has(post.id) || !(why || ['scheduled', 'approved', 'queued'].includes(post.state))) continue;
     const title = post.title || mcPlain(String(post.text || '').split('\n').find(line => line.trim())) || 'Пост';
     const { published: sent } = mediaTelegramPublicationMatch(
       { id: post.id, title, url: post.url, messageId: post.telegram_message_id }, telegram, new Set());
-    if (!sent) items.push({ key: `telegram:${post.id}`, state: 'plan', net: 'telegram', account: 'AI Singularity', title: mcPlain(title),
+    if (!sent) items.push({ key: `telegram:${post.id}`, state: why ? 'decide' : 'plan', why, net: 'telegram', account: 'AI Singularity', title: mcPlain(title),
       text: post.text || '', at: post.due_at, actions: [], handed: true, post });
   }
   if (!mediaFactoryStale) {
@@ -18000,7 +18043,8 @@ function mcDecideCard(item) {
 
 // The next time on the air. Versions of one material that go out together are stopped and sent together.
 function mcNextGroup() {
-  const next = mcItems.find(item => item.state === 'plan' && item.at && !mcLate(item));
+  // Looking up the link of a sent post can take a day: after its time it is no longer the next one.
+  const next = mcItems.find(item => item.state === 'plan' && item.at && !mcLate(item) && !(item.sending && Date.parse(item.at) < Date.now() - 18e4));
   return !next ? [] : !next.row ? [next] : mcItems.filter(item => item === next
     || (item.row && item.state === 'plan' && item.at === next.at && item.title.toLowerCase() === next.title.toLowerCase()));
 }
@@ -18011,7 +18055,7 @@ function mcNextCard() {
   const group = mcNextGroup();
   const [next] = group;
   const unseen = mcUnseen();
-  if (!next && (unseen.loading || unseen.news || unseen.queues.length)) {
+  if (!next && (unseen.loading || unseen.news || unseen.digests || unseen.queues.length)) {
     return `<section class="mc-glass mc-next"><small>Следующая публикация</small><h3>${unseen.loading ? 'Загружаю план…' : 'Сейчас не видно'}</h3>${unseen.loading ? '' : '<p class="mc-mut">Часть плана не загрузилась.</p>'}</section>`;
   }
   if (!next) {
@@ -18047,8 +18091,8 @@ function mcAlert() {
   }
   // Not seeing the plan is not the same as posts being held back.
   const unseen = mcUnseen();
-  const plans = [...(unseen.queues.length ? [`Art Euphoria в ${names(unseen.queues)}`] : []), ...(unseen.news ? ['LinkedIn и Telegram'] : [])];
-  if (plans.length) lines.push(`План не загрузился: ${plans.join(', ')}. Выходят ли там посты, отсюда сейчас не видно.`);
+  const plans = [...(unseen.queues.length ? [`Art Euphoria в ${names(unseen.queues)}`] : []), ...(unseen.news ? ['LinkedIn и Telegram'] : []), ...(unseen.digests ? ['дайджест дня'] : [])];
+  if (plans.length) lines.push(`План загрузился не весь: нет данных про ${plans.join(', ')}. Выходят ли там посты и ждут ли они решения, отсюда сейчас не видно.`);
   if (unseen.out || unseen.stale) lines.push(unseen.out ? 'Список вышедших постов не загрузился.' : 'Список вышедших постов не обновился, он может быть неполным.');
   return lines.map(line => `<div class="mc-alert">${mcIcon('warn')}<span>${line}</span></div>`).join('');
 }
@@ -18062,6 +18106,8 @@ function mcSet(element, html) {
   if (active?.mcKey) {
     const same = [...element.querySelectorAll('[data-mc-key]')].filter(node => node.dataset.mcKey === active.mcKey);
     (same.find(node => node.dataset.mcAct === active.mcAct) || same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus();
+  } else if (active?.mcAdd) {
+    [...element.querySelectorAll('[data-mc-add]')].find(node => node.dataset.mcAdd === active.mcAdd && node.dataset.mcPlatforms === active.mcPlatforms)?.focus();
   }
   mediaConsoleImages(element);
 }
@@ -18095,7 +18141,7 @@ function mediaConsoleRender() {
   for (const node of document.querySelectorAll('#mc-next [data-mc-until]')) node.textContent = mediaUntil(node.dataset.mcUntil);
   const urgent = decide.filter(mcUrgent).length;
   const unseen = mcUnseen();
-  const hidden = unseen.loading || unseen.news || unseen.queues.length > 0;
+  const hidden = unseen.loading || unseen.news || unseen.digests || unseen.queues.length > 0;
   const badge = (n, hot) => `<i class="mc-n${hot ? ' is-hot' : ''}">${n}</i>`;
   mcSet(document.getElementById('mc-jump'), urgent ? `<button type="button" class="mc-glass mc-alert" data-mc-jump>${mcIcon('warn')}<span>${mcCount(urgent, 'пост ждёт', 'поста ждут', 'постов ждут')} решения</span>${mcIcon('next')}</button>` : '');
   const column = name => document.querySelector(`#mc-console [data-mc-col="${name}"]`);
@@ -18104,7 +18150,7 @@ function mediaConsoleRender() {
   const drafts = decide.filter(item => !mcUrgent(item));
   column('drafts').hidden = !drafts.length;
   mcSet(column('drafts'), `<h3>Черновики ${badge(drafts.length)}</h3><p class="mc-mut">Сами не выйдут</p><ul class="mc-list">${drafts.map(mcDraftRow).join('')}</ul>`);
-  mcSet(column('plan'), `<h3>Выйдет ${badge(planned || !hidden ? planned : '?')}</h3><ul class="mc-list">${mcByDay(mcWorks(plan)) || `<li class="mc-empty">${unseen.loading ? 'Загружаю…' : hidden ? 'Данные недоступны: есть ли посты в плане, сейчас не видно.' : 'План пуст.'}</li>`}</ul>`);
+  mcSet(column('plan'), `<h3>Выйдет ${badge(!hidden ? planned : planned ? `${planned}+` : '?')}</h3><ul class="mc-list">${mcByDay(mcWorks(plan)) || `<li class="mc-empty">${unseen.loading ? 'Загружаю…' : hidden ? 'Данные недоступны: есть ли посты в плане, сейчас не видно.' : 'План пуст.'}</li>`}</ul>`);
   const shown = mcOutAll ? out.slice(0, 60) : out.slice(0, 5);
   mcSet(column('out'), `<h3>Вышло</h3><p class="mc-mut">${today ? `Сегодня: ${today}` : unseen.loading || unseen.out || unseen.stale ? '' : 'Сегодня пока ничего'}</p><ul class="mc-list">${mcByDay(shown) || `<li class="mc-empty">${unseen.loading ? 'Загружаю…' : unseen.out ? 'Данные недоступны.' : 'Публикаций пока нет.'}</li>`}
     ${shown.length < out.length && !mcOutAll ? '<li><button type="button" class="mc-btn mc-more" data-mc-more>Показать ещё</button></li>' : ''}</ul>`);
@@ -18286,17 +18332,18 @@ async function mcNews(path, body) {
   }
 }
 
-// aria-disabled, not disabled: a disabled button would drop the keyboard focus. mcBusy stops a second press.
-async function mcRun(buttons, work, show) {
-  if (mcBusy) return;
-  mcBusy = true;
+// aria-disabled, not disabled: a disabled button would drop the keyboard focus. The key stops a second
+// press on the same post; stopping another one never waits for an upload.
+async function mcRun(key, buttons, work, show) {
+  if (mcRunning.has(key)) { show('Подожди: прошлое действие ещё идёт.', true); return; }
+  mcRunning.add(key);
   buttons.forEach(button => button.setAttribute('aria-disabled', 'true'));
   try {
     show(await work());
   } catch (error) {
     show(error.message, true);
   } finally {
-    mcBusy = false;
+    mcRunning.delete(key);
     buttons.forEach(button => button.removeAttribute('aria-disabled'));
   }
 }
@@ -18306,6 +18353,9 @@ function mediaConsoleFocus(key) {
     .filter(node => node.dataset.mcKey === key && node.offsetParent);
   (same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus();
 }
+
+// The window may have been closed or show another post by the time the answer comes.
+const mcOnScreen = node => Boolean(node?.isConnected && document.getElementById('media-post-dialog').open);
 
 const mcFind = key => mcItems.find(item => item.key === key);
 
@@ -18412,7 +18462,7 @@ function mcCountText(root) {
 
 async function mcSubmit(form) {
   const item = mcFind(form.closest('[data-mc-view-key]').dataset.mcViewKey);
-  const note = document.getElementById('mc-result');
+  let note = document.getElementById('mc-result');
   if (!item?.row) { note.textContent = MC_ERRORS.job_not_found; return; }
   const mode = form.dataset.mcForm;
   const values = new FormData(form);
@@ -18421,7 +18471,7 @@ async function mcSubmit(form) {
     : { edit_id: item.row.id, title: values.get('title'), text: values.get('text') };
   note.className = 'mc-note';
   note.textContent = 'Сохраняю…';
-  await mcRun([...form.querySelectorAll('button')], async () => {
+  await mcRun(item.key, [...form.querySelectorAll('button')], async () => {
     const also = values.getAll('also').map(mcFind).filter(other => other?.row);
     const row = await mcPost(item.platform, body);
     for (const other of also) {
@@ -18429,15 +18479,17 @@ async function mcSubmit(form) {
         throw new Error(`В ${MC_NETS[item.net][0]} отправляю, в ${MC_NETS[other.net][0]} нет. ${error.message}`);
       });
     }
-    if (mode === 'now') { mediaDialogClose(); mcWatch(); return 'Отправляю. Ссылка появится в «Вышло» через минуту-две.'; }
+    if (mode === 'now') { if (mcOnScreen(form)) mediaDialogClose(); mcWatch(); return 'Отправляю. Ссылка появится в «Вышло» через минуту-две.'; }
     const fresh = mcFind(`queue:${row.id}`);
-    if (fresh) mcShowPost(fresh, mediaDialogOpener); else mediaDialogClose();
+    if (mcOnScreen(form)) {
+      if (fresh) mcShowPost(fresh, mediaDialogOpener); else mediaDialogClose();
+      note = document.getElementById('mc-result');
+    }
     return mode === 'move' ? `Перенёс: ${mediaDayName(row.due_at).toLowerCase()}, ${mcClock(row.due_at)}.`
       : row.status === 'queued' ? 'Сохранил, время прежнее.' : 'Сохранил. Теперь можно вернуть пост в план.';
   }, (text, bad) => {
-    const result = document.getElementById('mc-result');
-    if (result && document.getElementById('media-post-dialog').open) { result.textContent = text; result.classList.toggle('is-bad', Boolean(bad)); }
-    else mcToast(text);
+    if (mcOnScreen(note)) { note.textContent = text; note.classList.toggle('is-bad', Boolean(bad)); }
+    else mcToast(bad ? `«${item.title}»: ${text}` : text);
   });
 }
 
@@ -18498,9 +18550,11 @@ async function mcSendNew(form) {
   if (files.length < least || files.length > most) { show(`Для ${MC_NETS[platform][0]} нужно картинок: от ${least} до ${most}.`, true); return; }
   form.dataset.requestKey ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   show('Готовлю картинки…');
-  await mcRun([...form.querySelectorAll('button')], async () => {
+  const title = form.title.value;
+  // Typing during the upload gives the form a new request key, so the lock has its own.
+  await mcRun(form.dataset.formKey ||= `new:${form.dataset.requestKey}`, [...form.querySelectorAll('button')], async () => {
     const images = await Promise.all(files.map(file => mcPicture(file, size))).catch(() => { throw new Error('Не удалось прочитать картинки. Нужны JPEG или PNG.'); });
-    const row = await mcPost(platform, { idempotency_key: form.dataset.requestKey, title: form.title.value, caption: form.text.value, images,
+    const row = await mcPost(platform, { idempotency_key: form.dataset.requestKey, title, caption: form.text.value, images,
       ...(form.dataset.due ? { due_at: form.dataset.due } : {}) }).catch(error => {
       if (error.code !== 'slot_unavailable') throw error;
       form.dataset.due = '';
@@ -18508,9 +18562,9 @@ async function mcSendNew(form) {
       throw new Error('Это время уже занято или прошло. Пост не поставлен: можно взять ближайшее свободное.');
     });
     if (row.reused) throw new Error(MC_ERRORS.duplicate_post);
-    mediaDialogClose();
+    if (mcOnScreen(form)) mediaDialogClose();
     return `В плане: ${mediaDayName(row.due_at).toLowerCase()}, ${mcClock(row.due_at)}. Выйдет само.`;
-  }, (text, bad) => { if (bad) show(text, true); else mcToast(text); });
+  }, (text, bad) => { if (bad && mcOnScreen(form)) show(text, true); else mcToast(bad ? `«${title}» не в плане. ${text}` : text); });
 }
 
 function mediaConsoleInit() {
@@ -18526,9 +18580,16 @@ function mediaConsoleInit() {
   const act = event => {
     const button = event.target.closest('[data-mc-act]');
     const item = button && mcFind(button.dataset.mcKey);
-    if (!item) return;
-    const kind = button.dataset.mcAct;
+    if (!button) return;
     const inDialog = Boolean(button.closest('#media-post-dialog'));
+    const note = inDialog ? document.getElementById('mc-result') : null;
+    const tell = (text, bad) => {
+      if (!mcOnScreen(note)) { mcToast(text); return; }
+      note.textContent = text;
+      note.classList.toggle('is-bad', Boolean(bad));
+    };
+    if (!item) { tell(`Пост уже изменился. ${inDialog ? 'Закрой окно и открой его заново.' : 'Обновляю список.'}`, true); mediaConsoleRender(); return; }
+    const kind = button.dataset.mcAct;
     if (kind === 'open') {
       mcOpen(item, button);
       const strip = document.querySelector('#media-post-dialog-list .mc-strip');
@@ -18537,7 +18598,11 @@ function mediaConsoleInit() {
     }
     if (['now', 'edit', 'move'].includes(kind)) { if (inDialog) mcPanel(item, kind); else mcShowPost(item, button, kind); return; }
     if (['approve', 'decline'].includes(kind)) {
-      mcRun([button], async () => {
+      mcRun(item.key, [button], async () => {
+        // Approving sends the saved text: an edit that was never saved would be lost without a word.
+        if (kind === 'approve' && item.versions.some(({ net }) => mediaDigestEdit(item.digest, net) != null)) {
+          throw new Error('В «Каналах» есть твоя несохранённая правка этого дайджеста. Сначала сохрани её там, иначе выйдет старый текст.');
+        }
         const result = await mcNews('digest-decide', { id: item.digest.id, approve: kind === 'approve' })
           .catch(error => { if (error.status === 409) return { state: 'decided' }; throw error; });
         setTimeout(mediaLoad, 800);
@@ -18545,15 +18610,14 @@ function mediaConsoleInit() {
         return { scheduled: 'Дайджест утверждён, выйдет по расписанию.', cancelled: 'Дайджест не выйдет.' }[result.state]
           || 'Дайджест уже решён раньше. Обновляю список.';
       }, (text, bad) => {
-        const note = inDialog && document.getElementById('mc-result');
-        if (bad && note) { note.textContent = text; note.classList.add('is-bad'); return; }
-        if (inDialog) mediaDialogClose();
+        if (bad) { tell(text, true); return; }
+        if (mcOnScreen(note)) mediaDialogClose();
         mcToast(text);
       });
       return;
     }
     if (kind === 'stop-next') {
-      mcRun([button], async () => {
+      mcRun(item.key, [button], async () => {
         const group = mcNextGroup().filter(other => other.actions.includes('cancel'));
         if (!group.includes(item)) throw new Error(MC_ERRORS.job_not_found);
         for (const other of group) await mcStopOrReturn(other, false);
@@ -18564,8 +18628,9 @@ function mediaConsoleInit() {
       });
       return;
     }
-    mcRun([button], () => mcStopOrReturn(item, kind === 'restore'), text => {
-      if (inDialog) mediaDialogClose();
+    mcRun(item.key, [button], () => mcStopOrReturn(item, kind === 'restore'), (text, bad) => {
+      if (bad) { tell(text, true); return; }
+      if (mcOnScreen(note)) mediaDialogClose();
       mcToast(text);
       // The next-post card already shows another post: go on from the same post in the list.
       if (document.activeElement === document.body) mediaConsoleFocus(item.key);
@@ -18621,7 +18686,7 @@ function mediaConsoleInit() {
     if (document.hidden || !document.getElementById('section-media').classList.contains('active')) return;
     mediaConsoleRender();
     const wait = mcItems.some(item => !item.row && mcLate(item)) ? 12e4 : 3e5;
-    if (mediaView !== 'channels' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcBusy && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
+    if (mediaView !== 'channels' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcRunning.size && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
   }, 30000);
   mediaConsoleRender();
 }

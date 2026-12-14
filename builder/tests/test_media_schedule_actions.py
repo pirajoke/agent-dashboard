@@ -267,6 +267,20 @@ class QueueActionsTest(unittest.TestCase):
         # A repeated request after a lost reply finds the same post instead of a taken slot.
         self.assertEqual(self.act(**body, due_at=free[3])["id"], saved["id"])
 
+    def test_post_that_needs_the_owner_is_listed_next_to_a_full_queue(self):
+        lost = self.add()
+        with sqlite3.connect(self.options["db_path"]) as conn:
+            conn.execute("UPDATE media_schedule_queue SET status = 'blocked', reason = 'reconciliation_required', due_at = '2026-08-01T07:00:00.000000+00:00' WHERE id = ?", (lost["id"],))
+            conn.executemany(
+                "INSERT INTO media_schedule_queue (id, account, request_key, payload, title, due_at, status) "
+                "SELECT ?1, account, ?1, payload, title, ?2, ?3 FROM media_schedule_queue WHERE id = ?4",
+                [(f"copy-{n}", (NOW + timedelta(days=n - 100, minutes=1)).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00"),
+                  "published" if n < 100 else "queued", lost["id"]) for n in range(190)])
+        conn.close()
+        rows = self.rows()
+        self.assertIn(lost["id"], rows)
+        self.assertEqual(sum(row["status"] == "queued" for row in rows.values()), 90)
+
 
 class QueueActionRoutesTest(unittest.TestCase):
     PATH = "/api/media/factory/schedule"
