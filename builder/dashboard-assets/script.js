@@ -3219,14 +3219,14 @@
                 item.home = {left: item.left, top: item.top};
             });
             const order = placed.filter((item) => !item.away)
-                .map((item) => ({item, rank: labelRank(item.label)})).sort((a, b) => a.rank - b.rank)
+                .map((item) => ({item, rank: labelRank(item.label) + (item.walking ? 100 : 0)})).sort((a, b) => a.rank - b.rank)
                 .map(({item}) => item);
             const settle = (item, others) => {
                 const {w, h, label, home} = item;
                 const shifts = label.roomId ? SIGN_SHIFTS : NAME_SHIFTS;
                 const near = others.filter((one) => one.left < home.left + w + 100 && one.left + one.w > home.left - 100
                     && one.top < home.top + h + 34 && one.top + one.h > home.top - 34);
-                const strangers = label.roomId || !label.actor ? [] : people.filter((one) => one.actor !== label.actor
+                const strangers = label.roomId || !label.actor ? [] : people.filter((one) => one.actor !== label.actor && !one.walking
                     && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 30);
                 const otherRooms = label.roomId ? rooms.filter((room) => room.id !== label.roomId) : [];
                 // Counting stops as soon as the place is worse than the best one so far.
@@ -3272,9 +3272,12 @@
                 taken.push(item);
             });
             // The first ones chose without knowing who comes next: whoever is in somebody's way looks once more.
+            // Nobody steps aside for a name that only passes by.
+            const standing = placed.filter((item) => !item.walking);
             for (let round = 0; round < 2; round += 1) {
                 const moved = order.filter((item) => {
-                    const others = placed.filter((one) => one !== item);
+                    if (item.walking) return false;
+                    const others = standing.filter((one) => one !== item);
                     const meets = others.some((one) => one.left < item.left + item.w + 1 && one.left + one.w + 1 > item.left
                         && one.top < item.top + item.h + 1 && one.top + one.h + 1 > item.top);
                     return meets && settle(item, others);
@@ -3286,15 +3289,28 @@
             projected.set(x, y, z).project(camera);
             return [(projected.x * 0.5 + 0.5) * width, (-projected.y * 0.5 + 0.5) * height];
         }
-        function placeLabels() {
+        // A name glides to its new place next to the figure. The first time, and when the campus
+        // turns, it is there at once: a finger must find the name where the name is.
+        function glide(label, dx, dy, dt) {
+            const part = label.shift && dt ? Math.min(1, dt * 10) : 1;
+            const from = label.shift || {dx, dy};
+            label.shift = {dx: from.dx + (dx - from.dx) * part, dy: from.dy + (dy - from.dy) * part};
+            return label.shift;
+        }
+        let lastLook = '';
+        function placeLabels(dt = 0) {
             const width = stage.clientWidth;
             const height = stage.clientHeight;
+            const look = `${camera.matrixWorld.elements.join()} ${width}x${height}`;
+            const still = look === lastLook;
+            lastLook = look;
             const placed = [];
             // On a wide stage without sessions the names follow their people, as before.
             const tidy = smallStage || actors.some((actor) => actor.session && !actor.suspended);
             labels.forEach((label) => {
                 if (!label.visible || (smallStage && label.spares)) {
                     label.el.hidden = true;
+                    label.shift = null;
                     return;
                 }
                 if (typeof label.anchor.copy === 'function' && !label.anchor.isVector3) {
@@ -3305,7 +3321,10 @@
                 projected.project(camera);
                 const offscreen = projected.z > 1 || Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2;
                 label.el.hidden = offscreen;
-                if (offscreen) return;
+                if (offscreen) {
+                    label.shift = null;
+                    return;
+                }
                 const x = (projected.x * 0.5 + 0.5) * width;
                 const y = (-projected.y * 0.5 + 0.5) * height;
                 // On a phone the name of a session goes under its feet: above it is the name of the room.
@@ -3315,7 +3334,7 @@
                 label.el.style.zIndex = String(Math.round((1 - projected.z) * 100000) + (tidy && session ? 100000 : 0));
                 if (tidy) {
                     // Whoever is off the stage takes the name along: pulled back in, it would name somebody else.
-                    placed.push({label, x, y, under, away: x < 0 || x > width || y < 0 || y > height});
+                    placed.push({label, x, y, under, walking: Boolean(label.actor?.travelling), away: x < 0 || x > width || y < 0 || y > height});
                     return;
                 }
                 label.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${under ? '4px' : '-100%'})`;
@@ -3328,12 +3347,13 @@
                     item.lift = item.label.el.offsetTop;
                     item.top = item.under ? item.y + 4 + (narrowStage ? (item.label.row || 0) * 17 : 0) : item.y - item.h;
                     item.top += item.lift;
+                    item.from = {left: item.x - item.w / 2, top: item.top};
                 });
                 const people = actors.filter((actor) => !actor.suspended && actor.person.group.visible).map((actor) => {
                     // A chat paces around its place: counted by its steps, the names would jump with every one.
-                    const at = actor.spot || actor.position;
+                    const at = actor.spot && !actor.travelling ? actor.spot : actor.position;
                     const [x, y] = onStage(at.x, 1.2, at.z, width, height);
-                    return {actor, x, y};
+                    return {actor, x, y, walking: actor.travelling};
                 });
                 placed.forEach((item) => {
                     const own = people.find((one) => one.actor === item.label.actor);
@@ -3349,7 +3369,8 @@
                 }));
                 tidyLabels(placed, width, height, people, rooms);
                 placed.forEach((item) => {
-                    item.label.el.style.transform = `translate(${item.left.toFixed(1)}px, ${(item.top - item.lift).toFixed(1)}px)`;
+                    const {dx, dy} = glide(item.label, item.left - item.from.left, item.top - item.from.top, still ? dt : 0);
+                    item.label.el.style.transform = `translate(${(item.from.left + dx).toFixed(1)}px, ${(item.from.top + dy - item.lift).toFixed(1)}px)`;
                 });
             }
             if (focusAnchor) {
@@ -3387,7 +3408,7 @@
                 animating = advanceActors(dt, now / 1000);
             }
             renderer.render(scene, camera);
-            placeLabels();
+            placeLabels(animating ? dt : 0);
             stage.setAttribute('data-campus-3d-animating', String(animating));
             if (animating && active && !document.hidden) {
                 lastFrame = now;

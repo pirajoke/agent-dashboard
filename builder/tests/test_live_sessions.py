@@ -363,7 +363,7 @@ class CampusLabelTest(unittest.TestCase):
             self.skipTest("node is not installed")
         script = (Path(__file__).resolve().parents[1] / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
         start = script.index("        // Who stays and who steps aside when names meet.")
-        code = script[start:script.index("        function placeLabels() {", start)]
+        code = script[start:script.index("        function placeLabels(", start)]
         check = code + """
 const label = (names, more) => ({...more, el: {classList: {contains: (name) => names.includes(name)}}});
 const asker = {}, worker = {};
