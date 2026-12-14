@@ -4432,6 +4432,7 @@ tr:last-child td { border-bottom: none; }
 
 .campus-refresh,
 .campus-details [data-campus-detail-close],
+.campus-details [data-campus-session-close],
 .campus-details [data-campus-project-detail-close] {
     min-width: 44px;
     min-height: 44px;
@@ -4448,6 +4449,7 @@ tr:last-child td { border-bottom: none; }
 
 .campus-refresh:focus-visible,
 .campus-details [data-campus-detail-close]:focus-visible,
+.campus-details [data-campus-session-close]:focus-visible,
 .campus-details [data-campus-project-detail-close]:focus-visible,
 .campus-project-folder:focus-visible,
 .campus-agent:focus-visible {
@@ -4530,6 +4532,11 @@ tr:last-child td { border-bottom: none; }
     background: transparent;
     color: #f2f0ea;
     box-shadow: none;
+}
+
+.campus-zone:focus-visible {
+    outline: 3px solid #e6a23c;
+    outline-offset: -3px;
 }
 
 .campus-zone-hq { grid-area: hq; }
@@ -5632,7 +5639,7 @@ html, body { background: #fffcf6; color: #24292b; }
 .department-campus .section-count, .campus-subtitle { color: #6c6a63; }
 .campus-state { color: #6c6a63; border-bottom-color: #e6dccc; font-family: inherit; font-size: 0.78rem; }
 .campus-refresh, .campus-view-toggle,
-.campus-details [data-campus-detail-close], .campus-details [data-campus-project-detail-close] {
+.campus-details [data-campus-detail-close], .campus-details [data-campus-session-close], .campus-details [data-campus-project-detail-close] {
     border: 1px solid #d4c6b1; border-radius: 10px; background: #fffcf6; color: #0a7f93;
 }
 .campus-refresh:hover, .campus-view-toggle:hover { background: #f1eadf; }
@@ -5655,6 +5662,11 @@ html, body { background: #fffcf6; color: #24292b; }
 .campus-task-head span { color: #6c6a63; font-size: 0.68rem; }
 .campus-task-lanes { background: transparent; }
 .campus-task-lane { border: 1px solid #e6dccc; border-radius: 10px; background: #fffcf6; color: #24292b; font-family: inherit; font-size: 0.72rem; }
+button.campus-task-lane { display: grid; gap: 3px; align-content: start; min-height: 44px; text-align: left; cursor: pointer; }
+button.campus-task-lane small { color: #6c6a63; font-size: 0.68rem; }
+button.campus-task-lane:hover, button.campus-task-lane[aria-expanded="true"] { border-color: #0a7f93; }
+button.campus-task-lane:focus-visible { outline: 2px solid #0a7f93; outline-offset: 2px; }
+:root[data-theme="dark"] button.campus-task-lane small { color: #a69d90; }
 .campus-details { border: 1px solid #e6dccc; border-radius: 12px; background: #fffcf6; color: #24292b; }
 .campus-details dl > div { border-bottom-color: #efe7da; }
 .campus-details dd { color: #24292b; }
@@ -5665,6 +5677,89 @@ html, body { background: #fffcf6; color: #24292b; }
 .campus-agent { background: #fffcf6; color: #24292b; }
 .campus-task-lane, .campus-details, .campus-3d-label { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 
+/* Live sessions (Max 2026-12-13): walking means working; the colour says Claude or Codex, and so does the text. */
+.department-campus[data-campus-sessions] .campus-resident.is-wandering, .department-campus[data-campus-sessions] .campus-resident.is-wandering .campus-resident-sprite { animation: none; }
+.department-campus[data-campus-sessions] .campus-resident { opacity: 0.6; }
+.campus-agent.is-claude { --campus-sprite-x: -288px; --campus-sprite-step-x: -320px; --campus-sprite-y: -192px; }
+.campus-agent.is-codex { --campus-sprite-x: -96px; --campus-sprite-step-x: -128px; --campus-sprite-y: -64px; }
+.campus-session.is-claude strong { color: #a8472a; }
+.campus-session.is-codex strong { color: #2c5fbf; }
+.department-campus:not([data-campus-sessions-stale="true"]) .campus-session.is-running .campus-agent-sprite { animation: campusSpriteStep 0.58s steps(1, end) infinite; }
+.campus-3d-label.is-session { max-width: 116px; border-left-width: 4px; }
+.campus-3d-labels:not(.is-compact) .campus-3d-label.is-department { max-width: 220px; }
+.campus-3d-label.is-session.is-claude { border-color: #d97757; }
+.campus-3d-label.is-session.is-codex { border-color: #4b83e8; }
+.campus-3d-label.is-session strong { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.campus-3d-label.is-bubble.is-ask { margin-top: -48px; border-color: #e6a23c; background: #e6a23c; color: #24292b; }
+.campus-3d-labels.is-compact .campus-3d-label.is-session { max-width: 104px; }
+.campus-3d-labels.is-compact .campus-3d-label.is-session strong { display: block; white-space: nowrap; }
+.campus-3d-labels.is-compact .campus-3d-label.is-session small { display: none; }
+.campus-3d-labels.is-compact .campus-3d-label.is-bubble.is-ask, .campus-3d-label.is-bubble.is-ask.is-front { margin-top: 0; }
+.department-campus { position: relative; }
+.campus-session-detail.is-over-scene { position: absolute; z-index: 200001; top: calc(var(--campus-scene-top, 0px) + 14px); right: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(var(--campus-scene-height, 480px) - 28px); margin: 0; overflow: auto; box-shadow: 0 10px 30px rgba(60, 45, 20, 0.16); }
+.campus-session-detail dd { white-space: pre-line; overflow-wrap: anywhere; }
+.campus-session-detail header > div, .campus-3d-dept li { min-width: 0; overflow-wrap: anywhere; }
+.campus-session-detail header > button { flex: none; }
+.campus-session-detail header span, .campus-session-detail dt { color: #6c6a63; font-family: inherit; font-size: 0.72rem; }
+:root[data-theme="dark"] .campus-session-detail header span, :root[data-theme="dark"] .campus-session-detail dt { color: #a69d90; }
+.campus-agent.campus-session { max-width: 124px; }
+.campus-session strong { font-size: 0.62rem; }
+/* On a wide map the rooms do not grow, so up to six sessions share the space between the sign and the folders. */
+@media (min-width: 901px) {
+    .department-campus:not(.is-department-focus) .campus-zone-agents:has(.campus-session) {
+        position: absolute;
+        inset: 2.6rem 0.4rem calc(var(--campus-project-rail-height) + 0.65rem);
+        min-height: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: minmax(0, 52px);
+        align-content: center;
+        gap: 0.2rem 0.3rem;
+        container-type: size;
+    }
+    .department-campus:not(.is-department-focus) .campus-zone-agents:has(.campus-session:only-child) { grid-template-columns: minmax(0, 190px); }
+    .department-campus:not(.is-department-focus) .campus-session {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        min-height: 0;
+        padding: 0.05rem 0.3rem;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-content: center;
+        justify-items: start;
+        gap: 0.05rem 0.3rem;
+        overflow: hidden;
+        text-align: left;
+    }
+    .department-campus:not(.is-department-focus) .campus-session .campus-agent-sprite { grid-row: 1 / 3; align-self: center; margin: -5px -3px; transform: scale(0.75); }
+    .department-campus:not(.is-department-focus) .campus-session strong { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .department-campus:not(.is-department-focus) .campus-session .campus-agent-status { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* In a narrow room the state matters more than the tool, which the colour and the label still tell. */
+    @container (max-width: 300px) {
+        .department-campus:not(.is-department-focus) .campus-session:not(:only-child) .campus-session-tool { display: none; }
+    }
+    @container (max-width: 215px) {
+        .department-campus:not(.is-department-focus) .campus-session .campus-agent-status { font-size: 0.5rem; }
+    }
+    @container (max-height: 150px) {
+        .department-campus:not(.is-department-focus) .campus-session:nth-child(n + 5) strong,
+        .department-campus:not(.is-department-focus) .campus-session:has(~ .campus-session:nth-child(5)) strong { -webkit-line-clamp: 1; word-break: break-all; }
+    }
+}
+.campus-zone:has(.campus-session) .campus-static-manager { visibility: hidden; }
+/* One department alone may grow: the sessions stay above the folders, whatever their number. */
+.is-department-focus .campus-map:has(.campus-session) { height: auto; }
+.is-department-focus .campus-map .campus-zone:has(.campus-session) { height: auto; min-height: 450px; padding-bottom: calc(var(--campus-project-rail-height) + 24px); }
+.is-department-focus .campus-map .campus-zone-agents:has(.campus-session) { height: auto; min-height: 260px; }
+.is-department-focus .campus-session strong { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.campus-session .campus-agent-status { color: #57554f; font-size: 0.56rem; }
+:root[data-theme="dark"] .campus-session.is-claude strong { color: #f0a188; }
+:root[data-theme="dark"] .campus-session.is-codex strong { color: #9dbdf7; }
+:root[data-theme="dark"] .campus-session .campus-agent-status { color: #c9c0b3; }
+.campus-session-detail > a { display: inline-flex; align-items: center; min-height: 44px; margin: 10px 14px 14px; padding: 0 16px; border-radius: 10px; background: #0a7f93; color: #fff; font-weight: 650; text-decoration: none; }
+.campus-session-detail > a[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .department-campus .campus-session.is-running .campus-agent-sprite { animation: none !important; } }
 .campus-3d-label.is-department { cursor: pointer; pointer-events: auto; }
 .campus-3d-label.is-department:hover, .campus-3d-label.is-department:focus-visible { border-color: #0a7f93; outline: none; }
 .campus-3d-dept { position: absolute; z-index: 200000; top: 14px; right: 14px; width: min(320px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow: auto; padding: 14px 16px 16px; color: #24292b; background: rgba(255, 252, 246, 0.97); border: 1px solid #e6dccc; border-radius: 16px; box-shadow: 0 10px 30px rgba(60, 45, 20, 0.16); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -5700,8 +5795,8 @@ html, body { background: #fffcf6; color: #24292b; }
 .campus-archive ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .campus-archive li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: #f8f3ea; border-radius: 10px; }
 .campus-archive li strong { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
-.campus-archive li button, .campus-details [data-campus-detail-archive] { flex: none; min-height: 32px; padding: 0 12px; color: #0a7f93; font: 600 13px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #fffcf6; border: 1px solid #d4c6b1; border-radius: 9px; cursor: pointer; }
-.campus-archive li button:disabled, .campus-details [data-campus-detail-archive]:disabled { opacity: 0.55; cursor: default; }
+.campus-archive li button, .campus-details [data-campus-detail-archive], .campus-details [data-campus-project-archive] { flex: none; min-height: 32px; padding: 0 12px; color: #0a7f93; font: 600 13px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #fffcf6; border: 1px solid #d4c6b1; border-radius: 9px; cursor: pointer; }
+.campus-archive li button:disabled, .campus-details [data-campus-detail-archive]:disabled, .campus-details [data-campus-project-archive]:disabled { opacity: 0.55; cursor: default; }
 .campus-archive .campus-archive-error { margin: 10px 0 0; color: #a8650f; }
 .campus-details > footer { padding: 0 0.8rem 0.8rem; }
 .campus-details > footer[hidden] { display: none; }
@@ -5720,8 +5815,8 @@ html, body { background: #fffcf6; color: #24292b; }
 :root[data-theme="dark"] .campus-state, :root[data-theme="dark"] .campus-stage-3d { border-color: #332e27; }
 :root[data-theme="dark"] .campus-refresh, :root[data-theme="dark"] .campus-view-toggle, :root[data-theme="dark"] .campus-archive-toggle,
 :root[data-theme="dark"] .campus-fullscreen,
-:root[data-theme="dark"] .campus-details [data-campus-detail-close], :root[data-theme="dark"] .campus-details [data-campus-project-detail-close],
-:root[data-theme="dark"] .campus-archive li button, :root[data-theme="dark"] .campus-details [data-campus-detail-archive],
+:root[data-theme="dark"] .campus-details [data-campus-detail-close], :root[data-theme="dark"] .campus-details [data-campus-session-close], :root[data-theme="dark"] .campus-details [data-campus-project-detail-close],
+:root[data-theme="dark"] .campus-archive li button, :root[data-theme="dark"] .campus-details [data-campus-detail-archive], :root[data-theme="dark"] .campus-details [data-campus-project-archive],
 :root[data-theme="dark"] .campus-3d-dept li .campus-3d-dept-archive, :root[data-theme="dark"] .campus-department-picker select {
     color: #3cc7d9; background: #221f1a; border-color: #4a4238;
 }

@@ -18,6 +18,8 @@ from dashboard_builder.campus_archive import (
     change_archive,
     load_archive,
 )
+from dashboard_builder.department_campus import CAMPUS_PROJECTS
+from dashboard_builder.native_activity import ROUTE_CONTRACT
 from campus_archive_write import without_archive_write
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -241,6 +243,20 @@ CODE
         self.assertIn("владелец", data["refused"]["error"])
         self.assertFalse(data["refused"]["disabled"])
         self.assertTrue(data["emptyToggleHidden"])
+
+    def test_every_project_agent_has_a_folder_to_archive_it_from(self):
+        # Among live sessions the project agents have no figure, so their folder carries «В архив».
+        script = (ROOT / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
+        code = (_block(script, "    function campusProjectKey(name) {", "    // Which projects can go to the archive")
+                + _block(script, "    function campusProjectRoutes(agents) {", "    function renderCampusArchive(rows) {"))
+        agents = [{"route_id": route, "project": project} for route, project, *_ in ROUTE_CONTRACT]
+        harness = f"{code}\nconst routes = campusProjectRoutes({json.dumps(agents)});" + f"""
+const folders = {json.dumps([row["project"] for row in CAMPUS_PROJECTS])};
+process.stdout.write(JSON.stringify(folders.map((name) => routes.get(campusProjectKey(name)) || null).filter(Boolean)));"""
+        if shutil.which("node") is None:
+            self.skipTest("node is not installed")
+        found = json.loads(subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True, timeout=30).stdout)
+        self.assertEqual(sorted(found), sorted(a["route_id"] for a in agents if a["route_id"] != "main-manager"))
 
     def test_the_only_campus_write_is_the_archive(self):
         script = (ROOT / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
