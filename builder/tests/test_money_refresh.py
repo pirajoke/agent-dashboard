@@ -33,13 +33,14 @@ const sample = merchant => ({
     due: [
       { id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 123456.78, currency: 'RUB' },
       { kind: 'card', status: 'check', title: 'Fixture check', amount: 19, currency: 'EUR' },
+      { id: 'fixture-failed', kind: 'failed', status: 'check', title: 'Не прошла оплата: Fixture failed payment' },
       ...Array.from({ length: 5 }, (_, i) => ({
         id: `fixture-plan-${i}`, kind: 'autopay', status: i ? 'plan' : 'auto',
         title: `Fixture scheduled ${i + 1}`, amount: 7, currency: 'EUR', due: '2025-01-15',
       })),
     ],
-    hidden: [{ id: 'fixture-hidden', title: 'Fixture hidden bill', mark: 'ignored' }],
-    budget: { EUR: [{ category: 'Fixture category', spent: 5, plan: 10 }] },
+    hidden: [{ id: 'fixture-hidden', title: 'Счёт за обслуживание расчётного счёта за ноябрь', mark: 'ignored' }],
+    budget: { EUR: [{ category: 'Обслуживание расчётного счёта', spent: 123456, plan: 234567 }] },
   },
   subscriptions: {
     services: [
@@ -124,7 +125,7 @@ async function check(browser, width) {
     for (const card of [ops.locator('..'), attention, archive]) {
       assert.equal(await card.evaluate(node => node.clientWidth === node.parentElement.clientWidth - 2), true);
     }
-    const buttonsFit = await page.locator('#money-due .money-due-acts').evaluate(actions => {
+    const buttonsFit = await page.locator('#money-due [data-status="due"] .money-due-acts').evaluate(actions => {
       const bounds = actions.getBoundingClientRect();
       const amount = actions.closest('li').querySelector('.money-due-right').getBoundingClientRect();
       return [...actions.querySelectorAll('button')].map(button => {
@@ -137,7 +138,8 @@ async function check(browser, width) {
     assert.equal(await attention.isVisible(), true);
     assert.match(await attention.textContent(), /Fixture check/);
     assert.doesNotMatch(await attention.textContent(), /Fixture scheduled|Fixture renewal|Fixture price change/);
-    assert.deepEqual(await attention.locator('#money-alerts b').allTextContents(), ['Fixture failed payment', 'Fixture failed backup']);
+    assert.deepEqual(await attention.locator('#money-alerts b').allTextContents(), ['Fixture failed backup']);
+    assert.equal(await attention.locator('#money-due [data-id="fixture-failed"][data-money-mark="paid"]').isVisible(), true);
     assert.equal(await archive.evaluate(details => details.open), false);
     for (const id of archiveIds) assert.equal(await archive.locator(`#money-${id}`).isVisible(), false);
     assert.equal(await page.locator('#money-chart').isVisible(), false);
@@ -145,6 +147,15 @@ async function check(browser, width) {
     assert.deepEqual(await totals(), ['150,25 €', '6 $']);
     await archiveSummary.evaluate(summary => summary.click());
     assert.equal(await archive.locator('#money-budget').isVisible(), true);
+    assert.equal(await archive.locator('#money-budget .money-budget-row').evaluate(row => {
+      const bounds = row.closest('article').getBoundingClientRect();
+      return [...row.querySelectorAll('span')].every(label => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect();
+        return text.left >= bounds.left - 0.5 && text.right <= bounds.right + 0.5;
+      });
+    }), true, `Budget text at ${width}px`);
     assert.equal(await archive.locator('#money-subs').isVisible(), true);
     assert.deepEqual(await archive.locator('#money-archive-alerts b').allTextContents(), ['Fixture renewal', 'Fixture price change']);
     const plannedFold = archive.locator('[data-money-fold="money-planned"]');
@@ -212,7 +223,7 @@ async function check(browser, width) {
     await render('Fixture Before Mark');
     await rotate();
     await calls(8);
-    const mark = page.locator('#money-due [data-money-mark="paid"]');
+    const mark = page.locator('#money-due [data-id="fixture-due"][data-money-mark="paid"]');
     await mark.evaluate(button => button.click());
     await until(() => marks.length === 1, 'Missing mark request');
     assert.deepEqual(marks[0].request().postDataJSON(), { id: 'fixture-due', status: 'paid' });
@@ -240,13 +251,25 @@ async function check(browser, width) {
     await render('Fixture Before Focus');
     const hidden = page.locator('#money-hidden');
     await hidden.evaluate(details => { details.open = true; });
-    assert.equal(await hidden.getByRole('button', { name: 'Вернуть' }).isVisible(), true);
+    const restore = hidden.getByRole('button', { name: 'Вернуть' });
+    assert.equal(await restore.isVisible(), true);
+    assert.equal(await restore.evaluate(button => {
+      const row = button.closest('li').getBoundingClientRect();
+      const control = button.getBoundingClientRect();
+      return control.left >= row.left && control.right <= row.right + 0.5 && control.right <= innerWidth;
+    }), true, `Restore button at ${width}px`);
     await mark.evaluate(button => button.focus());
     await rotate();
     await calls(12);
-    await pending[11].fulfill({ json: sample('Fixture With Focus') });
+    const withFocus = sample('Fixture With Focus');
+    const failed = withFocus.finance.due.find(row => row.id === 'fixture-failed');
+    withFocus.finance.due = withFocus.finance.due.filter(row => row !== failed);
+    withFocus.finance.hidden.push({ ...failed, mark: 'ignored' });
+    await pending[11].fulfill({ json: withFocus });
     await render('Fixture With Focus');
     assert.equal(await mark.evaluate(button => document.activeElement === button), true);
+    assert.equal(await hidden.locator('[data-id="fixture-failed"][data-money-mark="open"]').isVisible(), true);
+    assert.doesNotMatch(await attention.textContent(), /Fixture failed payment/);
 
     await rotate();
     await calls(13);

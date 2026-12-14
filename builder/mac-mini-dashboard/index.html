@@ -5045,12 +5045,14 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-hidden { margin-top: 8px; font-size: 13px; }
 .money-hidden summary { cursor: pointer; color: var(--g-muted); }
 .money-hidden ol { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
-.money-hidden li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.money-hidden li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.money-hidden li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.money-hidden li > span:first-child { overflow-wrap: anywhere; }
+.money-hidden .money-due-acts { margin-top: 0; }
 .money-due-right b { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
 .money-budget-list li { display: grid; gap: 4px; }
-.money-budget-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
-.money-budget-row span:last-child { color: var(--g-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.money-budget-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content); gap: 8px; font-size: 13px; }
+.money-budget-row span { overflow-wrap: anywhere; }
+.money-budget-row span:last-child { color: var(--g-muted); font-variant-numeric: tabular-nums; text-align: right; }
 .money-bar { height: 6px; border-radius: 999px; background: var(--g-soft); overflow: hidden; border: 1px solid var(--g-line); }
 .money-bar i { display: block; height: 100%; border-radius: 999px; background: var(--g-line-chart); }
 .money-bar i[data-over="1"] { background: var(--mm-danger); }
@@ -16634,20 +16636,29 @@ function moneyRender(data) {
   moneyDonut();
   const services = (Array.isArray(subs.services) ? subs.services : []).filter(s => s.status !== 'stale');
   const alerts = Array.isArray(subs.alerts) ? subs.alerts : [];
-  const failed = alerts.filter(a => a.kind === 'failed');
-  const failedServices = new Set(failed.map(a => a.service));
+  const serviceKey = name => name.trim().normalize('NFC').toLowerCase();
+  const failed = new Map(alerts.filter(a => a.kind === 'failed').map(a => [serviceKey(a.service), a]));
   for (const service of services) {
-    if (service.status === 'failed' && !failedServices.has(service.service)) {
-      failed.push({ kind: 'failed', service: service.service, text: 'Оплата не прошла' });
-      failedServices.add(service.service);
+    const key = serviceKey(service.service);
+    if (service.status === 'failed' && !failed.has(key)) {
+      failed.set(key, { kind: 'failed', service: service.service, text: 'Оплата не прошла' });
+    }
+  }
+  const finance = data.finance || {};
+  if (finance.updated_at) {
+    // Both records come from the subscriptions journal. A marked bill owns the failure too.
+    for (const payment of [...(finance.due || []), ...(finance.hidden || [])]) {
+      if (payment.kind !== 'failed') continue;
+      const service = Array.from(payment.title.replace(/^не прошла оплата:\s*/i, '')).slice(0, 40).join('');
+      failed.delete(serviceKey(service));
     }
   }
   const alertRow = a => `<li data-kind="${mediaEsc(a.kind)}">${moneyIcon(a.kind === 'failed' ? 'refund' : 'sub')}`
     + `<div class="money-op-main"><b>${mediaEsc(a.service)}</b><span>${mediaEsc(a.text)}</span></div>`
     + `${a.date ? `<time class="money-muted" datetime="${mediaEsc(a.date)}">${mediaEsc(moneyDay(a.date))}</time>` : ''}</li>`;
-  document.getElementById('money-alerts').innerHTML = failed.map(alertRow).join('');
+  document.getElementById('money-alerts').innerHTML = Array.from(failed.values(), alertRow).join('');
   document.getElementById('money-archive-alerts').innerHTML = alerts.filter(a => a.kind !== 'failed').map(alertRow).join('');
-  moneyRenderFinance(data.finance, failed.length > 0);
+  moneyRenderFinance(finance, failed.size > 0);
   moneyRenderOperations(spend, now);
   const totals = moneyCurrencies(subs.monthly_totals || {}).map(c => moneyFmt(subs.monthly_totals[c], c)).join(' + ');
   document.getElementById('money-subs-note').textContent = totals ? `≈ ${totals} в месяц` : 'из обеих почт';
