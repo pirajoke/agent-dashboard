@@ -525,7 +525,43 @@ const [url] = process.argv.slice(2);
   wait.release();
   await dialog.locator('#mc-result').filter({ hasText: 'Сохранил' }).waitFor();
   assert((await dialog.innerText()).includes('Новый текст поста'));
+
+  // A second edit typed while the first one is being saved stays, and can be saved after it.
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Текст А');
+  wait = await hold('**/api/media/factory/schedule');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await wait.started;
+  await dialog.getByRole('button', { name: 'Отмена' }).click({ force: true });
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Текст Б');
+  wait.release();
+  await dialog.locator('#mc-result').filter({ hasText: 'ещё не сохранён' }).waitFor();
+  assert.equal(await dialog.getByLabel('Текст поста').inputValue(), 'Текст Б');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await dialog.locator('#mc-result').filter({ hasText: 'время прежнее' }).waitFor();
+  assert((await dialog.innerText()).includes('Текст Б'));
   await page.keyboard.press('Escape');
+
+  // A time taken meanwhile: the keyboard goes to the next free one of the same account, and the page does not jump.
+  await view('feed');
+  const gap = page.locator('[data-mc-add][data-mc-platforms="instagram"]:visible').first();
+  const gone = await gap.getAttribute('data-mc-add');
+  await gap.focus();
+  await page.evaluate(at => {
+    const box = document.activeElement.closest('#mc-feed-columns > *');
+    const redraw = document.createElement('div');
+    redraw.innerHTML = box.mcHtml;
+    redraw.querySelector(`[data-mc-add="${at}"]`).remove();
+    window.scrolls = [];
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (options) { window.scrolls.push(options?.preventScroll); focus.call(this, options); };
+    mcSet(box, redraw.innerHTML);
+    HTMLElement.prototype.focus = focus;
+  }, gone);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.mcPlatforms), 'instagram');
+  assert.notEqual(await page.evaluate(() => document.activeElement.dataset.mcAdd), gone);
+  assert.deepEqual(await page.evaluate(() => window.scrolls), [true]);
 
   // Closing «new post» returns the keyboard to the plus, on the wide grid and on the narrow list.
   await view('week');
@@ -564,6 +600,10 @@ const [url] = process.argv.slice(2);
   wait.release();
   await toast('Дайджест: Не получилось');
   assert.equal(await area.inputValue(), 'Правка с ошибкой');
+  wait = await hold('**/api/media/linkedin/digest-text', { status: 200, json: {} });
+  await page.locator('.media-digest[data-channel="telegram"] [data-digest-save]').first().evaluate(button => button.click());
+  wait.release();
+  await page.waitForFunction(() => document.querySelector('.media-digest[data-channel="telegram"] [data-digest-reset]').hidden);
 
   // A time added while the previous list is being saved is kept as unsaved.
   await page.evaluate(() => { mediaSlots = ['09:00']; mediaRenderSlots(); });

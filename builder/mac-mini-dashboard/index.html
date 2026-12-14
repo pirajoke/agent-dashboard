@@ -16421,6 +16421,7 @@ async function mediaDigestAction(button) {
       status.textContent = 'Сохраняю…';
       await mediaPost('digest-text', { id, channel, text });
       mediaDigestSaved(id, channel, text);
+      card.querySelector('[data-digest-reset]').hidden = !mediaDigestEdits.has(`${channel}:${id}`);
       status.textContent = 'Сохранено';
     } else {
       const approve = button.dataset.digestDecide === 'yes';
@@ -18120,11 +18121,13 @@ function mcAlert() {
 }
 
 // The same free time, or the nearest one that is still free. The week has two layouts and one of them is hidden.
-function mcFocusAdd({ mcAdd, mcPlatforms }) {
+// A redraw must not scroll the page back to it; closing a window may.
+function mcFocusAdd({ mcAdd, mcPlatforms }, preventScroll = false) {
   const open = [...document.querySelectorAll('#mc [data-mc-add]')].filter(node => node.getClientRects().length);
   const away = node => Math.abs(Date.parse(node.dataset.mcAdd) - Date.parse(mcAdd));
+  const foreign = node => !mcPlatforms.split(',').some(platform => node.dataset.mcPlatforms.split(',').includes(platform));
   (open.find(node => node.dataset.mcAdd === mcAdd && node.dataset.mcPlatforms === mcPlatforms)
-    || open.sort((a, b) => away(a) - away(b))[0] || document.getElementById('mc-new')).focus();
+    || open.sort((a, b) => foreign(a) - foreign(b) || away(a) - away(b))[0] || document.getElementById('mc-new')).focus({ preventScroll });
 }
 
 // Replace a block only when it changed, and keep the keyboard focus on the same control.
@@ -18137,7 +18140,7 @@ function mcSet(element, html) {
     const same = [...element.querySelectorAll('[data-mc-key]')].filter(node => node.dataset.mcKey === active.mcKey);
     (same.find(node => node.dataset.mcAct === active.mcAct) || same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus();
   } else if (active?.mcAdd) {
-    mcFocusAdd(active);
+    mcFocusAdd(active, true);
   }
   mediaConsoleImages(element);
 }
@@ -18513,10 +18516,17 @@ async function mcSubmit(form) {
         throw new Error(`В ${MC_NETS[item.net][0]} отправляю, в ${MC_NETS[other.net][0]} нет. ${error.message}`);
       });
     }
-    if (mode === 'now') { if (mcOnScreen(view)) mediaDialogClose(); mcWatch(); return 'Отправляю. Ссылка появится в «Вышло» через минуту-две.'; }
+    // Another form opened meanwhile holds what the owner types now: it stays, and goes on with the new version of the post.
+    const other = [...view.querySelectorAll('[data-mc-form]')].find(node => node !== form);
+    const typing = mcOnScreen(view) && other?.dataset.mcForm === 'edit';
+    if (mode === 'now') { if (mcOnScreen(view) && !typing) mediaDialogClose(); mcWatch(); return 'Отправляю. Ссылка появится в «Вышло» через минуту-две.'; }
     const fresh = mcFind(`queue:${row.id}`);
-    if (mcOnScreen(view)) {
-      if (fresh) mcShowPost(fresh, mediaDialogOpener); else mediaDialogClose();
+    if (typing && fresh) {
+      view.dataset.mcViewKey = fresh.key;
+      for (const node of view.querySelectorAll('[data-mc-key]')) node.dataset.mcKey = fresh.key;
+      if (mode === 'edit') return 'Сохранил прошлую правку. Текст, который сейчас в поле, ещё не сохранён.';
+    } else if (mcOnScreen(view)) {
+      if (fresh) mcShowPost(fresh, mediaDialogOpener, other?.dataset.mcForm); else mediaDialogClose();
       note = document.getElementById('mc-result');
     }
     return mode === 'move' ? `Перенёс: ${mediaDayName(row.due_at).toLowerCase()}, ${mcClock(row.due_at)}.`
@@ -18719,7 +18729,7 @@ function mediaConsoleInit() {
   setInterval(() => {
     if (document.hidden || !document.getElementById('section-media').classList.contains('active')) return;
     mediaConsoleRender();
-    const wait = mcItems.some(item => !item.row && mcLate(item)) ? 12e4 : 3e5;
+    const wait = mcItems.some(item => !item.row && (mcLate(item) || item.sending)) ? 12e4 : 3e5;
     if (mediaView !== 'channels' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcRunning.size && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
   }, 30000);
   mediaConsoleRender();
