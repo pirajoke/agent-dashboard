@@ -773,11 +773,11 @@ const [url, nextAt] = process.argv.slice(2);
   await next.locator('.mc-next-cover img').waitFor();
   const tiles = await next.locator('.mc-next-more .mc-tile').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
   assert.equal(tiles.length, 3, tiles.join('|'));
-  assert(tiles.some(label => label.startsWith('LinkedIn') && label.includes('Новость для LinkedIn')), tiles.join('|'));
+  assert.equal(new Set(tiles.map(label => label.split(',')[0])).size, 3, tiles.join('|'));
   assert(tiles.some(label => /^(Instagram|X),.*Долгая карусель/.test(label)), tiles.join('|'));
   assert(!tiles.some(label => label.includes('Ночной дозор') || label.includes('Запрещённая')), tiles.join('|'));
-  await next.locator('.mc-next-more button.mc-tile').filter({ has: page.locator('.is-linkedin') }).first().click();
-  assert((await dialog.innerText()).includes('Новость для LinkedIn целиком'));
+  await next.locator('.mc-next-more button.mc-tile').filter({ has: page.locator('.is-instagram, .is-x') }).first().click();
+  assert((await dialog.innerText()).includes('Много слайдов'));
   await page.keyboard.press('Escape');
   // A post of eight slides stays inside its column.
   await net('instagram').click();
@@ -1064,6 +1064,7 @@ class MediaConsoleTest(unittest.TestCase):
             for platform in ("instagram", "x"):
                 server.add(platform, "Ночной дозор", "Текст про дозор", 2)
                 server.add(platform, "Долгая карусель", "Много слайдов", 3)
+                server.add(platform, "Третий пост подряд", "Ещё один пост того же канала", 2)
             banned = server.add("x", "Запрещённая тема", "Текст, который не прошёл фильтр", 1)
             server.block(banned["id"], "editorial_topic_blocked")
             server.publications.append({
