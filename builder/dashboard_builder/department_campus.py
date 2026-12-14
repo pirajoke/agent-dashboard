@@ -851,7 +851,7 @@ def build_department_campus_html() -> str:
             id="campus-project-details" role="dialog" hidden
             aria-labelledby="campus-project-detail-title">
             <header><div><span>Папка проекта</span>
-            <h3 id="campus-project-detail-title">Сведения о проекте · только просмотр</h3></div>
+            <h3 id="campus-project-detail-title">Сведения о проекте</h3></div>
             <button type="button" data-campus-project-detail-close aria-label="Закрыть сведения о проекте">×</button></header>
             <dl>{project_detail_rows_html}</dl>
             <footer data-campus-project-archive-row hidden>

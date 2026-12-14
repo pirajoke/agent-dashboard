@@ -869,7 +869,6 @@
                 body: JSON.stringify({route, archived}),
             });
             if (!response.ok) throw new Error(String(response.status));
-            closeCampusDetails(false);
             refreshDepartmentCampus(true);
             return true;
         } catch (error) {
@@ -910,8 +909,14 @@
         archiveAsked.set(route, 'asked');
         redrawArchiveButtons();
         const done = await changeCampusArchive(route, true, control);
-        if (done) archiveAsked.set(route, 'granted');
-        else {
+        if (done) {
+            archiveAsked.set(route, 'granted');
+            // Only the cards of this very project: by now another task or project may be open.
+            keepCampusFocus(() => {
+                if (detailEl && !detailEl.hidden && detailArchiveEl?.dataset.campusArchiveRoute === route) closeCampusDetails(false);
+                if (projectDetailEl && !projectDetailEl.hidden && projectArchiveEl?.dataset.campusArchiveRoute === route) closeCampusProjectDetails(false);
+            });
+        } else {
             archiveAsked.delete(route);
             archiveRefused.set(route, control.textContent);
         }
@@ -919,15 +924,14 @@
         return done;
     }
     // The card of a project or of an agent: one button for whoever is open now.
-    function archiveFromCard(control, closeCard) {
+    function archiveFromCard(control) {
         const route = control.dataset.campusArchiveRoute;
         if (!route) return;
         const room = lastTrigger?.closest?.('.campus-zone');
         const keyboard = control.matches(':focus-visible');
         archiveCampusProject(route, control).then((done) => {
-            if (!done || control.dataset.campusArchiveRoute !== route) return;
-            closeCard(false);
-            rescueCampusFocus(room, keyboard);
+            // The button was off, so the keyboard was already lost before the card closed.
+            if (done && control.dataset.campusArchiveRoute === route) rescueCampusFocus(room, keyboard);
         });
     }
 
@@ -1511,8 +1515,8 @@
     ));
     campus.querySelector('[data-campus-archive-close]')
         ?.addEventListener('click', () => closeCampusArchive(true));
-    detailArchiveEl?.addEventListener('click', () => archiveFromCard(detailArchiveEl, closeCampusDetails));
-    projectArchiveEl?.addEventListener('click', () => archiveFromCard(projectArchiveEl, closeCampusProjectDetails));
+    detailArchiveEl?.addEventListener('click', () => archiveFromCard(detailArchiveEl));
+    projectArchiveEl?.addEventListener('click', () => archiveFromCard(projectArchiveEl));
     // The 3D department card's «В архив» uses these.
     campus.campusArchive = archiveCampusProject;
     campus.drawArchiveButton = drawArchiveButton;
