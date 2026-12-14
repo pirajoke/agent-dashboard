@@ -16,7 +16,7 @@ NOW = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
 
 
 class RoutingResourceGateTests(unittest.TestCase):
-    def project(self, gate, *, owner):
+    def project(self, gate, *, owner, ci=None):
         snapshot = {
             "at": NOW.isoformat(),
             "groups": {},
@@ -25,7 +25,10 @@ class RoutingResourceGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "env-routing.json"
             path.write_text(json.dumps(snapshot))
-            return env_routing_projection(path, owner=owner, now=NOW)["macmini"]
+            status_path = Path(work) / "offrys-ci-admission.json"
+            if ci is not None:
+                status_path.write_text(json.dumps(ci))
+            return env_routing_projection(path, owner=owner, now=NOW, offrys_ci_path=status_path)["macmini"]
 
     def test_gate_projects_recent_transitions_without_internal_fields(self):
         records = [
@@ -73,6 +76,26 @@ class RoutingResourceGateTests(unittest.TestCase):
                 projected = self.project(gate, owner=False)
                 self.assertNotIn("resource_gate", projected)
                 self.assertFalse(projected["paused"])
+
+    def test_owner_sees_offrys_wait_and_admission_times(self):
+        wait_started = (NOW - timedelta(minutes=2)).isoformat()
+        ci = {
+            "status": "waiting", "reason": "memory", "checked_at": NOW.isoformat(),
+            "waiting_since": wait_started, "run_id": "49283842734", "detail": "private",
+        }
+        projection = self.project(None, owner=True, ci=ci)["offrys_ci"]
+        self.assertEqual(projection, {
+            "status": "waiting", "reason": "memory", "checked_at": NOW.isoformat(),
+            "waiting_since": wait_started, "url": "https://github.com/pirajoke/offrys/actions/runs/49283842734",
+        })
+        admitted = self.project(None, owner=True, ci=dict(ci, status="admitted", reason=None))["offrys_ci"]
+        self.assertEqual((admitted["status"], admitted["waiting_since"]), ("admitted", wait_started))
+        self.assertNotIn("offrys_ci", self.project(None, owner=False, ci=ci))
+
+    def test_cancelled_offrys_run_does_not_leave_a_stale_wait(self):
+        ci = {"status": "waiting", "reason": "cpu",
+              "checked_at": (NOW - timedelta(seconds=61)).isoformat()}
+        self.assertNotIn("offrys_ci", self.project(None, owner=True, ci=ci))
 
 
 class FakeLoadMac(FakeMac):

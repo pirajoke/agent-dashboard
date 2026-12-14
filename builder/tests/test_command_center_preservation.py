@@ -62,11 +62,12 @@ class ExistingMachinePreservationTests(unittest.TestCase):
         # 2026-12-03 on Max's «чтобы агент решал в моменте и я видел в команд центре решения и историю»:
         # the «CPU-сторож: решения» group in the MacBook Pro care block.
         # 2026-12-11: load-driven Mac mini queue pauses and early MacBook Pro warnings.
+        # 2026-12-14: show Offrys CI admission and wait time alongside the Mac mini queue.
         source = HTML.read_text()
         start = source.index('// ─── Shared: render service table')
         end = source.index('// ─── AI Island')
         self.assertEqual(sha256(source[start:end].encode()).hexdigest(),
-                         "bec8e4fe2e208f32d8d7f248c7c2ba95dbb269c741f7206aa3afed74edf98e03")
+                         "577cb098fc86eb938f99589f9eaf874d47f148a86710a4389cfe6fa4fc235e44")
 
 
 if __name__ == "__main__":

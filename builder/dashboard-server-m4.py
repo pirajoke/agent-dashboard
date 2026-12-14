@@ -176,6 +176,7 @@ INFRA_CHANGES_DIR = HOME / ".agent-bridge" / "infra-changes"
 MAC_CARE_DIR = HOME / ".agent-bridge" / "mac-care"
 FRAME_HEALTH_FILE = HOME / ".agent-bridge" / "frame-health.json"
 ENV_ROUTING_FILE = HOME / ".agent-bridge" / "env-routing.json"  # hq env_router.py, «Где сейчас работа»
+OFFRYS_CI_ADMISSION_FILE = HOME / "mac-jobs" / "offrys-ci-admission.json"
 JARVIS_PIPELINE_SCRIPT = SCRIPTS_DIR / "jarvis-agent-pipeline"
 JARVIS_PIPELINE_REPORT_DIR = HOME / "Library" / "Logs" / "jarvis-agent-pipeline"
 JARVIS_PIPELINE_LOG_FILE = HOME / "Library" / "Logs" / "dashboard-jarvis-pipeline-run.log"
@@ -4213,7 +4214,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/env/routing':
             # Counts for everyone; task titles and links only for the owner.
-            self._json_response(200, env_routing_projection(ENV_ROUTING_FILE, owner=self._dashboard_run_authorized()))
+            self._json_response(200, env_routing_projection(
+                ENV_ROUTING_FILE, owner=self._dashboard_run_authorized(), offrys_ci_path=OFFRYS_CI_ADMISSION_FILE))
             return
         if parsed.path == '/api/frame/health':
             # Owner only, like machine care: service names and bead counts are not for the public page.
