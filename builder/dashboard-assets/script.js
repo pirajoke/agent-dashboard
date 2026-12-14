@@ -3043,6 +3043,15 @@
             });
             return sides.every((side) => side > 0) || sides.every((side) => side < 0);
         }
+        function awayFromRoom(corners, x, y) {
+            if (insideRoom(corners, x, y)) return 0;
+            return Math.min(...corners.map(([ax, ay], index) => {
+                const [bx, by] = corners[(index + 1) % corners.length];
+                const along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1);
+                const part = Math.min(1, Math.max(0, along));
+                return Math.hypot(x - ax - (bx - ax) * part, y - ay - (by - ay) * part);
+            }));
+        }
         function homeOf(actor) {
             return actor.chatRoom || actor.homeRoom;
         }
@@ -3073,6 +3082,7 @@
                     && one.top < home.top + h + 34 && one.top + one.h > home.top - 34);
                 const strangers = label.roomId ? people : !label.actor ? [] : people.filter((one) => one.actor !== label.actor
                     && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 34);
+                const own = label.roomId && rooms.find((room) => room.id === label.roomId);
                 const otherRooms = label.roomId ? rooms.filter((room) => room.id !== label.roomId) : [];
                 // Counting stops as soon as the place is worse than the best one so far.
                 const price = (x, y, limit) => {
@@ -3094,9 +3104,13 @@
                         }
                     }
                     if (sum >= limit) return sum;
+                    const afar = own ? awayFromRoom(own.corners, x + w / 2, y + h / 2) : 0;
                     for (const room of otherRooms) {
-                        // However crowded it is, the middle of a sign never stands in another room.
-                        if (insideRoom(room.corners, x + w / 2, y + h / 2)) sum += 1000000;
+                        // However crowded it is, a sign never stands in another room, nor by it: its own one is nearer.
+                        const near = own && !afar ? 1 : awayFromRoom(room.corners, x + w / 2, y + h / 2);
+                        if (!near) sum += 1000000;
+                        else if (afar > near + 6) sum += 100000;
+                        if (sum >= limit) return sum;
                         for (const [across, down] of [[0.1, 0.5], [0.5, 0.2], [0.5, 0.8], [0.9, 0.5]]) {
                             if (insideRoom(room.corners, x + w * across, y + h * down)) sum += 400;
                         }
@@ -3113,7 +3127,6 @@
                     if (total < best.total) best = {left: x, top: y, total};
                 }
                 // In a turned campus the whole strip above a room may belong to another one: then the sign goes inside.
-                const own = label.roomId && rooms.find((room) => room.id === label.roomId);
                 if (own) {
                     for (const [x, y] of placesInside(own.corners, w, h)) {
                         if (x < 2 || y < 2 || x + w > width - 2 || y + h > height - 2) continue;
