@@ -257,6 +257,12 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(ask_of("Всё готово к выкату. Нужно твоё подтверждение, чтобы слить PR."),
                          "Нужно твоё подтверждение, чтобы слить PR.")
         self.assertIsNone(ask_of("Тесты прошли. PR слит."))
+        # A report of what was confirmed is not a request to confirm.
+        for report in ("Проверка подтвердила прежнее состояние: новых задач нет.", "Скрипт подтвердил загрузку шрифтов.",
+                       "Тесты подтвердили правку.", "Запуск разрешили вчера."):
+            self.assertIsNone(ask_of(report), report)
+        for request in ("Подтверди выкат.", "Подтвердите, пожалуйста, выкат.", "Разреши, пожалуйста, запуск.", "Выбери вариант: А или Б."):
+            self.assertEqual(ask_of(request), request)
         self.assertIsNone(ask_of("Сейчас этим занимаются: MAIN MANAGER на Mac mini отвечает за продолжение: "
                                  "проверяет результаты и запускает следующие разрешённые шаги."))
 

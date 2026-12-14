@@ -27,10 +27,12 @@ NEED_LIMIT = 220
 # Words of a reply that ask Mark for something, besides a question mark.
 # Stems alone («разреш», «подтверд») would also catch reports such as «запускает разрешённые шаги».
 ASK_WORDS = ("подтверди", "подтвердишь", "твоё подтверждение", "твое подтверждение", "нужно подтверждение",
-             "разреши ", "разреши,", "разрешишь", "твоё разрешение", "твое разрешение", "нужно разрешение",
+             "разреши", "разрешишь", "твоё разрешение", "твое разрешение", "нужно разрешение",
              "нужно твоё", "нужно твое", "нужен твой", "нужна твоя", "нужно от тебя", "выбери", "решай",
              "ответь", "дай знать", "please approve", "your approval", "your permission", "please confirm",
              "let me know", "please choose", "need your", "waiting for you")
+# Whole words only: «Проверка подтвердила…» reports, «подтверди» asks.
+ASK_RE = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, ASK_WORDS)) + r")(?:те)?(?!\w)")
 # The start of an optional offer, which does not need an answer.
 OFFER_STARTS = ("если ", "если,", "хочешь,", "могу ", "могу,", "if you", "want me to", "would you like",
                 "shall i", "should you", "when you")
@@ -84,7 +86,7 @@ def ask_of(text: object) -> str | None:
         lowered = sentence.lower().lstrip("«\"'*-— ")
         if lowered.startswith(OFFER_STARTS):
             continue
-        if sentence.rstrip("»\"'*) ").endswith("?") or any(word in lowered for word in ASK_WORDS):
+        if sentence.rstrip("»\"'*) ").endswith("?") or ASK_RE.search(lowered):
             return sentence if len(sentence) <= NEED_LIMIT else sentence[: NEED_LIMIT - 1].rstrip() + "…"
     return None
 
