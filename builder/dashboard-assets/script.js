@@ -141,6 +141,8 @@
     const archiveErrorEl = campus.querySelector('[data-campus-archive-error]');
     const detailArchiveRowEl = campus.querySelector('[data-campus-detail-archive-row]');
     const detailArchiveEl = campus.querySelector('[data-campus-detail-archive]');
+    const projectArchiveRowEl = campus.querySelector('[data-campus-project-archive-row]');
+    const projectArchiveEl = campus.querySelector('[data-campus-project-archive]');
     const taskLanesEl = campus.querySelector('[data-campus-task-lanes]');
     const taskPanelEl = campus.querySelector('[data-campus-task-panel]');
     const routeLayerEl = campus.querySelector('[data-campus-route-layer]');
@@ -495,10 +497,12 @@
             ? `На ${heard.join(' и ')} никто не ${stale ? 'работал' : 'работает'}`
             : 'Не видно, кто работает';
         const events = payload?.state === 'active' && Array.isArray(payload.events) ? payload.events : [];
+        // The project agents have no figure here, so «В архив» moves from the figure to the project itself.
+        const routes = campusProjectRoutes(payload?.agents);
         // No answer about the departments is not «no tasks»: the folders and the line on top say so.
         const office = OFFICE_KNOWN.includes(payload?.state) ? 'known' : payload ? 'silent' : 'pending';
         // The counts above cover the sessions that did not fit too, so their state is part of the picture.
-        const signature = JSON.stringify([shown, figures.map(({key, status}) => [key, status]), lost, heard, stale, events, office]);
+        const signature = JSON.stringify([shown, figures.map(({key, status}) => [key, status]), lost, heard, stale, events, office, [...routes]]);
         if (campus.dataset.campusSessions === 'true' && signature === sessionSignature) return;
         const reopen = openSessionId;
         // A redraw must not take the keyboard away from an open card or from a figure.
@@ -518,6 +522,10 @@
             Object.prototype.hasOwnProperty.call(statusLabels, event?.status) && projectFolderForEvent(event)
         ));
         if (office !== 'known') resetCampusProjectFolders('нет данных о задачах');
+        projectFolderEls.forEach((folder) => {
+            const route = routes.get(campusProjectKey(folder.dataset.campusProject));
+            if (route) folder.dataset.campusProjectRoute = route;
+        });
         tasks.forEach((event) => activateCampusProjectFolder(projectFolderForEvent(event), event));
         renderCampusTaskLanes(tasks);
         const busyRooms = new Set(shown.map(({session}) => session.department));
@@ -622,6 +630,7 @@
                 'is-failed',
             );
             folder.dataset.campusProjectStatus = 'idle';
+            delete folder.dataset.campusProjectRoute;
             folder.setAttribute('aria-expanded', 'false');
             const status = folder.querySelector('[data-campus-project-folder-status]');
             if (status) status.textContent = text;
@@ -712,6 +721,15 @@
     // The Mac mini decides who is archived (no work for a week, or «В архив» by hand); nothing is deleted.
     function campusProjectKey(name) {
         return String(name || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+    }
+
+    // Which projects can go to the archive: the server keeps the coordinator on the map.
+    function campusProjectRoutes(agents) {
+        return new Map((Array.isArray(agents) ? agents : []).flatMap((agent) => (
+            agent && typeof agent.route_id === 'string' && typeof agent.project === 'string' && agent.route_id !== 'main-manager'
+                ? [[campusProjectKey(agent.project), agent.route_id]]
+                : []
+        )));
     }
 
     function renderCampusArchive(rows) {
@@ -865,6 +883,12 @@
             };
             row.hidden = !visible[field];
         });
+        if (projectArchiveRowEl && projectArchiveEl) {
+            projectArchiveRowEl.hidden = !folder.dataset.campusProjectRoute;
+            projectArchiveEl.disabled = false;
+            projectArchiveEl.textContent = 'Убрать в архив';
+            projectArchiveEl.dataset.campusArchiveRoute = folder.dataset.campusProjectRoute || '';
+        }
         projectDetailEl.hidden = false;
         projectDetailCloseEl?.focus();
         notifyCampusContentHeight();
@@ -1310,6 +1334,10 @@
     detailArchiveEl?.addEventListener('click', () => {
         const route = detailArchiveEl.dataset.campusArchiveRoute;
         if (route) changeCampusArchive(route, true, detailArchiveEl);
+    });
+    projectArchiveEl?.addEventListener('click', () => {
+        const route = projectArchiveEl.dataset.campusArchiveRoute;
+        if (route) changeCampusArchive(route, true, projectArchiveEl);
     });
     // The 3D department card's «В архив» calls this.
     campus.campusArchive = (route, control) => changeCampusArchive(route, true, control);
@@ -1929,6 +1957,14 @@
         deptCard.setAttribute('aria-live', 'polite');
         stage.append(deptCard);
         let deptOpen = null;
+        function archiveButton(route) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'campus-3d-dept-archive';
+            button.textContent = 'В архив';
+            button.addEventListener('click', () => campus.campusArchive?.(route, button));
+            return button;
+        }
         function renderDeptCard() {
             if (!deptOpen) { deptCard.hidden = true; deptCard.replaceChildren(); return; }
             const room = ROOMS[deptOpen.id];
@@ -1961,12 +1997,7 @@
                 state.textContent = actor.label?.el.querySelector('small')?.textContent?.replace(/^·\s*/, '') || 'ожидает задач';
                 li.append(name, state);
                 if (actor.routeId && actor.routeId !== 'main-manager' && !actor.session) {
-                    const archive = document.createElement('button');
-                    archive.type = 'button';
-                    archive.className = 'campus-3d-dept-archive';
-                    archive.textContent = 'В архив';
-                    archive.addEventListener('click', () => campus.campusArchive?.(actor.routeId, archive));
-                    li.append(archive);
+                    li.append(archiveButton(actor.routeId));
                 }
                 people.append(li);
             });
@@ -1987,6 +2018,8 @@
                 const state = document.createElement('small');
                 state.textContent = view.el.querySelector('[data-campus-project-folder-status]')?.textContent || '';
                 li.append(name, state);
+                const route = view.el.dataset.campusProjectRoute;
+                if (route) li.append(archiveButton(route));
                 projects.append(li);
             });
             const parts = [head];
@@ -2871,17 +2904,18 @@
         });
 
         // Keyboard focus stays on the semantic 2D controls; mirror it in 3D.
-        campus.addEventListener('focusin', (event) => {
-            if (!active || !map.contains(event.target)) return;
-            const folder = folderViews.find((view) => view.el === event.target);
-            const actor = actors.find((candidate) => candidate.button === event.target);
+        function mirrorFocus(target) {
+            if (!active || !map.contains(target)) return;
+            const folder = folderViews.find((view) => view.el === target);
+            const actor = actors.find((candidate) => candidate.button === target);
             focusAnchor = folder
                 ? folder.labelAnchor.clone().setY(0.9)
                 : actor
                     ? () => scratch.copy(actor.position).setY(0.9)
                     : null;
             requestRender();
-        });
+        }
+        campus.addEventListener('focusin', (event) => mirrorFocus(event.target));
         campus.addEventListener('focusout', () => {
             focusAnchor = null;
             requestRender();
@@ -2898,6 +2932,8 @@
             window.queueMicrotask(() => {
                 syncQueued = false;
                 sync();
+                // A redraw makes new buttons; the focused one gets its mark back.
+                mirrorFocus(document.activeElement);
             });
         });
         observer.observe(campus, {

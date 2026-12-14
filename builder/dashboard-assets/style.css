@@ -5733,8 +5733,8 @@ html, body { background: #fffcf6; color: #24292b; }
 .campus-archive ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .campus-archive li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: #f8f3ea; border-radius: 10px; }
 .campus-archive li strong { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
-.campus-archive li button, .campus-details [data-campus-detail-archive] { flex: none; min-height: 32px; padding: 0 12px; color: #0a7f93; font: 600 13px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #fffcf6; border: 1px solid #d4c6b1; border-radius: 9px; cursor: pointer; }
-.campus-archive li button:disabled, .campus-details [data-campus-detail-archive]:disabled { opacity: 0.55; cursor: default; }
+.campus-archive li button, .campus-details [data-campus-detail-archive], .campus-details [data-campus-project-archive] { flex: none; min-height: 32px; padding: 0 12px; color: #0a7f93; font: 600 13px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #fffcf6; border: 1px solid #d4c6b1; border-radius: 9px; cursor: pointer; }
+.campus-archive li button:disabled, .campus-details [data-campus-detail-archive]:disabled, .campus-details [data-campus-project-archive]:disabled { opacity: 0.55; cursor: default; }
 .campus-archive .campus-archive-error { margin: 10px 0 0; color: #a8650f; }
 .campus-details > footer { padding: 0 0.8rem 0.8rem; }
 .campus-details > footer[hidden] { display: none; }
@@ -5754,7 +5754,7 @@ html, body { background: #fffcf6; color: #24292b; }
 :root[data-theme="dark"] .campus-refresh, :root[data-theme="dark"] .campus-view-toggle, :root[data-theme="dark"] .campus-archive-toggle,
 :root[data-theme="dark"] .campus-fullscreen,
 :root[data-theme="dark"] .campus-details [data-campus-detail-close], :root[data-theme="dark"] .campus-details [data-campus-session-close], :root[data-theme="dark"] .campus-details [data-campus-project-detail-close],
-:root[data-theme="dark"] .campus-archive li button, :root[data-theme="dark"] .campus-details [data-campus-detail-archive],
+:root[data-theme="dark"] .campus-archive li button, :root[data-theme="dark"] .campus-details [data-campus-detail-archive], :root[data-theme="dark"] .campus-details [data-campus-project-archive],
 :root[data-theme="dark"] .campus-3d-dept li .campus-3d-dept-archive, :root[data-theme="dark"] .campus-department-picker select {
     color: #3cc7d9; background: #221f1a; border-color: #4a4238;
 }

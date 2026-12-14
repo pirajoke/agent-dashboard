@@ -854,6 +854,9 @@ def build_department_campus_html() -> str:
             <h3 id="campus-project-detail-title">Сведения о проекте · только просмотр</h3></div>
             <button type="button" data-campus-project-detail-close aria-label="Закрыть сведения о проекте">×</button></header>
             <dl>{project_detail_rows_html}</dl>
+            <footer data-campus-project-archive-row hidden>
+                <button type="button" data-campus-project-archive>Убрать в архив</button>
+            </footer>
         </aside>
     </div>
     <span class="campus-status-vocabulary" hidden>

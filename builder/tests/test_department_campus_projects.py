@@ -222,7 +222,12 @@ class DepartmentCampusProjectTests(unittest.TestCase):
 
     def test_err_3_project_surface_and_transport_are_strictly_read_only(self):
         self.assertNotRegex(self.html, r"(?i)<(?:form|input|textarea|select)\b|contenteditable\s*=")
-        self.assertNotRegex(self.html, r"data-campus-project-(?:create|edit|save|delete|archive|dispatch)")
+        # The one allowed action is Mark's «В архив» (2026-10-25), posted by the marked archive region.
+        archive = """<footer data-campus-project-archive-row hidden>
+                <button type="button" data-campus-project-archive>Убрать в архив</button>
+            </footer>"""
+        self.assertEqual(self.html.count(archive), 1)
+        self.assertNotRegex(self.html.replace(archive, ""), r"data-campus-project-(?:create|edit|save|delete|archive|dispatch)")
         start = self.script.index("// ── Department Campus ──")
         end = self.script.index("// ── End Department Campus ──", start)
         campus_script = self.script[start:end]
