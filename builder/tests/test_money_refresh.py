@@ -26,6 +26,7 @@ const sample = merchant => ({
   finance: {
     updated_at: `${day}T12:00:00Z`,
     due: [{ id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 8, currency: 'EUR' }],
+    hidden: [{ id: 'fixture-hidden', title: 'Fixture hidden bill', mark: 'ignored' }],
   },
 });
 
@@ -147,6 +148,30 @@ async function check(browser, width) {
     await pending[9].fulfill({ json: sample('Obsolete Owner Response') }).catch(() => {});
     assert.equal(await ops.textContent(), '');
     assert.equal(await page.evaluate(() => moneyData), null);
+
+    await rotate();
+    await calls(11);
+    await pending[10].fulfill({ json: sample('Fixture Before Focus') });
+    await render('Fixture Before Focus');
+    const hidden = page.locator('#money-hidden');
+    await hidden.evaluate(details => { details.open = true; });
+    assert.equal(await hidden.getByRole('button', { name: 'Вернуть' }).isVisible(), true);
+    await mark.evaluate(button => button.focus());
+    await rotate();
+    await calls(12);
+    await pending[11].fulfill({ json: sample('Fixture With Focus') });
+    await render('Fixture With Focus');
+    assert.equal(await mark.evaluate(button => document.activeElement === button), true);
+
+    await rotate();
+    await calls(13);
+    const absentFinance = sample('Fixture Without Finance');
+    absentFinance.finance = { updated_at: null, hidden: [] };
+    await pending[12].fulfill({ json: absentFinance });
+    await render('Fixture Without Finance');
+    assert.equal(await hidden.isVisible(), false);
+    assert.equal(await hidden.locator('#money-hidden-list').textContent(), '');
+    assert.equal(await hidden.locator('#money-hidden-sum').textContent(), '');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     assert.deepEqual(errors, []);
   } finally {

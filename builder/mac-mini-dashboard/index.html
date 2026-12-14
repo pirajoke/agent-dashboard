@@ -16260,6 +16260,7 @@ document.addEventListener('click', event => {
 const MONEY_SRC = { sms: 'SMS', mail: 'Почта', applepay: 'Apple Pay', financial_os: 'Financial OS', taxes: 'Налоги', telegram: 'Telegram' };
 function moneyRenderFinance(fin) {
   fin = fin || {};
+  const focusedMark = document.activeElement?.closest('#money-body [data-money-mark]');
   const agent = document.getElementById('money-agent');
   const src = fin.sources || {};
   const parts = Object.entries(MONEY_SRC).filter(([k]) => src[k]).map(([k, label]) => `${label} ${src[k].ok ? '✓' : '—'}`);
@@ -16268,7 +16269,15 @@ function moneyRenderFinance(fin) {
     const at = new Date(fin.updated_at);
     agent.innerHTML = `🤖 <b>Финансовый агент</b> · проверил ${mediaEsc(Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }))}`
       + ` · ${mediaEsc(parts.join(' · '))}`;
-  }
+  } else agent.textContent = '';
+  const hidden = fin.updated_at && Array.isArray(fin.hidden) ? fin.hidden : [];
+  const hiddenDetails = document.getElementById('money-hidden');
+  hiddenDetails.hidden = !hidden.length;
+  if (!hidden.length) hiddenDetails.open = false;
+  document.getElementById('money-hidden-sum').textContent = hidden.length ? `Отмечено и скрыто: ${hidden.length}` : '';
+  document.getElementById('money-hidden-list').innerHTML = hidden.map(d => `<li><span>${mediaEsc(d.title)}`
+    + ` · ${mediaEsc(MONEY_MARK_RU[d.mark] || '')}</span>`
+    + `<span class="money-due-acts"><button type="button" data-money-mark="open" data-id="${mediaEsc(d.id || '')}">Вернуть</button></span></li>`).join('');
   const due = Array.isArray(fin.due) ? fin.due : [];
   if (!fin.updated_at) {  // агент ещё не запускался: не говорим «ничего срочного», раз никто не проверял
     document.getElementById('money-due-note').textContent = 'агент ещё не запускался';
@@ -16292,12 +16301,6 @@ function moneyRenderFinance(fin) {
     + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
     + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div></li>`).join('')
     : '<li><span class="money-muted">Платежей и долгов не нашёл.</span></li>';
-  const hidden = Array.isArray(fin.hidden) ? fin.hidden : [];
-  document.getElementById('money-hidden').hidden = !hidden.length;
-  document.getElementById('money-hidden-sum').textContent = `Отмечено и скрыто: ${hidden.length}`;
-  document.getElementById('money-hidden-list').innerHTML = hidden.map(d => `<li><span>${mediaEsc(d.title)}`
-    + ` · ${mediaEsc(MONEY_MARK_RU[d.mark] || '')}</span>`
-    + `<span class="money-due-acts"><button type="button" data-money-mark="open" data-id="${mediaEsc(d.id || '')}">Вернуть</button></span></li>`).join('');
   const budget = (fin.budget || {})[moneyCur] || [];
   document.getElementById('money-budget-note').textContent = budget.length ? (budget.some(r => r.plan_source === 'твой лимит') ? 'твои лимиты' : 'план = среднее за 3 месяца') : '';
   document.getElementById('money-budget').innerHTML = budget.length ? budget.slice(0, 8).map(r => {
@@ -16308,6 +16311,11 @@ function moneyRenderFinance(fin) {
       + `<div class="money-bar"><i data-over="${over}" style="width:${pct}%"></i></div></li>`;
   }).join('') : '<li><span class="money-muted">Для этой валюты бюджета пока нет.</span></li>';
   moneyUpdateMarkButtons();
+  if (focusedMark && !focusedMark.isConnected) {
+    const { id, moneyMark } = focusedMark.dataset;
+    Array.from(document.querySelectorAll('#money-body [data-money-mark]'))
+      .find(button => button.dataset.id === id && button.dataset.moneyMark === moneyMark)?.focus({ preventScroll: true });
+  }
 }
 let moneyResize = 0;
 window.addEventListener('resize', () => {
