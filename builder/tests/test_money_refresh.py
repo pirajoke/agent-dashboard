@@ -19,16 +19,31 @@ const day = '2025-01-08';
 const sample = merchant => ({
   state: 'ready',
   spend: {
-    month: { EUR: 9 },
+    as_of: day,
+    today: { EUR: 9 },
+    week: { EUR: 70 },
+    month: { EUR: 150.25, USD: 6 },
+    year: { EUR: 310.5, USD: 20 },
     daily: { EUR: [[day, 9]], USD: [[day, 3]] },
     recent: [{ date: day, amount: 9, currency: 'EUR', kind: 'purchase', merchant }],
   },
   finance: {
     updated_at: `${day}T12:00:00Z`,
-    due: [{ id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 8, currency: 'EUR' }],
+    due: [{ id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 123456.78, currency: 'RUB' }],
     hidden: [{ id: 'fixture-hidden', title: 'Fixture hidden bill', mark: 'ignored' }],
   },
 });
+const operation = (date, time, kind, amount, currency, merchant) => ({ date, time, kind, amount, currency, merchant });
+const grouped = [
+  operation(day, '12:03', 'purchase', 0.1, 'EUR', 'Fixture Coffee'),
+  ...Array.from({ length: 23 }, (_, index) => operation('2025-01-02', '', 'purchase', 1, 'EUR', `Fixture Older ${index + 1}`)),
+  operation(day, '9:05', 'refund', 0.05, 'EUR', 'Fixture Refund'),
+  operation('2025-01-07', '18:22', 'transfer', 7, 'EUR', 'Fixture Transfer'),
+  operation(day, '13:04', 'income', 15, 'EUR', 'Fixture Income'),
+  operation('2025-02-31', '', 'purchase', 2, '', 'Fixture Unknown Date'),
+  operation(day, '12:04', 'purchase', 0.2, 'EUR', 'Fixture Shop'),
+  operation(day, '18:35', 'cash', 9, 'USD', 'Fixture Cash'),
+];
 
 async function until(check, message) {
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -56,6 +71,11 @@ async function check(browser, width) {
   });
   const body = page.locator('#money-body');
   const ops = page.locator('#money-spend-ops');
+  const archive = page.locator('#money-archive');
+  const periodTotal = page.locator('#money-period-total');
+  const period = key => page.locator(`#money-periods [data-money-period="${key}"]`);
+  const selectPeriod = key => period(key).evaluate(button => { button.focus(); button.click(); });
+  const totals = () => periodTotal.locator('b').allTextContents();
   const render = merchant => until(async () => (await ops.textContent()).includes(merchant), `Missing ${merchant}`);
   const calls = expected => until(() => pending.length >= expected, `Expected ${expected} requests`).then(() => assert.equal(pending.length, expected));
   const show = section => page.evaluate(section => showSection(section), section);
@@ -76,6 +96,24 @@ async function check(browser, width) {
     await pending[0].fulfill({ json: sample('Fixture One') });
     await render('Fixture One');
     assert.equal(await body.isVisible(), true);
+    assert.equal(await body.locator(':scope > :first-child').getAttribute('aria-labelledby'), 'money-ops-title');
+    assert.equal(await body.locator(':scope > .money-grid').evaluate(grid => grid.clientWidth === grid.parentElement.clientWidth), true);
+    const buttonsFit = await page.locator('#money-due .money-due-acts').evaluate(actions => {
+      const bounds = actions.getBoundingClientRect();
+      const amount = actions.closest('li').querySelector('.money-due-right').getBoundingClientRect();
+      return [...actions.querySelectorAll('button')].map(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= bounds.left && rect.right <= bounds.right + 0.5
+          && (rect.top >= amount.bottom || rect.right <= amount.left);
+      });
+    });
+    assert.deepEqual(buttonsFit, [true, true], `Payment buttons at ${width}px`);
+    assert.equal(await archive.evaluate(details => details.open), false);
+    assert.equal(await page.locator('#money-chart').isVisible(), false);
+    assert.equal(await period('month').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await totals(), ['150,25 €', '6 $']);
+    await archive.locator('summary').evaluate(summary => summary.click());
+    await until(() => page.locator('#money-chart svg').count(), 'Archive chart did not render');
     assert.equal(await page.locator('#money-chart').evaluate(chart =>
       chart.firstElementChild.viewBox.baseVal.width === Math.max(280, chart.clientWidth)), true);
 
@@ -83,6 +121,7 @@ async function check(browser, width) {
     const usd = page.locator('#money-cur [data-cur="USD"]');
     await week.evaluate(button => button.click());
     await usd.evaluate(button => { button.focus(); button.click(); });
+    await selectPeriod('week');
     await rotate();
     await calls(2);
     assert.equal(await body.isVisible(), true);
@@ -90,12 +129,15 @@ async function check(browser, width) {
     await render('Fixture Two');
     assert.equal(await week.getAttribute('aria-pressed'), 'true');
     assert.equal(await usd.getAttribute('aria-pressed'), 'true');
-    assert.equal(await usd.evaluate(button => button === document.activeElement), true);
+    assert.equal(await period('week').getAttribute('aria-pressed'), 'true');
+    assert.equal(await period('week').evaluate(button => button === document.activeElement), true);
+    assert.deepEqual(await totals(), ['70 €']);
 
     await rotate();
     await calls(3);
     await visible(false);
     assert.equal(await ops.textContent(), '');
+    assert.equal(await periodTotal.textContent(), '');
     await rotate();
     assert.equal(pending.length, 3);
     await visible(true);
@@ -172,6 +214,60 @@ async function check(browser, width) {
     assert.equal(await hidden.isVisible(), false);
     assert.equal(await hidden.locator('#money-hidden-list').textContent(), '');
     assert.equal(await hidden.locator('#money-hidden-sum').textContent(), '');
+
+    await rotate();
+    await calls(14);
+    const history = sample('Fixture History');
+    history.spend.recent = grouped;
+    history.spend.recent_capped = true;
+    await pending[13].fulfill({ json: history });
+    await render('Fixture Shop');
+    assert.equal(await ops.locator('.money-ops-day').count(), 2);
+    assert.equal(await page.locator('#money-ops-note').textContent(), 'Операций без даты: 1');
+    await selectPeriod('today');
+    assert.equal(await ops.locator('.money-ops-day').count(), 1);
+    assert.deepEqual(await totals(), ['9 €']);
+    await selectPeriod('month');
+    await render('Fixture Older 23');
+    const dayGroups = ops.locator(':scope > .money-ops-day');
+    assert.deepEqual(await dayGroups.locator('h4').allTextContents(),
+      ['Сегодня, 8 января', 'Вчера, 7 января', '2 января']);
+    assert.equal(await dayGroups.locator('.money-day-ops > li').count(), 29);
+    assert.deepEqual(await dayGroups.first().locator('.money-op-main b').allTextContents(),
+      ['Fixture Cash', 'Fixture Income', 'Fixture Shop', 'Fixture Coffee', 'Fixture Refund']);
+    assert.deepEqual(await dayGroups.first().locator('.money-ops-day-total b').allTextContents(), ['9 $', '0,25 €']);
+    assert.equal(await dayGroups.nth(1).locator('.money-ops-day-total b').textContent(), '7 €');
+    assert.equal(await dayGroups.nth(2).locator('.money-ops-day-note').isVisible(), true);
+    assert.equal(await dayGroups.locator('.money-ops-day-note').count(), 1);
+    assert.match(await page.locator('#money-ops-note').textContent(), /30 последних/);
+    assert.deepEqual(await totals(), ['150,25 €', '6 $']);
+    await selectPeriod('year');
+    assert.deepEqual(await totals(), ['310,5 €', '20 $']);
+    assert.equal(pending.length, 14);
+
+    await rotate();
+    await calls(15);
+    const later = sample('Fixture Uncapped');
+    later.spend.as_of = '2025-02-02';
+    later.spend.recent.push(operation('2025-02-02', '17:02', 'purchase', 2, 'EUR', 'Fixture February'));
+    await pending[14].fulfill({ json: later });
+    await render('Fixture Uncapped');
+    assert.equal(await period('year').getAttribute('aria-pressed'), 'true');
+    assert.equal(await dayGroups.count(), 2);
+    await selectPeriod('month');
+    assert.deepEqual(await dayGroups.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime)), ['2025-02-02']);
+    assert.equal(await dayGroups.locator('.money-ops-day-note').count(), 0);
+
+    await rotate();
+    await calls(16);
+    const legacy = sample('Fixture Legacy');
+    delete legacy.spend.as_of;
+    delete legacy.spend.year;
+    legacy.spend.updated_at = `${day}T12:00:00+01:00`;
+    await pending[15].fulfill({ json: legacy });
+    await render('Fixture Legacy');
+    await selectPeriod('year');
+    assert.match(await periodTotal.textContent(), /Итог пока недоступен/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     assert.deepEqual(errors, []);
   } finally {
@@ -182,7 +278,7 @@ async function check(browser, width) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [1440, 390]) await check(browser, width);
+    for (const width of [1440, 390, 320]) await check(browser, width);
   } finally {
     await browser.close();
   }

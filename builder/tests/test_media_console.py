@@ -588,6 +588,8 @@ const [url] = process.argv.slice(2);
   await view('week');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    // The narrow list shows one day, and late in the evening today has no free time left.
+    if (width === 390) await page.locator('[data-mc-day="1"]').click();
     const plus = page.locator('#mc-calendar [data-mc-add]:visible').last();
     const time = await plus.getAttribute('data-mc-add');
     await plus.focus();
@@ -597,6 +599,26 @@ const [url] = process.argv.slice(2);
     await page.keyboard.press('Escape');
     await page.waitForFunction(at => document.activeElement.dataset.mcAdd === at, time);
   }
+
+  // A wide photo leaves no empty bands: the whole height beside the text belongs to the picture.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 300, height: 200 });
+    canvas.getContext('2d').fillRect(0, 0, 300, 200);
+    window.mediaImageUrl = async () => canvas.toDataURL();
+    mediaDialogShow('Фото', `<li class="media-post"><p class="media-post-text">${'Строка\n'.repeat(30)}</p><figure class="media-post-image is-loading" data-media-image="x"></figure></li>`);
+  });
+  await page.locator('.media-post-image.is-wide img').waitFor();
+  const photo = await page.evaluate(() => {
+    const figure = document.querySelector('#media-post-dialog .media-post-image');
+    const [card, box, img] = [figure.parentElement, figure, figure.firstElementChild].map(node => node.getBoundingClientRect());
+    return [Math.round(card.height - box.height) <= 2, getComputedStyle(figure, '::before').backgroundImage.startsWith('url("data:'), Math.round(img.width - img.height), img.right <= box.right + 1];
+  });
+  assert.deepEqual(photo, [true, true, 0, true]);
+  await page.locator('.media-post-image img').click();
+  assert.equal(await page.evaluate(() => { const box = document.querySelector('.media-post-image img').getBoundingClientRect(); return Math.round(box.width / box.height * 10); }), 15);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 900 });
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // An edit can be taken back, and its error is told when the card has been drawn again.
@@ -1351,7 +1373,7 @@ const [url, shots] = process.argv.slice(2);
     form.text.value = 'Дописано позже';
     form.text.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await page.getByText(/В плане, AI Singularity в X: .*19:00/).waitFor();
+  await page.getByText(/^Правка после нажатия не вошла: открой пост и поправь\. В плане, AI Singularity в X: .*19:00/).waitFor();
   assert.deepEqual(planned.map(body => [body.caption, /^[0-9a-f]{32}$/.test(body.idempotency_key)]), [['Текст в момент нажатия', true]]);
   await page.unroute('**/schedule/x-ai');
   // A network nobody plans by hand does not take the button away.

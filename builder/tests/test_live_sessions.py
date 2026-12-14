@@ -341,9 +341,9 @@ class EndpointTests(unittest.TestCase):
 
 
 class PageTests(unittest.TestCase):
-    def test_agents_open_on_sessions(self):
-        self.assertIn('aria-controls="agents-sessions" aria-pressed="true" onclick="showAgentsView(\'sessions\')">Сессии</button>', PAGE)
-        self.assertIn('<section id="agents-sessions" aria-label="Сессии">', PAGE)
+    def test_agents_open_on_the_day(self):
+        self.assertIn('aria-controls="agents-day" aria-pressed="true" onclick="showAgentsView(\'day\')">День</button>', PAGE)
+        self.assertIn('<section id="agents-day" aria-label="День">', PAGE)
         self.assertIn("/api/live-sessions", PAGE)
         self.assertIn("if (name === 'agents') setTimeout(liveSessionsLoad, 0);", PAGE)
 
