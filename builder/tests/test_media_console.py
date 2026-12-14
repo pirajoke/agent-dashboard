@@ -279,7 +279,7 @@ const [url, slide] = process.argv.slice(2);
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const set = async query => { await fetch(new URL(`/set?${query}`, url)); await page.evaluate(() => mediaLoad()); };
+  const set = async query => { await fetch(new URL(`/set?${query}`, url)); await page.waitForFunction(() => !mediaLoading); await page.evaluate(() => mediaLoad()); };
   await page.goto(url);
   const column = name => page.locator(`[data-mc-col="${name}"]`);
   const row = (name, text) => column(name).locator('.mc-row, .mc-work, .mc-decide').filter({ hasText: text });
@@ -753,6 +753,7 @@ const [url, nextAt] = process.argv.slice(2);
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  await page.route('https://cdn4.telesco.pe/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>' }));
   await page.goto(url);
   const col = name => page.locator(`[data-mc-col="${name}"]`);
   const net = name => page.locator(`[data-mc-net-only="${name}"]`);
@@ -768,6 +769,22 @@ const [url, nextAt] = process.argv.slice(2);
   // The bot's time is not a ready post: the big card shows the post and names what comes before it.
   assert((await next.innerText()).includes('Ночной дозор'));
   assert((await next.innerText()).includes(`в ${clock}, бот сам выпустит новость в Telegram`));
+  // Its own picture, then squares: what the other channels send after it, one material once.
+  await next.locator('.mc-next-cover img').waitFor();
+  const tiles = await next.locator('.mc-next-more .mc-tile').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
+  assert.equal(tiles.length, 3, tiles.join('|'));
+  assert(tiles.some(label => label.startsWith('LinkedIn') && label.includes('Новость для LinkedIn')), tiles.join('|'));
+  assert(tiles.some(label => /^(Instagram|X),.*Долгая карусель/.test(label)), tiles.join('|'));
+  assert(!tiles.some(label => label.includes('Ночной дозор') || label.includes('Запрещённая')), tiles.join('|'));
+  await next.locator('.mc-next-more button.mc-tile').filter({ has: page.locator('.is-linkedin') }).first().click();
+  assert((await dialog.innerText()).includes('Новость для LinkedIn целиком'));
+  await page.keyboard.press('Escape');
+  // A post of eight slides stays inside its column.
+  await net('instagram').click();
+  await page.evaluate(() => { mcItems.find(item => item.row).row.image_count = 8; mcSet(document.getElementById('mc-next'), mcNextCard()); });
+  assert.equal(await next.locator('.mc-film button').count(), 7);
+  assert(await page.evaluate(() => document.querySelector('.mc-film').getBoundingClientRect().right <= document.querySelector('.mc-side[data-mc-col], [data-mc-col="plan"]').getBoundingClientRect().left));
+  await net('').click();
 
   // One network: its plan, its results, its decisions.
   await net('x').click();
@@ -789,13 +806,24 @@ const [url, nextAt] = process.argv.slice(2);
   await page.locator('[data-mc-view="week"]').click();
   await page.locator('#mc-calendar .mc-entry').first().waitFor();
   assert.equal(await page.locator('#mc-calendar .mc-entry:not(:has(.mc-net.is-instagram))').count(), 0);
+  // A day of news is not an empty day.
+  await net('telegram').click();
+  assert((await page.locator('.mc-week-news').innerText()).includes('Telegram: 09:00, 13:00, 15:00, 17:00, 20:00, 22:00'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('[data-mc-day="6"]').click();
+  assert((await page.locator('#mc-calendar .mc-dayview').innerText()).includes('только новости бота'));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator('[data-mc-view="console"]').click();
 
   await net('linkedin').click();
   assert((await next.innerText()).includes('Новость для LinkedIn'));
   await net('telegram').click();
   assert((await next.innerText()).includes('Бот подберёт свежую новость'));
+  // The bot's own time comes first even when it is not on the hour, then the later hours.
   assert.equal(await col('plan').locator('.mc-row.is-slot').count(), 2);
+  assert.equal(await col('plan').locator('.mc-row.is-slot .mc-time').first().innerText(), clock);
+  // No post to show yet: the picture is the last one that came out, and it says so.
+  assert.match(await next.locator('.mc-next-cover .mc-tile').getAttribute('aria-label'), /^Telegram, вышло .*Пост в канале/);
 
   // The opened post: a whole text, a link, its numbers. No raw score.
   await col('out').getByText('Пост в канале').click();
@@ -810,20 +838,36 @@ const [url, nextAt] = process.argv.slice(2);
 
   // How many a day: the number, the hours it means, and only the changed number is sent.
   const bodies = [];
-  await page.route('**/api/media/linkedin/settings', route => { bodies.push(route.request().postDataJSON()); return route.fulfill({ status: 200, json: {} }); });
-  await col('plan').getByRole('button', { name: /До 6 постов в день/ }).click();
+  let before = {};
+  const answered = () => before;
+  await page.route('**/api/media/linkedin/settings', route => { bodies.push(route.request().postDataJSON()); return route.fulfill({ status: 200, json: { state: 'ready', budget: { used: 1 }, posts: [], upcoming_slots: [], settings: { ...answered(), ...route.request().postDataJSON() } } }); });
+  before = await page.evaluate(() => mediaSettings);
+  await col('plan').getByRole('button', { name: /6 в день и срочные/ }).click();
   const limit = page.locator('#media-telegram-per-day');
   assert.equal(await limit.inputValue(), '6');
-  assert((await page.locator('#media-telegram-hours').innerText()).includes('Срочные новости сейчас идут сверх этого'));
+  const urgent = page.getByRole('switch', { name: 'Считать и срочные новости' });
+  const save = page.locator('#media-settings-save');
+  assert.equal(await urgent.getAttribute('aria-checked'), 'false');
+  assert((await page.locator('#media-telegram-help').innerText()).includes('сверх этих постов'));
+  assert(await save.isDisabled());
+  // The same six, but with urgent news inside, is a choice of its own.
+  await urgent.click();
+  assert(!await save.isDisabled());
+  await urgent.click();
+  assert(await save.isDisabled());
   await page.getByRole('button', { name: 'Telegram: на один пост меньше' }).click();
   await limit.fill('3');
-  assert.equal(await page.locator('#media-telegram-hours').innerText(), 'Выйдут в 09:00, 15:00, 20:00.');
+  assert.equal(await urgent.getAttribute('aria-checked'), 'true');
+  assert.equal(await page.locator('#media-telegram-hours').textContent(), 'Выйдут в 09:00, 15:00, 20:00.');
+  assert.deepEqual(await page.locator('[data-media-limit="telegram_posts_per_day"] .media-hours li.is-on').allInnerTexts(), ['09:00', '15:00', '20:00']);
+  assert.equal(await page.locator('[data-media-limit="telegram_posts_per_day"] .media-hours li').count(), 6);
   await limit.fill('9');
   await page.locator('#media-settings-save').click();
   assert.match(await page.locator('#media-settings-status').innerText(), /Проверь числа/);
   assert.equal(bodies.length, 0);
   await limit.fill('3');
   await page.locator('#media-settings-save').click();
+  await page.locator('#media-settings-status').filter({ hasText: 'Сохранено.' }).waitFor();
   await page.waitForFunction(() => !document.getElementById('media-settings-dialog').open);
   assert.deepEqual(bodies, [{ telegram_posts_per_day: 3 }]);
 
@@ -832,11 +876,30 @@ const [url, nextAt] = process.argv.slice(2);
   await reload('limit=3');
   await page.waitForFunction(() => mediaSettings?.telegram_posts_per_day_set);
   await page.locator('#mc-settings').click();
-  await page.locator('#media-telegram-free').click();
+  assert.equal(await urgent.getAttribute('aria-checked'), 'true');
+  await urgent.click();
   assert.equal(await limit.inputValue(), '6');
   await page.locator('#media-settings-save').click();
   await page.waitForFunction(() => !document.getElementById('media-settings-dialog').open);
   assert.deepEqual(bodies[1], { telegram_posts_per_day: null });
+
+  // A switched off bot, and one that missed its time, are not «сам».
+  await reload('limit=3&bot=1');
+  await page.waitForFunction(() => mediaSettings?.telegram_next_at === null);
+  await net('telegram').filter({ hasText: 'выключен' }).waitFor();
+  assert((await next.innerText()).includes('Автопостинг в Telegram выключен'));
+  assert((await col('plan').innerText()).includes('Автопостинг выключен'));
+  await reload('bot=2');
+  await page.waitForFunction(() => Date.parse(mediaSettings?.telegram_next_at) < Date.now());
+  await net('telegram').filter({ hasText: 'опаздывает' }).waitFor();
+  assert.match(await next.innerText(), /Бот не выпустил пост/);
+  assert.match(await page.locator('#mc-alert').innerText(), /Бот не выпустил пост в Telegram/);
+  // A part of the plan did not load: the sum says so.
+  await reload('bot=0&queue=0');
+  await page.waitForFunction(() => mediaScheduleData.x?.state === 'unavailable');
+  await net('').filter({ hasText: /не видно|\d\+/ }).waitFor();
+  await reload('queue=1');
+  await page.waitForFunction(() => mediaScheduleData.x?.state === 'ready');
 
   // A bot that does not know the Telegram number yet: the LinkedIn one still works.
   await reload('limit=-1');
@@ -1000,14 +1063,15 @@ class MediaConsoleTest(unittest.TestCase):
             self.addCleanup(server.close)
             for platform in ("instagram", "x"):
                 server.add(platform, "Ночной дозор", "Текст про дозор", 2)
+                server.add(platform, "Долгая карусель", "Много слайдов", 3)
             banned = server.add("x", "Запрещённая тема", "Текст, который не прошёл фильтр", 1)
             server.block(banned["id"], "editorial_topic_blocked")
             server.publications.append({
                 "id": 9, "platform": "telegram", "metric_label": "просмотры", "status": "published", "title": "Пост в канале",
                 "excerpt": "Первая строка.\nВторая строка <i>как есть</i>", "external_id": "technoosingularity/5",
-                "url": "https://t.me/technoosingularity/5", "published_at": server.at(-1),
+                "url": "https://t.me/technoosingularity/5", "published_at": server.at(-1), "thumbnail_url": "https://cdn4.telesco.pe/file/own.jpg",
                 "views": 41, "delta": 6, "ratio": 1.46, "log2Score": .54, "bar": .3})
-            server.limit = 0
+            server.limit = server.bot = 0
             hours = ["09:00", "13:00", "15:00", "17:00", "20:00", "22:00"]
             # Before the first free time of the test calendar, whatever the clock says now.
             first = min(row["due_at"] for row in media_schedule.overview(server.configs["instagram"], db_path=server.db)["queue"])
@@ -1024,7 +1088,7 @@ class MediaConsoleTest(unittest.TestCase):
                 if path == "/api/media/linkedin":
                     answer[1]["schedule"]["settings"] = {
                         "posts_per_day": 5, "slots": 3, "telegram_posts_per_day": server.limit or 6, "telegram_posts_per_day_set": server.limit > 0,
-                        "max_telegram_posts_per_day": 6, "telegram_hours": ["00:00", clock, "23:59"], "telegram_next_at": next_at.isoformat(),
+                        "max_telegram_posts_per_day": 6, "telegram_hours": ["00:00", clock, "23:59"], "telegram_next_at": [next_at.isoformat(), None, server.at(-3)][server.bot],
                         "telegram_hours_by_count": {str(n): [hours[i * 6 // n] for i in range(n)] for n in range(1, 7)}} if server.limit >= 0 else {"posts_per_day": 5, "slots": 3}
                 return answer
             server.get = route

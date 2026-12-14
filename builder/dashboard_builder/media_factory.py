@@ -552,7 +552,8 @@ def parse_telegram_html(page_html: str) -> dict:
         clean = _strip_tags(raw_text)
         lines = clean.splitlines()
         title = (lines[0] if lines else ext)[:240]
-        excerpt = "\n".join(lines[1:])[:MAX_POST_TEXT] if len(lines) > 1 else ""
+        # A long first paragraph does not fit the title, so the text keeps it whole.
+        excerpt = "\n".join(lines if lines and len(lines[0]) > 240 else lines[1:])[:MAX_POST_TEXT]
         has_media = bool(re.search(r"tgme_widget_message_(?:photo|video|document)", block))
         fmt = "ссылка" if links else ("медиа" if has_media else "пост")
         images = _TelegramPostImages()
@@ -796,7 +797,7 @@ def parse_corp_media(corp_dir: Path | str | None = None) -> dict:
                     "title": (lines[0] if lines else chain["title"])[:240],
                     "status": status,
                     "url": link_by_file.get(base_name),
-                    "excerpt": " ".join(lines[1:])[:320] if len(lines) > 1 else "",
+                    "excerpt": "\n".join(lines if lines and len(lines[0]) > 240 else lines[1:])[:MAX_POST_TEXT],
                     "file": file_rel,
                 }
             )
