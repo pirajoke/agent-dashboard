@@ -227,6 +227,14 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(result["sessions"][0]["machine"], "Mac mini")
         self.assertEqual({m["label"]: m["fresh"] for m in result["machines"]}, {"Mac mini": True, "MacBook Pro": False})
 
+    def test_a_mac_with_an_unreadable_file_is_silent_not_idle(self):
+        self.write("mac-mini", 1, [])
+        for text in ("{not json", "[]", '{"sessions": null}'):
+            (self.dir / "macbook-pro.json").write_text(text, encoding="utf-8")
+            result = projection(self.dir, NOW)
+            self.assertEqual({m["label"]: m["fresh"] for m in result["machines"]},
+                             {"Mac mini": True, "MacBook Pro": False}, text)
+
     def test_only_a_question_or_permission_waits_for_mark(self):
         # Mark 2026-10-26: a scheduled check that reported its result and a turn that only laid out a
         # plan wanted nothing from him, yet showed «Ждёт тебя».

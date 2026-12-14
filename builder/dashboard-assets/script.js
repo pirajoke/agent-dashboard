@@ -481,12 +481,10 @@
         const machines = Array.isArray(sessionsPayload.machines) ? sessionsPayload.machines : [];
         const lost = machines.filter((machine) => !machine.fresh).map((machine) => machine.label);
         const heard = machines.filter((machine) => machine.fresh).map((machine) => machine.label);
-        // Nobody works only where a Mac has just said so.
-        let nobody = 'Не видно, кто работает';
-        if (heard.length) {
-            const where = lost.length ? `На ${heard.join(', ')} никто` : stale ? 'Никто' : 'Сейчас никто';
-            nobody = `${where} не ${stale ? 'работал' : 'работает'}`;
-        }
+        // «Nobody works» is said only about the Macs that answered, by name: a silent one may be missing here.
+        const nobody = heard.length
+            ? `На ${heard.join(' и ')} никто не ${stale ? 'работал' : 'работает'}`
+            : 'Не видно, кто работает';
         const events = payload?.state === 'active' && Array.isArray(payload.events) ? payload.events : [];
         // The counts above cover the sessions that did not fit too, so their state is part of the picture.
         const signature = JSON.stringify([shown, figures.map(({session, status}) => [session.id, status]), lost, heard, stale, events]);
@@ -503,11 +501,13 @@
         campus.dataset.campusNativeRoster = JSON.stringify(shown.map(({session}) => ({
             routeId: `session:${session.id}`, project: session.title || 'Без названия',
         })));
-        // A task of MAIN MANAGER still lights its project folder; the figures are the sessions themselves.
-        events.forEach((event) => {
-            const folder = Object.prototype.hasOwnProperty.call(statusLabels, event?.status) ? projectFolderForEvent(event) : null;
-            if (folder) activateCampusProjectFolder(folder, event);
-        });
+        // A task of MAIN MANAGER still lights its project folder and stays in «Задачи в пути»; the figures
+        // are the sessions themselves.
+        const tasks = events.filter((event) => (
+            Object.prototype.hasOwnProperty.call(statusLabels, event?.status) && projectFolderForEvent(event)
+        ));
+        tasks.forEach((event) => activateCampusProjectFolder(projectFolderForEvent(event), event));
+        renderCampusTaskLanes(tasks);
         const busyRooms = new Set(shown.map(({session}) => session.department));
         rosterEls.forEach((resident) => {
             resident.hidden = busyRooms.has(resident.dataset.campusResidentDepartment);
@@ -532,7 +532,7 @@
                 stale ? `Нет связи с Mac mini, так было в ${campusClock(sessions.at)}` : '',
                 parts.join(' · ') || nobody,
                 hidden ? `ещё ${hidden} не поместились, они в «Сессиях»` : '',
-                lost.length ? `нет связи с ${lost.join(', ')}` : '',
+                lost.length ? `${stale ? 'тогда не было связи с' : 'нет связи с'} ${lost.join(', ')}` : '',
                 machines.length ? '' : 'компьютеры ещё ничего не прислали',
             ].filter(Boolean).join(' · ');
         }

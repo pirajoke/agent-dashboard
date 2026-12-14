@@ -103,8 +103,10 @@ def projection(directory: Path, now: datetime | None = None) -> dict[str, Any]:
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue
+            record = None
         if not isinstance(record, dict) or not isinstance(record.get("sessions"), list):
+            # A Mac whose file cannot be read is a Mac nobody has heard from, not an idle one.
+            machines.append({"machine": path.stem, "label": machine_label(path.stem), "fresh": False, "collected_at": None})
             continue
         machine = str(record.get("machine") or path.stem)
         collected = _parse(record.get("collected_at"))
