@@ -395,6 +395,8 @@ const [url, slide] = process.argv.slice(2);
   await page.waitForFunction(() => !document.getElementById('mc-alert').textContent);
 
   // The news service refuses the owner too: private posts leave the page, the words stay readable.
+  // A load still on its way would let the owner in again: in this server only writing is refused.
+  await page.waitForFunction(() => !mediaLoading && !mediaFactoryLoading);
   await fetch(new URL('/set?post_status=401', url));
   await row('plan', 'Новость для LinkedIn').getByRole('button', { name: /Остановить/ }).click();
   await toast('Нужен вход владельца');
