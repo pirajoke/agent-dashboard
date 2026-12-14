@@ -276,10 +276,98 @@ const { chromium } = require('playwright');
 })().catch(error => { console.error(error); process.exit(1); });
 """
 
+def card(title, project, hours, kind="pr", url="https://github.com/pirajoke/offrys/pull/1", **extra):
+    return {"kind": kind, "title": title, "project": project, "tag": "Слит #1", "need": None, "where": "GitHub", "at": at(hours), "url": url, **extra}
+
+
+BOARD = {"state": "ready", "sources": {"github": {"ok": True}, "sessions": {"machines": [{"label": "MacBook Pro", "fresh": True}]}}, "columns": [
+    {"id": "wait", "title": "Ждёт тебя", "cards": [card("HQ FIXING", "t3-1", 14, "session", None, need="Разрешить команду: cd ~/x && git push")]},
+    {"id": "work", "title": "В работе", "cards": [card("MEDIA CORP", "corp-media", 14, "session", None), card("Новый экран", "offrys", 13)]},
+    {"id": "stuck", "title": "Застряло", "cards": [card("Старая правка", "agent-dashboard", -300)]},
+    {"id": "done", "title": "Готово", "cards": [card("Экран входа", "offrys", 12), card("Ревью #677 на 8ed85d1", "HQ", 11, "session", None), card("<b>Письма</b>", "offrys", 10, url=None),
+                                              card("Свой скрипт", "askyourgit", 9), card("Тихий план", "jarvis", -2), *[card(f"День {n}", "offrys", -24 * n) for n in range(2, 6)]]}]}
+
+SYSTEM = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+(async () => {
+  const [url, now] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1480, height: 1000 }, timezoneId: 'Europe/Paris', reducedMotion: 'reduce' })).newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.clock.setFixedTime(new Date(now));
+  const tabs = page.locator('#cc-group-subnav button');
+  const pressed = () => page.locator('#cc-group-subnav [aria-pressed="true"]').innerText();
+  const back = page.locator('#cc-group-back');
+  const words = async place => (await place.innerText()).replace(/\s+/g, ' ').trim();
+
+  // Three tabs, «День» first; what was a tab opens from inside, and a way back stands above it.
+  await page.goto(url);
+  await page.locator('.cc-main-nav [data-group="system"]').click();
+  assert.deepEqual(await tabs.allInnerTexts(), ['Агенты', 'Техника', 'Настройки']);
+  assert.equal(await page.locator('#agents-day').isVisible() && await back.isHidden(), true);
+  const more = page.locator('#live-more .ag-row');
+  await page.waitForFunction(() => workBoardLast);
+  assert.deepEqual([await more.count(), await words(more)], [1, '📚 История Что сделано, что застряло: 1 ›']);
+  await more.click();
+  assert.deepEqual([await pressed(), await words(back)], ['Агенты', '‹ Агенты']);
+
+  // One line for a project a day: no commands, no checks, no folders; what is not finished stands last.
+  const board = page.locator('#work-board');
+  assert.deepEqual(await board.locator('h3').allInnerTexts(), ['Сегодня', 'Вчера', 'Суббота, 12 декабря', 'Не закончено']);
+  assert.deepEqual(await Promise.all((await board.locator('.ag-list').all()).map(words)), ['Offrys 2 Другое 1', 'Jarvis 1', 'Offrys 1', 'Командный центр и штаб 1 Offrys 1']);
+  assert.doesNotMatch(await page.locator('#section-decisions').evaluate(node => node.textContent), /Разрешить команду|git push|MEDIA CORP|8ed85d1|t3-1/);
+  const first = board.locator('details').first();
+  await first.locator('summary').click();
+  assert.deepEqual(await first.locator('li').allInnerTexts(), ['Экран входа', '<b>Письма</b>']);
+  assert.equal(await first.locator('li a').count(), 1);
+  // Drawn again every minute: what is open stays open, and the keyboard keeps its place.
+  await page.evaluate(() => workBoardLoad(true));
+  assert.equal(await first.evaluate(node => node.open && node.contains(document.activeElement)), true);
+  await board.getByRole('button', { name: 'Показать раньше' }).click();
+  assert.equal(await board.locator('h3').count(), 7);
+  await back.click();
+  assert.equal(await page.locator('#agents-day').isVisible() && await back.isHidden(), true);
+
+  // SIM cards open from «Техника», the two reference pages from «Настройки»; old links still work.
+  for (const [tab, name, section] of [['Техника', 'SIM-карты', 'telephony'], ['Настройки', /Архитектура/, 'architecture'], ['Настройки', /Кто за чем следит/, 'watchers']]) {
+    await tabs.filter({ hasText: tab }).click();
+    await page.locator('.section.active').getByRole('button', { name }).click();
+    assert.deepEqual([await page.locator(`#section-${section}`).isVisible(), await pressed(), await words(back)], [true, tab, `‹ ${tab}`]);
+  }
+  // The menu opens the tab he was on, not the page inside it.
+  await page.locator('.cc-main-nav [data-group="overview"]').click();
+  await page.locator('.cc-main-nav [data-group="system"]').click();
+  assert.equal(await page.locator('#section-rules').isVisible(), true);
+  for (const link of ['tab=decisions', 'tab=agents&view=decisions', 'tab=agents&view=watchers', 'tab=watchers', 'tab=telephony', 'tab=architecture']) {
+    await page.goto(`${url}?${link}`);
+    assert.equal(await back.isVisible(), true, link);
+  }
+  for (const width of [1480, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const section of ['agents', 'decisions', 'rules', 'watchers']) {
+      await page.evaluate(name => showSection(name), section);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${section} ${width}`);
+      assert.equal(new Set(await tabs.evaluateAll(all => all.map(node => Math.round(node.getBoundingClientRect().top)))).size, 1, `tabs in one line ${width}`);
+    }
+  }
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
 
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Агенты")
 class PageTests(unittest.TestCase):
     def test_now_and_day(self):
+        self.run_page(SCRIPT)
+
+    def test_three_tabs_and_a_plain_history(self):
+        """Max 2026-12-15: «остальное три вкладки», «минимализм, упрости, а что не нужно убери»."""
+        self.run_page(SYSTEM)
+
+    def run_page(self, code):
         mode = ["all"]
         machines = [{"machine": "macbook-pro", "label": "MacBook Pro", "fresh": True, "collected_at": at(15)}]
         answers = {
@@ -311,6 +399,8 @@ class PageTests(unittest.TestCase):
                     mode[0], status = url.query, 200
                 elif url.path == "/api/live-sessions":
                     status, body = answers[mode[0]][0], json.dumps(answers[mode[0]][1]).encode()
+                elif url.path == "/api/work/board":
+                    status, body = 200, json.dumps(BOARD).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", mime)
                 self.send_header("Content-Length", str(len(body)))
@@ -323,7 +413,7 @@ class PageTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "agents.cjs"
-            script.write_text(SCRIPT, encoding="utf-8")
+            script.write_text(code, encoding="utf-8")
             result = subprocess.run([shutil.which("node"), str(script), f"http://127.0.0.1:{server.server_address[1]}/", at(15)],
                                     capture_output=True, text=True, timeout=180, env=os.environ)
         self.assertEqual(result.returncode, 0, result.stderr)
