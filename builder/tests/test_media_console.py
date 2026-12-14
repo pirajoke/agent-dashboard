@@ -43,6 +43,7 @@ class ConsoleServer:
         self.news = self.queue = self.factory = self.today = self.digests = True
         self.more_digests, self.channel = [], []
         self.post_status = 200
+        self.silent = False
         self.digest = None
         self.queued = []
         self.publications = [{
@@ -113,13 +114,14 @@ class ConsoleServer:
         if path == "/api/media/linkedin":
             post = {"id": LINKEDIN_ID, "title": "Новость для LinkedIn", "text": "Новость для LinkedIn целиком", "preview": {}}
             return 200, {"state": "ready", "news": [], "comments": None,
-                         "schedule": {"posts": [], "upcoming_slots": [], "budget": {}, "settings": {}, "slots": []},
+                         "schedule": {"posts": [], "upcoming_slots": [], "budget": {}, "settings": {}, "slots": ["09:00"] if self.silent else []},
                          "today": None if not self.today else {"drafts": [{**post, "next_slot": self.at(30)}] if self.linkedin == "draft" else [],
                                    "cancelled": [post] if self.linkedin == "cancelled" else [],
                                    "queued": self.queued, "channel": self.channel, "handoff_minutes": 15},
                          "digests": {"items": [item for item in (self.digest, *self.more_digests) if item]} if self.digests else None}
         if path == "/api/media/factory":
-            return 200, {"state": "ready", "platforms": [], "publications": self.publications,
+            old = [{**pub, "published_at": self.at(-50)} for pub in self.publications]
+            return 200, {"state": "ready", "platforms": [], "publications": old if self.silent else self.publications,
                          "editorial_previews": self.previews}
         if path == "/api/media/factory/schedule/image":
             found = media_schedule.image(self.configs[query["platform"]], query["id"], query["n"], db_path=self.db)
@@ -368,6 +370,13 @@ const [url, slide] = process.argv.slice(2);
   await alert.filter({ hasText: 'дайджест дня' }).waitFor();
   assert(!(await alert.innerText()).includes('LinkedIn и Telegram'));
   await set('digests=1');
+
+  // LinkedIn has times but nothing went out for more than a day: the page says so instead of looking normal.
+  assert(!(await alert.innerText().catch(() => '')).includes('ничего не выходило'));
+  await set('silent=1');
+  await alert.filter({ hasText: 'В LinkedIn ничего не выходило с' }).waitFor();
+  await set('silent=0');
+  await page.waitForFunction(() => !document.getElementById('mc-alert').textContent);
 
   // The list of published posts stops answering after a good load: the old list stays, marked as old.
   await set('ready=1&factory=0');

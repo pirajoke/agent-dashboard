@@ -4941,7 +4941,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-publications[hidden] { display: none; }
 .media-publications > h3 { margin: 0; }
 .media-publication-filters, .media-publication-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.media-publish-schedule { margin: 12px 0 16px; padding: 14px 0; border-block: 1px solid var(--mm-line); }
+.media-publish-schedule { margin: 0 0 16px; }
 .media-publish-schedule h4 { margin: 0 0 4px; font-size: 15px; }
 .media-publish-schedule p, .media-publish-schedule summary { font-size: 13px; }
 .media-publish-schedule > p { margin: 4px 0 10px; }
@@ -4951,9 +4951,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-publish-week time { display: inline-block; margin-right: 7px; font-variant-numeric: tabular-nums; }
 .media-publish-week time[data-source="reference"] { text-decoration: underline dotted; text-underline-offset: 3px; }
 .media-publish-week time[data-source="telegram"] { outline: 1px solid var(--mm-accent); border-radius: 3px; }
-.media-publish-queue { margin: 8px 0; padding: 0; list-style: none; }
-.media-publish-queue li { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; padding: 7px 0; border-bottom: 1px solid var(--mm-line); font-size: 13px; overflow-wrap: anywhere; }
-.media-publish-queue li strong { flex: 1 1 12ch; }
+.media-publication-list .media-factory-art .mc-pic { position: absolute; inset: 0; width: auto; height: auto; border-radius: 0; background: none; }
 .media-publish-form { display: grid; gap: 8px; margin-top: 8px; max-width: 62ch; }
 .media-publish-form label { display: grid; gap: 4px; font-size: 13px; }
 .media-publish-form label[hidden], .media-publish-form fieldset[hidden] { display: none; }
@@ -8877,40 +8875,6 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           <div class="media-stream-switch" id="media-stream-switch" role="group" aria-label="Рубрика" hidden></div>
           <ul class="media-channel-about" id="media-channel-about"></ul>
         </div>
-        <section class="media-publish-schedule" id="media-publish-schedule" aria-labelledby="media-publish-schedule-title" hidden>
-          <h4 id="media-publish-schedule-title">Расписание Art Euphoria</h4>
-          <p class="media-col-status" id="media-publish-schedule-status" role="status"></p>
-          <div id="media-publish-schedule-content" hidden>
-            <p id="media-publish-schedule-next"></p>
-            <details>
-              <summary>Слоты на неделю</summary>
-              <ul class="media-publish-week" id="media-publish-week"></ul>
-              <p class="media-col-status" id="media-publish-week-hint" hidden></p>
-            </details>
-            <ul class="media-publish-queue" id="media-publish-queue" aria-label="Очередь публикаций Art Euphoria"></ul>
-            <p class="media-col-status" id="media-publish-schedule-empty">Очередь пуста. Добавь готовую публикацию, чтобы занять ближайший свободный слот.</p>
-            <details id="media-publish-schedule-add">
-              <summary id="media-publish-schedule-action">Добавить готовую карусель</summary>
-              <form class="media-publish-form" id="media-publish-schedule-form">
-                <label>Заголовок<input name="title" maxlength="300" required></label>
-                <label><span id="media-publish-schedule-caption">Подпись</span><textarea name="caption" maxlength="2200" rows="4" required></textarea></label>
-                <p class="media-col-status" id="media-publish-schedule-text-limit" hidden></p>
-                <label id="media-publish-schedule-links">Ссылки на JPEG<textarea name="images" rows="3" required aria-describedby="media-publish-schedule-hint"></textarea></label>
-                <p class="media-col-status" id="media-publish-schedule-hint">От 2 до 20 HTTPS-ссылок, по одной на строку, в порядке слайдов.</p>
-                <fieldset id="media-publish-schedule-files" hidden disabled>
-                  <legend>Иллюстрации для одного поста</legend>
-                  <p class="media-col-status" id="media-publish-schedule-file-hint">JPEG или PNG, до 1 МБ каждый. Картинки появятся в порядке полей.</p>
-                  <label>Картинка 1<input type="file" name="image1" accept="image/jpeg,image/png" required aria-describedby="media-publish-schedule-file-hint"></label>
-                  <label>Картинка 2<input type="file" name="image2" accept="image/jpeg,image/png"></label>
-                  <label>Картинка 3<input type="file" name="image3" accept="image/jpeg,image/png"></label>
-                  <label>Картинка 4<input type="file" name="image4" accept="image/jpeg,image/png"></label>
-                </fieldset>
-                <button class="media-primary" type="submit">Запланировать публикацию</button>
-              </form>
-            </details>
-            <p class="media-col-status" id="media-publish-schedule-result" role="status"></p>
-          </div>
-        </section>
         <div class="media-publication-filters" id="media-publication-filters" role="group" aria-label="Статус публикаций">
           <button type="button" class="media-card-act" data-media-publication-filter="all" aria-pressed="true" aria-controls="media-publication-list">Все</button>
           <button type="button" class="media-card-act" data-media-publication-filter="review" aria-pressed="false" aria-controls="media-publication-list">На проверке</button>
@@ -8924,6 +8888,38 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <details class="media-publication-tools" id="media-publication-tools">
           <summary>Расписание и настройки</summary>
           <p class="media-col-status" id="media-factory-action-status" role="status"></p>
+          <section class="media-publish-schedule" id="media-publish-schedule" aria-labelledby="media-publish-schedule-title" hidden>
+            <h4 id="media-publish-schedule-title">Расписание Art Euphoria</h4>
+            <p class="media-col-status" id="media-publish-schedule-status" role="status"></p>
+            <div id="media-publish-schedule-content" hidden>
+              <p id="media-publish-schedule-next"></p>
+              <details>
+                <summary>Слоты на неделю</summary>
+                <ul class="media-publish-week" id="media-publish-week"></ul>
+                <p class="media-col-status" id="media-publish-week-hint" hidden></p>
+              </details>
+              <details id="media-publish-schedule-add">
+                <summary id="media-publish-schedule-action">Добавить готовую карусель</summary>
+                <form class="media-publish-form" id="media-publish-schedule-form">
+                  <label>Заголовок<input name="title" maxlength="300" required></label>
+                  <label><span id="media-publish-schedule-caption">Подпись</span><textarea name="caption" maxlength="2200" rows="4" required></textarea></label>
+                  <p class="media-col-status" id="media-publish-schedule-text-limit" hidden></p>
+                  <label id="media-publish-schedule-links">Ссылки на JPEG<textarea name="images" rows="3" required aria-describedby="media-publish-schedule-hint"></textarea></label>
+                  <p class="media-col-status" id="media-publish-schedule-hint">От 2 до 20 HTTPS-ссылок, по одной на строку, в порядке слайдов.</p>
+                  <fieldset id="media-publish-schedule-files" hidden disabled>
+                    <legend>Иллюстрации для одного поста</legend>
+                    <p class="media-col-status" id="media-publish-schedule-file-hint">JPEG или PNG, до 1 МБ каждый. Картинки появятся в порядке полей.</p>
+                    <label>Картинка 1<input type="file" name="image1" accept="image/jpeg,image/png" required aria-describedby="media-publish-schedule-file-hint"></label>
+                    <label>Картинка 2<input type="file" name="image2" accept="image/jpeg,image/png"></label>
+                    <label>Картинка 3<input type="file" name="image3" accept="image/jpeg,image/png"></label>
+                    <label>Картинка 4<input type="file" name="image4" accept="image/jpeg,image/png"></label>
+                  </fieldset>
+                  <button class="media-primary" type="submit">Запланировать публикацию</button>
+                </form>
+              </details>
+              <p class="media-col-status" id="media-publish-schedule-result" role="status"></p>
+            </div>
+          </section>
           <div class="media-view" id="media-view-linkedin" data-view="linkedin">
             <div class="media-publication-actions" data-media-needs-news>
               <button class="media-ghost" id="media-settings-open" type="button" aria-haspopup="dialog" data-media-needs-news><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Настройки</span></button>
@@ -14757,29 +14753,6 @@ function mediaScheduleRender() {
   const weekHint = document.getElementById('media-publish-week-hint');
   weekHint.textContent = weekHints.join(' ');
   weekHint.hidden = !weekHints.length;
-  const labels = {queued: 'В плане', sending: 'Отправляется', published: 'Вышло', missed: 'Слот пропущен', blocked: 'Нужна проверка'};
-  const queue = data.queue.filter(row => row.status !== 'cancelled');
-  document.getElementById('media-publish-schedule-empty').hidden = queue.length > 0;
-  document.getElementById('media-publish-queue').innerHTML = queue.map(row => {
-    const url = mediaSafeUrl(row.url);
-    const control = row.status === 'queued'
-      ? `<button type="button" class="media-card-act" data-schedule-cancel="${mediaEsc(row.id)}">Убрать из очереди</button>`
-      : url ? `<a class="media-card-act" href="${mediaEsc(url)}" target="_blank" rel="noopener noreferrer">Открыть пост</a>` : '';
-    // A post whose slot passed without a send moves to the next free slot (2026-12-13).
-    const moved = row.status === 'queued' && {
-      waiting_provider: ` · перенесён: ждёт доступа ${provider}`,
-      editorial_filter_unavailable: ' · перенесён: проверка тем недоступна',
-      slot_missed: ' · перенесён: прошлый слот пропущен',
-      send_failed: ' · перенесён: не удалось отправить, повторим в этот слот',
-    }[row.reason] || '';
-    const detail = row.status === 'sending' && row.reason === 'awaiting_confirmation'
-      ? ' · ждём ссылку на пост' : row.status === 'blocked' && row.reason === 'provider_rejected'
-      ? ` · ${provider} отклонил пост` : row.status === 'blocked' && row.reason === 'delivery_failed'
-      ? ` · соцсеть не приняла пост, повтор только в ${provider}` : row.reason === 'editorial_topic_blocked'
-      ? ' · остановил фильтр тем' : moved;
-    const label = (labels[row.status] || 'Нужна проверка') + detail;
-    return `<li><strong>${mediaEsc(row.title)}</strong><time datetime="${mediaEsc(row.due_at)}">${mediaEsc(mediaScheduleTime(row.due_at, data.timezone))}</time><span>${mediaEsc(label)}</span>${control}</li>`;
-  }).join('');
 }
 
 function mediaScheduleClear() {
@@ -14792,7 +14765,7 @@ function mediaScheduleClear() {
   mediaScheduleSection.hidden = true;
   mediaScheduleForm.reset();
   delete mediaScheduleForm.dataset.requestKey;
-  for (const id of ['media-publish-queue', 'media-publish-week', 'media-publish-schedule-status',
+  for (const id of ['media-publish-week', 'media-publish-schedule-status',
     'media-publish-schedule-next', 'media-publish-schedule-result']) document.getElementById(id).replaceChildren();
 }
 
@@ -14814,9 +14787,11 @@ async function mediaScheduleLoad(guard) {
       data = { state: 'unavailable' };
     }
     if (seq !== mediaScheduleSeq || guard.denied) return;
+    const changed = JSON.stringify(data.queue) !== JSON.stringify(mediaScheduleData[platform]?.queue);
     mediaScheduleData[platform] = data;
     mediaScheduleRender();
-    mediaConsoleRender();
+    // The feed draws the console too. Every thirty seconds is too often to draw it for nothing.
+    if (changed) mediaRenderPublicationFeed({ keepDigests: true }); else mediaConsoleRender();
   }));
 }
 
@@ -14926,10 +14901,6 @@ mediaScheduleForm.addEventListener('submit', async event => {
     delete mediaScheduleForm.dataset.requestKey;
     document.getElementById('media-publish-schedule-add').open = false;
   }
-});
-document.getElementById('media-publish-queue').addEventListener('click', event => {
-  const button = event.target.closest('[data-schedule-cancel]');
-  if (button) mediaScheduleWrite(mediaChannel, { cancel_id: button.dataset.scheduleCancel }, button);
 });
 setInterval(() => {
   if (!document.hidden && (mediaView !== 'channels' || !mediaScheduleSection.hidden) && !mediaScheduleBusy &&
@@ -15132,6 +15103,9 @@ const MEDIA_CHANNEL_STATES = {
   queued: ['В Buffer', 'is-info', 'planned'],
   'queued (Buffer)': ['В Buffer', 'is-info', 'planned'],
   submitting: ['Уходит в Buffer', 'is-info', 'planned'],
+  sending: ['Отправляется', 'is-info', 'planned'],
+  blocked: ['Нужно решить', 'is-warn', 'review'],
+  missed: ['Не вышел', 'is-warn', 'review'],
   review: ['На проверке', 'is-accent', 'review'],
   draft: ['Черновик', 'is-accent', 'review'],
   ambiguous: ['Проверить в Buffer', 'is-warn', 'review'],
@@ -15241,8 +15215,8 @@ function mediaFactoryPublicationCardHtml(pub) {
   const image = mediaFactoryTelegramImage(pub);
   const channel = pub.platform === 'x_art' ? 'x' : pub.platform;
   const body = `<button type="button" class="media-card-open" data-factory-open="${mediaEsc(pub.id)}" aria-haspopup="dialog">
-    ${mediaDeliverySummary({ platform: pub.platform, title: pub.title, status: pub.status, at: pub.published_at,
-      art: mediaFactoryNewsArt(pub), image, strip: (pub.platform === 'x_art' ? '<span class="media-car-meta">Art Euphoria · @arteuphoriaclub</span>' : '')
+    ${mediaDeliverySummary({ platform: pub.platform, title: String(pub.title || '').replace(/^Art Euphoria(?: Club)? · /, ''), status: pub.status, at: pub.published_at,
+      art: mediaFactoryNewsArt(pub) || mediaArtCover(channel, mediaConsoleCover(pub)), image, strip: (pub.platform === 'x_art' ? '<span class="media-car-meta">Art Euphoria · @arteuphoriaclub</span>' : '')
         + (pub.status === 'published' || pub.views != null ? mediaFactoryStrip(pub) : ''), text: pub.excerpt })}
   </button>`;
   const row = mediaPublicationRow(channel, pub.status, pub.published_at, body, '',
@@ -16317,7 +16291,6 @@ function mediaShowChannel(channel, focus = false) {
   publications.hidden = channel === 'personal';
   if (!publications.hidden) publications.setAttribute('aria-labelledby', `media-tab-${channel}`);
   document.getElementById('media-plan-status').hidden = channel !== 'linkedin';
-  document.getElementById('media-publication-tools').hidden = channel === 'instagram';
   try { localStorage.setItem('media-channel', channel); } catch (_) { /* private mode */ }
   for (const name of MEDIA_CHANNELS) {
     const tab = document.getElementById(`media-tab-${name}`);
@@ -16954,6 +16927,35 @@ function mediaLinkedinPublicationRows(matchedIds) {
   });
 }
 
+// Art Euphoria's own queue, drawn with the same cards as every other channel. A card opens the window of «Пульт».
+function mediaQueuePublicationRows(platform, publications) {
+  const data = mediaScheduleData[platform];
+  if (data?.state !== 'ready') return [];
+  return data.queue.flatMap(row => {
+    const actions = row.actions || [];
+    if (row.status === 'published' && publications.some(pub => pub.id === row.publication_id)) return [];
+    if (row.status === 'cancelled' && !actions.includes('restore')) return [];
+    const key = `data-mc-key="${mediaEsc(`queue:${row.id}`)}"`;
+    const title = mcTitle(row.title);
+    const why = ['missed', 'blocked'].includes(row.status) ? MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.'
+      : row.status === 'queued' ? MC_MOVED[row.reason] : '';
+    const about = [platform === 'x' ? `Art Euphoria · @${data.account}` : '', why].filter(Boolean).join(' · ');
+    const button = (act, label, full) => `<button type="button" class="media-card-act" data-mc-act="${act}" ${key} aria-label="${full}: ${mediaEsc(title)}">${label}</button>`;
+    const control = row.status === 'cancelled' ? button('restore', 'Вернуть', 'Вернуть в план')
+      : actions.includes('cancel') ? button('cancel', row.status === 'queued' ? 'Отменить' : 'Убрать', row.status === 'queued' ? 'Отменить публикацию' : 'Убрать из списка') : '';
+    const body = `<button type="button" class="media-card-open" data-mc-act="open" ${key} aria-haspopup="dialog">
+      ${mediaDeliverySummary({ platform, title, status: row.status === 'queued' ? 'scheduled' : row.status, at: row.due_at,
+        art: mediaArtCover(platform, row.has_cover ? `queue|${platform}|${row.id}|0` : ''), strip: about ? `<span class="media-car-meta">${mediaEsc(about)}</span>` : '', text: row.text })}
+    </button>${control ? `<div class="media-card-actions">${control}</div>` : ''}`;
+    return [mediaPublicationRow(platform, row.status === 'queued' ? 'scheduled' : row.status, row.due_at, body, '', ' data-publication-stream="art"')];
+  });
+}
+
+// The icon stays under the picture, so a picture that did not load leaves the icon.
+function mediaArtCover(platform, source) {
+  return source ? `<span class="media-car-art media-factory-art" aria-hidden="true">${platform === 'x' ? '✕' : '<span class="media-ig-tab">IG</span>'}<span class="mc-pic" data-mc-img="${mediaEsc(source)}"></span></span>` : '';
+}
+
 function mediaRenderPublicationFeed({ keepDigests = false } = {}) {
   const list = document.getElementById('media-publication-list');
   if (mediaOwnerDenied) {
@@ -16978,6 +16980,7 @@ function mediaRenderPublicationFeed({ keepDigests = false } = {}) {
     });
     const items = [
       ...mediaEditorialCards(channel),
+      ...mediaQueuePublicationRows(channel, publications),
       ...local,
       ...publications.filter(pub => !matchedIds.has(pub.id)).map(mediaFactoryPublicationCardHtml),
       ...digestRows,
@@ -17077,6 +17080,7 @@ function mediaFilterPublications() {
     }
   }
   mediaThumbsReady(list);
+  mediaConsoleImages(list);
 }
 
 // Only a draft that is not yet in Buffer can be cancelled; Buffer takes it 15 minutes before its time.
@@ -18117,6 +18121,11 @@ function mcAlert() {
   const plans = [...(unseen.queues.length ? [`Art Euphoria в ${names(unseen.queues)}`] : []), ...(unseen.news ? ['LinkedIn и Telegram'] : []), ...(unseen.digests ? ['дайджест дня'] : [])];
   if (plans.length) lines.push(`План загрузился не весь: нет данных про ${plans.join(', ')}. Выходят ли там посты и ждут ли они решения, отсюда сейчас не видно.`);
   if (unseen.out || unseen.stale) lines.push(unseen.out ? 'Список вышедших постов не загрузился.' : 'Список вышедших постов не обновился, он может быть неполным.');
+  // The news bot once stopped for two days and nothing here said so (Max 2026-12-14).
+  const last = Math.max(...(mediaFactoryData?.publications || []).filter(pub => pub.platform === 'linkedin' && pub.status === 'published').map(pub => Date.parse(pub.published_at) || 0), 0);
+  if (mediaSavedSlots.length && last && !unseen.news && !unseen.out && !unseen.stale && Date.now() - last > 26 * 36e5) {
+    lines.push(`В LinkedIn ничего не выходило с ${mediaParis(new Date(last), { day: 'numeric', month: 'long' })}, ${mcClock(last)}, хотя время в расписании есть.`);
+  }
   return lines.map(line => `<div class="mc-alert">${mcIcon('warn')}<span>${line}</span></div>`).join('');
 }
 
@@ -18384,7 +18393,7 @@ async function mcRun(key, buttons, work, show) {
 }
 
 function mediaConsoleFocus(key) {
-  const same = [...document.querySelectorAll('[data-mc-col] [data-mc-key], #mc-feed [data-mc-key], #mc-calendar [data-mc-key]')]
+  const same = [...document.querySelectorAll('[data-mc-col] [data-mc-key], #mc-feed [data-mc-key], #mc-calendar [data-mc-key], #media-publication-list [data-mc-key]')]
     .filter(node => node.dataset.mcKey === key && node.offsetParent);
   (same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus();
 }
@@ -18696,6 +18705,7 @@ function mediaConsoleInit() {
     else if (event.target.closest('[data-mc-more]')) { mcOutAll = true; mediaConsoleRender(); }
     else act(event);
   });
+  document.getElementById('media-publication-list').addEventListener('click', event => act(event));
   const dialog = document.getElementById('media-post-dialog-list');
   for (const area of [dialog, document.getElementById('mc')]) {
     area.addEventListener('scroll', event => { if (event.target.matches?.('.mc-strip')) mcSlideTo(event.target); }, { capture: true, passive: true });
