@@ -4317,11 +4317,11 @@ button.mc-tile:hover .mc-pic img { transform: scale(1.04); }
 .mc-tile > b { position: absolute; inset: auto 0 0; padding: 20px 4px 6px; background: linear-gradient(transparent, rgb(8 16 30 / .78) 45%, rgb(8 16 30 / .9)); font-size: 13px; line-height: 1.1; text-align: center; font-variant-numeric: tabular-nums; }
 .mc-tile > b small { display: block; font-size: 11.5px; font-weight: 500; }
 .mc-tile.is-slot { border: 1.5px dashed var(--mm-control-line); }
-.mc-tile:has(> .mc-pic > .mc-net) .mc-pic { height: 66%; } .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic { height: 56%; }
-.mc-tile:has(> .mc-pic > .mc-net) .mc-pic .mc-net { width: 28px; opacity: 1; }
-.mc-next-more .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic { height: 50%; }
-.mc-next-more .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic .mc-net { width: 22px; height: 22px; border-radius: 7px; }
-.mc-tile:has(> .mc-pic > .mc-net) > .mc-signs { display: none; }
+/* The signs say every network of the post, so the one that stands for a missing picture is not shown twice. */
+.mc-tile > .mc-pic > .mc-net { display: none; }
+.mc-tile:has(> .mc-pic > .mc-net) > .mc-signs { inset: 0 0 34%; align-items: center; justify-content: center; }
+.mc-tile:has(> .mc-pic > .mc-net):has(> b > small) > .mc-signs { bottom: 50%; }
+.mc-next-cover .mc-tile:has(> .mc-pic > .mc-net):not(:has(> b)) > .mc-signs { inset: 0; }
 .mc-tile:has(> .mc-pic > .mc-net) > b { padding-top: 4px; background: none; }
 @container (max-width: 560px) {
   .mc-next-in { --cover: 112px; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: none; }
@@ -4331,6 +4331,7 @@ button.mc-tile:hover .mc-pic img { transform: scale(1.04); }
   .mc-next-more { grid-row: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); width: auto; margin-top: 12px; }
   .mc-next-more .mc-tile { aspect-ratio: 5 / 4; }
 }
+@container (max-width: 280px) { .mc-next-in { --cover: 92px; } .mc-next-time { font-size: 46px; } }
 @media (prefers-reduced-motion: reduce) { .mc-tile .mc-pic img { transition: none; } button.mc-tile:hover .mc-pic img { transform: none; } }
 #mc .mc-week-news { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 12px 16px; font-size: 14.5px; line-height: 1.4; }
 .mc-week-news .mc-ic { flex: none; }
@@ -18470,7 +18471,7 @@ const mcSigns = items => `<span class="mc-signs">${items.map(({ net }) => net).s
 function mcTile(item) {
   const day = mediaDayName(item.at).toLowerCase();
   const said = `${MC_NETS[item.net][0]}, ${item.state === 'out' ? 'вышло ' : ''}${day} в ${mcClock(item.at)}: ${item.title}`;
-  const body = `${mcPic(item)}${item.img || item.image ? mcSigns(item.state === 'plan' ? [item, ...mcTwins(item).filter(mcShown)] : [item]) : ''}<b>${item.state === 'out' ? `<small>вышло${day === 'сегодня' ? '' : ` ${day}`}</small>` : day === 'сегодня' ? '' : `<small>${day}</small>`}${mcClock(item.at)}</b>`;
+  const body = `${mcPic(item)}${mcSigns(item.state === 'plan' ? [item, ...mcTwins(item).filter(other => other.state === 'plan' && mcShown(other))] : [item])}<b>${item.state === 'out' ? `<small>вышло${day === 'сегодня' ? '' : ` ${day}`}</small>` : day === 'сегодня' ? '' : `<small>${day}</small>`}${mcClock(item.at)}</b>`;
   return mcEmptySlot(item) ? `<span class="mc-tile is-slot" role="img" aria-label="${mediaEsc(said)}">${body}</span>`
     : `<button type="button" class="mc-tile" data-mc-act="open" data-mc-key="${mediaEsc(item.key)}" aria-haspopup="dialog" aria-label="${mediaEsc(said)}" title="${mediaEsc(item.title)}">${body}</button>`;
 }
@@ -19107,8 +19108,8 @@ function mediaConsoleInit() {
     mediaConsoleRender();
   });
   document.getElementById('mc-new').addEventListener('click', event => mcCompose(event.currentTarget));
-  // The week has two layouts, and the pictures of the one that was hidden are not loaded yet.
-  window.matchMedia('(min-width: 1181px)').addEventListener('change', () => mediaConsoleImages(document.getElementById('mc-calendar')));
+  // Another layout shows what was hidden, and the pictures of it are not loaded yet.
+  for (const width of [821, 1181]) window.matchMedia(`(min-width: ${width}px)`).addEventListener('change', () => mediaConsoleImages(document.getElementById('mc')));
   const act = event => {
     const button = event.target.closest('[data-mc-act]');
     const item = button && mcFind(button.dataset.mcKey);
@@ -19203,7 +19204,7 @@ function mediaConsoleInit() {
       const { mcViewKey, mcPlatform } = note.closest('[data-mc-view-key]').dataset;
       if (mcRunning.has(mcViewKey)) note.textContent = 'Подожди: прошлое действие ещё идёт.';
       else if ([...document.querySelectorAll('#mc-panel :is(textarea, input[name="title"])')].some(field => field.value !== field.defaultValue)) note.textContent = 'Сначала сохрани правку или нажми «Отмена».';
-      else if (!other) note.textContent = mcBlind(mcUnseen(), mcPlatform === 'x' ? 'instagram' : 'x') ? 'Очередь сейчас не отвечает. Попробуй чуть позже.' : 'Пост уже изменился. Закрой окно и открой его заново.';
+      else if (!other) note.textContent = mcUnseen().queues.includes(mcPlatform === 'x' ? 'instagram' : 'x') ? 'Очередь сейчас не отвечает. Попробуй чуть позже.' : 'Пост уже изменился. Закрой окно и открой его заново.';
       else { mcShowPost(other, mediaDialogOpener); document.querySelector('#media-post-dialog-list .mc-twins [aria-pressed="true"]')?.focus(); }
     } else if (event.target.closest('[data-mc-close]')) document.getElementById('mc-panel').replaceChildren();
     else act(event);

@@ -783,7 +783,7 @@ const [url, nextAt] = process.argv.slice(2);
   assert(tiles.some(label => label.startsWith('LinkedIn')), tiles.join('|'));
   // The icon of a post without a picture stays above its time.
   assert(await next.locator('.mc-next-more .mc-tile').evaluateAll(nodes => nodes.every(node => {
-    const icon = node.querySelector('.mc-pic > .mc-net');
+    const icon = node.querySelector('.mc-pic > .mc-net') && node.querySelector('.mc-signs .mc-net');
     return !icon || icon.getBoundingClientRect().bottom <= (node.querySelector('b small') || node.querySelector('b')).getBoundingClientRect().top + 1;
   })));
   assert(!tiles.some(label => label.includes('Ночной дозор') || label.includes('Запрещённая')), tiles.join('|'));
@@ -1164,6 +1164,25 @@ const [url, nextAt] = process.argv.slice(2);
   await reload('stories=2');
   await page.waitForFunction(() => mediaNextStories[2]?.image_url?.includes('broken'));
   await story.locator('.mc-pic.is-none .mc-net').waitFor();
+  // Without a picture the big card and the squares still name every network of the post, each once.
+  assert.deepEqual(await page.evaluate(() => {
+    const plan = { state: 'plan', key: 'a', at: new Date(Date.now() + 36e5).toISOString(), title: 'Пара', account: 'Клуб', actions: [], row: {} };
+    const host = document.querySelector('#mc-next .mc-next-in').appendChild(document.createElement('div'));
+    const kept = [mcItems, mcOnly];
+    mcOnly = '';
+    const signs = other => {
+      mcItems = [{ ...plan, net: 'instagram' }, { ...plan, key: 'b', net: 'x', ...other }];
+      return ['mc-next-cover', 'mc-next-more'].map(place => {
+        host.className = place;
+        host.innerHTML = mcTile(mcItems[0]);
+        return [...host.querySelectorAll('.mc-net')].filter(node => node.getClientRects().length).map(node => node.getAttribute('aria-label')).join('+');
+      });
+    };
+    const seen = [signs({}), signs({ state: 'decide' }), signs({ state: 'stopped' })];
+    [mcItems, mcOnly] = kept;
+    host.remove();
+    return seen;
+  }), [['Instagram+X', 'Instagram+X'], ['Instagram', 'Instagram'], ['Instagram', 'Instagram']]);
   await reload('stories=3');
   await page.waitForFunction(() => mediaNextStories[2]?.image_url?.startsWith('http:'));
   await story.locator('.mc-pic.is-none .mc-net').waitFor();
