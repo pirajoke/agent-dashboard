@@ -1016,6 +1016,61 @@ const [url, nextAt] = process.argv.slice(2);
   await reload('queue=1');
   await page.waitForFunction(() => mediaScheduleData.x?.state === 'ready');
 
+  // The bot names the story it would take: every place shows its picture and opens it, and nobody can «stop» a forecast.
+  await page.route('https://news.example/**', route => route.request().url().includes('broken') ? route.fulfill({ status: 404, body: '' })
+    : route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>' }));
+  await reload('stories=1');
+  await page.waitForFunction(() => mediaNextStories.length === 4);
+  await net('telegram').click();
+  const story = col('plan').locator('.mc-row.is-story');
+  await story.first().locator('.mc-pic img').waitFor();
+  assert.equal(await story.count(), 1);
+  assert.equal(await col('plan').locator('.mc-row.is-slot').count(), 1);  // a story of another time is nobody's
+  assert((await story.innerText()).includes('может смениться'));
+  assert.equal(await page.evaluate(() => window.hacked), undefined);
+  assert((await next.innerText()).includes('Новость <img src=x onerror=window.hacked=1>'));
+  assert((await next.innerText()).includes('Появится важнее'));
+  await next.locator('.mc-next-cover img').waitFor();
+  assert.equal(await next.getByRole('button', { name: /Остановить|Сейчас/ }).count(), 0);
+  await story.locator('button.mc-open').click();
+  assert((await dialog.innerText()).includes('Текст будущего поста'));
+  assert((await dialog.innerText()).includes('Сам пост бот напишет ближе к выходу'));
+  await dialog.locator('.mc-wide img').waitFor();
+  assert.equal(await dialog.getByRole('link', { name: 'Источник' }).getAttribute('href'), 'https://news.example/story');
+  assert.equal(await dialog.locator('[data-mc-act="cancel"], [data-mc-act="now"], [data-mc-act="edit"]').count(), 0);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-mc-view="week"]').click();
+  await page.locator('#mc-calendar .mc-entry.is-story img').waitFor();
+  // A day is a column: cards of what comes, the news nobody has chosen yet, then what is out.
+  await net('').click();
+  assert.equal(await page.locator('.mc-week .mc-date').count(), 7);
+  const joint = page.locator('.mc-week .mc-entry').filter({ hasText: 'Долгая карусель' });
+  assert.equal(await joint.count(), 1);
+  assert.deepEqual(await joint.locator('.mc-sub .mc-net').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')).sort()), ['Instagram', 'X']);
+  assert.equal(await page.locator('.mc-week .mc-date').last().locator('.mc-later span:has(.is-telegram)').last().innerText(), await page.evaluate(() => mcCount(mediaSettings.telegram_posts_per_day, 'новость', 'новости', 'новостей')));
+  assert(await page.evaluate(() => [...document.querySelectorAll('.mc-week .mc-date')].every(day => {
+    const states = [...day.querySelectorAll('.mc-entry')].map(node => node.classList.contains('is-out'));
+    return states.indexOf(true) < 0 || !states.slice(states.indexOf(true)).includes(false);
+  })));
+  await page.locator('[data-mc-view="feed"]').click();
+  await page.locator('#mc-feed-columns .mc-air.is-story').filter({ hasText: 'может смениться' }).locator('.mc-wide img').waitFor();
+  await page.locator('[data-mc-view="console"]').click();
+  // Among all networks it is the next one out, the ready post follows as a square.
+  await net('').click();
+  assert((await next.innerText()).includes('Новость <img'));
+  assert(await next.locator('.mc-next-more .mc-tile').evaluateAll(nodes => nodes.some(node => node.getAttribute('aria-label').includes('Ночной дозор'))));
+  await net('telegram').click();
+  // A picture that does not open gives its place to the network's sign; an address that is not https is never asked.
+  await reload('stories=2');
+  await page.waitForFunction(() => mediaNextStories[2]?.image_url?.includes('broken'));
+  await story.locator('.mc-pic.is-none .mc-net').waitFor();
+  await reload('stories=3');
+  await page.waitForFunction(() => mediaNextStories[2]?.image_url?.startsWith('http:'));
+  await story.locator('.mc-pic.is-none .mc-net').waitFor();
+  assert.equal(await page.evaluate(() => [mcStoryImage('javascript:alert(1)'), mcStoryImage('https://a:b@news.example/1.jpg'), mcStoryImage(null)].join('')), '');
+  await reload('stories=0');
+  await page.waitForFunction(() => !mediaNextStories.length);
+
   // A bot that does not know the Telegram number yet: the LinkedIn one still works.
   await reload('limit=-1');
   await page.waitForFunction(() => mediaSettings && !mediaSettings.telegram_posts_per_day);
@@ -1196,7 +1251,7 @@ class MediaConsoleTest(unittest.TestCase):
                 "excerpt": "Первая строка.\nВторая строка <i>как есть</i>", "external_id": "technoosingularity/5",
                 "url": "https://t.me/technoosingularity/5", "published_at": server.at(-1), "thumbnail_url": "https://cdn4.telesco.pe/file/own.jpg",
                 "views": 41, "delta": 6, "ratio": 1.46, "log2Score": .54, "bar": .3})
-            server.limit = server.bot = 0
+            server.limit = server.bot = server.stories = 0
             hours = ["09:00", "13:00", "15:00", "17:00", "20:00", "22:00"]
             # Before the first free time of the test calendar, whatever the clock says now.
             first = min(row["due_at"] for row in media_schedule.overview(server.configs["instagram"], db_path=server.db)["queue"])
@@ -1215,6 +1270,12 @@ class MediaConsoleTest(unittest.TestCase):
                         "posts_per_day": 5, "slots": 3, "telegram_posts_per_day": server.limit or 6, "telegram_posts_per_day_set": server.limit > 0,
                         "max_telegram_posts_per_day": 6, "telegram_hours": ["00:00", clock, "23:59"], "telegram_next_at": [next_at.isoformat(), None, server.at(-3)][server.bot],
                         "telegram_hours_by_count": {str(n): [hours[i * 6 // n] for i in range(n)] for n in range(1, 7)}} if server.limit >= 0 else {"posts_per_day": 5, "slots": 3}
+                    if server.stories:
+                        picture = ["https://news.example/1.svg", "https://news.example/broken.svg", "http://news.example/1.svg"][server.stories - 1]
+                        answer[1]["schedule"]["telegram_next_stories"] = [None, {"at": "soon", "title": "Без времени"}, {
+                            "at": next_at.isoformat(), "title": "Новость <img src=x onerror=window.hacked=1>", "text": "Текст будущего поста", "written": False,
+                            "source": "Example", "url": "https://news.example/story", "image_url": picture},
+                            {"at": server.at(40), "title": "Чужое время", "text": "", "written": True, "source": "Example", "url": None, "image_url": None}]
                 return answer
             server.get = route
             script = Path(tmp) / "networks.cjs"
