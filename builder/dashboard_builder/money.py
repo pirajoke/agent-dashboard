@@ -140,9 +140,10 @@ def spend(base: Path | None = None) -> dict:
 
     top = [{"merchant": _text(t.get("merchant"), 40), "amount": _num(t.get("amount")), "currency": _cur(t.get("currency"))}
            for t in _list(raw.get("top_month"), 5) if _num(t.get("amount")) is not None]
-    return {"updated_at": _text(raw.get("updated_at"), 32) or None,
+    return {"updated_at": _text(raw.get("updated_at"), 32) or None, "as_of": _day(raw.get("as_of")),
             "access": _pick(raw.get("access"), ACCESS) or "never",
             "today": _totals(raw.get("today")), "week": _totals(raw.get("week")), "month": _totals(raw.get("month")),
+            "year": _totals(raw["year"]) if isinstance(raw.get("year"), dict) else None,
             "top_month": top, "recent": recent, "recent_capped": isinstance(raw_recent, list) and len(raw_recent) >= MAX_RECENT,
             "daily": daily, "month_split": _split("month_split", MAX_SPLIT),
             "month_categories": _split("month_categories", MAX_CATEGORIES),
