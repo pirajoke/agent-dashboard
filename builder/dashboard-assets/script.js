@@ -354,7 +354,7 @@
 
     // Who gets a figure: whoever works, whoever needs Max, and whoever finished in the last half hour.
     // A Claude tool call that is out for long is only maybe a permission question, so it raises no sign.
-    function campusSessionFigures(payload) {
+    function campusSessionFigures(payload, openKey = null) {
         const rank = {waiting: 0, running: 1, uncertain: 2, idle: 3};
         const rooms = {};
         const figures = [];
@@ -384,6 +384,12 @@
             hidden += 1;
             return false;
         });
+        // The chat Max is reading keeps a place in its room, even when a more urgent one comes in.
+        const open = figures.find(({key}) => key === openKey);
+        if (open && !shown.includes(open)) {
+            const last = shown.findLastIndex(({session}) => session.department === open.session.department);
+            shown[last] = open;
+        }
         return {figures, shown, hidden};
     }
 
@@ -498,7 +504,7 @@
     function renderSessionCampus(payload, sessions) {
         const sessionsPayload = sessions.payload;
         const stale = sessions.kind === 'stale';
-        const {figures, shown, hidden} = campusSessionFigures(sessionsPayload);
+        const {figures, shown, hidden} = campusSessionFigures(sessionsPayload, openSessionId);
         if (stale) figures.forEach((figure) => { figure.text = SESSION_PAST[figure.text] || figure.text; });
         const omitted = Number(payload?.omitted_task_count) || 0;
         const manager = (Array.isArray(payload?.agents) ? payload.agents : []).find((agent) => agent?.route_id === 'main-manager');
@@ -2067,6 +2073,7 @@
         function archiveButton(route) {
             const button = document.createElement('button');
             button.type = 'button';
+            button.dataset.campusDeptAction = `archive:${route}`;
             button.className = 'campus-3d-dept-archive';
             button.textContent = 'В архив';
             button.addEventListener('click', () => campus.campusArchive?.(route, button));
@@ -2104,6 +2111,7 @@
                 const name = document.createElement(actor.session ? 'button' : 'strong');
                 if (actor.session) {
                     name.type = 'button';
+                    name.dataset.campusDeptAction = `chat:${actor.routeId}`;
                     name.addEventListener('click', () => { deptOpen = null; renderDeptCard(); actor.button?.click(); });
                 }
                 name.textContent = actor.session ? actor.projectLabel : actor.projectLabel
@@ -2130,6 +2138,7 @@
                 const name = document.createElement('button');
                 name.type = 'button';
                 name.textContent = view.el.dataset.campusProjectLabel || '';
+                name.dataset.campusDeptAction = `project:${view.el.dataset.campusProject}`;
                 name.addEventListener('click', () => view.el.click());
                 const state = document.createElement('small');
                 state.textContent = view.el.querySelector('[data-campus-project-folder-status]')?.textContent || '';
@@ -2147,10 +2156,15 @@
                 const h = document.createElement('h4'); h.textContent = 'Проекты';
                 parts.push(h, projects);
             }
-            const focused = Array.from(deptCard.querySelectorAll('button')).indexOf(document.activeElement);
+            // The list may have changed: the focus follows the same chat or project, never the same line,
+            // or Enter on «В архив» would hit a neighbour. If it is gone, the focus goes to «Закрыть».
+            const focused = deptCard.contains(document.activeElement) ? document.activeElement.dataset.campusDeptAction || 'close' : null;
             deptCard.replaceChildren(...parts);
             deptCard.hidden = false;
-            if (focused >= 0) deptCard.querySelectorAll('button')[focused]?.focus({preventScroll: true});
+            if (focused) {
+                (Array.from(deptCard.querySelectorAll('button')).find((button) => button.dataset.campusDeptAction === focused) || close)
+                    .focus({preventScroll: true});
+            }
         }
         labels.filter((label) => label.el.classList.contains('is-department')).forEach((label) => {
             label.el.dataset.clickable = 'true';
