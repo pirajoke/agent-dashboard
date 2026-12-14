@@ -3798,6 +3798,9 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .mm-head-side { display: flex; flex: none; align-items: flex-start; gap: 10px; max-width: 60%; }
 .mm-head-side .mm-health { max-width: none; }
 .mm-head-side .cc-i { margin-top: 6px; }
+.mm-agents { min-height: 44px; padding: 8px 18px; color: #7a4700; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; background: #fff3dc; border: 2px solid #e0a03c; border-radius: 999px; cursor: pointer; }
+.mm-agents[hidden] { display: none; }
+.mm-agents:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 #mm-about-dialog .platform-archive-close { margin-left: auto; }
 .mm-health { display: inline-flex; flex: none; align-items: center; gap: 8px; max-width: 46%; margin-top: 4px; padding: 6px 12px; color: var(--mm-success); font: inherit; font-size: 13.5px; font-weight: 650; text-align: left; background: var(--mm-success-soft); border: 0; border-radius: 999px; cursor: pointer; }
 .mm-health[hidden] { display: none; }
@@ -3877,7 +3880,7 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .mm-todo-back { flex: none; min-height: 34px; padding: 4px 14px; color: var(--mm-accent); font: inherit; font-size: 13px; font-weight: 650; background: none; border: 1px solid var(--mm-accent); border-radius: 999px; cursor: pointer; }
 .mm-todo-back:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 .mm-os[data-mm-view="project"] #mm-owner-todo, .mm-os[data-mm-view="project"] #mm-owner-projects { display: none; }
-@media (max-width: 600px) { .mm-head { flex-wrap: wrap; } .mm-health { max-width: 100%; } .mm-head-side { max-width: 100%; } }
+@media (max-width: 600px) { .mm-head { flex-wrap: wrap; } .mm-health { max-width: 100%; } .mm-head-side { flex-wrap: wrap; max-width: 100%; } .mm-agents { flex: 1 0 100%; } }
 #owner-project-body .mm-owner-card { max-width: none; border: 0; padding: 0; }
 .mm-todo-empty { margin: 4px 0 0; color: var(--mm-muted); font-size: 13px; }
 /* Agents take items off the list (Mark 2026-10-23): a chip on the item and a lane where they walk. */
@@ -8683,6 +8686,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           <p class="cc-page-lede" id="mm-today">Главное за сегодня.</p>
         </div>
         <div class="mm-head-side">
+          <button type="button" class="mm-agents" id="mm-agents" hidden></button>
           <div class="td-weather" id="td-weather" hidden></div>
           <!-- Mark 2026-10-26 «это все мусор»: data sources and «открыть на телефоне» live behind this «i». -->
           <button type="button" class="cc-i" id="mm-about-open" aria-haspopup="dialog" aria-controls="mm-about-dialog" aria-label="Откуда данные и как открыть на телефоне">i</button>
@@ -10099,7 +10103,8 @@ var LIVE_TOOL_TEXT = { claude: 'Claude', codex: 'Codex' };
 function liveSessionsVisible() {
   const section = document.getElementById('section-agents');
   const views = ['agents-sessions', 'agents-day'].map(id => document.getElementById(id));
-  return !document.hidden && section && section.classList.contains('active') && views.some(view => view && !view.hidden);
+  const shown = section && section.classList.contains('active') && views.some(view => view && !view.hidden);
+  return !document.hidden && (shown || document.getElementById('section-work').classList.contains('active'));
 }
 
 async function liveSessionsLoad() {
@@ -10114,6 +10119,16 @@ async function liveSessionsLoad() {
     liveSessionsBusy = false;
   }
   liveSessionsRender(liveSessionsData);
+  liveWaitRender(liveSessionsData);
+}
+
+// «Сегодня» says it only when an agent surely waits for Max (2026-12-14); the click shows what it asks.
+function liveWaitRender(payload) {
+  const pill = document.getElementById('mm-agents');
+  const count = payload.state === 'ready' && Array.isArray(payload.sessions) ? liveGroups(payload.sessions).waiting.filter(s => !liveUnsure(s)).length : 0;
+  pill.hidden = !count;
+  const noun = { one: 'агент', few: 'агента' }[new Intl.PluralRules('ru').select(count)] || 'агентов';
+  pill.textContent = count ? `${count}\u00a0${noun} ${liveWord(count, 'ждёт', 'ждут')}\u00a0тебя\u00a0›` : '';
 }
 
 function liveAgo(value) {
@@ -10376,9 +10391,12 @@ function liveDay(sessions) {
     return node;
   };
   const tools = list => Object.keys(LIVE_TOOL_TEXT).map(tool => [LIVE_TOOL_TEXT[tool], list.filter(s => s.tool === tool).length]).filter(([, count]) => count).map(pair => pair.join('\u00a0')).join(' · ');
-  const longest = groups.waiting.length && now - Math.min(...groups.waiting.map(s => Date.parse(s.last_at)));
+  const sure = groups.waiting.filter(s => !liveUnsure(s));
+  const maybe = groups.waiting.length - sure.length;
+  const longest = sure.length && now - Math.min(...sure.map(s => Date.parse(s.last_at)));
   const finished = rows.reduce((all, row) => all + (groups.done.includes(row.session) ? row.total : 0), 0);
-  const wait = sum(groups.waiting.length, liveWord(groups.waiting.length, 'ждёт тебя', 'ждут тебя'), longest ? `${groups.waiting.length > 1 ? 'дольше всех ' : ''}${liveSpanText(longest)}` : '');
+  const wait = sum(sure.length, liveWord(sure.length, 'ждёт тебя', 'ждут тебя'),
+    [longest ? `${sure.length > 1 ? 'дольше всех ' : ''}${liveSpanText(longest)}` : '', maybe ? `${sure.length ? 'ещё' : 'может быть,'} ${maybe}${sure.length ? ' под\u00a0вопросом' : ''}` : ''].filter(Boolean).join(' · '));
   if (groups.waiting.length) {
     const open = mmEl('button', 'mc-btn is-pri', 'Открыть');
     open.type = 'button';
@@ -10407,7 +10425,9 @@ function liveDay(sessions) {
   liveHoursFit.disconnect();
   liveHoursFit.observe(hours);
   chart.appendChild(hours);
-  rows.slice(0, liveDayAll ? undefined : LIVE_DAY_ROWS).forEach(({ session, spans, total, live }) => {
+  // A finished check of a few minutes is noise: it waits under «Показать ещё».
+  const shown = Math.min(LIVE_DAY_ROWS, Math.max(3, rows.filter(row => row.live || row.total >= 5 * 60000).length));
+  rows.slice(0, liveDayAll ? undefined : shown).forEach(({ session, spans, total, live }) => {
     const line = liveOpener(session, mmEl('button', 'ag-line'));
     const who = mmEl('span', 'ag-text');
     const worked = liveSpanText(total) + (spans.length > 1 && live < 2 ? ` в\u00a0${spans.length}\u00a0${{ one: 'заход', few: 'захода' }[new Intl.PluralRules('ru').select(spans.length)] || 'заходов'}` : '');
@@ -10431,8 +10451,8 @@ function liveDay(sessions) {
     line.append(liveLogo(session), who, track);
     chart.appendChild(line);
   });
-  if (rows.length > LIVE_DAY_ROWS) {
-    const all = mmEl('button', 'mc-btn ag-more', liveDayAll ? 'Свернуть' : `Показать ещё ${rows.length - LIVE_DAY_ROWS}`);
+  if (rows.length > shown) {
+    const all = mmEl('button', 'mc-btn ag-more', liveDayAll ? 'Свернуть' : `Показать ещё ${rows.length - shown}`);
     all.type = 'button';
     all.dataset.agKey = 'day-all';
     all.addEventListener('click', () => { liveDayAll = !liveDayAll; liveSessionsRender(liveSessionsData); });
@@ -10526,7 +10546,10 @@ ccInfoSources['live-help'] = () => ({
     'Чаты на chatgpt.com, в телефоне и облачные сессии Claude сюда не попадают: у них нет следа на твоих Mac.',
   ],
 });
-window.addEventListener('DOMContentLoaded', () => { liveSessionsLoad(); });
+window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('mm-agents').addEventListener('click', () => { showSection('agents'); showAgentsView('sessions'); });
+  liveSessionsLoad();
+});
 setInterval(liveSessionsLoad, 30 * 1000);
 document.addEventListener('visibilitychange', liveSessionsLoad);
 // Keep machine telemetry separate. Remote dashboards proxy Air via Tailscale so

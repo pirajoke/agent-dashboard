@@ -185,7 +185,7 @@ const { chromium } = require('playwright');
 
   // «День»: every stretch on its hours, what waits reaches from its last step to the edge.
   await page.getByRole('button', { name: 'День', exact: true }).click();
-  assert.deepEqual((await page.locator('.ag-sums > div').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')), ['2 ждут тебя дольше всех 30 мин Открыть', '2 работают сейчас Claude 2', '11 закончили сегодня 5 ч 30 мин работы']);
+  assert.deepEqual((await page.locator('.ag-sums > div').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')), ['1 ждёт тебя 30 мин · ещё 1 под вопросом Открыть', '2 работают сейчас Claude 2', '11 закончили сегодня 5 ч 30 мин работы']);
   assert.equal(await page.locator('.ag-clock').innerText(), '15:00');
   const bars = title => page.locator('.ag-line').filter({ hasText: title }).locator('.ag-bar').evaluateAll(all => all.map(node => [Math.round(parseFloat(node.style.left)), Math.round(parseFloat(node.style.width)), node.innerText]));
   // Nine hours on the line, 09:00 to 18:00.
@@ -227,6 +227,26 @@ const { chromium } = require('playwright');
   }
   await page.clock.setFixedTime(new Date(now));
 
+  // «Сегодня» calls Max only when an agent surely waits, and takes him to its question.
+  const pill = page.locator('#mm-agents');
+  const today = async mode => { await put(mode); await page.goto(url); await page.waitForFunction(() => liveSessionsData && !liveSessionsBusy); };
+  for (const width of [1480, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await today('all');
+    assert.equal((await pill.innerText()).replace(/\s/g, ' '), '1 агент ждёт тебя ›');
+    assert.deepEqual(await page.evaluate(() => { const box = document.getElementById('mm-agents').getBoundingClientRect(); return [document.documentElement.scrollWidth > innerWidth, box.left < 0 || box.right > innerWidth, box.height > 46]; }), [false, false, false], `pill ${width}`);
+  }
+  await pill.click();
+  assert.equal(await hero.locator('h3').innerText(), 'Ревью пульта #336');
+  for (const mode of ['maybe', 'calm', 'denied', 'down']) { await today(mode); assert.equal(await pill.isHidden(), true, mode); }
+
+  // Short finished checks do not crowd the day.
+  await put('short');
+  await open('');
+  assert.deepEqual(await page.locator('.ag-line b').allInnerTexts(), ['MEDIA CORP', 'Пост 1', 'Пост 2']);
+  await page.getByRole('button', { name: 'Показать ещё 4' }).click();
+  assert.equal(await page.locator('.ag-line').count(), 7);
+
   // Nobody waits, nobody works, no answer, a stranger.
   await put('calm');
   await open();
@@ -258,6 +278,10 @@ class PageTests(unittest.TestCase):
         answers = {
             "all": (200, {"state": "ready", "sessions": SESSIONS, "machines": machines}),
             "calm": (200, {"state": "ready", "sessions": [s for s in SESSIONS if s["state"] in {"working", "done"}], "machines": machines}),
+            "maybe": (200, {"state": "ready", "sessions": SESSIONS[:1], "machines": machines}),
+            "short": (200, {"state": "ready", "machines": machines, "sessions": [SESSIONS[2], *[
+                session(f"short-{n}", "done", f"Ревью {n}", 11 + n / 10, [(11 + n / 10 - .03, 11 + n / 10)]) for n in range(4)], *[
+                session(f"post-{n}", "done", f"Пост {n}", 12, [(11 + n / 5, 12)]) for n in (1, 2)]]}),
             "idle": (200, {"state": "ready", "sessions": [s for s in SESSIONS if s["state"] == "done"], "machines": [{**machines[0], "fresh": False}]}),
             "empty": (200, {"state": "ready", "sessions": [], "machines": machines}),
             "denied": (401, {"state": "owner_required", "sessions": []}),

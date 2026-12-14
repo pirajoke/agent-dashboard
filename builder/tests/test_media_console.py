@@ -588,6 +588,8 @@ const [url] = process.argv.slice(2);
   await view('week');
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    // The narrow list shows one day, and late in the evening today has no free time left.
+    if (width === 390) await page.locator('[data-mc-day="1"]').click();
     const plus = page.locator('#mc-calendar [data-mc-add]:visible').last();
     const time = await plus.getAttribute('data-mc-add');
     await plus.focus();
