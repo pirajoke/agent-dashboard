@@ -137,7 +137,11 @@ class ServerAndPage(Case):
         handler.rfile = io.BytesIO(data)
         out = {}
         handler._json_response = lambda status, payload: out.update(status=status, payload=payload)
-        with (mock.patch.object(server, "_dashboard_run_token", return_value="fixture-owner"),
+        # The server asks for «now» itself; the fixture week must stay the current one on any day.
+        overview, change = iterations.overview, iterations.change
+        with (mock.patch.object(iterations, "overview", lambda now=None: overview(now or NOW)),
+              mock.patch.object(iterations, "change", lambda body, now=None: change(body, now or NOW)),
+              mock.patch.object(server, "_dashboard_run_token", return_value="fixture-owner"),
               mock.patch.object(server.Handler, "_cloudflare_access_owner", return_value=False)):
             handler.do_POST() if method == "POST" else handler.do_GET()
         return out
