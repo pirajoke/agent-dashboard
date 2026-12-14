@@ -59,7 +59,8 @@ const sample = merchant => ({
 const operation = (date, time, kind, amount, currency, merchant) => ({ date, time, kind, amount, currency, merchant });
 const grouped = [
   operation(day, '12:03', 'purchase', 0.1, 'EUR', 'Fixture Coffee'),
-  ...Array.from({ length: 23 }, (_, index) => operation('2025-01-02', '', 'purchase', 1, 'EUR', `Fixture Older ${index + 1}`)),
+  ...Array.from({ length: 22 }, (_, index) => operation('2025-01-02', '', 'purchase', 1, 'EUR', `Fixture Older ${index + 1}`)),
+  operation('2025-01-04', '14:05', 'refund', 2450, 'RUB', 'Fixture Refund Only'),
   operation(day, '9:05', 'refund', 0.05, 'EUR', 'Fixture Refund'),
   operation('2025-01-07', '18:22', 'transfer', 7, 'EUR', 'Fixture Transfer'),
   operation(day, '13:04', 'income', 15, 'EUR', 'Fixture Income'),
@@ -290,6 +291,7 @@ async function check(browser, width) {
     const history = sample('Fixture History');
     history.spend.recent = grouped;
     history.spend.recent_capped = true;
+    history.spend.month.RUB = -2450;
     await pending[13].fulfill({ json: history });
     await render('Fixture Shop');
     assert.equal(await ops.locator('.money-ops-day').count(), 2);
@@ -298,19 +300,24 @@ async function check(browser, width) {
     assert.equal(await ops.locator('.money-ops-day').count(), 1);
     assert.deepEqual(await totals(), ['9 €']);
     await selectPeriod('month');
-    await render('Fixture Older 23');
+    await render('Fixture Older 22');
     const dayGroups = ops.locator(':scope > .money-ops-day');
     assert.deepEqual(await dayGroups.locator('h4').allTextContents(),
-      ['Сегодня, 8 января', 'Вчера, 7 января', '2 января']);
+      ['Сегодня, 8 января', 'Вчера, 7 января', '4 января', '2 января']);
     assert.equal(await dayGroups.locator('.money-day-ops > li').count(), 29);
     assert.deepEqual(await dayGroups.first().locator('.money-op-main b').allTextContents(),
       ['Fixture Cash', 'Fixture Income', 'Fixture Shop', 'Fixture Coffee', 'Fixture Refund']);
-    assert.deepEqual(await dayGroups.first().locator('.money-ops-day-total b').allTextContents(), ['9 $', '0,25 €']);
-    assert.equal(await dayGroups.nth(1).locator('.money-ops-day-total b').textContent(), '7 €');
-    assert.equal(await dayGroups.nth(2).locator('.money-ops-day-note').isVisible(), true);
+    assert.deepEqual(await dayGroups.first().locator('.money-ops-day-totals .money-muted').allTextContents(), ['Расходы', 'Возвраты', 'Поступления']);
+    assert.deepEqual(await dayGroups.first().locator('.money-ops-day-totals b').allTextContents(), ['9 $', '0,3 €', '+0,05 €', '+15 €']);
+    assert.equal(await dayGroups.nth(1).locator('.money-ops-day-totals b').textContent(), '7 €');
+    assert.deepEqual(await dayGroups.nth(2).locator('.money-ops-day-totals .money-muted').allTextContents(), ['Возвраты']);
+    assert.match(await dayGroups.nth(2).locator('.money-ops-day-totals b').textContent(), /^\+2\s450 ₽$/);
+    assert.equal(await dayGroups.last().locator('.money-ops-day-note').isVisible(), true);
     assert.equal(await dayGroups.locator('.money-ops-day-note').count(), 1);
     assert.match(await page.locator('#money-ops-note').textContent(), /30 последних/);
-    assert.deepEqual(await totals(), ['150,25 €', '6 $']);
+    assert.deepEqual(await periodTotal.locator('.money-muted').allTextContents(), ['Расходы за месяц с учётом возвратов', 'Возвраты сверх расходов']);
+    assert.deepEqual((await totals()).map(text => text.replace(/\s+/g, ' ')), ['150,25 €', '6 $', '+2 450 ₽']);
+    assert.match(await archive.locator('#money-hero-amount [data-credit] b').textContent(), /^\+2\s450 ₽$/);
     await selectPeriod('year');
     assert.deepEqual(await totals(), ['310,5 €', '20 $']);
     assert.equal(pending.length, 14);
@@ -319,12 +326,18 @@ async function check(browser, width) {
     await calls(15);
     const later = sample('Fixture Uncapped');
     later.spend.as_of = '2025-02-02';
+    later.spend.year = { RUB: -2450 };
+    later.spend.month = {};
     later.spend.recent.push(operation('2025-02-02', '17:02', 'purchase', 2, 'EUR', 'Fixture February'));
-    for (const d of ['02', '03', '04', '05']) later.spend.recent.push(operation(`2025-01-${d}`, '12:00', 'purchase', 1, 'EUR', `Fixture January ${d}`));
+    for (const d of ['02', '03', '04']) later.spend.recent.push(operation(`2025-01-${d}`, '12:00', 'purchase', 1, 'EUR', `Fixture January ${d}`));
+    later.spend.recent.push(operation('2025-01-05', '12:00', 'income', 40, 'EUR', 'Fixture Income Only'));
     await pending[14].fulfill({ json: later });
     await render('Fixture Uncapped');
     assert.equal(await period('year').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await periodTotal.locator('.money-muted').allTextContents(), ['Возвраты сверх расходов']);
+    assert.match(await periodTotal.locator('b').textContent(), /^\+2\s450 ₽$/);
     assert.equal(await dayGroups.count(), 6);
+    assert.deepEqual(await dayGroups.filter({ hasText: 'Fixture Income Only' }).locator('.money-ops-day-totals .money-muted').allTextContents(), ['Поступления']);
     const historyFold = body.locator('[data-money-fold="money-spend-ops"]');
     assert.equal(await historyFold.getAttribute('aria-expanded'), 'false');
     assert.equal(await ops.locator('.money-ops-day:visible').count(), 4);
@@ -332,6 +345,7 @@ async function check(browser, width) {
     assert.equal(await ops.locator('.money-ops-day:visible').count(), 6);
     assert.equal(await historyFold.evaluate(button => document.activeElement === button), true);
     await selectPeriod('month');
+    assert.deepEqual(await totals(), ['0']);
     assert.equal(await historyFold.count(), 0);
     assert.deepEqual(await dayGroups.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime)), ['2025-02-02']);
     assert.equal(await dayGroups.locator('.money-ops-day-note').count(), 0);

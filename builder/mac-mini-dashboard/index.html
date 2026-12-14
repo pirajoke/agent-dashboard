@@ -4979,7 +4979,11 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; }
 .money-activity-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   gap: 8px 18px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--g-line); border-radius: 12px; }
-.money-activity-total { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.money-activity-total { display: grid; min-width: 0; gap: 4px; }
+.money-summary-line { display: inline-flex; min-width: 0; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
+.money-summary-line b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.money-summary-line[data-credit] b { color: var(--mm-success); }
+.money-activity-total .money-summary-line { gap: 4px 14px; }
 .money-activity-total b { font-size: clamp(20px, 2.4vw, 28px); font-weight: 650; font-variant-numeric: tabular-nums; }
 .money-activity .money-access { margin: 0 0 10px; }
 .money-archive > summary { cursor: pointer; font-size: 16px; font-weight: 650; padding-block: 4px; }
@@ -4990,14 +4994,14 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-flow { grid-column: 1 / -1; }
 .money-muted { margin: 0; color: var(--g-muted); font-size: 13px; }
 .money-ops-note { margin-bottom: 10px; }
-.money-big { margin: 4px 0 0; font-size: clamp(26px, 2.6vw, 32px); line-height: 1.1; font-weight: 650; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
-.money-extra { margin: 2px 0 0; font-size: 14px; color: var(--g-muted); font-variant-numeric: tabular-nums; }
+.money-archive-net { display: grid; gap: 4px; }
+.money-big b { font-size: clamp(20px, 2.4vw, 28px); font-weight: 650; line-height: 1.1; }
 .money-compare { margin: 6px 0 0; font-size: 12px; color: var(--g-muted); }
 .money-compare b { display: inline-block; padding: 2px 8px; margin-right: 6px; border-radius: 8px; background: var(--g-soft); color: var(--g-ink); font-weight: 600; }
 .money-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 12px; }
 .money-chip { padding: 8px 12px; border-radius: 12px; min-width: 0; background: var(--g-soft); border: 1px solid var(--g-line); }
-.money-chip span { display: block; font-size: 12px; color: var(--g-muted); }
-.money-chip b { display: block; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.money-chip > span { display: block; font-size: 12px; color: var(--g-muted); }
+.money-chip b { font-size: 14px; font-weight: 600; }
 .money-access { margin: 10px 0 0; font-size: 12px; color: var(--g-muted); }
 .money-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--g-soft); }
 .money-seg button { border: 0; background: transparent; color: var(--g-muted); font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 9px; cursor: pointer; }
@@ -5023,8 +5027,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-ops-day-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px;
   padding: 7px 10px; border-radius: 9px; background: var(--g-soft); }
 .money-ops-day-head h4 { font-size: 13px; font-weight: 650; margin: 0; }
-.money-ops-day-total { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-variant-numeric: tabular-nums; }
-.money-ops-day-total b { font-size: 13px; font-weight: 650; }
+.money-ops-day-totals { display: flex; flex-wrap: wrap; min-width: 0; gap: 2px 12px; }
+.money-ops-day-totals b { font-size: 13px; font-weight: 650; }
 .money-ops-day-note { margin: 4px 0 0; color: var(--g-muted); font-size: 12px; }
 .money-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-ico svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -5071,7 +5075,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 @media (max-width: 900px) { .money-archive-sections { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .money-stage { padding: 14px; border-radius: 18px; }
   .money-card { padding: 14px; border-radius: 16px; }
-  .money-activity-total > .money-muted { flex-basis: 100%; }
+  .money-activity-total .money-summary-line > .money-muted { flex-basis: 100%; }
+  .money-ops-day-totals { flex-basis: 100%; }
   .money-subs-list .money-pill { grid-column: 2 / -1; justify-self: start; }
   .money-subs-list li { grid-template-columns: 30px minmax(0, 1fr); }
   .money-donut-wrap { grid-template-columns: 1fr; justify-items: center; } .money-legend { width: 100%; } }
@@ -9116,12 +9121,11 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
             </article>
             <article aria-labelledby="money-hero-label">
               <header class="money-card-head"><h3 id="money-hero-label">Сводка с начала месяца</h3></header>
-              <p class="money-big" id="money-hero-amount">—</p>
-              <p class="money-extra" id="money-hero-extra"></p>
+              <div class="money-archive-net money-big" id="money-hero-amount"></div>
               <p class="money-compare" id="money-hero-compare"></p>
               <div class="money-chips">
-                <div class="money-chip"><span>Сегодня</span><b id="money-today">—</b></div>
-                <div class="money-chip"><span>С понедельника</span><b id="money-week">—</b></div>
+                <div class="money-chip"><span>Сегодня</span><div class="money-archive-net" id="money-today"></div></div>
+                <div class="money-chip"><span>С понедельника</span><div class="money-archive-net" id="money-week"></div></div>
               </div>
             </article>
             <article aria-labelledby="money-sources-title">
@@ -9137,6 +9141,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
                   <button type="button" data-days="31" aria-pressed="true">31 день</button>
                 </div>
               </header>
+              <p class="money-muted">Без вычета возвратов</p>
               <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
             </article>
           </div>
@@ -16516,7 +16521,7 @@ function moneyChart() {
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="color:var(--g-muted)">${grid}`
     + `<path d="${area}" fill="var(--g-fill-chart)"/><path d="${line}" fill="none" stroke="var(--g-line-chart)" stroke-width="2" vector-effect="non-scaling-stroke"/>`
     + `${dots}${labels}</svg>`;
-  box.setAttribute('aria-label', `Траты по дням, ${moneyCur}: всего ${moneyFmt(series.reduce((a, p) => a + p[1], 0), moneyCur)}`);
+  box.setAttribute('aria-label', `Траты по дням без вычета возвратов, ${moneyCur}: всего ${moneyFmt(series.reduce((a, p) => a + p[1], 0), moneyCur)}`);
 }
 function moneyDonut() {
   // 04.12: кольцо по категориям (еда, транспорт, ремонт…); по магазинам — если категорий ещё нет
@@ -16545,6 +16550,19 @@ function moneyValidDay(value) {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : '';
 }
+function moneySummaryLine(label, values, credit = false) {
+  if (!values.length) return '';
+  return `<span class="money-summary-line"${credit ? ' data-credit' : ''}><span class="money-muted">${mediaEsc(label)}</span>`
+    + values.map(([currency, value]) => `<b>${credit ? '+' : ''}${mediaEsc(moneyFmt(value, currency))}</b>`).join('')
+    + '</span>';
+}
+function moneyNetSummary(totals, label) {
+  const entries = moneyCurrencies(totals).map(currency => [currency, totals[currency]]);
+  const expenses = entries.filter(([, value]) => value >= 0);
+  const excessRefunds = entries.filter(([, value]) => value < 0).map(([currency, value]) => [currency, -value]);
+  return moneySummaryLine(label, entries.length ? expenses : [['', 0]])
+    + moneySummaryLine('Возвраты сверх расходов', excessRefunds, true);
+}
 function moneyRenderOperations(spend, now) {
   const ops = Array.isArray(spend.recent) ? spend.recent : [];
   const today = now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -16555,10 +16573,10 @@ function moneyRenderOperations(spend, now) {
   const start = { today: end, week: monday.toISOString().slice(0, 10),
     month: `${end.slice(0, 7)}-01`, year: `${end.slice(0, 4)}-01-01` }[moneyPeriod];
   const totals = asOf ? spend[moneyPeriod] : null;
-  const values = moneyCurrencies(totals).map(c => `<b>${mediaEsc(moneyFmt(totals[c], c))}</b>`).join('');
+  const netLabel = `${MONEY_PERIOD_LABEL[moneyPeriod]} с учётом возвратов`;
   const totalBox = document.getElementById('money-period-total');
-  const totalText = `<span class="money-muted">${MONEY_PERIOD_LABEL[moneyPeriod]}</span>`
-    + (totals ? values || '<b>0</b>' : '<span>Итог пока недоступен</span>');
+  const totalText = totals ? moneyNetSummary(totals, netLabel)
+    : `<span class="money-muted">${netLabel}</span><span>Итог пока недоступен</span>`;
   if (totalBox.innerHTML !== totalText) totalBox.innerHTML = totalText;
   const dates = document.getElementById('money-period-dates');
   const showYear = moneyPeriod === 'year' || start.slice(0, 4) !== today.slice(0, 4) || end.slice(0, 4) !== today.slice(0, 4);
@@ -16585,19 +16603,19 @@ function moneyRenderOperations(spend, now) {
     undated ? `Операций без даты: ${undated}` : '',
   ].filter(Boolean).join(' · ');
   note.hidden = !note.textContent;
-  const signs = { purchase: 1, cash: 1, transfer: 1, refund: -1 };
   document.getElementById('money-spend-ops').innerHTML = days.length ? days.map(day => {
     const date = new Date(`${day}T00:00:00Z`);
     const label = date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC',
       ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) });
     const heading = `<time datetime="${day}">${day === today ? 'Сегодня, ' : day === yesterday ? 'Вчера, ' : ''}${mediaEsc(label)}</time>`;
-    const cents = new Map();
+    const spent = new Map(), refunds = new Map(), income = new Map();
     const rows = groups.get(day).sort((a, b) => moneyOpMinutes(b.time) - moneyOpMinutes(a.time)).map(o => {
-      if (signs[o.kind] && Number.isFinite(o.amount)) {
-        const currency = o.currency || '';
-        cents.set(currency, (cents.get(currency) || 0) + signs[o.kind] * Math.round(Math.abs(o.amount) * 100));
+      const cents = o.kind === 'refund' ? refunds : o.kind === 'income' ? income : spent;
+      if (Number.isFinite(o.amount)) {
+        const currency = o.currency || 'без валюты';
+        cents.set(currency, (cents.get(currency) || 0) + Math.round(Math.abs(o.amount) * 100));
       }
-      const plus = o.kind === 'income' || o.kind === 'refund';
+      const plus = cents !== spent;
       const icon = plus ? o.kind : o.source === 'applepay' ? 'apple' : o.source === 'mail' ? 'mail' : o.kind;
       const where = [o.merchant ? (plus ? MONEY_KIND[o.kind] : o.category || MONEY_KIND[o.kind] || o.kind) : '', o.time, o.bank]
         .filter(Boolean).join(' · ');
@@ -16605,10 +16623,13 @@ function moneyRenderOperations(spend, now) {
         + `<span>${mediaEsc(where)}</span></div>`
         + `<span class="money-amt" data-sign="${plus ? '+' : '−'}">${plus ? '+' : '−'}${mediaEsc(moneyFmt(Math.abs(o.amount), o.currency))}</span></li>`;
     }).join('');
-    const totals = Array.from(cents, ([currency, value]) => `<b>${mediaEsc(moneyFmt(value / 100, currency || 'без валюты'))}</b>`).join('');
+    const amounts = cents => Array.from(cents, ([currency, value]) => [currency, value / 100]);
+    const dayTotals = moneySummaryLine('Расходы', amounts(spent))
+      + moneySummaryLine('Возвраты', amounts(refunds), true)
+      + moneySummaryLine('Поступления', amounts(income), true);
     const note = day === oldest && capped ? '<p class="money-ops-day-note">Лента может показывать часть операций за этот день.</p>' : '';
     return `<li class="money-ops-day"><div class="money-ops-day-head"><h4>${heading}</h4>`
-      + `${totals ? `<div class="money-ops-day-total"><span class="money-muted">Расходы</span>${totals}</div>` : ''}</div>`
+      + `${dayTotals ? `<div class="money-ops-day-totals">${dayTotals}</div>` : ''}</div>`
       + `${note}<ol class="money-day-ops money-row-list">${rows}</ol></li>`;
   }).join('') : '<li><span class="money-muted">В ленте нет операций за этот период.</span></li>';
 }
@@ -16620,19 +16641,17 @@ function moneyRender(data) {
   const curs = moneyCurrencies(spend.month);
   const archiveCurrencies = [...new Set([...curs, ...Object.keys(spend.daily || {}), ...Object.keys(data.finance?.budget || {})])];
   if (!archiveCurrencies.includes(moneyCur)) moneyCur = archiveCurrencies[0] || 'RUB';
-  // Главная сумма: в главной валюте; остальные валюты строкой ниже — рубли и евро не складываются.
   const month = spend.month || {};
-  document.getElementById('money-hero-amount').textContent = moneyFmt(month[moneyCur] ?? 0, moneyCur, 0);
-  document.getElementById('money-hero-extra').textContent = curs.filter(c => c !== moneyCur).map(c => `+ ${moneyFmt(month[c], c, 0)}`).join('  ');
+  const archiveLabel = 'Расходы с учётом возвратов';
+  document.getElementById('money-hero-amount').innerHTML = moneyNetSummary(month, archiveLabel);
   const prev = (spend.prev_month_same_days || {})[moneyCur];
   const cmp = document.getElementById('money-hero-compare');
-  if (typeof prev === 'number' && prev > 0 && typeof month[moneyCur] === 'number') {
+  if (typeof prev === 'number' && prev > 0 && month[moneyCur] >= 0) {
     const pct = Math.round((month[moneyCur] - prev) / prev * 100);
     cmp.innerHTML = `<b>${pct > 0 ? '+' : ''}${pct}%</b>к тем же дням прошлого месяца`;
   } else cmp.textContent = '';
-  const short = t => moneyCurrencies(t).map(c => moneyFmt(t[c], c, 0)).join(' + ') || '0';
-  document.getElementById('money-today').textContent = short(spend.today);
-  document.getElementById('money-week').textContent = short(spend.week);
+  document.getElementById('money-today').innerHTML = moneyNetSummary(spend.today, archiveLabel);
+  document.getElementById('money-week').innerHTML = moneyNetSummary(spend.week, archiveLabel);
   const access = { no_access: 'SMS банков сейчас не читаются: на Mac mini нужен «Полный доступ к диску» для jarvis-sms-export.',
     never: 'Чтение SMS банков ещё не запускалось.', stale: 'Чтение SMS давно не обновлялось.' }[spend.access] || '';
   const acc = document.getElementById('money-access');
@@ -16835,7 +16854,7 @@ let moneyRequest = null, moneyPollTimer = 0, moneyPageHidden = false;
 function moneyClear(message) {
   moneyData = null;
   document.getElementById('money-body').hidden = true;
-  for (const id of ['agent', 'alerts', 'archive-alerts', 'hero-amount', 'hero-extra', 'hero-compare', 'today', 'week', 'access', 'cur',
+  for (const id of ['agent', 'alerts', 'archive-alerts', 'hero-amount', 'hero-compare', 'today', 'week', 'access', 'cur',
     'chart', 'due-note', 'due', 'planned', 'hidden-sum', 'hidden-list', 'budget-note', 'budget', 'period-total', 'period-dates', 'ops-note', 'spend-ops', 'split-cur',
     'donut', 'legend', 'subs-note', 'subs']) {
     document.getElementById(`money-${id}`).textContent = '';
