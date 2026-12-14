@@ -1,0 +1,572 @@
+"""The «Пульт» of Media in a real browser, over the real queue code. Nothing is ever sent."""
+
+import base64
+import json
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import unittest
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from dashboard_builder import media_schedule
+from test_media_publication_feed import has_playwright
+
+
+PAGE = Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html"
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+WEEK = {day: [{"time": time, "source": "buffer"} for time in ("09:00", "12:00", "15:00", "18:00", "21:00", "23:00")]
+        for day in media_schedule.DAYS}
+LINKEDIN_ID = "11111111-1111-4111-8111-111111111111"
+
+
+def config(platform):
+    return media_schedule.validate_config(
+        {"account": "art_test", "timezone": "Europe/Paris", "week": WEEK, "platform": platform}, platform=platform)
+
+
+class ConsoleServer:
+    """The page, the real schedule module on a temporary database, and stand-ins for the news service."""
+
+    def __init__(self, folder: Path, slide: bytes = PNG):
+        self.db = folder / "factory.db"
+        self.slide = base64.b64encode(slide).decode()
+        self.configs = {name: config(name) for name in ("instagram", "x")}
+        self.linkedin = "draft"
+        self.requests = []
+        self.denied = False
+        self.ready = True
+        self.news = self.queue = self.factory = self.today = self.digests = True
+        self.more_digests, self.channel = [], []
+        self.post_status = 200
+        self.digest = None
+        self.queued = []
+        self.publications = [{
+            "id": 7, "platform": "linkedin", "status": "published", "title": "Вышедшая новость", "views": 120,
+            "external_id": "linkedin:old", "url": "https://www.linkedin.com/feed/update/urn:li:share:7/",
+            "excerpt": "Вышедшая новость", "published_at": self.at(-3),
+        }]
+        self.previews = [{"platform": "x", "title": "Черновик без аккаунта", "account": "@studio_test", "text": "Черновик без аккаунта"}]
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def reply(self, status, body, mime="application/json"):
+                data = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                url = urlparse(self.path)
+                if url.path == "/":
+                    return self.reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                if url.path == "/dashboard-assets/hokusai-great-wave.webp":
+                    return self.reply(200, (PAGE.parents[1] / url.path[1:]).read_bytes(), "image/webp")
+                if outer.denied:
+                    return self.reply(401, {"error": "owner_token_required"})
+                return self.reply(*outer.get(url.path, {key: value[0] for key, value in parse_qs(url.query).items()}))
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append((self.path, body))
+                return self.reply(*outer.post(self.path, body))
+
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.http.server_address[1]}/?tab=media"
+
+    @staticmethod
+    def at(hours):
+        return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+
+    def close(self):
+        self.http.shutdown()
+        self.http.server_close()
+
+    def add(self, platform, title, text, count=2, **body):
+        return media_schedule.enqueue(self.configs[platform], {
+            "idempotency_key": f"console-{platform}-{len(title)}-{count}", "title": title, "caption": text,
+            "images": [self.slide] * count, **body}, db_path=self.db)
+
+    def block(self, job_id, reason):
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("UPDATE media_schedule_queue SET status = 'blocked', reason = ? WHERE id = ?", (reason, job_id))
+        conn.close()
+
+    def get(self, path, query):
+        if path == "/set":
+            for name, value in query.items():
+                setattr(self, name, int(value))
+            return 200, {}
+        if (path == "/api/media/linkedin" and not self.news) or (path.startswith("/api/media/factory/schedule") and not self.queue) or (
+                path == "/api/media/factory" and not self.factory):
+            return 503, {"error": "unavailable"}
+        if path == "/api/media/linkedin":
+            post = {"id": LINKEDIN_ID, "title": "Новость для LinkedIn", "text": "Новость для LinkedIn целиком", "preview": {}}
+            return 200, {"state": "ready", "news": [], "comments": None,
+                         "schedule": {"posts": [], "upcoming_slots": [], "budget": {}, "settings": {}, "slots": []},
+                         "today": None if not self.today else {"drafts": [{**post, "next_slot": self.at(30)}] if self.linkedin == "draft" else [],
+                                   "cancelled": [post] if self.linkedin == "cancelled" else [],
+                                   "queued": self.queued, "channel": self.channel, "handoff_minutes": 15},
+                         "digests": {"items": [item for item in (self.digest, *self.more_digests) if item]} if self.digests else None}
+        if path == "/api/media/factory":
+            return 200, {"state": "ready", "platforms": [], "publications": self.publications,
+                         "editorial_previews": self.previews}
+        if path == "/api/media/factory/schedule/image":
+            found = media_schedule.image(self.configs[query["platform"]], query["id"], query["n"], db_path=self.db)
+            return (200, *found) if found else (404, {"error": "image_not_found"})
+        if path in ("/api/media/factory/schedule", "/api/media/factory/schedule/x"):
+            schedule = self.configs["x" if path.endswith("/x") else "instagram"]
+            return 200, {**media_schedule.overview(schedule, db_path=self.db, provider_configured=self.ready),
+                         "state": "ready", "worker_online": True, "provider_configured": self.ready, "editorial_filter": True}
+        return 404, {}
+
+    def post(self, path, body):
+        if self.post_status != 200:
+            return self.post_status, {"error": "owner_token_required"}
+        if path.endswith("/digest-decide"):
+            self.digest = None
+            return 200, {"state": "published"}
+        if path.startswith("/api/media/linkedin/"):
+            self.linkedin = {"cancel": "cancelled", "restore": "draft"}[path.rsplit("/", 1)[1]]
+            return 200, {"id": LINKEDIN_ID, "state": self.linkedin}
+        try:
+            return 200, media_schedule.act(self.configs["x" if path.endswith("/x") else "instagram"], body, db_path=self.db)
+        except media_schedule.ScheduleError as error:
+            return error.status, {"error": error.message}
+
+
+SCRIPT = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url, slide] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url);
+  const column = name => page.locator(`[data-mc-col="${name}"]`);
+  const row = (name, text) => column(name).locator('.mc-row, .mc-decide').filter({ hasText: text });
+  const dialog = page.locator('#media-post-dialog');
+  const toast = text => page.locator('#mc-toast').filter({ hasText: text }).waitFor().catch(async error => {
+    throw new Error(`«${text}» expected, got «${await page.locator('#mc-toast').textContent()}»: ${error.message}`);
+  });
+  const button = (scope, name) => scope.getByRole('button', { name });
+
+  // Every channel is on the first screen, each in the column of its real state.
+  await row('plan', 'Ночной дозор').waitFor();
+  await row('plan', 'Новость для LinkedIn').waitFor();
+  await row('out', 'Вышедшая новость').waitFor();
+  await row('decide', 'Запрещённая тема').waitFor();
+  assert.match(await row('decide', 'Запрещённая тема').innerText(), /Фильтр тем остановил пост/);
+  assert.match(await row('drafts', 'Черновик без аккаунта').innerText(), /аккаунт не подключён/);
+  assert.equal(await column('decide').locator('.mc-n').innerText(), '1');
+  assert.match(await page.locator('#mc-next').innerText(), /выйдет само/);
+  assert(!await page.locator('#media-body').isVisible(), 'the old screen waits behind «Каналы»');
+
+  // Stop from the list: it stays visible, crossed out, and returns to its own time.
+  const time = await row('plan', 'Ночной дозор').locator('.mc-time').innerText();
+  await button(row('plan', 'Ночной дозор'), /Остановить/).focus();
+  await page.keyboard.press('Enter');
+  await toast('не выйдет');
+  assert.match(await row('plan', 'Ночной дозор').innerText(), /Остановлен, не выйдет/);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Вернуть');
+  await page.keyboard.press('Enter');
+  await toast('Снова в плане');
+  assert.equal(await row('plan', 'Ночной дозор').locator('.mc-time').innerText(), time);
+
+  // The post as readers see it: slides load, text is whole, the text can be changed.
+  await row('plan', 'Ночной дозор').locator('.mc-open').click();
+  await dialog.locator('.mc-slide img').first().waitFor();
+  assert.equal(await dialog.locator('.mc-count').innerText(), '1 / 3');
+  await button(dialog, 'Следующий слайд').click();
+  await dialog.locator('.mc-count').filter({ hasText: '2 / 3' }).waitFor();
+  assert.match(await dialog.locator('.mc-post-text').innerText(), /<b>не тег<\/b>/);
+  await button(dialog, 'Поправить').click();
+  await dialog.getByLabel('Текст поста').fill('Поправленный текст');
+  await button(dialog, 'Сохранить').click();
+  await dialog.locator('#mc-result').filter({ hasText: 'Сохранил' }).waitFor();
+  assert.match(await dialog.locator('.mc-post-text').innerText(), /Поправленный текст/);
+
+  // Move it, then send it now: that needs a second, explicit press.
+  await button(dialog, 'Перенести').click();
+  const slot = await dialog.getByLabel('Новое время').locator('option').nth(3).getAttribute('value');
+  await dialog.getByLabel('Новое время').selectOption(slot);
+  await dialog.locator('form').getByRole('button', { name: 'Перенести' }).click();
+  await dialog.locator('#mc-result').filter({ hasText: 'Перенёс' }).waitFor();
+  await button(dialog, 'Опубликовать сейчас').click();
+  assert.match(await dialog.locator('[data-mc-form="now"]').innerText(), /Instagram, @art_test/);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Отмена');
+  await button(dialog.locator('form'), 'Отмена').click();
+  assert.equal(await dialog.locator('[data-mc-form]').count(), 0);
+  await button(dialog, 'Опубликовать сейчас').click();
+  await button(dialog.locator('form'), 'Опубликовать').click();
+  await toast('Отправляю');
+  assert(!await dialog.evaluate(element => element.open));
+
+  // A refused post can be taken off the list; LinkedIn stops and returns the same way.
+  await button(row('decide', 'Запрещённая тема'), 'Убрать').click();
+  await toast('Убрал из списка');
+  assert.equal(await row('decide', 'Запрещённая тема').count(), 0);
+  await button(row('plan', 'Новость для LinkedIn'), /Остановить/).click();
+  await button(row('plan', 'Новость для LinkedIn'), 'Вернуть').click();
+  await toast('снова в плане');
+
+  // A new post goes to the time that was pressed in the week.
+  await page.locator('[data-mc-view="week"]').click();
+  assert(await page.locator('.mc-entry').filter({ hasText: 'Вышедшая новость' }).count());
+  const plus = page.locator('.mc-week [data-mc-add]').last();
+  const wanted = await plus.getAttribute('data-mc-add');
+  await plus.click();
+  await dialog.getByLabel('Куда').selectOption('x');
+  await dialog.getByLabel('Название для себя').fill('Новый пост из недели');
+  await dialog.getByLabel('Текст поста').fill('Новый текст');
+  await dialog.getByLabel('Картинки по порядку').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(slide, 'base64') });
+  await button(dialog, /Поставить на/).click();
+  await toast('В плане');
+  await page.locator('.mc-entry').filter({ hasText: 'Новый пост из недели' }).waitFor();
+
+  // The chosen view survives a reload; the phone has the same actions at a finger's size.
+  await page.reload();
+  await page.locator('.mc-week').waitFor();
+  await page.locator('[data-mc-view="console"]').click();
+  await row('plan', 'Новость для LinkedIn').waitFor();
+  for (const width of [390, 820, 1024]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const view of ['console', 'feed', 'week']) {
+      await page.locator(`[data-mc-view="${view}"]`).click();
+      const state = await page.evaluate(() => ({
+        wide: document.documentElement.scrollWidth - innerWidth,
+        small: [...document.querySelectorAll('#mc button, #mc a, #mc-views button')]
+          .filter(node => node.offsetParent && node.getBoundingClientRect().height < (node.matches('.mc-free') ? 29 : 43.5)).map(node => node.outerHTML.slice(0, 90)),
+      }));
+      assert(state.wide <= 0, `horizontal scroll at ${width} in ${view}`);
+      assert.deepEqual(state.small, [], `${width} ${view}`);
+    }
+  }
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ wanted }));
+
+  // Without the owner token nothing private stays on the page.
+  await fetch(new URL('/deny', url));
+  await page.evaluate(() => mediaLoad());
+  await page.waitForFunction(() => document.getElementById('mc').hidden);
+  assert(!(await page.evaluate(() => document.getElementById('mc').textContent)).includes('Новость'));
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+SOURCES = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url, slide] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const set = async query => { await fetch(new URL(`/set?${query}`, url)); await page.evaluate(() => mediaLoad()); };
+  await page.goto(url);
+  const column = name => page.locator(`[data-mc-col="${name}"]`);
+  const row = (name, text) => column(name).locator('.mc-row, .mc-work, .mc-decide').filter({ hasText: text });
+  const dialog = page.locator('#media-post-dialog');
+  const toast = text => page.locator('#mc-toast').filter({ hasText: text }).waitFor();
+  const alert = page.locator('#mc-alert');
+
+  // One material for two networks is one card; the next-post card stops both versions, each returns on its own.
+  await page.locator('#mc-next').filter({ hasText: 'Instagram и X' }).waitFor();
+  await page.locator('#mc-next').getByRole('button', { name: 'Остановить' }).click();
+  await toast('Instagram и X');
+  const card = row('plan', 'Тройка');
+  assert.equal(await card.locator('.mc-version.is-stopped').count(), 2);
+  await card.locator('.mc-version').filter({ hasText: 'Instagram' }).getByRole('button', { name: 'Вернуть' }).click();
+  await toast('Снова в плане');
+  assert.equal(await card.locator('.mc-version.is-stopped').count(), 1);
+
+  // A post moved to another time says why, in the list and in its window.
+  await card.locator('.mc-version').filter({ hasText: 'Instagram' }).filter({ hasText: 'слайда' }).waitFor();
+  await fetch(new URL('/moved', url));
+  await page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+  await card.filter({ hasText: 'не удалось отправить' }).waitFor();
+  await card.locator('.mc-version .mc-open').filter({ hasText: 'Instagram' }).click();
+  assert.match(await dialog.locator('.mc-bar').innerText(), /не удалось отправить/);
+  await page.keyboard.press('Escape');
+
+  // After its time a post of the news service is no longer promised.
+  assert.match(await row('plan', 'Опоздавшая новость').innerText(), /Время прошло, проверяем/);
+
+  // A digest is approved only from the window with all its versions, and the real answer is shown.
+  const digest = row('decide', 'Дайджест понедельника');
+  assert.equal(await digest.getByRole('button', { name: /Утвердить/ }).count(), 0);
+  await digest.getByRole('button', { name: 'Прочитать и решить' }).click();
+  const text = await dialog.innerText();
+  for (const part of ['Дайджест понедельника', 'Monday digest', 'Версии нет']) assert(text.includes(part), part);
+  await dialog.getByRole('button', { name: 'Утвердить все версии' }).click();
+  await toast('уже решён');
+  assert(!await dialog.evaluate(element => element.open));
+
+  // The feed: one column per account, the plan above «сейчас», what went out below it.
+  await page.locator('[data-mc-view="feed"]').click();
+  const channel = name => page.locator(`#mc-feed-columns > [aria-label="${name}"]`);
+  const instagram = channel('Art Euphoria, Instagram');
+  await instagram.locator('.mc-air.is-plan').filter({ hasText: 'не удалось отправить' }).waitFor();
+  await instagram.locator('.mc-slide img').first().waitFor();
+  assert.match(await channel('GRACHEV AI STUDIO, LinkedIn').innerText(), /сейчас \d\d:\d\d[\s\S]*Вышло/);
+  assert.match(await page.locator('#mc-feed-columns').innerText(), /не подключён/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.locator('#mc-feed-columns > :visible').count(), 1);
+  await page.locator('#mc-accounts').getByRole('button', { name: 'Art Euphoria, X' }).click();
+  await channel('Art Euphoria, X').waitFor();
+  assert(!await instagram.isVisible());
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // The chosen time is taken meanwhile: nothing is planned behind the owner's back.
+  const sent = [];
+  await page.route('**/api/media/factory/schedule/x', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    sent.push(route.request().postDataJSON());
+    return sent.length === 1 ? route.fulfill({ status: 409, json: { error: 'slot_unavailable' } }) : route.continue();
+  });
+  await channel('Art Euphoria, X').locator('[data-mc-add]').first().click();
+  await dialog.getByLabel('Название для себя').fill('Занятое время');
+  await dialog.getByLabel('Текст поста').fill('Занятое время, текст');
+  await dialog.getByLabel('Картинки по порядку').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(slide, 'base64') });
+  await dialog.getByRole('button', { name: /Поставить на/ }).click();
+  await dialog.locator('#mc-result').filter({ hasText: 'не поставлен' }).waitFor();
+  await dialog.getByRole('button', { name: 'Поставить на ближайшее свободное' }).click();
+  await toast('В плане');
+  assert.deepEqual(sent.map(body => Boolean(body.due_at)), [true, false]);
+
+  // A source that does not answer is not an empty plan, and it is not a stopped one either.
+  await page.locator('[data-mc-view="console"]').click();
+  await set('news=0');
+  await alert.filter({ hasText: 'LinkedIn и Telegram' }).waitFor();
+  assert(!(await alert.innerText()).includes('не выходит'));
+  await set('queue=0');
+  await column('plan').filter({ hasText: 'Данные недоступны' }).waitFor();
+  assert(!(await page.locator('#mc').innerText()).includes('План пуст'));
+  assert(!(await page.locator('#mc-next').innerText()).includes('плане нет'));
+  await set('news=1&queue=1&ready=0');
+  await alert.filter({ hasText: 'сейчас не выходит: нет доступа к Buffer' }).waitFor();
+  // The service answers, but without today's posts or without the digest: that is a gap too, not an empty plan.
+  await set('ready=1&today=0');
+  await alert.filter({ hasText: 'LinkedIn и Telegram' }).waitFor();
+  assert.match(await column('plan').locator('.mc-n').innerText(), /^(\?|\d+\+)$/);
+  await set('today=1&digests=0');
+  await alert.filter({ hasText: 'дайджест дня' }).waitFor();
+  assert(!(await alert.innerText()).includes('LinkedIn и Telegram'));
+  await set('digests=1');
+
+  // The list of published posts stops answering after a good load: the old list stays, marked as old.
+  await set('ready=1&factory=0');
+  await alert.filter({ hasText: 'Список вышедших постов не обновился' }).waitFor();
+  await set('factory=1');
+  await page.waitForFunction(() => !document.getElementById('mc-alert').textContent);
+
+  // The news service refuses the owner too: private posts leave the page, the words stay readable.
+  await fetch(new URL('/set?post_status=401', url));
+  await row('plan', 'Новость для LinkedIn').getByRole('button', { name: /Остановить/ }).click();
+  await toast('Нужен вход владельца');
+  assert(await page.locator('#mc').isHidden());
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+OWNER_INPUT = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url, slide] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url);
+  const view = name => page.locator(`[data-mc-view="${name}"]`).click();
+  const column = name => page.locator(`[data-mc-col="${name}"]`);
+  const row = (name, text) => column(name).locator('.mc-row, .mc-work, .mc-decide').filter({ hasText: text });
+  const dialog = page.locator('#media-post-dialog');
+  const toast = text => page.locator('#mc-toast').filter({ hasText: text }).waitFor();
+  const reload = () => page.evaluate(() => mediaLoad());
+
+  // Posts of the news service that did not go out are decisions, not a silent gap.
+  await row('decide', 'Упавший пост канала').filter({ hasText: 'не вышел в Telegram' }).waitFor();
+  await row('decide', 'Failed digest').filter({ hasText: 'не вышел в LinkedIn' }).waitFor();
+  await row('decide', 'Упавший дайджест').filter({ hasText: 'Неясно, вышел ли пост в Telegram' }).waitFor();
+  assert.equal(await row('decide', 'Давний сбой').count(), 0);
+
+  // A post whose link is still being looked up does not stand in for the next one.
+  assert.match(await page.locator('#mc-next').innerText(), /Настоящий следующий/);
+
+  // What the owner typed and did not save outlives a refresh, also when the service does not answer.
+  await view('channels');
+  await page.evaluate(() => mediaShowChannel('telegram'));
+  const card = page.locator('.media-digest[data-channel="telegram"]').filter({ hasText: 'Дайджест понедельника' });
+  await card.locator('summary').click();
+  await card.locator('[data-digest-edit]').click();
+  await card.locator('[data-digest-text]').fill('МОЯ ПРАВКА');
+  await page.evaluate(() => { mediaSlots = [...mediaSlots, '23:45']; mediaRenderSlots(); });
+  await view('console');
+  await reload();
+  await fetch(new URL('/set?news=0', url));
+  await reload();
+  await fetch(new URL('/set?news=1', url));
+  await reload();
+  const typed = page.locator('.media-digest[data-channel="telegram"] [data-digest-text]').first();
+  assert.equal(await typed.inputValue(), 'МОЯ ПРАВКА');
+  assert(await page.evaluate(() => mediaSlots.includes('23:45')));
+  const decide = row('decide', 'Дайджест понедельника');
+  await decide.getByRole('button', { name: 'Прочитать и решить' }).click();
+  await dialog.getByRole('button', { name: /Утвердить/ }).click();
+  await dialog.locator('#mc-result').filter({ hasText: 'несохранённая правка' }).waitFor();
+  await page.keyboard.press('Escape');
+
+  // Stopping one post does not wait for the upload of another; the answer of a closed form is still told.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/media/factory/schedule', async route => {
+    if (route.request().method() !== 'POST' || !route.request().postDataJSON().images) return route.continue();
+    await held;
+    return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+  });
+  const compose = async title => {
+    await page.locator('#mc-new').click();
+    await dialog.getByLabel('Куда').selectOption('instagram');
+    await dialog.getByLabel('Название для себя').fill(title);
+    await dialog.getByLabel('Текст поста').fill(`${title}, текст`);
+  };
+  await compose('Долгая загрузка');
+  const file = { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(slide, 'base64') };
+  await dialog.getByLabel('Картинки по порядку').setInputFiles([file, file]);
+  await dialog.getByRole('button', { name: /Поставить/ }).click();
+  await page.keyboard.press('Escape');
+  await row('plan', 'Настоящий следующий').getByRole('button', { name: /Остановить/ }).click();
+  await toast('не выйдет');
+  await compose('Вторая форма');
+  release();
+  await toast('«Долгая загрузка» не в плане');
+  assert.equal(await dialog.getByLabel('Название для себя').inputValue(), 'Вторая форма');
+  await page.keyboard.press('Escape');
+
+  // A button of a post that is gone answers too.
+  await page.evaluate(() => { document.querySelector('[data-mc-col="plan"] [data-mc-act="restore"]').dataset.mcKey = 'queue:gone'; });
+  await page.locator('[data-mc-key="queue:gone"]').click();
+  await toast('Пост уже изменился');
+
+  // The keyboard stays on the same free time when the list is drawn again.
+  await view('week');
+  const plus = page.locator('.mc-week [data-mc-add]').last();
+  const time = await plus.getAttribute('data-mc-add');
+  await plus.focus();
+  await page.evaluate(() => { const box = document.getElementById('mc-calendar'); mcSet(box, `${box.mcHtml}<!-- changed -->`); });
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.mcAdd), time);
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
+@unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
+class MediaConsoleTest(unittest.TestCase):
+    def test_owner_runs_every_channel_from_one_screen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            first = server.add("instagram", "Ночной дозор", "Текст про дозор <b>не тег</b>", 3)
+            banned = server.add("x", "Запрещённая тема", "Текст, который не прошёл фильтр", 1)
+            server.block(banned["id"], "editorial_topic_blocked")
+            get = server.get
+
+            def route(path, query):
+                if path == "/deny":
+                    server.denied = True
+                    return 200, {}
+                return get(path, query)
+            server.get = route
+            script = Path(tmp) / "console.cjs"
+            script.write_text(SCRIPT, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url, server.slide],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            wanted = json.loads(result.stdout)["wanted"]
+
+            queue = media_schedule.overview(server.configs["instagram"], db_path=server.db)["queue"]
+            sent_now, = [row for row in queue if row["status"] == "queued"]
+            self.assertEqual(sent_now["text"], "Поправленный текст")
+            self.assertLessEqual(datetime.fromisoformat(sent_now["due_at"]), datetime.now(timezone.utc))
+            self.assertNotEqual(sent_now["id"], first["id"])
+            added, = [row for row in media_schedule.overview(server.configs["x"], db_path=server.db)["queue"]
+                      if row["status"] == "queued"]
+            self.assertEqual((added["title"], added["due_at"]), ("Новый пост из недели", wanted))
+            self.assertEqual(sum("now_id" in body for _, body in server.requests), 1)
+
+    def test_one_card_per_material_feed_by_account_and_honest_gaps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            for platform in ("instagram", "x"):
+                server.add(platform, "Тройка", "Три брата и одна дорога", 3)
+            server.queued = [{"id": "22222222-2222-4222-8222-222222222222", "title": "Опоздавшая новость",
+                              "text": "Опоздавшая новость", "state": "queued", "due_at": server.at(-0.2)}]
+            server.digest = {"id": "33333333-3333-4333-8333-333333333333", "editable": True,
+                             "telegram": {"state": "draft", "text": "Дайджест понедельника"},
+                             "linkedin": {"state": "draft", "text": "Monday digest"},
+                             "x": {"state": "missing", "text": "", "reason": "no_english_version"}}
+            get = server.get
+
+            def route(path, query):
+                if path == "/moved":
+                    with sqlite3.connect(server.db) as conn:
+                        conn.execute("UPDATE media_schedule_queue SET reason = 'send_failed' WHERE status = 'queued'")
+                    conn.close()
+                    return 200, {}
+                return get(path, query)
+            server.get = route
+            script = Path(tmp) / "sources.cjs"
+            script.write_text(SOURCES, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url, server.slide],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_owner_input_survives_and_every_failure_is_told(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            stuck = server.add("instagram", "Ждёт ссылку", "Ушёл, ссылку ещё ищем", 3)
+            server.add("x", "Настоящий следующий", "Выйдет следующим", 1)
+            with sqlite3.connect(server.db) as conn:
+                now = datetime.now(timezone.utc)
+                conn.execute("UPDATE media_schedule_queue SET status = 'sending', due_at = ?, claimed_at = ?, lease_until = ? WHERE id = ?",
+                             (*[(now + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00") for h in (-2, -2, 1)], stuck["id"]))
+            conn.close()
+            server.digest = {"id": "33333333-3333-4333-8333-333333333333", "editable": True,
+                             "telegram": {"state": "draft", "text": "Дайджест понедельника"}}
+            server.more_digests = [{"id": "44444444-4444-4444-8444-444444444444", "editable": False,
+                                    "telegram": {"state": "reconcile_required", "text": "Упавший дайджест", "due_at": server.at(-3)}},
+                                   {"id": "55555555-5555-4555-8555-555555555555", "editable": False,
+                                    "linkedin": {"state": "failed", "text": "Failed digest", "due_at": server.at(-3)}}]
+            server.channel = [{"id": "66666666-6666-4666-8666-666666666666", "state": "failed", "text": "Упавший пост канала", "due_at": server.at(-5)},
+                              {"id": "77777777-7777-4777-8777-777777777777", "state": "failed", "text": "Давний сбой", "due_at": server.at(-200)}]
+            script = Path(tmp) / "input.cjs"
+            script.write_text(OWNER_INPUT, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url, server.slide],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

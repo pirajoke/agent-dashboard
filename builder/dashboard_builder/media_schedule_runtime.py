@@ -97,6 +97,15 @@ def overview(platform: str = "instagram") -> dict:
             "provider_configured": credentials, "editorial_filter": health.get("editorial_filter") is True}
 
 
+def act(platform: str, schedule: dict, body: dict) -> dict:
+    """An owner request. «Publish now» needs a working sender, otherwise it would only lose its slot."""
+    if "now_id" in body:
+        health = _health(platform)
+        if health.get("provider_configured") is not True or health.get("editorial_filter") is not True:
+            raise media_schedule.ScheduleError("sender_unavailable", 409)
+    return media_schedule.act(schedule, body)
+
+
 def record_health(*, provider_configured: bool, editorial_filter: bool, platform: str = "instagram") -> None:
     path = media_factory.default_db_path().with_name(SCHEDULE_FILES[platform][1])
     payload = {"checked_at": datetime.now(timezone.utc).isoformat(),

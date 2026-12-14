@@ -18,7 +18,7 @@ DELIVERY_FUNCTIONS = (
     "mediaEsc", "mediaDeliverySummary", "mediaEditorialCards", "mediaOpenEditorialPreview",
     "mediaFactoryNewsArt", "mediaFactoryPublicationCardHtml", "mediaFactoryRenderPanels",
     "mediaFactoryTelegramImage", "mediaLinkedinPublicationRows", "mediaCardAction",
-    "mediaChannelPublicationRows", "mediaDigestHtml", "mediaDigestCover",
+    "mediaChannelPublicationRows", "mediaDigestEdit", "mediaDigestHtml", "mediaDigestCover",
     "mediaPublicationState", "mediaPublicationRow", "mediaRenderPublicationFeed",
     "mediaTelegramPublicationMatch", "mediaSafeUrl",
 )
@@ -62,7 +62,7 @@ DELIVERY_STUBS = r"""
   mediaPostHead: () => '', mediaPluralViews: () => 'просмотров',
   MEDIA_CARS: { queued: ['В очереди', 'is-info'] },
   MEDIA_CHANNELS: ['linkedin', 'telegram', 'x', 'personal'],
-  mediaFilterPublications() {},
+  mediaFilterPublications() {}, mediaConsoleRender() {}, mediaConsoleClear() {}, mediaConsoleCover: () => '',
   MEDIA_DIGEST_LIMITS: { telegram: 10000, linkedin: 3000, x: 280 },
   mediaDigestCount: (channel, text) => text.length, mediaDigestDay: () => 'Сегодня',
   URL,
@@ -87,6 +87,7 @@ let dialog = null;
 const context = vm.createContext({
   document: { getElementById: node, querySelector: () => null },
   MEDIA_API: 'news', mediaChannel: 'x',
+  mediaDigestEdits: new Map(),
   mediaDigests: { items: [{ id: 22, telegram: { message_id: 20, text: 'Telegram digest', state: 'sent' } }] },
   mediaChannelPosts: [
     { id: 21, title: 'Telegram scheduled', text: 'Telegram message body', state: 'scheduled' },

@@ -447,7 +447,7 @@ class MediaBufferTest(unittest.TestCase):
     def test_live_queue_gains_the_new_columns_once(self):
         row = self.enqueue("x")
         with media_schedule._db(self.db) as conn:
-            for column in ("lease_until", "edition"):
+            for column in ("lease_until", "edition", "text"):
                 values = [tuple(r) for r in conn.execute("SELECT * FROM media_schedule_queue")]
                 names = [r[1] for r in conn.execute("PRAGMA table_info(media_schedule_queue)") if r[1] != column]
                 conn.executescript(f"""
@@ -592,19 +592,51 @@ class MediaBufferTest(unittest.TestCase):
             media_direct_publish.publish(manifest, self.folder / "journal" / "meta.json", request, self.record)
         request.assert_not_called()
 
+    def run_worker(self, platform, buffer, blocked):
+        os.environ.pop(media_schedule_worker.ART_X_TOKEN_NAME, None)
+        schedule = self.schedule(platform)
+        with patch.object(media_schedule_worker, "_load_blocked_topic", return_value=lambda *_: blocked), \
+                patch.object(media_schedule_worker, "release_has_worker", return_value=True), \
+                patch.object(media_schedule_runtime, "config", return_value=schedule), \
+                patch.object(media_buffer, "FIRST_CHECK", 0), \
+                patch.object(media_buffer, "Client", return_value=buffer):
+            self.assertEqual(media_schedule_worker._process_schedule(platform, schedule), 0)
+        row, = media_schedule.overview(schedule, db_path=self.db)["queue"]
+        return row
+
+    def planned_now(self, platform):
+        row = media_schedule.enqueue(self.schedule(platform), {
+            "idempotency_key": "arnolfini-now", "title": "The Arnolfini Portrait", "caption": "One candle.",
+            "images": [image(1), image(2)]}, db_path=self.db)
+        media_schedule.publish_now(self.schedule(platform), row["id"], db_path=self.db)
+        return row["id"]
+
     def test_worker_uses_buffer_without_network_tokens_and_keeps_the_topic_filter(self):
         media_schedule_runtime.save_buffer_settings(SETTINGS)
-        schedule = self.schedule("x")
-        dispatch = Mock(return_value=[])
-        with patch.object(media_schedule_worker, "_load_blocked_topic", return_value=lambda *_: True), \
-                patch.object(media_schedule_worker.media_schedule, "dispatch_due", dispatch), \
-                patch.object(media_schedule_worker.media_buffer, "publish") as publish:
-            os.environ.pop(media_schedule_worker.ART_X_TOKEN_NAME, None)
-            self.assertEqual(media_schedule_worker._process_schedule("x", schedule), 0)
-            self.assertTrue(dispatch.call_args.kwargs["provider_configured"])
-            with self.assertRaisesRegex(PublishError, "editorial_topic_blocked"):
-                dispatch.call_args.args[1]({"title": "T", "text": "Text"})
-            publish.assert_not_called()
+        for platform in ("x", "instagram"):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as folder, \
+                    patch.dict(os.environ, {"CONTENT_FACTORY_DB": str(Path(folder) / "factory.db")}):
+                self.db = Path(folder) / "factory.db"
+                buffer = FakeBuffer(platform)
+                self.planned_now(platform)
+                row = self.run_worker(platform, buffer, blocked=True)
+                self.assertEqual((row["status"], row["reason"]), ("blocked", "editorial_topic_blocked"))
+                self.assertEqual(buffer.created, [])
+                self.assertIn("edit", row["actions"])
+
+    def test_filter_that_changes_after_the_send_never_turns_a_sent_post_into_a_refused_one(self):
+        media_schedule_runtime.save_buffer_settings(SETTINGS)
+        buffer = FakeBuffer("x")
+        buffer.link = None
+        self.planned_now("x")
+        row = self.run_worker("x", buffer, blocked=False)
+        self.assertEqual((row["status"], row["reason"], row["actions"]), ("sending", "awaiting_confirmation", []))
+        with media_schedule._db(self.db) as conn, conn:
+            conn.execute("UPDATE media_schedule_queue SET lease_until = claimed_at")
+        buffer.link = LINKS["x"]
+        row = self.run_worker("x", buffer, blocked=True)
+        self.assertEqual((row["status"], row["actions"]), ("published", []))
+        self.assertEqual(len(buffer.created), 1)
 
     def test_setup_finds_both_channels_and_saves_a_private_file_without_printing_the_key(self):
         for platform in ACCOUNTS:

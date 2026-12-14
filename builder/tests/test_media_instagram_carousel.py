@@ -165,6 +165,7 @@ const html = fs.readFileSync(process.argv[2], 'utf8');
 
 async function verify(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
+  await page.addInitScript(() => { try { localStorage.setItem('media-view', 'channels'); } catch (_) {} });
   const errors = [];
   const slides = [];
   const mutations = [];

@@ -187,6 +187,7 @@ const newUrl = 'https://t.me/mars_example';
   const browser = await chromium.launch(fs.existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+    await page.addInitScript(() => { try { localStorage.setItem('media-view', 'channels'); } catch (_) {} });
     const errors = [];
     const mutations = [];
     page.on('pageerror', error => errors.push(error.message));
