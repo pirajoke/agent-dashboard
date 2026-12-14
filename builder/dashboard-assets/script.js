@@ -2100,6 +2100,21 @@
             labels.push(label);
             return label;
         }
+        // In a crowd the names may touch. The click goes to the one whose middle is nearest to the finger,
+        // whichever of them lies on top.
+        labelsEl.addEventListener('click', (event) => {
+            if (!event.isTrusted) return;
+            const reach = ({el}) => {
+                if (el.hidden || !el.dataset.clickable) return Infinity;
+                const box = el.getBoundingClientRect();
+                return Math.max(Math.abs(event.clientX - box.left - box.width / 2) / box.width,
+                    Math.abs(event.clientY - box.top - box.height / 2) / box.height);
+            };
+            const nearest = labels.map((label) => ({label, reach: reach(label)})).sort((a, b) => a.reach - b.reach)[0];
+            if (!nearest || nearest.reach > 0.5 || nearest.label.el.contains(event.target)) return;
+            event.stopPropagation();
+            nearest.label.el.click();
+        }, true);
         function setLabelText(label, title, detail) {
             const strong = document.createElement('strong');
             strong.textContent = title;
@@ -2874,6 +2889,7 @@
                 if (!destination) return;
                 if (isSession) {
                     actor.spot = destination.point.clone();
+                    actor.chatRoom = destination.room;
                     actor.label.row = destination.row;
                     actor.label.front = destination.front;
                     actor.bubble.el.classList.toggle('is-front', destination.front);
@@ -3208,6 +3224,15 @@
             });
             return sides.every((side) => side > 0) || sides.every((side) => side < 0);
         }
+        function homeOf(actor) {
+            return actor.chatRoom || actor.homeRoom;
+        }
+        function placesInside([farLeft, farRight, nearRight, nearLeft], w, h) {
+            const between = (a, b, part) => a + (b - a) * part;
+            return [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((down) => [0.3, 0.5, 0.7].map((across) => [0, 1].map((axis) => between(
+                between(farLeft[axis], farRight[axis], across), between(nearLeft[axis], nearRight[axis], across), down,
+            )))).map(([x, y]) => [x - w / 2, y - h / 2]);
+        }
         // Each place has a price: names that meet, a name on somebody else's figure, a sign in another room.
         // So a name in a crowd, or in a turned campus, takes the least bad place and never tells a lie for a free one.
         function tidyLabels(placed, width, height, people, rooms) {
@@ -3225,10 +3250,11 @@
             const settle = (item, others) => {
                 const {w, h, label, home} = item;
                 const shifts = label.roomId ? SIGN_SHIFTS : NAME_SHIFTS;
-                const near = others.filter((one) => one.left < home.left + w + 100 && one.left + one.w > home.left - 100
+                const near = label.roomId ? others : others.filter((one) => one.left < home.left + w + 100 && one.left + one.w > home.left - 100
                     && one.top < home.top + h + 34 && one.top + one.h > home.top - 34);
-                const strangers = label.roomId || !label.actor ? [] : people.filter((one) => one.actor !== label.actor && !one.walking
-                    && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 34);
+                const strangers = !label.roomId && !label.actor ? [] : people.filter((one) => !one.walking
+                    && (label.roomId || (one.actor !== label.actor
+                    && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 34)));
                 const otherRooms = label.roomId ? rooms.filter((room) => room.id !== label.roomId) : [];
                 // Counting stops as soon as the place is worse than the best one so far.
                 const price = (x, y, limit) => {
@@ -3244,12 +3270,15 @@
                         if (sum >= limit) return sum;
                     }
                     for (const one of strangers) {
-                        if (one.x > x && one.x < x + w && one.y > y && one.y < y + h) sum += 250 * (one.share || 1);
+                        if (one.x > x && one.x < x + w && one.y > y && one.y < y + h) {
+                            // A name on somebody in another room is worse: it moves the chat to another department.
+                            sum += (label.roomId ? 100 : one.room === homeOf(label.actor) ? 250 : 500) * (one.share || 1);
+                        }
                     }
                     if (sum >= limit) return sum;
                     for (const room of otherRooms) {
-                        for (const part of [0.1, 0.5, 0.9]) {
-                            if (insideRoom(room.corners, x + w * part, y + h / 2)) sum += 500;
+                        for (const [across, down] of [[0.1, 0.5], [0.5, 0.2], [0.5, 0.8], [0.9, 0.5]]) {
+                            if (insideRoom(room.corners, x + w * across, y + h * down)) sum += 400;
                         }
                     }
                     return sum;
@@ -3262,6 +3291,17 @@
                     if (x < 2 || y < 2 || x + w > width - 2 || y + h > height - 2) continue;
                     const total = cost + price(x, y, best.total - cost);
                     if (total < best.total) best = {left: x, top: y, total};
+                }
+                // In a turned campus the whole strip above a room may belong to another one: then the sign goes inside.
+                const own = label.roomId && rooms.find((room) => room.id === label.roomId);
+                if (own) {
+                    for (const [x, y] of placesInside(own.corners, w, h)) {
+                        if (x < 2 || y < 2 || x + w > width - 2 || y + h > height - 2) continue;
+                        const cost = 90 + Math.hypot(x - home.left, y - home.top) * 0.3;
+                        if (cost >= best.total) continue;
+                        const total = cost + price(x, y, best.total - cost);
+                        if (total < best.total) best = {left: x, top: y, total};
+                    }
                 }
                 const moved = best.left !== item.left || best.top !== item.top;
                 Object.assign(item, best);
@@ -3357,7 +3397,7 @@
                     const walk = actor.spot && !actor.travelling && actor.status === 'running' ? [0, -PACE, PACE] : [0];
                     return walk.map((dx) => {
                         const [x, y] = onStage(at.x + dx, 1.2, at.z, width, height);
-                        return {actor, x, y, share: 1 / walk.length, walking: actor.travelling};
+                        return {actor, x, y, room: homeOf(actor), share: 1 / walk.length, walking: actor.travelling};
                     });
                 });
                 placed.forEach((item) => {
