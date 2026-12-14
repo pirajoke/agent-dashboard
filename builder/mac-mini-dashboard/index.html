@@ -8883,6 +8883,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         </div>
         <p class="media-col-status is-bad" id="media-factory-stale" role="status"></p>
         <p class="media-col-status" id="media-plan-status" role="status" aria-live="polite"></p>
+        <p class="media-col-status is-bad" id="media-queue-alert" role="status"></p>
         <ol class="media-publication-list" id="media-publication-list" aria-labelledby="media-publication-title"></ol>
         <p class="media-publication-empty" id="media-publication-empty" role="status"></p>
         <details class="media-publication-tools" id="media-publication-tools">
@@ -14709,6 +14710,13 @@ function mediaScheduleRender() {
   const platform = mediaChannel;
   const data = mediaScheduleData[platform];
   mediaScheduleSection.hidden = !data || mediaOwnerDenied || (platform === 'x' && mediaStream() === 'singularity');
+  // The schedule is folded away, so a queue that does not work is told above the posts.
+  const trouble = mediaScheduleSection.hidden ? '' : data.state === 'unavailable' ? 'План Art Euphoria не загрузился: что стоит в очереди, сейчас не видно.'
+    : data.state !== 'ready' ? '' : !data.worker_online ? 'Служба отправки молчит: посты Art Euphoria ждут.'
+    : !data.provider_configured ? 'Нет доступа к Buffer: посты Art Euphoria ждут.'
+    : !data.editorial_filter ? 'Не работает фильтр тем: посты Art Euphoria ждут.' : '';
+  const alert = document.getElementById('media-queue-alert');
+  if (alert.textContent !== trouble) alert.textContent = trouble;
   if (mediaScheduleSection.hidden) return;
   mediaScheduleFormMode(platform);
   // Both Art channels publish through Buffer (Mark 2026-12-13).
@@ -14766,7 +14774,7 @@ function mediaScheduleClear() {
   mediaScheduleForm.reset();
   delete mediaScheduleForm.dataset.requestKey;
   for (const id of ['media-publish-week', 'media-publish-schedule-status',
-    'media-publish-schedule-next', 'media-publish-schedule-result']) document.getElementById(id).replaceChildren();
+    'media-publish-schedule-next', 'media-publish-schedule-result', 'media-queue-alert']) document.getElementById(id).replaceChildren();
 }
 
 async function mediaScheduleLoad(guard) {
@@ -14787,7 +14795,8 @@ async function mediaScheduleLoad(guard) {
       data = { state: 'unavailable' };
     }
     if (seq !== mediaScheduleSeq || guard.denied) return;
-    const changed = JSON.stringify(data.queue) !== JSON.stringify(mediaScheduleData[platform]?.queue);
+    const before = mediaScheduleData[platform];
+    const changed = data.state !== before?.state || JSON.stringify(data.queue) !== JSON.stringify(before?.queue);
     mediaScheduleData[platform] = data;
     mediaScheduleRender();
     // The feed draws the console too. Every thirty seconds is too often to draw it for nothing.
@@ -14825,8 +14834,7 @@ async function mediaScheduleWrite(platform, body, control) {
       return false;
     }
     const receipt = await response.json();
-    if (!receipt || typeof receipt.id !== 'string' || typeof receipt.due_at !== 'string' ||
-        (body.cancel_id && (receipt.id !== body.cancel_id || receipt.status !== 'cancelled'))) {
+    if (!receipt || typeof receipt.id !== 'string' || typeof receipt.due_at !== 'string') {
       throw new Error('invalid_schedule_receipt');
     }
     await mediaScheduleLoad(guard);
@@ -14835,15 +14843,14 @@ async function mediaScheduleWrite(platform, body, control) {
     if (['cancelled', 'missed'].includes(receipt.status)) delete mediaScheduleForm.dataset.requestKey;
     const added = !receipt.reused && ['queued', 'sending'].includes(receipt.status);
     if (mediaScheduleFormPlatform === platform) {
-      mediaScheduleResult.textContent = body.cancel_id ? 'Слот освобождён.'
-        : added ? 'Публикация добавлена в очередь.'
+      mediaScheduleResult.textContent = added ? 'Публикация добавлена в очередь.'
         : receipt.status === 'queued' ? 'Пост с таким текстом уже в очереди. Чтобы заменить картинки, убери его и добавь снова.'
-        : receipt.status === 'blocked' ? 'Этот пост остановлен. Причина указана в очереди ниже.'
+        : receipt.status === 'blocked' ? 'Этот пост остановлен. Причина написана на его карточке.'
         : receipt.status === 'cancelled' ? 'Этот пост остановлен. Нажми ещё раз, чтобы добавить его заново.'
         : receipt.status === 'missed' ? 'Этот пост пропустил свой слот и не вышел. Нажми ещё раз, чтобы добавить его заново.'
         : 'Пост с таким текстом уже вышел или проверяется, второй раз он не уйдёт.';
     }
-    return Boolean(body.cancel_id) || added;
+    return added;
   } catch (_) {
     if (!guard.denied && mediaScheduleFormPlatform === platform) {
       mediaScheduleResult.textContent = 'Ответ потерялся. Обнови очередь или повтори запрос с тем же выпуском.';
@@ -15248,8 +15255,9 @@ function mediaFactoryRenderLinkedinPerformance(platform) {
 function mediaEditorialCards(platform) {
   const previews = mediaFactoryData?.editorial_previews;
   if (!['x', 'linkedin', 'instagram'].includes(platform) || mediaOwnerDenied || mediaFactoryStale || !Array.isArray(previews)) return [];
+  const queued = new Set((mediaScheduleData[platform]?.queue || []).filter(row => row.text && !mcGone(row)).map(row => mcStart(row.text)));
   return previews.flatMap((item, index) => {
-    if (item?.platform !== platform) return [];
+    if (item?.platform !== platform || queued.has(mcStart(item.text))) return [];
     const carousel = platform === 'instagram';
     const title = carousel ? item.title : String(item.text || '').split('\n').find(line => line.trim()) || item.title;
     const art = carousel ? `<span class="media-car-art media-factory-art" aria-hidden="true" data-carousel-cover="${mediaEsc(item.id)}"><span class="media-ig-tab">IG</span></span>` : '';
@@ -16934,7 +16942,7 @@ function mediaQueuePublicationRows(platform, publications) {
   return data.queue.flatMap(row => {
     const actions = row.actions || [];
     if (row.status === 'published' && publications.some(pub => pub.id === row.publication_id)) return [];
-    if (row.status === 'cancelled' && !actions.includes('restore')) return [];
+    if (mcGone(row)) return [];
     const key = `data-mc-key="${mediaEsc(`queue:${row.id}`)}"`;
     const title = mcTitle(row.title);
     const why = ['missed', 'blocked'].includes(row.status) ? MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.'
@@ -17001,7 +17009,12 @@ function mediaRenderPublicationFeed({ keepDigests = false } = {}) {
   const focus = [...(savedDigests?.values() || [])].some(row => row.contains(document.activeElement))
     ? document.activeElement : null;
   const scrollTop = keepDigests ? list.scrollTop : 0;
+  const cardKey = node => `${node.tagName}|${node.closest('li')?.dataset.publicationChannel}|${node.closest('li')?.dataset.id || ''}|${JSON.stringify({ ...node.dataset })}`;
+  const active = keepDigests && !focus && list.contains(document.activeElement) ? document.activeElement : null;
+  const activeKey = active && cardKey(active);
+  const opened = new Set(keepDigests ? [...list.querySelectorAll('li[data-id] > details[open]')].map(cardKey) : []);
   list.innerHTML = rows.map(row => row.html).join('');
+  for (const node of list.querySelectorAll('li[data-id] > details')) if (opened.has(cardKey(node))) node.open = true;
   if (savedDigests?.size) {
     for (const row of list.querySelectorAll('.media-digest')) {
       const saved = savedDigests.get(digestKey(row));
@@ -17012,6 +17025,11 @@ function mediaRenderPublicationFeed({ keepDigests = false } = {}) {
   mediaConsoleRender();
   list.scrollTop = scrollTop;
   if (focus?.isConnected) focus.focus({ preventScroll: true });
+  if (active) {
+    const same = [...list.querySelectorAll('button, summary, a')];
+    (same.find(node => cardKey(node) === activeKey)
+      || (active.dataset.mcKey && same.find(node => node.dataset.mcKey === active.dataset.mcKey)))?.focus({ preventScroll: true });
+  }
 }
 
 const MEDIA_STREAMS = {
@@ -17072,7 +17090,8 @@ function mediaFilterPublications() {
   mediaMarkPublicationDays(list);
   const empty = document.getElementById('media-publication-empty');
   empty.hidden = hasVisible;
-  empty.textContent = hasVisible ? '' : mediaPublicationFilter === 'all'
+  const blind = stream !== 'singularity' && mediaPublicationFilter !== 'published' && mediaScheduleData[mediaChannel]?.state === 'unavailable';
+  empty.textContent = hasVisible ? '' : blind ? 'Есть ли здесь посты, сейчас не видно.' : mediaPublicationFilter === 'all'
     ? 'Публикаций пока нет.' : 'Публикаций с таким статусом пока нет.';
   if (mediaChannel === 'instagram') {
     for (const cover of list.querySelectorAll('li:not([hidden]) [data-carousel-cover]:not([data-carousel-index])')) {
@@ -17839,6 +17858,10 @@ function mediaConsoleCover(pub) {
   return '';
 }
 
+// A stopped post stays for a day after its time. Every list follows this: a button works only on a post the console knows.
+const mcGone = row => row.status === 'cancelled' && (!(row.actions || []).includes('restore') || Date.parse(row.due_at) < Date.now() - 864e5);
+const mcStart = text => mcPlain(text).slice(0, 120);
+
 function mcCollect() {
   const items = [];
   const publications = mediaFactoryData?.publications || [];
@@ -17858,7 +17881,7 @@ function mcCollect() {
         if (published.some(pub => pub.id === row.publication_id)) continue;
         item.state = 'out';
       } else if (row.status === 'cancelled') {
-        if (!actions.includes('restore') || Date.parse(row.due_at) < recent) continue;
+        if (mcGone(row)) continue;
         item.state = 'stopped';
       } else Object.assign(item, { state: 'decide', why: MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.' });
       items.push(item);
@@ -17913,10 +17936,9 @@ function mcCollect() {
       text: post.text || '', at: post.due_at, actions: [], handed: true, sending: mcUnsure(post), post });
   }
   if (!mediaFactoryStale) {
-    const start = text => mcPlain(text).slice(0, 120);
-    const known = new Set([...published.map(pub => start(pub.excerpt)), ...items.map(item => start(item.text))]);
+    const known = new Set([...published.map(pub => mcStart(pub.excerpt)), ...items.map(item => mcStart(item.text))]);
     (mediaFactoryData?.editorial_previews || []).forEach((draft, index) => {
-      if (!MC_NETS[draft?.platform] || known.has(start(draft.text))) return;
+      if (!MC_NETS[draft?.platform] || known.has(mcStart(draft.text))) return;
       const account = mcPlain(draft.account);
       const connected = mediaScheduleData[draft.platform]?.account === account.replace(/^@/, '').toLowerCase();
       items.push({ key: `preview:${index}`, state: 'decide', net: draft.platform, account: connected ? MC_ART[draft.platform] : account,
@@ -18122,7 +18144,7 @@ function mcAlert() {
   if (plans.length) lines.push(`План загрузился не весь: нет данных про ${plans.join(', ')}. Выходят ли там посты и ждут ли они решения, отсюда сейчас не видно.`);
   if (unseen.out || unseen.stale) lines.push(unseen.out ? 'Список вышедших постов не загрузился.' : 'Список вышедших постов не обновился, он может быть неполным.');
   // The news bot once stopped for two days and nothing here said so (Max 2026-12-14).
-  const last = Math.max(...(mediaFactoryData?.publications || []).filter(pub => pub.platform === 'linkedin' && pub.status === 'published').map(pub => Date.parse(pub.published_at) || 0), 0);
+  const last = Math.max(...mcItems.filter(item => item.net === 'linkedin' && item.state === 'out').map(item => Date.parse(item.at) || 0), 0);
   if (mediaSavedSlots.length && last && !unseen.news && !unseen.out && !unseen.stale && Date.now() - last > 26 * 36e5) {
     lines.push(`В LinkedIn ничего не выходило с ${mediaParis(new Date(last), { day: 'numeric', month: 'long' })}, ${mcClock(last)}, хотя время в расписании есть.`);
   }
@@ -18147,7 +18169,7 @@ function mcSet(element, html) {
   element.innerHTML = html;
   if (active?.mcKey) {
     const same = [...element.querySelectorAll('[data-mc-key]')].filter(node => node.dataset.mcKey === active.mcKey);
-    (same.find(node => node.dataset.mcAct === active.mcAct) || same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus();
+    (same.find(node => node.dataset.mcAct === active.mcAct) || same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus({ preventScroll: true });
   } else if (active?.mcAdd) {
     mcFocusAdd(active, true);
   }
@@ -18172,6 +18194,8 @@ function mediaConsoleRender() {
   document.getElementById('mc-calendar').hidden = mediaView !== 'week';
   if (mediaView === 'week') { mcRenderWeek(); return; }
   if (mediaView === 'feed') { mcRenderFeed(); return; }
+  // The list was drawn while it was hidden, so its pictures were skipped then.
+  if (mediaView === 'channels') mediaConsoleImages(document.getElementById('media-publication-list'));
   if (mediaView !== 'console') return;
   const now = Date.now();
   const decide = mcItems.filter(item => item.state === 'decide');
@@ -18530,9 +18554,10 @@ async function mcSubmit(form) {
     const typing = mcOnScreen(view) && other?.dataset.mcForm === 'edit';
     if (mode === 'now') { if (mcOnScreen(view) && !typing) mediaDialogClose(); mcWatch(); return 'Отправляю. Ссылка появится в «Вышло» через минуту-две.'; }
     const fresh = mcFind(`queue:${row.id}`);
-    if (typing && fresh) {
-      view.dataset.mcViewKey = fresh.key;
-      for (const node of view.querySelectorAll('[data-mc-key]')) node.dataset.mcKey = fresh.key;
+    if (typing) {  // even when the list did not load again: the text in the field must not be lost
+      const key = `queue:${row.id}`;
+      view.dataset.mcViewKey = key;
+      for (const node of view.querySelectorAll('[data-mc-key]')) node.dataset.mcKey = key;
       if (mode === 'edit') return 'Сохранил прошлую правку. Текст, который сейчас в поле, ещё не сохранён.';
     } else if (mcOnScreen(view)) {
       if (fresh) mcShowPost(fresh, mediaDialogOpener, other?.dataset.mcForm); else mediaDialogClose();

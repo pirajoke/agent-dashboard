@@ -643,6 +643,106 @@ const [url] = process.argv.slice(2);
 """
 
 
+CHANNEL_CARDS = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => localStorage.setItem('media-channel', 'instagram'));
+  await page.goto(url);
+  const set = query => page.evaluate(value => fetch(`/set?${value}`), query);
+  const view = name => page.locator(`[data-mc-view="${name}"]`).click();
+  const list = page.locator('#media-publication-list');
+  const card = text => list.locator('.media-card:visible').filter({ hasText: text });
+  const dialog = page.locator('#media-post-dialog');
+  await page.locator('[data-mc-col="plan"]').getByText('Карусель').first().waitFor();
+
+  // The list is drawn while «Пульт» is open. Its pictures load when the channel is opened.
+  await view('channels');
+  await card('Карусель').locator('.mc-pic img, .mc-pic[style*="blob:"]').first().waitFor();
+
+  // A post stopped long ago is in no list: its buttons would lead nowhere.
+  assert.equal(await card('Старый отменённый').count(), 0);
+
+  // A draft that is already in the queue is shown once.
+  await page.evaluate(() => mediaShowChannel('x'));
+  assert.equal(await card('Уже в очереди').count(), 1);
+  assert.equal(await card('Черновик без аккаунта').count(), 1);
+
+  // A change in another queue keeps the keyboard on its button and an open post open.
+  await page.evaluate(() => mediaShowChannel('telegram'));
+  await card('Пост канала').locator('summary').click();
+  await page.evaluate(() => mediaRenderPublicationFeed({ keepDigests: true }));
+  assert(await card('Пост канала').locator('details').evaluate(node => node.open));
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'SUMMARY');
+  await page.evaluate(() => mediaShowChannel('x'));
+  await card('Уже в очереди').locator('[data-mc-act="cancel"]').focus();
+  await page.evaluate(() => mediaRenderPublicationFeed({ keepDigests: true }));
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.mcAct), 'cancel');
+
+  // A queue that does not answer is not an empty plan.
+  const alert = page.locator('#media-queue-alert');
+  assert.equal(await alert.innerText(), '');
+  await set('queue=0');
+  await page.evaluate(() => { mediaScheduleData = {}; mediaRenderPublicationFeed(); });
+  await page.locator('[data-media-publication-filter="planned"]').click();
+  await page.locator('#media-publication-empty').filter({ hasText: 'пока нет' }).waitFor();
+  await page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+  await alert.filter({ hasText: 'не загрузился' }).waitFor();
+  await page.locator('#media-publication-empty').filter({ hasText: 'не видно' }).waitFor();
+  await page.locator('[data-media-stream="singularity"]').click();
+  assert.equal(await alert.innerText(), '');
+  await page.locator('[data-media-stream="all"]').click();
+  await page.locator('[data-media-publication-filter="all"]').click();
+  await set('queue=1');
+  await page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+  await page.waitForFunction(() => !document.getElementById('media-queue-alert').textContent);
+
+  // The bot knows about a post the collector has not seen yet, so LinkedIn is not silent.
+  await view('console');
+  await page.locator('#mc-alert').filter({ hasText: 'В LinkedIn ничего не выходило' }).waitFor();
+  await set('told=1');
+  await page.evaluate(() => mediaLoad());
+  await page.waitForFunction(() => !document.getElementById('mc-alert').textContent.includes('LinkedIn'));
+
+  // The first edit is saved, the list does not load again: the second edit stays in its field.
+  await page.locator('[data-mc-col="plan"], #mc-next').locator('[data-mc-act="open"]').filter({ hasText: 'Карусель' }).first().click();
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Текст А');
+  let release, seen;
+  const held = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { seen = resolve; });
+  await page.route('**/api/media/factory/schedule', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    seen();
+    await held;
+    return route.continue();
+  });
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await started;
+  await dialog.getByRole('button', { name: 'Отмена' }).click({ force: true });
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Текст Б');
+  await set('queue=0');
+  release();
+  await dialog.locator('#mc-result').filter({ hasText: 'ещё не сохранён' }).waitFor();
+  assert.equal(await dialog.getByLabel('Текст поста').inputValue(), 'Текст Б');
+  await set('queue=1');
+  await page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await dialog.locator('#mc-result').filter({ hasText: 'время прежнее' }).waitFor();
+  assert((await dialog.innerText()).includes('Текст Б'));
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
 class MediaConsoleTest(unittest.TestCase):
     def test_owner_runs_every_channel_from_one_screen(self):
@@ -741,6 +841,37 @@ class MediaConsoleTest(unittest.TestCase):
                                "text": "Уходит сейчас", "due_at": server.at(-.001)}]
             script = Path(tmp) / "late.cjs"
             script.write_text(LATE_ANSWERS, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_channel_cards_say_what_the_console_says(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            server.silent, server.told = True, False
+            server.add("instagram", "Карусель", "Текст карусели", 3)
+            old = server.add("instagram", "Старый отменённый", "Его время давно прошло", 2)
+            with sqlite3.connect(server.db) as conn:
+                past = (datetime.now(timezone.utc) - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
+                conn.execute("UPDATE media_schedule_queue SET status = 'cancelled', due_at = ? WHERE id = ?", (past, old["id"]))
+            conn.close()
+            stopped, = [row for row in media_schedule.overview(server.configs["instagram"], db_path=server.db)["queue"]
+                        if row["id"] == old["id"]]
+            self.assertIn("restore", stopped["actions"])
+            server.add("x", "Уже в очереди", "Уже в очереди, текст поста", 1)
+            server.previews.append({"platform": "x", "title": "Уже в очереди", "account": "@art_test", "text": "Уже в очереди, текст поста"})
+            server.channel = [{"id": "66666666-6666-4666-8666-666666666666", "state": "scheduled",
+                               "text": "Пост канала", "due_at": server.at(2)}]
+            get = server.get
+
+            def route(path, query):
+                server.queued = [{"id": "22222222-2222-4222-8222-222222222222", "title": "Сегодняшняя новость", "text": "Сегодняшняя новость",
+                                  "state": "sent", "due_at": server.at(-1)}] if server.told else []
+                return get(path, query)
+            server.get = route
+            script = Path(tmp) / "channels.cjs"
+            script.write_text(CHANNEL_CARDS, encoding="utf-8")
             result = subprocess.run([shutil.which("node"), str(script), server.url],
                                     capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)

@@ -38,7 +38,7 @@ function node(id) {
     nodes.set(id, {
       hidden: true, innerHTML: '', textContent: '', dataset: {},
       replaceChildren() { this.innerHTML = ''; },
-      querySelectorAll: () => [],
+      querySelectorAll: () => [], contains: () => false,
       setAttribute: (name, value) => attributes.set(name, value),
       removeAttribute: name => attributes.delete(name),
       hasAttribute: name => attributes.has(name),
@@ -63,7 +63,7 @@ DELIVERY_STUBS = r"""
   MEDIA_CARS: { queued: ['В очереди', 'is-info'] },
   MEDIA_CHANNELS: ['linkedin', 'telegram', 'x', 'personal'],
   mediaFilterPublications() {}, mediaConsoleRender() {}, mediaConsoleClear() {}, mediaConsoleCover: () => '',
-  mediaQueuePublicationRows: () => [], mediaArtCover: () => '',
+  mediaQueuePublicationRows: () => [], mediaArtCover: () => '', mediaScheduleData: {}, mcStart: text => text,
   MEDIA_DIGEST_LIMITS: { telegram: 10000, linkedin: 3000, x: 280 },
   mediaDigestCount: (channel, text) => text.length, mediaDigestDay: () => 'Сегодня',
   URL,
