@@ -20,7 +20,12 @@ State, read from the last steps of the log:
 - ``stopped``: a turn with no step for ``STALLED_AFTER`` (crashed, closed or interrupted).
 Whether a finished turn really needs Mark is decided by the dashboard from ``ask``, the end of the
 last reply (where an agent puts its question); ``approval`` says what a tool call waits for.
-Sessions without a step for ``--hours`` hours are left out: nothing says when a terminal is closed.
+Sessions without a step since this morning's midnight, and for ``--hours`` hours, are left out: nothing
+says when a terminal is closed.
+
+``spans`` are the stretches of today the session really had steps in, for «День» (Max 2026-12-14): a
+session can stay open for days, so its first and last step say nothing about when it worked. The place
+reached in every log is kept, so each run reads only what was added.
 """
 from __future__ import annotations
 
@@ -45,13 +50,16 @@ LOOKBACK_HOURS = 12
 # A tool call without its result after this long is most likely a permission question.
 APPROVE_AFTER = timedelta(minutes=2)
 # A turn with no new step for this long has stopped (crashed, closed or interrupted).
+# The same pause ends a stretch of work.
 STALLED_AFTER = timedelta(minutes=15)
+STAMP_RE = re.compile(rb'"timestamp":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z"')
+MAX_SPANS = 60
 HEAD_BYTES = 256 * 1024
 TAIL_BYTES = 768 * 1024
 REPLY_LIMIT = 280
 # The end of the last reply, where an agent puts the question it asks.
 ASK_CHARS = 400
-MAX_SESSIONS = 60
+MAX_SESSIONS = 120
 CLAUDE_LINK_RE = re.compile(r"https://claude\.ai/code/session_[A-Za-z0-9_-]{8,80}")
 # Messages the harness wraps around a session, not something Mark asked.
 WRAPPER_PREFIXES = ("[", "<", "Caveat:", "This session is being continued")
@@ -386,6 +394,14 @@ def _size(path: Path) -> int:
         return -1
 
 
+def _state_file(path: Path) -> dict[str, Any]:
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
 def _read(path: Path) -> bytes:
     try:
         return path.read_bytes()
@@ -407,20 +423,63 @@ def recent_logs(roots: list[Path], pattern: str, since: datetime) -> list[Path]:
     return found
 
 
-def collect(now: datetime, hours: int, skip_dir: Path, links: dict[str, str | None] | None = None) -> list[dict[str, Any]]:
-    since = now - timedelta(hours=hours)
+def day_start(now: datetime) -> datetime:
+    return now.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def work_spans(path: Path, since: datetime, known: object) -> dict[str, Any]:
+    """``known`` brought up to date: the stretches with steps after ``since`` and the place reached in the log."""
+    known = known if isinstance(known, dict) else {}
+    offset, spans = known.get("offset"), known.get("spans")
+    size = _size(path)
+    if not isinstance(offset, int) or not isinstance(spans, list) or not 0 <= offset <= size:
+        offset, spans = 0, []  # a new log, or one that was rewritten shorter
+    parsed = [(parse_ts(start), parse_ts(end)) for start, end in spans]
+    floor = since.astimezone(timezone.utc)
+    moments = []
+    try:
+        with path.open("rb") as handle:
+            handle.seek(offset)
+            for line in handle:
+                if not line.endswith(b"\n"):
+                    break  # still being written; the next run takes it whole
+                offset += len(line)
+                moments += [moment for moment in (parse_ts(stamp.decode() + "Z") for stamp in STAMP_RE.findall(line))
+                            if moment and moment >= floor]
+    except OSError:
+        pass
+    result = [[start, end] for start, end in parsed if start and end and end >= floor]
+    for moment in sorted(moments):
+        if result and result[-1][0] <= moment <= result[-1][1] + STALLED_AFTER:
+            result[-1][1] = max(result[-1][1], moment)
+        elif not result or moment > result[-1][1]:
+            result.append([moment, moment])
+    return {"offset": offset, "spans": [[iso_z(start), iso_z(end)] for start, end in result[-MAX_SPANS:]]}
+
+
+def collect(now: datetime, hours: int, skip_dir: Path, links: dict[str, str | None] | None = None,
+            spans: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    today = day_start(now)
+    since = min(now - timedelta(hours=hours), today)
+    known = dict(spans or {})
+    read: dict[str, Any] = {}
+
+    def add(session: dict[str, Any] | None, path: Path) -> None:
+        if session:
+            read[path.stem] = work_spans(path, today, known.get(path.stem))
+            sessions.append({**session, "spans": read[path.stem]["spans"]})
+
     sessions: list[dict[str, Any]] = []
     for path in recent_logs(CLAUDE_DIRS, "*.jsonl", since):
         if "subagents" in path.parts:
             continue
-        session = parse_claude(path, now, links)
-        if session:
-            sessions.append(session)
+        add(parse_claude(path, now, links), path)
     names = codex_thread_names()
     for path in recent_logs(CODEX_DIRS[:1], "rollout-*.jsonl", since):
-        session = parse_codex(path, now, names)
-        if session:
-            sessions.append(session)
+        add(parse_codex(path, now, names), path)
+    if spans is not None:  # only the logs still followed are remembered
+        spans.clear()
+        spans.update(read)
     skip = str(skip_dir)
     sessions = [s for s in sessions if parse_ts(s["last_at"]) >= since and skip not in s["resume"]]
     # One log can hold a resumed session twice; keep its latest view.
@@ -447,16 +506,13 @@ def main(argv: list[str] | None = None) -> int:
     now = datetime.now(timezone.utc)
     machine = machine_name(args.machine)
     # Links found earlier, so a long log is searched once. Kept for the sessions still listed.
-    links_file = args.out / f".{machine}-links.json"
-    try:
-        links = json.loads(links_file.read_text(encoding="utf-8"))
-        links = links if isinstance(links, dict) else {}
-    except (OSError, ValueError):
-        links = {}
-    sessions = collect(now, args.hours, DEFAULT_OUT.expanduser() / SUMMARIZER_DIRNAME, links)
+    links_file, spans_file = args.out / f".{machine}-links.json", args.out / f".{machine}-spans.json"
+    links, spans = _state_file(links_file), _state_file(spans_file)
+    sessions = collect(now, args.hours, DEFAULT_OUT.expanduser() / SUMMARIZER_DIRNAME, links, spans)
     listed = {s["id"] for s in sessions}
     write_json(links_file, {key: value for key, value in links.items() if key in listed})
     target = args.out / f"{machine}.json"
+    write_json(spans_file, spans)
     write_json(target, {"schema": SCHEMA, "machine": machine, "collected_at": iso_z(now), "sessions": sessions})
     result: dict[str, Any] = {"ok": True, "machine": machine, "sessions": len(sessions)}
     if args.push_to:

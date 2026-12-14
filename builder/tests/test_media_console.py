@@ -1351,7 +1351,7 @@ const [url, shots] = process.argv.slice(2);
     form.text.value = 'Дописано позже';
     form.text.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await page.getByText(/В плане, AI Singularity в X: .*19:00/).waitFor();
+  await page.getByText(/^Правка после нажатия не вошла: открой пост и поправь\. В плане, AI Singularity в X: .*19:00/).waitFor();
   assert.deepEqual(planned.map(body => [body.caption, /^[0-9a-f]{32}$/.test(body.idempotency_key)]), [['Текст в момент нажатия', true]]);
   await page.unroute('**/schedule/x-ai');
   // A network nobody plans by hand does not take the button away.
