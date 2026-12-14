@@ -3277,6 +3277,8 @@
                     }
                     if (sum >= limit) return sum;
                     for (const room of otherRooms) {
+                        // However crowded it is, the middle of a sign never stands in another room.
+                        if (insideRoom(room.corners, x + w / 2, y + h / 2)) sum += 1000000;
                         for (const [across, down] of [[0.1, 0.5], [0.5, 0.2], [0.5, 0.8], [0.9, 0.5]]) {
                             if (insideRoom(room.corners, x + w * across, y + h * down)) sum += 400;
                         }
