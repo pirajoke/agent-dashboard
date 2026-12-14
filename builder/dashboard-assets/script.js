@@ -897,16 +897,25 @@
         button.disabled = archiveAsked.has(route);
         button.textContent = archiveRefused.get(route) || label;
     }
+    // The same project may be open in the flat card and in the 3D one: every answer reaches both.
+    function redrawArchiveButtons() {
+        [detailArchiveEl, projectArchiveEl].forEach((button) => {
+            if (button) drawArchiveButton(button, button.dataset.campusArchiveRoute, 'Убрать в архив');
+        });
+        campus.redrawArchiveButtons?.();
+    }
     async function archiveCampusProject(route, control) {
         if (archiveAsked.has(route)) return false;
         archiveRefused.delete(route);
         archiveAsked.set(route, 'asked');
+        redrawArchiveButtons();
         const done = await changeCampusArchive(route, true, control);
         if (done) archiveAsked.set(route, 'granted');
         else {
             archiveAsked.delete(route);
             archiveRefused.set(route, control.textContent);
         }
+        redrawArchiveButtons();
         return done;
     }
     // The card of a project or of an agent: one button for whoever is open now.
@@ -916,11 +925,7 @@
         const room = lastTrigger?.closest?.('.campus-zone');
         const keyboard = control.matches(':focus-visible');
         archiveCampusProject(route, control).then((done) => {
-            if (control.dataset.campusArchiveRoute !== route) {
-                drawArchiveButton(control, control.dataset.campusArchiveRoute, 'Убрать в архив');
-                return;
-            }
-            if (!done) return;
+            if (!done || control.dataset.campusArchiveRoute !== route) return;
             closeCard(false);
             rescueCampusFocus(room, keyboard);
         });
@@ -1436,6 +1441,7 @@
             ]);
             if (!current()) return;
             archiveAsked.forEach((state, route) => { if (state === 'granted') archiveAsked.delete(route); });
+            redrawArchiveButtons();
             if (known) {
                 keepCampusFocus(() => showCampus(payload, known));
                 return;
@@ -2146,6 +2152,11 @@
             });
             return button;
         }
+        campus.redrawArchiveButtons = () => {
+            deptCard.querySelectorAll('.campus-3d-dept-archive').forEach((button) => {
+                campus.drawArchiveButton?.(button, button.dataset.campusDeptAction.slice('archive:'.length), 'В архив');
+            });
+        };
         function renderDeptCard() {
             if (!deptOpen) { deptFocus = null; deptCard.hidden = true; deptCard.replaceChildren(); return; }
             const room = ROOMS[deptOpen.id];
