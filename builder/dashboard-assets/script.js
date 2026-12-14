@@ -2831,13 +2831,14 @@
         // ── Motion (only verified active/testing work moves) ──
         const scratch = new THREE.Vector3();
         // A working session walks to and fro by its own spot, with short stops.
+        const PACE = 0.55;
         function pace(actor, time) {
             const spot = actor.spot;
             if (!spot) return;
             actor.paceAt ??= time + Math.random() * 1.5;
             if (time < actor.paceAt) return;
             actor.paceSide = actor.paceSide === 1 ? -1 : 1;
-            actor.steps = [{to: spot.clone().setX(spot.x + actor.paceSide * 0.55), stroll: true, facing: 0}];
+            actor.steps = [{to: spot.clone().setX(spot.x + actor.paceSide * PACE), stroll: true, facing: 0}];
             actor.paceAt = time + 1.4 + Math.random() * 1.2;
         }
         function advanceActors(dt, time) {
@@ -3017,7 +3018,7 @@
             }
             return shifts.sort((a, b) => a.cost - b.cost);
         }
-        const NAME_SHIFTS = labelShifts(48, 24, 24, 4, 0.8);
+        const NAME_SHIFTS = labelShifts(48, 32, 32, 4, 0.8);
         const SIGN_SHIFTS = labelShifts(96, 3, 30, 3, 0.35);
         function insideRoom(corners, x, y) {
             const sides = corners.map(([ax, ay], index) => {
@@ -3046,7 +3047,7 @@
                 const near = others.filter((one) => one.left < home.left + w + 100 && one.left + one.w > home.left - 100
                     && one.top < home.top + h + 34 && one.top + one.h > home.top - 34);
                 const strangers = label.roomId || !label.actor ? [] : people.filter((one) => one.actor !== label.actor
-                    && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 30);
+                    && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 34);
                 const otherRooms = label.roomId ? rooms.filter((room) => room.id !== label.roomId) : [];
                 // Counting stops as soon as the place is worse than the best one so far.
                 const price = (x, y, limit) => {
@@ -3057,12 +3058,12 @@
                         if (across <= 0 || along <= 0) continue;
                         sum += 120 + across * along * 0.2;
                         // The middle of a name is where a finger goes: neither may take it from the other.
-                        if (Math.abs(x + w / 2 - one.left - one.w / 2) < Math.max(w, one.w) / 2 + 1
-                            && Math.abs(y + h / 2 - one.top - one.h / 2) < Math.max(h, one.h) / 2 + 1) sum += 700;
+                        if (Math.abs(x + w / 2 - one.left - one.w / 2) < Math.max(w, one.w) / 2 + 2
+                            && Math.abs(y + h / 2 - one.top - one.h / 2) < Math.max(h, one.h) / 2 + 2) sum += 700;
                         if (sum >= limit) return sum;
                     }
                     for (const one of strangers) {
-                        if (one.x > x && one.x < x + w && one.y > y && one.y < y + h) sum += 250;
+                        if (one.x > x && one.x < x + w && one.y > y && one.y < y + h) sum += 250 * (one.share || 1);
                     }
                     if (sum >= limit) return sum;
                     for (const room of otherRooms) {
@@ -3148,11 +3149,15 @@
                     item.top = item.under ? item.y + 4 + (narrowStage ? (item.label.row || 0) * 17 : 0) : item.y - item.h;
                     item.top += item.lift;
                 });
-                const people = actors.filter((actor) => !actor.suspended && actor.person.group.visible).map((actor) => {
-                    // A chat paces around its place: counted by its steps, the names would jump with every one.
+                const people = actors.filter((actor) => !actor.suspended && actor.person.group.visible).flatMap((actor) => {
+                    // A chat paces around its place. Counted by its steps, the names would jump with every one,
+                    // so it takes its place and both ends of its walk at once.
                     const at = actor.spot || actor.position;
-                    const [x, y] = onStage(at.x, 1.2, at.z, width, height);
-                    return {actor, x, y};
+                    const walk = actor.spot && actor.status === 'running' ? [0, -PACE, PACE] : [0];
+                    return walk.map((dx) => {
+                        const [x, y] = onStage(at.x + dx, 1.2, at.z, width, height);
+                        return {actor, x, y, share: 1 / walk.length};
+                    });
                 });
                 placed.forEach((item) => {
                     const own = people.find((one) => one.actor === item.label.actor);
