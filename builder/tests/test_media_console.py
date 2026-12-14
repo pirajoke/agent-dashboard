@@ -604,14 +604,15 @@ const [url] = process.argv.slice(2);
   await page.setViewportSize({ width: 1440, height: 900 });
   // The post reads like a page, and «Изменить» still gets the very same text back.
   const look = await page.evaluate(() => {
-    const raw = '📱 Заголовок <b>x</b>\n\nАбзац с - дефисом.\n\n💬 "Цитата"\n— Автор\n\n📦 Что внутри\n→ раз\n→ два https://example.com/a?b=1\n\nSource: Сайт\n\n#Один #Два\n';
+    const raw = '📱 Заголовок <b>x</b>\n\nАбзац с - дефисом.\n\n💬 "Цитата"\n— Автор\n\n📦 Что внутри\n→ раз\n→ два https://example.com/a?b=1.\n→ (https://example.com/b_(c)), да\n\nSource: Сайт\n\n#Один #Два\n';
     mediaDialogShow('Вид', `<li class="media-post"><pre class="media-post-text">${mediaEsc(raw)}</pre></li>`);
     const text = document.querySelector('#media-post-dialog .media-post-text');
     const once = text.innerHTML; mediaPostPaint(text);
-    return { same: text.textContent === raw, again: text.innerHTML === once, tags: text.querySelectorAll('b').length, links: [...text.querySelectorAll('a')].map(a => a.href),
+    const picked = getSelection(); picked.selectAllChildren(text); const copy = picked.toString().trim() === raw.trim(); picked.removeAllRanges();
+    return { same: text.textContent === raw, copy, again: text.innerHTML === once, tags: text.querySelectorAll('b').length, links: [...text.querySelectorAll('a')].map(a => a.href),
       kinds: [...text.querySelectorAll('.pt')].map(row => row.className.replace('pt is-', '')).filter(kind => kind !== 'gap') };
   });
-  assert.deepEqual(look, { same: true, again: true, tags: 0, links: ['https://example.com/a?b=1'], kinds: ['head', 'para', 'quote', 'quote is-who', 'sub', 'item', 'item', 'from', 'tags'] });
+  assert.deepEqual(look, { same: true, again: true, tags: 0, copy: true, links: ['https://example.com/a?b=1', 'https://example.com/b_(c)'], kinds: ['head', 'para', 'quote', 'quote is-who', 'sub', 'item', 'item', 'item', 'from', 'tags'] });
   await page.evaluate(() => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 300, height: 200 });
     canvas.getContext('2d').fillRect(0, 0, 300, 200);

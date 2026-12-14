@@ -32,7 +32,7 @@ ASK_WORDS = ("подтверди", "подтвердишь", "твоё подт�
              "ответь", "дай знать", "please approve", "your approval", "your permission", "please confirm",
              "let me know", "please choose", "need your", "waiting for you", "waiting for your")
 # «Тебе надо только подтвердить…», «нужно, чтобы ты подтвердил…»: the same request in other forms.
-ASK_FORMS = (r"(?:нужно|надо|осталось|прошу|можешь)(?:\s+(?:только|лишь|тебе|тебя|вас))?\s+(?:подтвердить|разрешить|выбрать)",
+ASK_FORMS = (r"(?:нужно|надо|осталось|прошу|можешь)(?:\s+(?:только|лишь|тебе|тебя|вас))?\s+(?:подтвердить|разрешить(?!\s+конфликт)|выбрать)",
              r"чтобы\s+(?:ты|вы)\s+(?:подтвердил|разрешил|выбрал)[аи]?")
 # Whole words only: «Проверка подтвердила…» reports, «подтверди» asks. An underscore is Markdown, not a letter.
 ASK_RE = re.compile(r"(?<![^\W_])(?:" + "|".join((*map(re.escape, ASK_WORDS), *ASK_FORMS)) + r")(?:те)?(?![^\W_])")

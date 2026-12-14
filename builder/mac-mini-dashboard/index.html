@@ -4589,7 +4589,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .pt.is-sub { margin-bottom: 4px; font-weight: 700; }
 .pt.is-item { padding: 2px 0 2px 22px; text-indent: -22px; }
 .pt.is-quote { padding: 8px 14px 2px; border-left: 3px solid var(--mm-accent); background: color-mix(in srgb, var(--mm-accent) 9%, transparent); font-style: italic; }
-.pt.is-who { padding: 0 14px 8px; color: var(--mm-muted); font-size: 13.5px; font-style: normal; }
+.pt.is-who { padding: 0 14px 8px; color: color-mix(in srgb, var(--mm-ink) 72%, var(--mm-muted)); font-size: 13.5px; font-style: normal; }
 .pt.is-from { color: var(--mm-muted); font-size: 13px; } .pt.is-tags { color: var(--mm-accent); font-size: 13.5px; }
 .pt-link { display: inline-block; max-width: min(100%, 300px); overflow: hidden; color: inherit; text-indent: 0; text-overflow: ellipsis; text-underline-offset: 3px; white-space: nowrap; vertical-align: bottom; }
 .media-post-dialog .media-post-foot { flex-wrap: wrap; }
@@ -17429,12 +17429,13 @@ function mediaPostPaint(node) {
     const look = kind(line, index);
     quoted = look === 'quote';
     const row = mmEl('span', `pt is-${look}`);
-    line.split(/(https:\/\/[^\s<>"]+)/).forEach((part, at) => {
+    line.split(/(https:\/\/(?:[^\s<>"«»()]|\([^\s<>"«»()]*\))*(?:[^\s<>"«»().,;:!?…'’]|\([^\s<>"«»()]*\)))/).forEach((part, at) => {
       if (!part) return;
       const bit = at % 2 ? mmEl('a', 'pt-link', part) : document.createTextNode(part);
       if (at % 2) { bit.href = part; bit.target = '_blank'; bit.rel = 'noopener noreferrer'; }
       row.append(bit);
     });
+    if (look === 'gap') row.append(document.createElement('br')); // an empty line stays one when the post is copied
     return index < lines.length - 1 ? [row, mmEl('span', 'pt-end', '\n')] : [row];
   }));
 }
