@@ -33,12 +33,14 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 DEFAULT_TELEGRAM_URL = "https://t.me/s/technoosingularity"
 ART_X_PLATFORM = "x_art"
+AI_INSTAGRAM_PLATFORM = "instagram_ai"
 PLATFORMS = (
     ("telegram", "Telegram", "@technoosingularity", "просмотры", 1),
     ("linkedin", "LinkedIn", "GRACHEV AI STUDIO", "показы", 2),
     ("x", "X", "@technoosingularity", "просмотры", 3),
     ("instagram", "Instagram", "", "просмотры", 4),
     (ART_X_PLATFORM, "X · Art Euphoria", "@arteuphoriaclub", "просмотры", 5),
+    (AI_INSTAGRAM_PLATFORM, "Instagram · AI Singularity", "@ai_singularitinst", "просмотры", 6),
 )
 MAX_POST_TEXT = 4096  # a whole Telegram post: the owner reads it in «Медиа»
 _COLLECT_LOCK = threading.Lock()
@@ -820,7 +822,7 @@ def _social_post_key(platform: str, url: object) -> str | None:
     if platform in ("x", ART_X_PLATFORM) and host in {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}:
         match = re.fullmatch(r"/(?:[A-Za-z0-9_]+/status|i/web/status)/([0-9]+)", path)
         return match[1] if match else None
-    if platform == "instagram" and host in {"instagram.com", "www.instagram.com"}:
+    if platform in ("instagram", AI_INSTAGRAM_PLATFORM) and host in {"instagram.com", "www.instagram.com"}:
         match = re.fullmatch(r"/(?:[A-Za-z0-9._]+/)?(?:p|reel)/([A-Za-z0-9_-]+)", path)
         return match[1] if match else None
     if platform != "linkedin" or host not in {"www.linkedin.com", "linkedin.com"}:

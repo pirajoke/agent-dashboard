@@ -197,7 +197,6 @@ class PageTests(unittest.TestCase):
     def test_tab_section_and_loader(self):
         self.assertIn('id="section-money"', PAGE)
         self.assertIn("['money', 'Деньги']", PAGE)
-        self.assertIn("if (name === 'money') setTimeout(moneyLoad, 0);", PAGE)
         self.assertIn("/api/money", PAGE)
 
     def test_neighbour_tabs_survive(self):

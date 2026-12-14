@@ -354,5 +354,43 @@ class PageTests(unittest.TestCase):
         self.assertIn('cp "$SRC_DIR/live_sessions_collector.py" "$SCRIPTS_DIR/live_sessions_collector.py"', deploy)
 
 
+class CampusLabelTest(unittest.TestCase):
+    """On a small stage names meet: they step aside, but a room keeps its own sign."""
+
+    def test_names_do_not_cover_each_other_and_signs_stay_out_of_other_rooms(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        script = (Path(__file__).resolve().parents[1] / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
+        start = script.index("        // Who stays and who steps aside when names meet.")
+        code = script[start:script.index("        function placeLabels() {", start)]
+        check = code + """
+const label = (names, more) => ({...more, el: {classList: {contains: (name) => names.includes(name)}}});
+const asker = {}, worker = {};
+const ask = {label: label(['is-session', 'is-waiting'], {actor: asker}), x: 110, top: 140, w: 90, h: 16};
+const second = {label: label(['is-session'], {actor: worker}), x: 112, top: 146, w: 90, h: 16};
+const sign = {label: label(['is-department'], {roomId: 'below'}), x: 150, top: 135, w: 60, h: 17};
+const edge = {label: label(['is-department'], {roomId: 'right'}), x: 370, top: 300, w: 90, h: 17};
+// Its figure has left the stage: the name leaves too.
+const gone = {label: label(['is-session'], {actor: {}}), x: 200, top: 560, w: 90, h: 16, away: true};
+const all = [edge, sign, second, ask, gone];
+const square = (l, t, r, b) => [[l, t], [r, t], [r, b], [l, b]];
+const rooms = [{id: 'above', corners: square(50, 60, 170, 170)}, {id: 'below', corners: square(50, 175, 170, 280)}];
+tidyLabels(all, 390, 480, [{actor: asker, x: 110, y: 120}, {actor: worker, x: 112, y: 126}], rooms);
+const boxes = all.map(({left, top, w, h}) => ({l: left, r: left + w, t: top, b: top + h}));
+let covered = 0;
+boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+    if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) covered += 1;
+}));
+console.log(JSON.stringify({
+    covered, ask: [ask.left, ask.top], gone: [gone.left, gone.top], edge: edge.left + edge.w <= 390,
+    foreign: insideRoom(rooms[0].corners, sign.left + sign.w / 2, sign.top + sign.h / 2),
+}));
+"""
+        result = subprocess.run([node, "-e", check], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"covered": 0, "ask": [65, 140], "gone": [155, 560], "edge": True, "foreign": False})
+
+
 if __name__ == "__main__":
     unittest.main()
