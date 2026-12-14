@@ -84,7 +84,36 @@ def _item(raw: Any) -> dict[str, Any] | None:
     }
 
 
-def env_routing_projection(path: Path, *, owner: bool, now: datetime | None = None) -> dict[str, Any]:
+def _offrys_ci_admission(path: Path, now: datetime) -> dict[str, Any] | None:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    status = raw.get("status")
+    checked = _parse_time(raw.get("checked_at"))
+    if status not in ("waiting", "admitted", "timed_out") or checked is None:
+        return None
+    age = (now - checked).total_seconds()
+    # The waiting step refreshes every 15 seconds. A cancelled runner may leave its last snapshot behind.
+    if age < 0 or age > (60 if status == "waiting" else 24 * 60 * 60):
+        return None
+    waiting_since = _parse_time(raw.get("waiting_since"))
+    reason = raw.get("reason")
+    run_id = raw.get("run_id")
+    return {
+        "status": status,
+        "reason": reason if reason in (*RESOURCE_REASONS, "unavailable") else None,
+        "checked_at": checked.isoformat(),
+        "waiting_since": waiting_since.isoformat() if waiting_since and waiting_since <= checked else None,
+        "url": f"https://github.com/pirajoke/offrys/actions/runs/{run_id}"
+        if isinstance(run_id, str) and len(run_id) <= 20 and run_id.isascii() and run_id.isdecimal() else None,
+    }
+
+
+def env_routing_projection(path: Path, *, owner: bool, now: datetime | None = None,
+                           offrys_ci_path: Path | None = None) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -132,6 +161,10 @@ def env_routing_projection(path: Path, *, owner: bool, now: datetime | None = No
     resource_gate = _resource_gate(mm.get("resource_gate"))
     if resource_gate is not None:
         macmini["resource_gate"] = resource_gate
+    if owner and offrys_ci_path is not None:
+        offrys_ci = _offrys_ci_admission(offrys_ci_path, now)
+        if offrys_ci is not None:
+            macmini["offrys_ci"] = offrys_ci
     return {
         "ok": True,
         "state": "stale" if age > STALE_AFTER_SECONDS else "fresh",

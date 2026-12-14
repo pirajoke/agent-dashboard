@@ -21618,6 +21618,25 @@ function renderEnvRouting(d) {
       note.textContent += ' · данные о нагрузке устарели';
     }
   }
+  const offrysCi = mm.offrys_ci;
+  if (d.owner && offrysCi) {
+    const ci = document.createElement('p'); ci.className = 'machine-care-note';
+    const reason = ENV_RESOURCE_REASONS[offrysCi.reason] || 'нет свежих данных о нагрузке';
+    const since = offrysCi.waiting_since ? ` · ожидание с ${machineCareWhen(offrysCi.waiting_since)}` : '';
+    const states = {
+      waiting: `ждёт · ${reason}${since}`,
+      admitted: `допущен ${machineCareWhen(offrysCi.checked_at)}${since}`,
+      timed_out: `время ожидания истекло · ${reason}${since}`,
+    };
+    if (offrysCi.url) {
+      const link = document.createElement('a'); link.href = offrysCi.url; link.textContent = 'Offrys CI';
+      link.target = '_blank'; link.rel = 'noopener';
+      ci.append(link, ` · ${states[offrysCi.status]}`);
+    } else {
+      ci.textContent = `Offrys CI · ${states[offrysCi.status]}`;
+    }
+    list.append(ci);
+  }
   renderEnvResourceHistory(gate, list);
   const groups = d.groups || {};
   for (const env of ENV_ROUTING_ORDER) {
