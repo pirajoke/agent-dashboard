@@ -3798,6 +3798,9 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .mm-head-side { display: flex; flex: none; align-items: flex-start; gap: 10px; max-width: 60%; }
 .mm-head-side .mm-health { max-width: none; }
 .mm-head-side .cc-i { margin-top: 6px; }
+.mm-agents { min-height: 44px; padding: 8px 18px; color: #7a4700; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; background: #fff3dc; border: 2px solid #e0a03c; border-radius: 999px; cursor: pointer; }
+.mm-agents[hidden] { display: none; }
+.mm-agents:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 #mm-about-dialog .platform-archive-close { margin-left: auto; }
 .mm-health { display: inline-flex; flex: none; align-items: center; gap: 8px; max-width: 46%; margin-top: 4px; padding: 6px 12px; color: var(--mm-success); font: inherit; font-size: 13.5px; font-weight: 650; text-align: left; background: var(--mm-success-soft); border: 0; border-radius: 999px; cursor: pointer; }
 .mm-health[hidden] { display: none; }
@@ -3877,7 +3880,7 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .mm-todo-back { flex: none; min-height: 34px; padding: 4px 14px; color: var(--mm-accent); font: inherit; font-size: 13px; font-weight: 650; background: none; border: 1px solid var(--mm-accent); border-radius: 999px; cursor: pointer; }
 .mm-todo-back:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 .mm-os[data-mm-view="project"] #mm-owner-todo, .mm-os[data-mm-view="project"] #mm-owner-projects { display: none; }
-@media (max-width: 600px) { .mm-head { flex-wrap: wrap; } .mm-health { max-width: 100%; } .mm-head-side { max-width: 100%; } }
+@media (max-width: 600px) { .mm-head { flex-wrap: wrap; } .mm-health { max-width: 100%; } .mm-head-side { flex-wrap: wrap; max-width: 100%; } .mm-agents { flex: 1 0 100%; } }
 #owner-project-body .mm-owner-card { max-width: none; border: 0; padding: 0; }
 .mm-todo-empty { margin: 4px 0 0; color: var(--mm-muted); font-size: 13px; }
 /* Agents take items off the list (Mark 2026-10-23): a chip on the item and a lane where they walk. */
@@ -4299,7 +4302,7 @@ body:has(#section-media.active[data-media-view="console"]) #cc-group-subnav butt
 .mc-next-head { display: grid; align-content: start; gap: 4px; }
 .mc-next-head > small { color: var(--mm-muted); font-size: 14px; }
 .mc-next-time { font-size: clamp(56px, 15cqi, 96px); font-weight: 600; line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
-#mc .mc-next h3 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin-top: 6px; font-size: 22px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+:is(#mc, .ag) .mc-next h3 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin-top: 6px; font-size: 22px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
 .mc-next .mc-btn { flex: 1 1 auto; min-height: 48px; padding-inline: 12px; border-radius: 16px; }
 .mc-next .is-stop { color: #fff; }
 .mc-next-cover { grid-column: 2; grid-row: 1 / -1; width: var(--cover); aspect-ratio: 4 / 5; }
@@ -4573,13 +4576,17 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-post-dialog .media-post { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .media-post-dialog .media-post:has(> .media-post-image:not([hidden])) { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
 .media-post-dialog .media-post:has(> .media-post-image:not([hidden])) > * { grid-column: 2; min-width: 0; }
-.media-post-dialog .media-post:has(> .media-post-image:not([hidden])) > .media-post-image { grid-column: 1; grid-row: 1 / span 20; align-self: stretch; display: flex; align-items: center; margin: 0; border: 0; border-right: 1px solid var(--mm-line); background: var(--mm-background); }
+.media-post-dialog .media-post:has(> .media-post-image:not([hidden])) > .media-post-image { grid-column: 1; grid-row: 1 / span 20; position: relative; overflow: hidden; align-self: stretch; display: flex; align-items: center; margin: 0; border: 0; border-right: 1px solid var(--mm-line); background: var(--mm-background); }
 .media-post-dialog .media-post-text { margin: 8px 16px 10px; font-size: 13.5px; line-height: 1.5; }
 .media-post-dialog .media-post-foot { flex-wrap: wrap; }
 .media-post-dialog .media-edit textarea { min-height: 14em; }
 .media-post-dialog .media-post-text.is-clamped { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .media-post-dialog .media-post-more { display: none; }
 .media-post-dialog .media-post-image img { width: 100%; max-height: calc(min(92vh, 860px) - 100px); object-fit: contain; }
+.media-post-dialog .media-post-image[style*="--picture"]::before { content: ''; position: absolute; inset: -40px; background: var(--picture) center / 100% 100%; filter: blur(26px) brightness(.85); }
+.media-post-dialog .media-post-image[style*="--picture"] img { position: relative; }
+/* A wide photo in the tall column: closer to a square, its edges melt into the blurred copy. */
+@media (min-width: 761px) { .media-post-dialog .media-post-image.is-wide img { aspect-ratio: 1; object-fit: cover; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent); mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent); } }
 .media-post-dialog .media-post-image.is-loading { aspect-ratio: 1 / 1; }
 .media-factory-steady { margin: 4px 0 0; color: var(--mm-muted); font-size: 13px; line-height: 1.45; }
 .media-factory-manual > summary { cursor: pointer; color: var(--mm-muted); font-size: 13px; font-weight: 650; }
@@ -4986,14 +4993,23 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-alerts li { padding: 6px 12px; border-radius: 999px; background: var(--g-card); border: 1px solid var(--g-line); font-size: 13px;
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .money-alerts li[data-kind="failed"] { border-color: color-mix(in srgb, var(--mm-danger) 55%, transparent); }
-.money-ops, .money-subs-list, .money-legend { margin: 0; padding: 0; list-style: none; }
-.money-ops li { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--g-line); }
-.money-ops li:first-child { border-top: 0; }
+.money-ops, .money-day-ops, .money-subs-list, .money-legend { margin: 0; padding: 0; list-style: none; }
+.money-ops-day + .money-ops-day { margin-top: 14px; }
+.money-ops-day-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px;
+  padding: 7px 10px; border-radius: 9px; background: var(--g-soft); }
+.money-ops-day-head h4 { font-size: 13px; font-weight: 650; margin: 0; }
+.money-ops-day-total { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-variant-numeric: tabular-nums; }
+.money-ops-day-total b { font-size: 13px; font-weight: 650; }
+.money-ops-day-note { margin: 4px 0 0; color: var(--g-muted); font-size: 12px; }
+.money-day-ops > li { display: grid; grid-template-columns: 30px minmax(0,1fr) auto; align-items: center; gap: 10px;
+  padding: 7px 0; border-top: 1px solid var(--g-line); }
+.money-day-ops > li:first-child { border-top: 0; }
 .money-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-ico svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .money-op-main { min-width: 0; }
 .money-op-main b { display: block; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-op-main span, .money-sub-main span { display: block; font-size: 12px; color: var(--g-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.money-day-ops .money-op-main :is(b, span) { white-space: normal; overflow-wrap: anywhere; }
 .money-amt { font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .money-amt[data-sign="+"] { color: var(--mm-success); }
 .money-donut-wrap { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 14px; }
@@ -5207,7 +5223,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 }
 @media (max-width: 760px) {
   .media-post-dialog .media-post { display: block; }
-  .media-post-dialog .media-post > .media-post-image { position: static; border-right: 0; border-top: 1px solid var(--mm-line); border-bottom: 1px solid var(--mm-line); }
+  .media-post-dialog .media-post > .media-post-image { position: relative; overflow: hidden; border-right: 0; border-top: 1px solid var(--mm-line); border-bottom: 1px solid var(--mm-line); }
   .media-post-dialog .media-post-image img { max-height: 42vh; }
 }
 @media (max-width: 560px) {
@@ -6390,36 +6406,7 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 #agents-sessions[hidden] { display: none; }
 /* Mark 2026-10-26: «сделай так как в платформах»: every session is a card in the Платформы grid style
    (picture tile, small status label, name, one line, a link chip); the whole card opens its window. */
-.live-h { display: flex; align-items: baseline; gap: 8px; margin: 22px 0 12px; font-size: 16px; font-weight: 700; }
-.live-h span { color: var(--mm-muted); font-size: 14px; font-weight: 600; }
-.live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 12px; }
-.live-card { --live-tone: var(--mm-muted); position: relative; display: grid; grid-template-columns: 80px minmax(0, 1fr); min-width: 0; color: var(--mm-ink); text-align: left; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 16px; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
-.live-card:hover { border-color: var(--mm-control-line); box-shadow: var(--mm-shadow-soft); transform: translateY(-2px); }
-.live-card:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
-.live-card[data-state="approve"] { --live-tone: #c7801a; border-color: color-mix(in srgb, #c7801a 45%, var(--mm-line)); }
-.live-card[data-state="waiting"] { --live-tone: #2f7fd1; border-color: color-mix(in srgb, #2f7fd1 45%, var(--mm-line)); }
-.live-card[data-state="working"] { --live-tone: #2f9361; }
-.live-card[data-state="stopped"] { --live-tone: #b0574a; }
-.live-art { display: grid; place-items: center; align-self: start; height: 64px; margin: 16px 0 0 12px; color: #fff; font-size: 24px; font-weight: 800; border-radius: 12px; background: var(--mm-tint-other); }
-.live-art svg { width: 56px; height: 56px; }
-.live-art[data-tool="claude"] { color: #c4643f; background: color-mix(in srgb, #d97757 18%, var(--mm-surface)); }
-.live-art[data-tool="codex"] { color: var(--mm-ink); background: var(--mm-tint-jarvis); }
-.live-body { display: flex; flex-direction: column; min-width: 0; padding: 16px 16px 14px 12px; }
-.live-tag { display: inline-flex; align-items: center; gap: 6px; width: fit-content; margin-bottom: 6px; color: var(--live-tone); font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
-.live-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--live-tone); }
-.live-card[data-state="working"] .live-dot { animation: live-pulse 1.6s ease-in-out infinite; }
-@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--live-tone) 50%, transparent); } 50% { box-shadow: 0 0 0 5px transparent; } }
-.live-name { margin: 0; font-size: 16px; font-weight: 750; line-height: 1.3; overflow-wrap: anywhere; }
-.live-line { margin: 4px 0 0; color: var(--mm-muted); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
-.live-card[data-state="approve"] .live-line, .live-card[data-state="waiting"] .live-line { color: var(--mm-ink); font-size: 13.5px; font-weight: 600; }
-.live-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.live-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; color: var(--mm-ink); font-size: 12px; font-weight: 700; text-decoration: none; background: var(--mm-surface); border: 1px solid var(--mm-control-line); border-radius: 10px; }
-.live-chip::after { content: '\2197'; color: var(--mm-muted); }
-.live-chip:hover { color: var(--mm-accent); border-color: var(--mm-accent); }
 .live-empty { margin: 14px 0 0; color: var(--mm-muted); font-size: 14px; }
-.live-quiet summary.live-h { display: list-item; cursor: pointer; }
-.live-quiet summary.live-h span { margin-left: 8px; }
-@media (max-width: 520px) { .live-card { grid-template-columns: 64px minmax(0, 1fr); } .live-art { height: 48px; margin-left: 8px; font-size: 20px; } .live-art svg { width: 44px; height: 44px; } }
 .live-need-box { margin: 0 0 12px; padding: 10px 12px; font-size: 14.5px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; background: color-mix(in srgb, #c7801a 10%, var(--mm-surface)); border-radius: 12px; }
 .live-elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 22px 0 0; color: var(--mm-muted); font-size: 13.5px; }
 .live-elsewhere a { color: var(--mm-accent); font-weight: 600; text-decoration: none; }
@@ -6431,7 +6418,103 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .live-reply { margin: 0; padding: 10px 12px; background: var(--mm-background); border: 1px solid var(--mm-line); border-radius: 12px; font-size: 14px; line-height: 1.5; }
 .live-command { display: block; margin-top: 4px; padding: 8px 10px; overflow-x: auto; font-size: 12.5px; white-space: nowrap; background: var(--mm-background); border: 1px solid var(--mm-line); border-radius: 10px; }
 .live-note { color: var(--mm-muted); font-size: 13px; }
-@media (prefers-reduced-motion: reduce) { .live-card { transition: none; } .live-card:hover { transform: none; } .live-card[data-state="working"] .live-dot { animation: none; } }
+/* Агенты → Сейчас and День (Max 2026-12-14, his pictures 1 and 3): the glass and the card of «Пульт» over the red Fuji. */
+#section-agents:is([data-agents-view="sessions"], [data-agents-view="day"]) .cc-page-lede { display: none; }
+#section-agents[data-agents-view="sessions"]::before { content: ''; position: fixed; inset: 0; z-index: -1; background: url("/dashboard-assets/hokusai-red-fuji.webp") 60% 40% / cover, #c98a5c; }
+#section-agents[data-agents-view="sessions"] .cc-page-title { justify-self: start; width: fit-content; padding: 4px 16px; border-radius: 16px; background: rgb(250 240 220 / .9); color: #2a1a16; }
+#section-agents[data-agents-view="sessions"] > .cc-subnav, body:has(#section-agents.active[data-agents-view="sessions"]) #cc-group-subnav { background: rgb(250 240 220 / .9) !important; border-color: rgb(255 255 255 / .6); }
+#section-agents[data-agents-view="sessions"] > .cc-subnav button, body:has(#section-agents.active[data-agents-view="sessions"]) #cc-group-subnav button:not([aria-pressed="true"]) { color: #4a3a30; }
+#section-agents[data-agents-view="sessions"] > .cc-subnav button[aria-pressed="true"] { background: #7c2f22; color: #fff; }
+#section-agents[data-agents-view="sessions"] .mc-glass { --mc-pri-ink: #2a1a16; background: rgb(34 30 44 / .76); }
+#section-agents[data-agents-view="sessions"] .live-elsewhere { width: fit-content; padding: 6px 14px; border-radius: 16px; background: rgb(250 240 220 / .9); color: #4a3a30; }
+#section-agents[data-agents-view="sessions"] .live-elsewhere a { color: #7c2f22; }
+#section-agents[data-agents-view="sessions"] .agents-pipeline > summary { width: fit-content; min-height: 0; padding: 8px 14px; border-radius: 14px; background: rgb(250 240 220 / .9); color: #4a3a30; }
+.ag-short { display: none; }
+.ag { display: grid; grid-template: "hero side" auto "done side" 1fr / minmax(0, 1fr) minmax(320px, 390px); align-items: start; gap: 18px; min-width: 0; }
+.ag-hero { grid-area: hero; } .ag-side { grid-area: side; } .ag-done { grid-area: done; }
+.ag > * { min-width: 0; }
+.ag-h { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 20px; font-weight: 700; line-height: 1.2; }
+.ag-row + .ag-h { margin-top: 22px; }
+.ag-h span, .ag-rest summary span { padding: 2px 9px; border-radius: 20px; background: rgb(255 255 255 / .2); font-size: 14px; font-weight: 650; }
+.ag-dot { --tone: #63e39a; flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 5px color-mix(in srgb, var(--tone) 26%, transparent); }
+.ag-dot[data-tone="wait"] { --tone: #ffc46b; } .ag-dot[data-tone="off"] { --tone: #b9b4bd; }
+.ag-h .ag-dot { margin: 0 3px 0 5px; }
+.ag-hero .mc-next-head > small { display: flex; align-items: center; gap: 12px; padding-left: 5px; font-size: 15px; }
+.ag-hero .mc-next-time { white-space: nowrap; }
+.ag-hero .mc-next-time small { margin: 0 .22em 0 .2em; font-size: .4em; letter-spacing: -.02em; }
+.ag-need { display: -webkit-box; margin: 4px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--mm-muted); line-height: 1.4; overflow-wrap: anywhere; }
+.ag-hero .mc-btns .mc-btn { flex: 1 1 130px; text-decoration: none; }
+.ag-logo { position: relative; display: grid; flex: none; place-items: center; width: 56px; height: 56px; overflow: hidden; border-radius: 15px; background: rgb(255 255 255 / .16); }
+.ag-logo::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .1); }
+.ag-logo svg { display: block; width: 100%; height: 100%; }
+.ag-logo[data-logo="mascot"] { background: #f3ead9; } .ag-logo[data-logo="mascot"] svg { width: 82%; height: 82%; }
+.ag-tool { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: #b9532a; box-shadow: 0 1px 5px rgb(0 0 0 / .3); }
+.ag-tool[data-tool="codex"] { background: #0b7285; }
+.ag-tool svg { width: 64%; height: 64%; fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.ag-logo > .ag-tool { width: 100%; height: 100%; border-radius: 0; box-shadow: none; } .ag-logo > .ag-tool svg { width: 46%; height: 46%; }
+.ag-hero .mc-next-more .ag-logo > .ag-tool { padding-bottom: 34%; box-sizing: border-box; }
+.ag-hero .mc-tile > .ag-logo { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; }
+/* Above its name the sign keeps its whole shape. */
+.ag-hero .mc-next-more .ag-logo { place-items: start center; } .ag-hero .mc-next-more .ag-logo svg { height: 74%; }
+.ag-hero .mc-next-more .ag-logo[data-logo="mascot"] svg { height: 62%; margin-top: 5%; }
+.ag-hero .mc-next-more .ag-logo[data-logo="Offrys"] { background: #3b1fb8; } .ag-hero .mc-next-more .ag-logo[data-logo="GRACHEV AI STUDIO"] { background: #f6f4ee; }
+.ag-hero .mc-next-more .ag-logo[data-logo="AI Singularity"] { background: #0d0d0d; } .ag-hero .mc-next-more .ag-logo[data-logo="Art Euphoria"] { background: #24372c; }
+.ag-hero .mc-tile > .ag-tool { position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; border-radius: 7px; }
+.ag-hero .mc-next-cover .mc-tile > .ag-tool { top: 10px; left: 10px; width: 32px; height: 32px; border-radius: 10px; }
+.ag-hero .mc-tile > .ag-logo:has(> .ag-tool) + .ag-tool { display: none; }
+.ag-hero .mc-tile > b { inset: auto 0 0; display: -webkit-box; overflow: hidden; padding: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; border: solid transparent; border-width: 20px 5px 6px; background: linear-gradient(transparent, rgb(20 14 22 / .84) 42%, rgb(20 14 22 / .94)) border-box; font-size: 12px; font-weight: 650; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
+.ag-row { display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--mm-line); border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ag-row:hover b, .ag-line:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:is(.ag-row, .ag-line, .ag-rest summary):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.ag-text { flex: 1; min-width: 0; }
+.ag-text b, .ag-text small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ag-text b { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.ag-text small { margin-top: 3px; color: var(--mm-muted); font-size: 14px; line-height: 1.35; }
+.ag-row time { flex: none; color: var(--mm-muted); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ag-text .ag-fact { margin-top: 1px; color: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ag-more { width: 100%; margin-top: 10px; }
+.ag-rest { margin-top: 14px; border-top: 1px solid var(--mm-line); }
+.ag-rest summary { padding: 14px 0 12px; font-weight: 650; cursor: pointer; }
+.ag-rest summary span { margin-left: 4px; }
+#live-sessions > .live-empty { width: fit-content; margin: 18px 0 0; color: #fff; }
+.ag-sums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ag-sums > div { display: flex; align-items: center; gap: 14px; min-width: 0; min-height: 72px; box-sizing: border-box; padding: 12px 18px; border: 1px solid var(--mm-line); border-radius: 20px; background: var(--mm-surface); color: var(--mm-ink); }
+.ag-sums strong { font-size: 34px; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.ag-sums span { min-width: 0; line-height: 1.25; } .ag-sums small { display: block; margin-top: 2px; color: var(--mm-muted); font-size: 13.5px; }
+.ag-sums .mc-btn { margin-left: auto; --mc-pri: var(--mm-ink); --mc-pri-ink: var(--mm-background); }
+.ag-chart { --who: 350px; position: relative; margin-top: 14px; padding: 20px 26px 14px; border: 1px solid var(--mm-line); border-radius: 28px; background: var(--mm-surface); color: var(--mm-ink); box-shadow: var(--mm-shadow-soft); }
+.ag-hours { position: relative; height: 34px; margin-left: calc(var(--who) + 16px); color: var(--mm-muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.ag-hours > * { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.ag-hours > span:nth-last-child(2) { transform: translateX(-100%); }
+.ag-clock { z-index: 2; margin-top: -4px; padding: 3px 9px; border-radius: 10px; background: #b93a22; color: #fff; font-size: 13px; font-weight: 700; }
+.ag-line { display: grid; grid-template-columns: 56px calc(var(--who) - 69px) minmax(0, 1fr); align-items: center; column-gap: 13px; box-sizing: border-box; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--mm-line); border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ag-line .ag-track { margin-left: 3px; }
+.ag-track { position: relative; align-self: stretch; min-height: 48px; }
+.ag-track::after { content: ''; position: absolute; top: -13px; bottom: -13px; left: var(--now); z-index: 2; width: 2px; margin-left: -1px; background: #b93a22; }
+.ag-bar { container-type: inline-size; position: absolute; top: 4px; bottom: 4px; box-sizing: border-box; display: flex; align-items: center; min-width: 6px; overflow: hidden; border-radius: 13px; background: var(--tone); color: #fff; font-size: 14px; font-weight: 650; white-space: nowrap; }
+.ag-bar > span { display: none; padding: 0 12px; }
+@container (min-width: 96px) { .ag-bar > span { display: block; } }
+@container (min-width: 62px) { .ag-bar.is-wait > span { display: block; } }
+.ag-bar.is-done { background: color-mix(in srgb, var(--tone) 38%, var(--mm-surface)); color: var(--mm-ink); }
+:root[data-theme="dark"] .ag-bar:not(.is-wait) { background: color-mix(in srgb, var(--tone) 80%, #fff); }
+:root[data-theme="dark"] .ag-bar.is-done { background: color-mix(in srgb, var(--tone) 40%, #7d766c); color: #fff; }
+.ag-bar.is-wait { z-index: 3; border: 2px solid #e0a03c; background: #fff3dc; color: #7a4700; }
+@media (max-width: 1180px) { .ag { grid-template: "hero" "side" "done" / minmax(0, 1fr); } .ag-chart { --who: 270px; } .ag-sums { grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 820px) {
+  .ag-sums { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .ag-sums > div { flex-wrap: wrap; align-content: center; gap: 2px 10px; padding: 12px; border-radius: 18px; }
+  .ag-sums span { font-size: 13.5px; } .ag-sums strong { width: 100%; font-size: 30px; }
+  .ag-sums > div:first-child { position: relative; } .ag-sums .mc-btn { position: absolute; inset: 0; min-height: 0; border: 0; border-radius: 18px; background: none; font-size: 0; }
+  .ag-chart { padding: 16px 14px 10px; border-radius: 24px; }
+  .ag-hours { margin-left: 0; } .ag-hours > span:first-child { transform: none; }
+  .ag-line { grid-template-columns: 44px minmax(0, 1fr); row-gap: 8px; }
+  .ag-line .ag-logo { width: 44px; height: 44px; border-radius: 12px; }
+  .ag-line .ag-track { grid-column: 1 / -1; min-height: 40px; margin: 0; }
+  .ag-track::after { top: 0; bottom: 0; }
+  .ag-row .ag-logo { width: 48px; height: 48px; border-radius: 13px; } .ag-row { gap: 12px; }
+}
+:root[data-theme="dark"] #section-agents[data-agents-view="sessions"]::before { background: linear-gradient(rgb(16 10 14 / .5), rgb(16 10 14 / .5)), url("/dashboard-assets/hokusai-red-fuji.webp") 60% 40% / cover, #2a1a16; }
+@media (prefers-reduced-transparency: reduce) { #section-agents[data-agents-view="sessions"] .mc-glass { background: #2c2734; } }
 
 /* ═══ MAIN MANAGER home (Mark 2026-10-26: «пересобери полностью»; he picked variant A «Сегодня») ═══
    One calm column: «Ждёт тебя», three numbers for the week, then the projects as rows in one card. */
@@ -6886,7 +6969,9 @@ a.wb-card:focus-visible, .wb-more:focus-visible { outline: 2px solid var(--mm-ac
   /* Four views of Агенты in a 2 × 2 grid: every one stays on screen. */
   .cc-main .cc-subnav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
   #cc-group-subnav .cc-subnav-sep { display: none; }
-  #section-agents > .cc-subnav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #section-agents > .cc-subnav { grid-template-columns: auto auto auto auto; }
+  #section-agents > .cc-subnav button { padding-inline: 6px; white-space: nowrap; }
+  .ag-long { display: none; } .ag-long + .ag-short { display: inline; }
   .cc-main .cc-subnav button { min-width: 0; white-space: normal; text-align: center; }
 }
 /* Campus: one header. The 3D campus has its own camera, so the old move/zoom/pin bar is gone;
@@ -7628,6 +7713,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="cc-sprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
   <defs>
+    <radialGradient id="cc-logo-offrys" cx=".3" cy=".25" r="1.027"><stop offset="0" stop-color="#fff"/><stop offset=".18" stop-color="#b9a8ff"/><stop offset=".48" stop-color="#7c5cff"/><stop offset="1" stop-color="#3b1fb8"/></radialGradient>
     <g id="cc-face">
       <circle cx="-9" cy="0" r="3.6" fill="#1A1A1A"/>
       <circle cx="9" cy="0" r="3.6" fill="#1A1A1A"/>
@@ -8615,6 +8701,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           <p class="cc-page-lede" id="mm-today">Главное за сегодня.</p>
         </div>
         <div class="mm-head-side">
+          <button type="button" class="mm-agents" id="mm-agents" hidden></button>
           <div class="td-weather" id="td-weather" hidden></div>
           <!-- Mark 2026-10-26 «это все мусор»: data sources and «открыть на телефоне» live behind this «i». -->
           <button type="button" class="cc-i" id="mm-about-open" aria-haspopup="dialog" aria-controls="mm-about-dialog" aria-label="Откуда данные и как открыть на телефоне">i</button>
@@ -9001,7 +9088,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
             <ol class="money-budget-list" id="money-budget"></ol>
           </article>
           <article class="money-card money-activity" aria-labelledby="money-ops-title">
-            <header class="money-card-head"><h3 id="money-ops-title">Последние операции</h3><span class="money-muted" id="money-ops-note"></span></header>
+            <header class="money-card-head"><h3 id="money-ops-title">Операции по дням</h3><span class="money-muted" id="money-ops-note"></span></header>
             <ol class="money-ops" id="money-spend-ops"></ol>
           </article>
           <div class="money-side">
@@ -9697,7 +9784,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     </section>
   </div>
 
-  <div id="section-agents" class="section">
+  <div id="section-agents" class="section" data-agents-view="day">
     <header class="cc-page-head">
       <div>
         <h2 class="cc-page-title" id="agents-title">Агенты</h2>
@@ -9705,14 +9792,18 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       </div>
     </header>
     <div class="cc-subnav cc-tabs" aria-label="Виды агентов">
-      <button type="button" aria-controls="agents-sessions" aria-pressed="true" onclick="showAgentsView('sessions')">Сессии</button>
-      <button type="button" aria-controls="agents-campus" aria-pressed="false" onclick="showAgentsView('campus')">Кампус отделов</button>
-      <button type="button" aria-controls="agents-watchers" aria-pressed="false" onclick="showAgentsView('watchers')">Кто за чем следит</button>
+      <button type="button" aria-controls="agents-day" aria-pressed="true" onclick="showAgentsView('day')">День</button>
+      <button type="button" aria-controls="agents-sessions" aria-pressed="false" onclick="showAgentsView('sessions')">Сейчас</button>
+      <button type="button" aria-controls="agents-campus" aria-pressed="false" onclick="showAgentsView('campus')">Кампус</button>
+      <button type="button" aria-controls="agents-watchers" aria-pressed="false" onclick="showAgentsView('watchers')"><span class="ag-long">Кто за чем следит</span><span class="ag-short">Кто следит</span></button>
     </div>
     <!-- Mark 2026-10-25: every Claude Code and Codex session open on his Macs, in one place. -->
-    <section id="agents-sessions" aria-label="Сессии">
+    <section id="agents-sessions" aria-label="Сейчас" hidden>
       <div id="live-sessions"><p class="live-empty">Загружаю сессии…</p></div>
       <p class="live-elsewhere"><a href="https://claude.ai/code" target="_blank" rel="noopener">Claude в облаке ↗</a><a href="https://chatgpt.com" target="_blank" rel="noopener">ChatGPT ↗</a><button type="button" class="cc-i" data-cc-info="live-help" aria-label="Что здесь видно и как отвечать сессиям">i</button></p>
+    </section>
+    <section id="agents-day" aria-label="День">
+      <div id="live-day"><p class="live-empty">Загружаю сессии…</p></div>
     </section>
     <!-- Mark 2026-10-24: «кто зачем следит, какие агенты существуют» — the same kind of 3D map as Документы. -->
     <section id="agents-watchers" aria-label="Кто за чем следит" hidden>
@@ -10016,7 +10107,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
 // «i» window sources (Mark 2026-10-24), filled by each tab below; the window itself is set up further down.
 const ccInfoSources = {};
 
-// ─── Агенты → Сессии ─── Mark 2026-10-25: every Claude Code and Codex session open on his Macs, with its
+// ─── Агенты → Сейчас ─── Mark 2026-10-25: every Claude Code and Codex session open on his Macs, with its
 // state and a way into it. live_sessions_collector.py writes them every minute; owner only.
 var liveSessionsData = null;
 var liveSessionsBusy = false;
@@ -10026,8 +10117,9 @@ var LIVE_TOOL_TEXT = { claude: 'Claude', codex: 'Codex' };
 
 function liveSessionsVisible() {
   const section = document.getElementById('section-agents');
-  const view = document.getElementById('agents-sessions');
-  return !document.hidden && section && section.classList.contains('active') && view && !view.hidden;
+  const views = ['agents-sessions', 'agents-day'].map(id => document.getElementById(id));
+  const shown = section && section.classList.contains('active') && views.some(view => view && !view.hidden);
+  return !document.hidden && (shown || document.getElementById('section-work').classList.contains('active'));
 }
 
 async function liveSessionsLoad() {
@@ -10042,6 +10134,16 @@ async function liveSessionsLoad() {
     liveSessionsBusy = false;
   }
   liveSessionsRender(liveSessionsData);
+  liveWaitRender(liveSessionsData);
+}
+
+// «Сегодня» says it only when an agent surely waits for Max (2026-12-14); the click shows what it asks.
+function liveWaitRender(payload) {
+  const pill = document.getElementById('mm-agents');
+  const count = payload.state === 'ready' && Array.isArray(payload.sessions) ? liveGroups(payload.sessions).waiting.filter(s => !liveUnsure(s)).length : 0;
+  pill.hidden = !count;
+  const noun = { one: 'агент', few: 'агента' }[new Intl.PluralRules('ru').select(count)] || 'агентов';
+  pill.textContent = count ? `${count}\u00a0${noun} ${liveWord(count, 'ждёт', 'ждут')}\u00a0тебя\u00a0›` : '';
 }
 
 function liveAgo(value) {
@@ -10053,61 +10155,327 @@ function liveAgo(value) {
   return `${hours} ч назад`;
 }
 
-// Projects that have a picture on Платформы show it; other sessions show the Claude or Codex mark.
-var LIVE_MASCOTS = [[/jarvis/i, 'jarvis'], [/lexi|dictionary/i, 'dictionary'], [/job/i, 'jobradar'], [/property/i, 'property'],
-  [/accountable/i, 'accountable'], [/pixel/i, 'pixel'], [/news/i, 'news'], [/health/i, 'health'], [/singularity/i, 'singularity'],
-  [/sushi/i, 'sushi'], [/agent-dashboard|command/i, 'hub']];
-var LIVE_TAGS = { approve: 'Ждёт разрешения', waiting: 'Спрашивает', working: 'Работает', done: 'Готово', stopped: 'Остановилась' };
+// The sign of the project a session works for (Max 2026-12-14: «только используй лого проектов»): what the
+// session is called says more than the folder it was opened in. The last value colours its bar in «День».
+var LIVE_LOGOS = [[/offrys|job.?radar/i, 'Offrys', '#4a2fc0'], [/singularity|news.?bot/i, 'AI Singularity', '#33363b'], [/euphoria/i, 'Art Euphoria', '#2d5240'],
+  [/dashboard|command.?cent|пульт|\bhq\b|штаб/i, 'hub', '#6b5410'], [/\bmedia\b|медиа(?![нтц])|grachev|studio/i, 'GRACHEV AI STUDIO', '#8f3d16'], [/jarvis|hermes/i, 'jarvis', '#1f5c86'],
+  [/lexi|dictionary/i, 'dictionary', '#7a4a1d'], [/property/i, 'property', '#2f5f4d'], [/accountable/i, 'accountable', '#6a3b78'], [/pixel/i, 'pixel', '#3f4f9a'],
+  [/health|здоров/i, 'health', '#8a2f4c'], [/sushi/i, 'sushi', '#8a3a2f']];
+var LIVE_TOOL_SIGNS = { claude: '<path d="M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3L6.3 17.7"/>', codex: '<path d="M7 8l4 4-4 4M13 16h5"/>' };
 
-function liveArt(session) {
-  const art = mmEl('span', 'live-art');
-  art.setAttribute('aria-hidden', 'true');
-  const mascot = LIVE_MASCOTS.find(([pattern]) => pattern.test(`${session.project || ''} ${session.title || ''}`));
-  if (mascot) {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 120 120');
-    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    use.setAttribute('href', `#cc-mascot-${mascot[1]}`);
-    svg.appendChild(use);
-    art.appendChild(svg);
-  } else {
-    art.dataset.tool = session.tool;
-    art.textContent = session.tool === 'codex' ? '⌘' : 'C';
+function liveLogoOf(session) {
+  for (const text of [session.title, session.project]) {
+    const found = LIVE_LOGOS.find(([pattern]) => pattern.test(text || ''));
+    if (found) return found;
   }
-  return art;
+  return null;
 }
 
-// One session as a Платформы-style card; the whole card opens its window, the chip opens the session.
-function liveCard(session, index) {
-  const card = mmEl('article', 'live-card');
-  card.dataset.state = session.state;
-  card.dataset.ccInfo = `live-${index}`;
-  card.tabIndex = 0;
-  card.setAttribute('role', 'button');
-  card.addEventListener('keydown', event => {
-    if (event.target === card && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); card.click(); }
-  });
-  card.appendChild(liveArt(session));
-  const body = mmEl('div', 'live-body');
-  const tag = mmEl('span', 'live-tag');
-  tag.appendChild(mmEl('span', 'live-dot'));
-  const quietAgo = session.state === 'working' ? '' : ` · ${liveAgo(session.last_at)}`;
-  tag.appendChild(document.createTextNode((session.quiet && session.state === 'waiting' ? 'Затихла' : LIVE_TAGS[session.state] || '') + quietAgo));
-  body.appendChild(tag);
-  body.appendChild(mmEl('h4', 'live-name', session.title || 'Без названия'));
-  const line = session.need || (session.state === 'approve' ? 'Похоже, ждёт разрешения в своём окне' : [session.project, session.machine].filter(Boolean).join(' · '));
-  body.appendChild(mmEl('p', 'live-line', line));
-  if (session.link) {
-    const chips = mmEl('div', 'live-chips');
-    const link = mmEl('a', 'live-chip', session.link.startsWith('https://') ? 'Открыть в Claude' : 'Открыть в Codex');
-    link.href = session.link;
-    if (session.link.startsWith('https://')) { link.target = '_blank'; link.rel = 'noopener'; }
-    link.addEventListener('click', event => event.stopPropagation());
-    chips.appendChild(link);
-    body.appendChild(chips);
+function liveToolSign(session) {
+  const sign = mmEl('i', 'ag-tool');
+  sign.dataset.tool = session.tool;
+  sign.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${LIVE_TOOL_SIGNS[session.tool] || ''}</svg>`;
+  return sign;
+}
+
+// A session of no known project shows who works in it: Claude or Codex.
+function liveLogo(session) {
+  const logo = mmEl('span', 'ag-logo');
+  const name = liveLogoOf(session)?.[1];
+  logo.setAttribute('aria-hidden', 'true');
+  if (!name) logo.appendChild(liveToolSign(session));
+  else if (PROJECT_LOGOS[name]) {
+    logo.dataset.logo = name;
+    logo.innerHTML = `<svg viewBox="0 0 1254 1254" preserveAspectRatio="xMidYMid slice" focusable="false">${PROJECT_LOGOS[name]}</svg>`;
+  } else {
+    logo.dataset.logo = 'mascot';
+    logo.innerHTML = `<svg viewBox="0 0 120 120" focusable="false"><use href="#cc-mascot-${name}"/></svg>`;
   }
-  card.appendChild(body);
-  return card;
+  return logo;
+}
+
+function liveSpanParts(ms) {
+  const minutes = Math.max(0, Math.floor(ms / 60000));
+  if (minutes < 60) return [[Math.max(1, minutes), 'мин']];
+  if (minutes < 24 * 60) return [[Math.floor(minutes / 60), 'ч'], ...(minutes % 60 ? [[minutes % 60, 'мин']] : [])];
+  return [[Math.floor(minutes / 1440), 'дн']];
+}
+var liveSpanText = ms => liveSpanParts(ms).map(part => part.join(' ')).join(' ');
+var liveClock = at => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+var liveWord = (n, one, many) => (n % 10 === 1 && n % 100 !== 11 ? one : many);
+
+// A reply is written in Markdown for a chat: one quiet line of it, without the marks and the decoration.
+function livePlain(text) {
+  return String(text || '').replace(/`?★[^`\n]*─+`?/g, ' ').replace(/─{3,}/g, ' ').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\bhttps?:\/\/\S+/g, '').replace(/`?\[скрыто\]`?/g, '…')
+    .replace(/[*`]+|(^|\s)#{1,6}(?=\s)/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+// A long step of Claude Code looks the same as its question, so such a session only seems to wait.
+var liveUnsure = session => session.state === 'approve' && session.tool === 'claude';
+function liveNeed(session) {
+  if (session.state === 'approve') return /^Разрешить команду/.test(session.need || '') || !session.need ? 'Просит разрешить команду' : livePlain(session.need);
+  return livePlain(session.need);
+}
+
+function liveGroups(sessions) {
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const waiting = sessions.filter(s => !s.quiet && (s.state === 'approve' || s.state === 'waiting'));
+  const working = sessions.filter(s => s.state === 'working');
+  const done = sessions.filter(s => s.state === 'done' && Date.parse(s.last_at) >= midnight);
+  const known = new Set([...waiting, ...working, ...done]);
+  // A question older than two hours is folded under «Затихли», but it is still a question.
+  return { waiting: [...waiting.filter(s => !liveUnsure(s)), ...waiting.filter(liveUnsure)], working, done, old: sessions.filter(s => s.quiet && s.state === 'waiting').length, rest: sessions.filter(s => !known.has(s)) };
+}
+
+// When the present stretch of work began.
+function liveSince(session) {
+  const last = (session.spans || []).at(-1);
+  return last && Date.now() - Date.parse(last[1]) < 16 * 60000 ? Date.parse(last[0]) : null;
+}
+
+function liveOpener(session, node) {
+  node.type = 'button';
+  node.dataset.ccInfo = `live-${liveSessionsData.sessions.indexOf(session)}`;
+  node.dataset.agKey = `${node.className}:${session.id}`;
+  return node;
+}
+
+function liveRow(session, line, time) {
+  const row = liveOpener(session, mmEl('button', 'ag-row'));
+  const text = mmEl('span', 'ag-text');
+  text.append(mmEl('b', '', session.title || 'Без названия'), mmEl('small', '', line));
+  row.append(liveLogo(session), text, mmEl('time', '', time));
+  return row;
+}
+
+function liveHeading(title, count, tone = '') {
+  const node = mmEl('h3', 'ag-h');
+  if (tone) { const dot = mmEl('i', 'ag-dot'); dot.dataset.tone = tone; node.appendChild(dot); }
+  node.append(title);
+  if (count != null) node.appendChild(mmEl('span', '', String(count)));
+  return node;
+}
+
+function liveHero(groups) {
+  const { waiting, working, done, old } = groups;
+  const session = waiting[0];
+  const lead = session || working[0] || done[0];
+  const hero = mmEl('section', 'mc-glass mc-next ag-hero');
+  const inside = mmEl('div', 'mc-next-in');
+  const head = mmEl('div', 'mc-next-head');
+  const label = mmEl('small');
+  const dot = mmEl('i', 'ag-dot');
+  dot.dataset.tone = session ? 'wait' : working.length ? 'work' : 'off';
+  label.append(dot, !session ? (old ? 'Новых вопросов нет' : 'Тебя никто не ждёт') : liveUnsure(session) ? 'Похоже, ждёт тебя' : 'Ждёт тебя');
+  const big = mmEl('span', 'mc-next-time');
+  const parts = session ? liveSpanParts(Date.now() - Date.parse(session.last_at))
+    : working.length ? [[working.length, liveWord(working.length, 'работает', 'работают')]] : [[done.length, 'готово']];
+  parts.forEach(([value, unit]) => big.append(String(value), mmEl('small', '', unit)));
+  head.append(label, big);
+  const text = mmEl('div', 'mc-next-text');
+  text.append(mmEl('h3', '', session ? session.title || 'Без названия' : old ? `Давно без ответа: ${old}. Открой «Затихли» ниже` : working.length ? 'Ответ от тебя не нужен' : 'Сейчас никто не работает'));
+  const need = session ? liveNeed(session) : '';
+  if (need) text.appendChild(mmEl('p', 'ag-need', need));
+  inside.append(head, text);
+  if (session) {
+    const buttons = mmEl('div', 'mc-btns');
+    const ask = liveOpener(session, mmEl('button', 'mc-btn'));
+    ask.textContent = 'Что просит';
+    buttons.appendChild(ask);
+    if (session.link) {
+      const open = mmEl('a', 'mc-btn is-pri', 'Открыть ↗');
+      open.href = session.link;
+      open.setAttribute('aria-label', `Открыть в ${LIVE_TOOL_TEXT[session.tool]}: ${session.title || 'сессия'}`);
+      if (session.link.startsWith('https://')) { open.target = '_blank'; open.rel = 'noopener'; }
+      buttons.appendChild(open);
+    }
+    inside.appendChild(buttons);
+  }
+  const tile = (item, named) => {
+    const node = liveOpener(item, mmEl('button', 'mc-tile'));
+    node.setAttribute('aria-label', `${item.title || 'Сессия'}: ${LIVE_STATE_TEXT[item.state]}`);
+    node.append(liveLogo(item), liveToolSign(item));
+    if (named) node.appendChild(mmEl('b', '', item.title || 'Сессия'));
+    return node;
+  };
+  if (lead) {
+    const cover = mmEl('div', 'mc-next-cover');
+    cover.appendChild(tile(lead));
+    inside.appendChild(cover);
+    const others = [...waiting, ...working, ...done].filter(item => item !== lead).slice(0, 3);
+    if (others.length) {
+      const more = mmEl('div', 'mc-next-more');
+      others.forEach(item => more.appendChild(tile(item, true)));
+      inside.appendChild(more);
+    }
+  }
+  hero.appendChild(inside);
+  return hero;
+}
+
+var liveDoneAll = false;
+var liveRestOpen = false;
+var LIVE_DONE_FIRST = 5;
+
+function liveNow(sessions) {
+  const groups = liveGroups(sessions);
+  const board = mmEl('div', 'ag');
+  board.appendChild(liveHero(groups));
+  const side = mmEl('section', 'mc-glass ag-side');
+  side.appendChild(liveHeading(groups.working.length ? 'Работают' : 'Никто не работает', groups.working.length || null, groups.working.length ? 'work' : 'off'));
+  groups.working.forEach(s => {
+    const since = liveSince(s);
+    side.appendChild(liveRow(s, livePlain(s.reply) || [LIVE_TOOL_TEXT[s.tool], s.machine].filter(Boolean).join(' · '), since ? liveSpanText(Date.now() - since) : ''));
+  });
+  const others = groups.waiting.slice(1);
+  if (others.length) {
+    side.appendChild(liveHeading(liveWord(others.length, 'Ещё ждёт тебя', 'Ещё ждут тебя'), others.length, 'wait'));
+    others.forEach(s => side.appendChild(liveRow(s, liveNeed(s), liveSpanText(Date.now() - Date.parse(s.last_at)))));
+  }
+  board.appendChild(side);
+  const { done, rest } = groups;
+  if (done.length || rest.length) {
+    const box = mmEl('section', 'mc-glass ag-done');
+    box.appendChild(liveHeading('Готово сегодня', done.length));
+    done.slice(0, liveDoneAll ? undefined : LIVE_DONE_FIRST).forEach(s => box.appendChild(liveRow(s, livePlain(s.reply), liveClock(s.last_at))));
+    if (done.length > LIVE_DONE_FIRST) {
+      const all = mmEl('button', 'mc-btn ag-more', liveDoneAll ? 'Свернуть' : `Показать ещё ${done.length - LIVE_DONE_FIRST}`);
+      all.type = 'button';
+      all.dataset.agKey = 'done-all';
+      all.addEventListener('click', () => { liveDoneAll = !liveDoneAll; liveSessionsRender(liveSessionsData); });
+      box.appendChild(all);
+    }
+    if (rest.length) {
+      const fold = mmEl('details', 'ag-rest');
+      fold.open = liveRestOpen;
+      fold.addEventListener('toggle', () => { liveRestOpen = fold.open; });
+      const summary = mmEl('summary', '', 'Затихли ');
+      summary.dataset.agKey = 'rest';
+      summary.appendChild(mmEl('span', '', String(rest.length)));
+      fold.appendChild(summary);
+      rest.forEach(s => fold.appendChild(liveRow(s, liveNeed(s) || livePlain(s.reply) || LIVE_STATE_TEXT[s.state], liveAgo(s.last_at).replace(' назад', ''))));
+      box.appendChild(fold);
+    }
+    board.appendChild(box);
+  }
+  return board;
+}
+
+// ─── Агенты → День ─── Max 2026-12-14, his third picture: who worked when today, on one line of hours.
+var LIVE_DAY_ROWS = 10;
+var liveDayAll = false;
+
+function liveDaySpans(session, midnight, now) {
+  const spans = (session.spans || []).map(([start, end]) => [Math.max(midnight, Date.parse(start)), Math.min(now, Date.parse(end))]);
+  // A Mac with the old collector sends no stretches: a session opened today is drawn whole, an older one by its last step.
+  if (!spans.length) { const start = Date.parse(session.started_at); const end = Date.parse(session.last_at); spans.push([start >= midnight ? start : end, end]); }
+  return spans.filter(([start, end]) => end >= midnight && end >= start);
+}
+
+// As many hours as the width holds: every one, every second, every third… and none that touches the clock.
+const liveHoursFit = new ResizeObserver(([{ target, contentRect }]) => {
+  const ticks = [...target.querySelectorAll('span')];
+  const clock = target.lastChild.getBoundingClientRect();
+  const apart = (a, b) => a.right + 6 < b.left || b.right + 6 < a.left;
+  const step = Math.ceil((ticks[0].offsetWidth + 12) * (ticks.length - 1) / Math.max(1, contentRect.width));
+  let before = null;
+  ticks.forEach((tick, index) => {
+    const box = tick.getBoundingClientRect();
+    const fits = index % step === 0 && apart(box, clock) && (!before || apart(box, before));
+    tick.style.visibility = fits ? '' : 'hidden';
+    if (fits) before = box;
+  });
+});
+
+function liveDay(sessions) {
+  const groups = liveGroups(sessions);
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const now = Date.now();
+  const hourAt = at => (at - midnight) / 3600000;
+  const rows = [...groups.waiting, ...groups.working, ...groups.done, ...groups.rest]
+    .map(session => ({ session, spans: liveDaySpans(session, midnight, now) })).filter(row => row.spans.length)
+    .map(row => ({ ...row, total: row.spans.reduce((sum, [start, end]) => sum + end - start, 0), live: groups.waiting.includes(row.session) ? 2 : groups.working.includes(row.session) ? 1 : 0 }))
+    .sort((a, b) => b.live - a.live || b.total - a.total);
+  const board = mmEl('div', 'ag-day');
+  const tiles = mmEl('div', 'ag-sums');
+  const sum = (count, text, fact) => {
+    const node = mmEl('div');
+    const words = mmEl('span', '', text);
+    if (fact) words.appendChild(mmEl('small', '', fact));
+    node.append(mmEl('strong', '', String(count)), words);
+    tiles.appendChild(node);
+    return node;
+  };
+  const tools = list => Object.keys(LIVE_TOOL_TEXT).map(tool => [LIVE_TOOL_TEXT[tool], list.filter(s => s.tool === tool).length]).filter(([, count]) => count).map(pair => pair.join('\u00a0')).join(' · ');
+  const sure = groups.waiting.filter(s => !liveUnsure(s));
+  const maybe = groups.waiting.length - sure.length;
+  const longest = sure.length && now - Math.min(...sure.map(s => Date.parse(s.last_at)));
+  const finished = rows.reduce((all, row) => all + (groups.done.includes(row.session) ? row.total : 0), 0);
+  const wait = sum(sure.length, liveWord(sure.length, 'ждёт тебя', 'ждут тебя'),
+    [longest ? `${sure.length > 1 ? 'дольше всех ' : ''}${liveSpanText(longest)}` : '', maybe ? `${sure.length ? 'ещё' : 'может быть,'} ${maybe}${sure.length ? ' под вопросом' : ''}` : '', !sure.length && groups.old ? `давно без ответа ${groups.old}` : ''].filter(Boolean).join(' · '));
+  if (groups.waiting.length) {
+    const open = mmEl('button', 'mc-btn is-pri', 'Открыть');
+    open.type = 'button';
+    open.dataset.agKey = 'day-open';
+    open.addEventListener('click', () => showAgentsView('sessions'));
+    wait.appendChild(open);
+  }
+  sum(groups.working.length, liveWord(groups.working.length, 'работает сейчас', 'работают сейчас'), tools(groups.working));
+  sum(groups.done.length, liveWord(groups.done.length, 'закончил сегодня', 'закончили сегодня'), finished ? `${liveSpanText(finished)} работы` : '');
+  board.appendChild(tiles);
+  if (!rows.length) { board.appendChild(mmEl('p', 'live-empty', 'Сегодня ещё никто не работал.')); return board; }
+  const first = Math.floor(Math.min(9, hourAt(now), ...rows.flatMap(row => row.spans.map(span => hourAt(span[0])))));
+  const last = Math.min(24, Math.max(18, Math.ceil(hourAt(now)) + 1));
+  const place = at => Math.min(100, Math.max(0, (hourAt(at) - first) / (last - first) * 100));
+  const chart = mmEl('div', 'ag-chart');
+  const hours = mmEl('div', 'ag-hours');
+  hours.setAttribute('aria-hidden', 'true');
+  for (let hour = first; hour <= last; hour += 1) {
+    const tick = mmEl('span', '', `${String(hour).padStart(2, '0')}:00`);
+    tick.style.left = `${(hour - first) / (last - first) * 100}%`;
+    hours.appendChild(tick);
+  }
+  const clock = mmEl('b', 'ag-clock', liveClock(now));
+  clock.style.left = `clamp(26px, ${place(now)}%, 100% - 26px)`;
+  hours.appendChild(clock);
+  liveHoursFit.disconnect();
+  liveHoursFit.observe(hours);
+  chart.appendChild(hours);
+  // A finished check of a few minutes is noise: it waits under «Показать ещё».
+  const shown = Math.min(LIVE_DAY_ROWS, Math.max(3, rows.filter(row => row.live || row.total >= 5 * 60000).length));
+  rows.slice(0, liveDayAll ? undefined : shown).forEach(({ session, spans, total, live }) => {
+    const line = liveOpener(session, mmEl('button', 'ag-line'));
+    const who = mmEl('span', 'ag-text');
+    const worked = liveSpanText(total) + (spans.length > 1 && live < 2 ? ` в\u00a0${spans.length}\u00a0${{ one: 'заход', few: 'захода' }[new Intl.PluralRules('ru').select(spans.length)] || 'заходов'}` : '');
+    // Max 2026-12-14 likes the technical facts on the cards. The name of a throwaway checkout is not one.
+    const project = /^(t3-|без проекта$)/.test(session.project || '') ? '' : session.project;
+    who.append(mmEl('b', '', session.title || 'Без названия'), mmEl('small', '', [LIVE_TOOL_TEXT[session.tool], session.machine, project].filter(Boolean).join(' · ')),
+      mmEl('small', 'ag-fact', live === 2 ? `Ждёт ${liveSpanText(now - Date.parse(session.last_at))} · работал ${worked}` : worked));
+    const track = mmEl('span', 'ag-track');
+    track.style.setProperty('--now', `${place(now)}%`);
+    track.style.setProperty('--tone', liveLogoOf(session)?.[2] || '#3a4a60');
+    const bar = (start, end, text, kind = '') => {
+      const node = mmEl('span', `ag-bar ${kind}`);
+      node.style.left = `${place(start)}%`;
+      node.style.width = `${place(end) - place(start)}%`;
+      node.appendChild(mmEl('span', '', text));
+      track.appendChild(node);
+    };
+    spans.forEach(([start, end]) => bar(start, end, liveSpanText(end - start), live ? '' : 'is-done'));
+    if (live === 2) bar(Date.parse(session.last_at), midnight + last * 3600000, liveUnsure(session) ? 'Ждёт?' : 'Ждёт', 'is-wait');
+    line.setAttribute('aria-label', `${session.title || 'Сессия'}, ${session.machine}: работа за сегодня ${worked}, ${liveStateText(session)}`);
+    line.append(liveLogo(session), who, track);
+    chart.appendChild(line);
+  });
+  if (rows.length > shown) {
+    const all = mmEl('button', 'mc-btn ag-more', liveDayAll ? 'Свернуть' : `Показать ещё ${rows.length - shown}`);
+    all.type = 'button';
+    all.dataset.agKey = 'day-all';
+    all.addEventListener('click', () => { liveDayAll = !liveDayAll; liveSessionsRender(liveSessionsData); });
+    chart.appendChild(all);
+  }
+  board.appendChild(chart);
+  return board;
 }
 
 function liveStateText(session) {
@@ -10160,17 +10528,15 @@ function liveInfo(session) {
 }
 
 function liveSessionsRender(payload) {
-  const host = document.getElementById('live-sessions');
-  if (!host) return;
+  const day = !document.getElementById('agents-day').hidden;
+  const host = document.getElementById(day ? 'live-day' : 'live-sessions');
+  if (!host || !payload) return;
+  // The page is drawn again every half a minute: whoever walks it with a keyboard keeps the place.
+  const held = host.contains(document.activeElement) ? document.activeElement.dataset.agKey : null;
   host.replaceChildren();
-  if (payload?.state === 'owner_required') {
-    host.appendChild(mmEl('p', 'live-empty', 'Сессии видны только тебе, когда ты вошёл на сайт.'));
-    return;
-  }
-  if (payload?.state !== 'ready' || !Array.isArray(payload.sessions)) {
-    host.appendChild(mmEl('p', 'live-empty', 'Mac mini сейчас не отвечает. Попробую ещё раз через минуту.'));
-    return;
-  }
+  const say = text => host.appendChild(mmEl('p', day ? 'live-empty' : 'mc-glass live-empty', text));
+  if (payload.state === 'owner_required') { say('Сессии видны только тебе, когда ты вошёл на сайт.'); return; }
+  if (payload.state !== 'ready' || !Array.isArray(payload.sessions)) { say('Mac mini сейчас не отвечает. Попробую ещё раз через минуту.'); return; }
   const sessions = payload.sessions;
   sessions.forEach((session, index) => {
     ccInfoSources[`live-${index}`] = () => ({
@@ -10179,32 +10545,11 @@ function liveSessionsRender(payload) {
       node: liveInfo(session),
     });
   });
-  const heading = (title, count, tag = 'h3') => {
-    const node = mmEl(tag, 'live-h', title);
-    node.appendChild(mmEl('span', '', String(count)));
-    return node;
-  };
-  const grid = list => {
-    const node = mmEl('div', 'live-grid');
-    list.forEach(session => node.appendChild(liveCard(session, sessions.indexOf(session))));
-    return node;
-  };
-  const waiting = sessions.filter(s => !s.quiet && (s.state === 'approve' || s.state === 'waiting'));
-  const working = sessions.filter(s => s.state === 'working');
-  const quiet = sessions.filter(s => s.quiet && s.state !== 'working');
-  if (waiting.length) { host.appendChild(heading('Ждут тебя', waiting.length)); host.appendChild(grid(waiting)); }
-  if (working.length) { host.appendChild(heading('Работают', working.length)); host.appendChild(grid(working)); }
-  if (quiet.length) {
-    const fold = mmEl('details', 'live-quiet');
-    // Mark 2026-12-07 «тут ничего не работает»: with nothing active a closed fold looked like an empty tab.
-    if (!waiting.length && !working.length) fold.open = true;
-    fold.appendChild(heading('Готово и затихли', quiet.length, 'summary'));
-    fold.appendChild(grid(quiet));
-    host.appendChild(fold);
-  }
-  if (!sessions.length) host.appendChild(mmEl('p', 'live-empty', 'Сейчас ни одна сессия не открыта.'));
+  if (sessions.length) host.appendChild(day ? liveDay(sessions) : liveNow(sessions));
+  else say('Сейчас ни одна сессия не открыта.');
   const lost = (payload.machines || []).filter(machine => !machine.fresh).map(machine => machine.label);
-  if (lost.length) host.appendChild(mmEl('p', 'live-empty', `Нет связи с ${lost.join(', ')}: его сессий здесь нет.`));
+  if (lost.length) say(`Нет связи с ${lost.join(', ')}: его сессий здесь нет.`);
+  if (held) [...host.querySelectorAll('[data-ag-key]')].find(node => node.dataset.agKey === held)?.focus({ preventScroll: true });
 }
 
 ccInfoSources['live-help'] = () => ({
@@ -10217,7 +10562,10 @@ ccInfoSources['live-help'] = () => ({
     'Чаты на chatgpt.com, в телефоне и облачные сессии Claude сюда не попадают: у них нет следа на твоих Mac.',
   ],
 });
-window.addEventListener('DOMContentLoaded', () => { liveSessionsLoad(); });
+window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('mm-agents').addEventListener('click', () => { showSection('agents'); showAgentsView('sessions'); });
+  liveSessionsLoad();
+});
 setInterval(liveSessionsLoad, 30 * 1000);
 document.addEventListener('visibilitychange', liveSessionsLoad);
 // Keep machine telemetry separate. Remote dashboards proxy Air via Tailscale so
@@ -10343,15 +10691,15 @@ const ownerDecisionDrafts = new Map();
 
 function showAgentsView(view) {
   if (view === 'decisions') { showSection('decisions'); return; }
-  if (!['sessions', 'campus', 'watchers'].includes(view)) return;
-  document.getElementById('agents-sessions').hidden = view !== 'sessions';
-  document.getElementById('agents-campus').hidden = view !== 'campus';
-  document.getElementById('agents-watchers').hidden = view !== 'watchers';
+  const views = ['sessions', 'day', 'campus', 'watchers'];
+  if (!views.includes(view)) return;
+  views.forEach(name => { document.getElementById(`agents-${name}`).hidden = name !== view; });
+  document.getElementById('section-agents').dataset.agentsView = view;
   document.querySelectorAll('#section-agents > .cc-subnav button').forEach(button => {
     button.setAttribute('aria-pressed', String(button.getAttribute('aria-controls') === `agents-${view}`));
   });
   if (view === 'campus') window.dispatchEvent(new Event('resize'));
-  if (view === 'sessions') liveSessionsLoad();
+  if (view === 'sessions' || view === 'day') { liveSessionsRender(liveSessionsData); liveSessionsLoad(); }
 }
 
 function decisionNode(tag, className = '', text = '') {
@@ -13220,7 +13568,7 @@ const INITIAL_SECTION = INITIAL_TAB === 'today' ? 'work' : INITIAL_TAB;
 if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules', 'money', 'telephony', 'decisions'].includes(INITIAL_SECTION)) {
   showSection(INITIAL_SECTION);
   const agentsView = new URLSearchParams(window.location.search).get('view');
-  if (INITIAL_SECTION === 'agents' && ['watchers', 'campus', 'decisions'].includes(agentsView)) showAgentsView(agentsView);
+  if (INITIAL_SECTION === 'agents' && ['sessions', 'watchers', 'campus', 'decisions'].includes(agentsView)) showAgentsView(agentsView);
 } else {
   const firstTab = tabOrderButtons()[0];
   showGroup(firstTab ? tabOrderRoute(firstTab) : 'overview');
@@ -14927,6 +15275,7 @@ const MC_LANES = {
 };
 // The sign of each project, wherever its name stands (Max 2026-12-14: «только используй лого проектов»).
 const PROJECT_LOGOS = {
+  'Offrys': '<rect width="1254" height="1254" fill="url(#cc-logo-offrys)"/><circle cx="627" cy="627" r="209" fill="none" stroke="#fff" stroke-width="125"/>',
   'AI Singularity': '<rect width="1254" height="1254" fill="#0d0d0d"/><path fill="#fff" d="M538 272V400C450 435 384 505 384 572C384 635 430 667 528 667C640 667 817 720 817 838C817 858 813 875 806 890C865 850 904 790 904 722C904 697 898 675 891 657C893 540 825 440 716 400V272A390 390 0 0 1 658 1046V930C700 920 731 892 731 853C731 780 620 757 528 745C470 738 410 723 362 704C375 820 470 915 596 930V1046A390 390 0 0 1 538 272Z"/><path fill="#22f3ff" d="M627 212C640 330 640 440 680 510H575C615 440 614 330 627 212Z"/><path fill="#ff6464" d="M627 100L679 185Q627 178 575 185Z"/>',
   'Art Euphoria': '<rect width="1254" height="1254" fill="#24372c"/><ellipse cx="627" cy="627" rx="420" ry="292" fill="none" stroke="#f4d396" stroke-width="92" transform="rotate(-30 627 627)"/>',
   'GRACHEV AI STUDIO': '<rect width="1254" height="1254" fill="#f6f4ee"/><g transform="translate(117 125) scale(8.5)"><circle cx="60" cy="66" r="26" fill="#0b0b09"/><path d="M22 66C22 38 38 22 60 22C82 22 98 38 98 66" fill="none" stroke="#0b0b09" stroke-width="10" stroke-linecap="round"/><rect x="12" y="58" width="17" height="32" rx="8.5" fill="#ff6b2b"/><rect x="91" y="58" width="17" height="32" rx="8.5" fill="#ff6b2b"/></g>',
@@ -16145,6 +16494,55 @@ function moneyDonut() {
   document.getElementById('money-legend').innerHTML = split.length ? split.map((p, i) => `<li><i style="background:${pal[i % pal.length]}"></i>`
     + `<span>${mediaEsc(p.label)}</span><b>${mediaEsc(moneyFmt(p.amount, moneyCur, 0))}</b></li>`).join('') : '<li><span class="money-muted">В этом месяце трат нет.</span></li>';
 }
+function moneyOpMinutes(time) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time || '');
+  if (!match) return -1;
+  const hours = Number(match[1]), minutes = Number(match[2]);
+  return hours < 24 && minutes < 60 ? hours * 60 + minutes : -1;
+}
+function moneyRenderOperations(spend, now) {
+  const ops = Array.isArray(spend.recent) ? spend.recent : [];
+  document.getElementById('money-ops-note').textContent = ops.length ? `${ops.length} последних` : '';
+  const today = now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const prior = new Date(`${today}T00:00:00Z`);
+  prior.setUTCDate(prior.getUTCDate() - 1);
+  const yesterday = prior.toISOString().slice(0, 10);
+  const groups = new Map();
+  for (const op of ops) {
+    const date = new Date(`${op.date}T00:00:00Z`);
+    const day = Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === op.date ? op.date : '';
+    if (!groups.has(day)) groups.set(day, []);
+    groups.get(day).push(op);
+  }
+  const days = [...groups.keys()].sort().reverse();
+  const oldest = days.filter(Boolean).at(-1);
+  const signs = { purchase: 1, cash: 1, transfer: 1, refund: -1 };
+  document.getElementById('money-spend-ops').innerHTML = days.length ? days.map(day => {
+    const date = new Date(`${day}T00:00:00Z`);
+    const label = day ? date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC',
+      ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) }) : 'Дата не указана';
+    const heading = day ? `<time datetime="${day}">${day === today ? 'Сегодня, ' : day === yesterday ? 'Вчера, ' : ''}${mediaEsc(label)}</time>` : label;
+    const cents = new Map();
+    const rows = groups.get(day).sort((a, b) => moneyOpMinutes(b.time) - moneyOpMinutes(a.time)).map(o => {
+      if (signs[o.kind] && Number.isFinite(o.amount)) {
+        const currency = o.currency || '';
+        cents.set(currency, (cents.get(currency) || 0) + signs[o.kind] * Math.round(Math.abs(o.amount) * 100));
+      }
+      const plus = o.kind === 'income' || o.kind === 'refund';
+      const icon = plus ? o.kind : o.source === 'applepay' ? 'apple' : o.source === 'mail' ? 'mail' : o.kind;
+      const where = [o.merchant ? (plus ? MONEY_KIND[o.kind] : o.category || MONEY_KIND[o.kind] || o.kind) : '', o.time, o.bank]
+        .filter(Boolean).join(' · ');
+      return `<li>${moneyIcon(icon)}<div class="money-op-main"><b>${mediaEsc(o.merchant || MONEY_KIND[o.kind] || o.kind)}</b>`
+        + `<span>${mediaEsc(where)}</span></div>`
+        + `<span class="money-amt" data-sign="${plus ? '+' : '−'}">${plus ? '+' : '−'}${mediaEsc(moneyFmt(Math.abs(o.amount), o.currency))}</span></li>`;
+    }).join('');
+    const totals = Array.from(cents, ([currency, value]) => `<b>${mediaEsc(moneyFmt(value / 100, currency || 'без валюты'))}</b>`).join('');
+    const note = day && day === oldest && spend.recent_capped ? '<p class="money-ops-day-note">Лента может показывать часть операций за этот день.</p>' : '';
+    return `<li class="money-ops-day"><div class="money-ops-day-head"><h4>${heading}</h4>`
+      + `${totals ? `<div class="money-ops-day-total"><span class="money-muted">Расходы</span>${totals}</div>` : ''}</div>`
+      + `${note}<ol class="money-day-ops">${rows}</ol></li>`;
+  }).join('') : '<li><span class="money-muted">Операций пока нет.</span></li>';
+}
 function moneyRender(data) {
   moneyData = data;
   const subs = data.subscriptions || {};
@@ -16185,16 +16583,7 @@ function moneyRender(data) {
   const aicon = { failed: '🔴', renewal: '🔁', price: '📈' };
   document.getElementById('money-alerts').innerHTML = alerts.map(a => `<li data-kind="${mediaEsc(a.kind)}">${aicon[a.kind] || '•'} `
     + `<b>${mediaEsc(a.service)}</b>: ${mediaEsc(a.text)}${a.date ? ` · ${mediaEsc(moneyDay(a.date))}` : ''}</li>`).join('');
-  const ops = Array.isArray(spend.recent) ? spend.recent : [];
-  document.getElementById('money-ops-note').textContent = ops.length ? `${Math.min(8, ops.length)} последних` : '';
-  document.getElementById('money-spend-ops').innerHTML = ops.length ? ops.slice(0, 8).map(o => {
-    const plus = o.kind === 'income' || o.kind === 'refund';
-    const icon = plus ? o.kind : o.source === 'applepay' ? 'apple' : o.source === 'mail' ? 'mail' : o.kind;  // возврат и поступление — всегда своей иконкой
-    const where = [moneyDay(o.date), o.time, o.bank].filter(Boolean).join(' · ');
-    return `<li>${moneyIcon(icon)}<div class="money-op-main"><b>${mediaEsc(o.merchant || MONEY_KIND[o.kind] || o.kind)}</b>`
-      + `<span>${mediaEsc(o.merchant ? `${plus ? MONEY_KIND[o.kind] : (o.category || MONEY_KIND[o.kind] || o.kind)} · ${where}` : where)}</span></div>`
-      + `<span class="money-amt" data-sign="${plus ? '+' : '−'}">${plus ? '+' : '−'}${mediaEsc(moneyFmt(o.amount, o.currency))}</span></li>`;
-  }).join('') : '<li><span class="money-muted">Операций пока нет.</span></li>';
+  moneyRenderOperations(spend, now);
   const services = (Array.isArray(subs.services) ? subs.services : []).filter(s => s.status !== 'stale');
   const totals = moneyCurrencies(subs.monthly_totals || {}).map(c => moneyFmt(subs.monthly_totals[c], c)).join(' + ');
   document.getElementById('money-subs-note').textContent = totals ? `≈ ${totals} в месяц` : 'из обеих почт';
@@ -17627,7 +18016,10 @@ function mediaPostsReady(list) {
       const img = new Image();
       img.alt = 'Картинка поста';
       img.decoding = 'async';
-      img.onload = () => figure.classList.remove('is-loading');
+      // The window fills the height beside the text with the same picture, blurred (Max 2026-12-14).
+      img.onload = () => { figure.classList.remove('is-loading'); figure.classList.toggle('is-wide', img.naturalWidth > img.naturalHeight * 1.2); figure.style.setProperty('--picture', `url("${url}")`); };
+      // The closer look hides the sides of a wide photo; a click shows the whole of it.
+      img.onclick = () => { if (img.naturalWidth > img.naturalHeight * 1.2) figure.classList.toggle('is-wide'); };
       img.onerror = () => { figure.hidden = true; };
       img.src = url;
       figure.append(img);
@@ -19315,7 +19707,7 @@ function mcCompose(opener, dueAt = '', platforms = null) {
       <label class="mc-files">Картинки по порядку<input class="cc-visually-hidden" type="file" name="images" accept="image/jpeg,image/png" multiple><span class="mc-btn">Выбрать картинки</span></label>
       <ol class="mc-thumbs" aria-hidden="true"></ol>
       <p class="media-limit-note" data-mc-files></p></section>
-    <div class="media-limits-actions"><p class="mc-note" id="mc-result" role="status"></p><button type="button" class="mc-btn" data-mc-cancel>Отмена</button><button class="mc-btn is-pri">${dueAt ? `Поставить на ${mediaDayName(dueAt).toLowerCase()}, ${mcClock(dueAt)}` : 'Поставить в план'}</button></div></form></li>`, opener, 'Встанет в план и выйдет сам');
+    <div class="media-limits-actions"><p class="mc-note" id="mc-result" role="status"></p><button type="button" class="mc-btn" data-mc-cancel>Отмена</button><button class="mc-btn is-pri">${dueAt ? `Поставить на ${mediaDayName(dueAt).toLowerCase().replace(/(\d) /g, '$1\u00a0')}, ${mcClock(dueAt)}` : 'Поставить в план'}</button></div></form></li>`, opener, 'Встанет в план и выйдет сам');
   mcComposeLimit(document.querySelector('[data-mc-compose]'));
 }
 
@@ -19390,8 +19782,11 @@ async function mcSendNew(form) {
       throw new Error('Это время уже занято или прошло. Пост не поставлен: можно взять ближайшее свободное.');
     });
     if (row.reused) throw new Error(MC_ERRORS.duplicate_post);
+    // The post went out as it stood at the press; what was typed after that is not in it, and the owner is told.
+    const late = mcOnScreen(form) && (form.title.value !== title || form.text.value !== caption || form.platform.value !== platform
+      || form.images.files.length !== files.length || files.some((file, index) => form.images.files[index] !== file));
     if (mcOnScreen(form)) mediaDialogClose();
-    return `В плане, ${name} в ${MC_NETS[net][0]}: ${mediaDayName(row.due_at).toLowerCase()}, ${mcClock(row.due_at)}. Выйдет само.`;
+    return `${late ? 'Правка после нажатия не вошла: открой пост и поправь. ' : ''}В плане, ${name} в ${MC_NETS[net][0]}: ${mediaDayName(row.due_at).toLowerCase()}, ${mcClock(row.due_at)}. Выйдет само.`;
   }, (text, bad) => { if (bad && mcOnScreen(form)) show(text, true); else mcToast(bad ? `«${title}» не в плане. ${text}` : text); });
 }
 
