@@ -1052,6 +1052,75 @@ const [url, nextAt] = process.argv.slice(2);
     const states = [...day.querySelectorAll('.mc-entry')].map(node => node.classList.contains('is-out'));
     return states.indexOf(true) < 0 || !states.slice(states.indexOf(true)).includes(false);
   })));
+  // One card, two posts: the window shows both, and stopping one says what happens with the other.
+  await joint.click();
+  const twins = dialog.locator('.mc-twins button');
+  assert.equal(await twins.count(), 2);
+  assert.equal(await twins.locator('[aria-label="Instagram"]').count(), 1);
+  await dialog.locator('[data-mc-twin][aria-pressed="false"]').click();
+  assert.equal(await dialog.locator('[data-mc-view-key]').getAttribute('data-mc-platform'), 'x');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-pressed')), 'true');
+  // An edit that is not saved is not lost by looking at the other version.
+  await dialog.locator('[data-mc-act="edit"]').click();
+  await dialog.locator('textarea').fill('Новый текст');
+  await dialog.locator('[data-mc-twin][aria-pressed="false"]').click();
+  assert.match(await dialog.locator('#mc-result').innerText(), /Сначала сохрани/);
+  assert.equal(await dialog.locator('textarea').inputValue(), 'Новый текст');
+  await dialog.locator('[data-mc-close]').click();
+  // The bot's news comes earlier than this post, and sending it now still offers both networks.
+  await dialog.locator('[data-mc-act="now"]').click();
+  assert.equal(await dialog.locator('input[name="also"]').count(), 1);
+  await dialog.locator('[data-mc-close]').click();
+  await dialog.locator('[data-mc-act="cancel"]').click();
+  const told = page.locator('#mc-toast').filter({ hasText: 'не выйдет в X.' });
+  await told.waitFor();
+  assert.match(await told.innerText(), /В Instagram остаётся в плане, \d\d:\d\d\./);
+  assert.equal(await joint.count(), 2);
+  // Back in the plan they are one card again, and it keeps the focus.
+  await joint.filter({ hasText: 'остановлен' }).click();
+  await dialog.locator('[data-mc-act="restore"]').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.mc-week .mc-entry')].filter(node => node.innerText.includes('Долгая карусель')).length === 1);
+  await page.waitForFunction(() => document.activeElement?.dataset.mcWith?.split(' ').length === 2);
+  // What can be done differs, so the cards differ too.
+  for (const change of [{ sending: true }, { why: 'другая причина' }, { at: new Date(Date.now() - 6e5).toISOString() }]) {
+    const cards = await page.evaluate(change => {
+      const item = mcItems.find(item => item.net === 'x' && item.title === 'Долгая карусель');
+      const before = { ...item };
+      Object.assign(item, change); mcRenderWeek();
+      const count = [...document.querySelectorAll('.mc-week .mc-entry')].filter(node => node.innerText.includes('Долгая карусель')).length;
+      delete item.sending; delete item.why; Object.assign(item, before); mcRenderWeek();
+      return count;
+    }, change);
+    assert.equal(cards, 2, JSON.stringify(change));
+  }
+  // A digest is not one of the bot's news: it does not take a place of theirs.
+  const later = await page.evaluate(() => {
+    const at = new Date(Date.now() + 5 * 864e5).toISOString();
+    const text = () => [...document.querySelectorAll('.mc-week .mc-date')][5].querySelector('.mc-later span:has(.is-telegram)').innerText;
+    const before = text();
+    mcItems.push({ key: 'digest:far:telegram', state: 'plan', net: 'telegram', account: 'AI Singularity', title: 'Дайджест', at, actions: [], handed: true }); mcRenderWeek();
+    const after = text(); mcItems.pop(); mcRenderWeek();
+    return [before, after];
+  });
+  assert.equal(later[0], later[1]);
+  // Every column holds what is in it; a window too narrow for seven of them shows one day as a list.
+  for (const width of [320, 390, 821, 1024, 1180, 1181, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(await page.locator('.mc-week').isVisible(), width > 1180, String(width));
+    assert.equal(await page.locator('.mc-dayview').isVisible(), width <= 1180, String(width));
+    const wide = await page.evaluate(() => [...document.querySelectorAll('.mc-week .mc-date, .mc-week .mc-date h4, .mc-week .mc-later span, .mc-week .mc-entry:not(.is-out) .mc-sub, .mc-week .mc-entry:not(.is-out) .mc-sub > span:last-child, .mc-dayview .mc-row')]
+      .filter(node => node.getClientRects().length && node.scrollWidth > node.clientWidth + 1).map(node => `${node.className} ${node.innerText}`));
+    assert.deepEqual(wide, [], String(width));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
+  }
+  // The list of a day keeps the focus too, though the hidden columns hold the same post.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const day = await page.evaluate(() => [...document.querySelectorAll('.mc-week .mc-date')].findIndex(node => node.textContent.includes('Долгая карусель')));
+  await page.locator(`[data-mc-day="${day}"]`).click();
+  await page.locator('.mc-dayview button.mc-open').filter({ hasText: 'Долгая карусель' }).first().focus();
+  await page.evaluate(() => { document.getElementById('mc-calendar').mcHtml = ''; mcRenderWeek(); });
+  assert(await page.evaluate(() => Boolean(document.activeElement.closest('.mc-dayview'))));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator('[data-mc-view="feed"]').click();
   await page.locator('#mc-feed-columns .mc-air.is-story').filter({ hasText: 'может смениться' }).locator('.mc-wide img').waitFor();
   await page.locator('[data-mc-view="console"]').click();
