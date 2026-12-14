@@ -37,6 +37,21 @@ OFFER_STARTS = ("если ", "если,", "хочешь,", "могу ", "мог�
 LINK_RE = re.compile(r"^(?:https://claude\.ai/code/session_[A-Za-z0-9_-]+|codex://threads/[A-Za-z0-9_.-]+)$")
 FIELDS = ("id", "tool", "app", "title", "project", "branch", "started_at", "last_at", "reply", "resume")
 SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
+# The campus room a session stands in (Max 2026-12-13): the first rule that matches its title, then its
+# project. A session that says nothing about itself stands in «Разработка».
+DEPARTMENT_RULES = tuple((department, re.compile(pattern, re.IGNORECASE)) for department, pattern in (
+    ("development", r"offrys|job.?radar"),
+    ("design", r"\bmedia\b|\bмедиа(?![нтц])|публикац|постинг|\bпост(?:ы|ов)?\b|instagram|linkedin|\bnews|новост|singularity|euphoria"
+               r"|design|дизайн|figma|макет|лендинг|landing|maxim-site|pixel"),
+    ("finance", r"financ|финанс|деньг|бюджет|налог|accountable|urssaf|бухгалт"),
+    ("hq", r"\bhq\b|штаб|main.?manager|координа"),
+    ("infrastructure", r"jarvis|hermes|infra|инфра|dashboard|дашборд|command.?cent|командн\w+ центр|mac.?mini|macbook"
+                       r"|\bмак\b|нагрузк|резервн|backup|corp-it|\bscripts\b|launchd|docker"),
+    ("sales", r"\bcrm\b|sales|продаж|клиент|studio|студи"),
+    ("internal", r"obsidian|vault|docxx|документ|health|здоров|family|семь|генеалог|research|исследован|learning"
+                 r"|обучен|dictionary|lexi|skill|скилл"),
+))
+DEFAULT_DEPARTMENT = "development"
 
 
 def _parse(value: object) -> datetime | None:
@@ -67,6 +82,17 @@ def machine_label(machine: str) -> str:
     return MACHINE_LABELS.get(machine, machine.replace("-", " ").title())
 
 
+def department_of(title: object, project: object) -> str:
+    """The campus room for a session: what Mark called it says more than the folder it was opened in."""
+    for text in (title, project):
+        if not isinstance(text, str):
+            continue
+        for department, pattern in DEPARTMENT_RULES:
+            if pattern.search(text):
+                return department
+    return DEFAULT_DEPARTMENT
+
+
 def projection(directory: Path, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     sessions: list[dict[str, Any]] = []
@@ -77,8 +103,10 @@ def projection(directory: Path, now: datetime | None = None) -> dict[str, Any]:
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue
+            record = None
         if not isinstance(record, dict) or not isinstance(record.get("sessions"), list):
+            # A Mac whose file cannot be read is a Mac nobody has heard from, not an idle one.
+            machines.append({"machine": path.stem, "label": machine_label(path.stem), "fresh": False, "collected_at": None})
             continue
         machine = str(record.get("machine") or path.stem)
         collected = _parse(record.get("collected_at"))
@@ -95,6 +123,7 @@ def projection(directory: Path, now: datetime | None = None) -> dict[str, Any]:
                 continue
             session = {key: raw.get(key) for key in FIELDS}
             session["machine"] = machine_label(machine)
+            session["department"] = department_of(session["title"], session["project"])
             state, need = raw["state"], None
             if state == "approve":
                 need = raw.get("approval") if isinstance(raw.get("approval"), str) else None
