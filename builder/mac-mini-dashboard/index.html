@@ -4195,23 +4195,38 @@ button.mc-open:hover .mc-title { text-decoration: underline; text-underline-offs
 .mc-name { display: flex; align-items: center; gap: 8px; margin: 6px 0 -4px; font-size: 14.5px; }
 .mc-more { width: 100%; margin: 6px 0 10px; }
 /* the week */
-.mc-week { display: grid; grid-template-columns: 50px repeat(7, minmax(0, 1fr)); gap: 7px; padding: 14px; font-size: 13px; }
-.mc-week > b { padding: 2px 4px 6px; font-size: 13.5px; }
-.mc-week > b.is-today { color: var(--mm-accent); }
-.mc-week > time { align-self: center; color: var(--mm-muted); font-variant-numeric: tabular-nums; }
-.mc-cell { display: flex; flex-direction: column; gap: 5px; min-width: 0; min-height: 92px; }
+.mc-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; padding: 14px; font-size: 13px; }
+.mc-date { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; border-radius: 14px; background: color-mix(in srgb, var(--mm-ink) 4%, transparent); }
+.mc-date.is-today { background: color-mix(in srgb, var(--mm-accent) 13%, transparent); }
+.mc-date h4 { display: flex; align-items: baseline; justify-content: space-between; margin: 0; padding: 2px 4px 4px; font-size: 13px; font-weight: 600; color: var(--mm-muted); }
+.mc-date h4 b { font-size: 19px; color: var(--mm-ink); }
+.mc-date.is-today h4 { color: var(--mm-accent); }
+.mc-later { display: grid; gap: 5px; margin: 0; padding: 7px 8px; border: 1.5px dashed var(--mm-control-line); border-radius: 12px; color: var(--mm-muted); font-size: 12px; }
+.mc-later span { display: flex; align-items: center; gap: 6px; }
+.mc-later .mc-net { width: 17px; height: 17px; border-radius: 5px; }
+.mc-frees { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 3px; padding-top: 2px; }
+.mc-date small { grid-column: 1 / -1; padding: 0 4px; color: var(--mm-muted); font-size: 12px; }
 .mc-entry { display: grid; gap: 4px; width: 100%; min-width: 0; margin: 0; padding: 6px; border: 1px solid var(--mm-control-line); border-radius: 12px; background: var(--mc-card); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .mc-entry:hover { border-color: var(--mm-ink); }
-.mc-entry .mc-pic { width: 100%; height: 38px; border-radius: 7px; }
+.mc-entry .mc-pic { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 8px; }
+.mc-entry .mc-pic img { object-position: top; } .mc-entry .mc-pic > .mc-net { width: 28px; height: 28px; }
 .mc-entry .mc-title { font-size: 12px; line-height: 1.2; }
-.mc-entry .mc-sub { font-size: 11.5px; }
+.mc-entry .mc-sub { flex-wrap: wrap; row-gap: 2px; font-size: 11.5px; }
 .mc-entry .mc-net { width: 17px; height: 17px; border-radius: 5px; }
-.mc-entry.is-published { opacity: .62; }
+/* What is out takes one line: the week is about what comes. */
+.mc-entry.is-out { grid-template-columns: 34px minmax(0, 1fr); gap: 0 7px; align-items: center; min-height: 46px; padding: 5px; border-color: transparent; background: none; }
+.mc-entry.is-out .mc-pic { grid-row: span 2; width: 34px; height: 34px; aspect-ratio: auto; }
+.mc-entry.is-out .mc-sub { font-size: 11px; } .mc-entry.is-out .mc-sub .mc-net { width: 14px; height: 14px; }
+.mc-entry.is-out .mc-title { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
 .mc-entry.is-decide { border: 1.5px solid var(--mm-danger); }
+.mc-entry.is-story { border-style: dashed; }
 .mc-entry.is-stopped .mc-title { text-decoration: line-through; color: var(--mm-muted); }
-.mc-free { display: grid; place-items: center; flex: 1; min-height: 30px; width: 100%; border: 1.5px dashed var(--mm-control-line); border-radius: 12px; background: none; color: var(--mm-muted); cursor: pointer; }
-.mc-free:hover { border-color: var(--mm-accent); color: var(--mm-accent); }
+.mc-free { display: grid; place-items: center; min-height: 30px; width: 100%; padding: 0; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--mm-muted); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.mc-free:hover, .mc-free:focus-visible { border-color: var(--mm-accent); color: var(--mm-accent); }
 .mc-days { display: none; }
+.mc-twins { display: flex; gap: 6px; }
+.mc-twins button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 10px; border: 1px solid var(--mm-control-line); border-radius: 12px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.mc-twins button[aria-pressed="true"] { border-color: transparent; background: var(--mc-pri); color: var(--mc-pri-ink); }
 /* the post as its readers see it */
 .platform-archive-dialog.media-post-dialog.mc-dialog { width: min(560px, calc(100vw - 24px)); }
 @media (max-width: 600px) { .platform-archive-dialog.media-post-dialog.mc-dialog { width: 100vw; } }
@@ -4281,7 +4296,7 @@ body:has(#section-media.active[data-media-view="console"]) #cc-group-subnav butt
 .mc-next-head { display: grid; align-content: start; gap: 4px; }
 .mc-next-head > small { color: var(--mm-muted); font-size: 14px; }
 .mc-next-time { font-size: clamp(56px, 15cqi, 96px); font-weight: 600; line-height: 1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
-#mc .mc-next h3 { margin-top: 6px; font-size: 22px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+#mc .mc-next h3 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin-top: 6px; font-size: 22px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
 .mc-next .mc-btn { flex: 1 1 auto; min-height: 48px; padding-inline: 12px; border-radius: 16px; }
 .mc-next .is-stop { color: #fff; }
 .mc-next-cover { grid-column: 2; grid-row: 1 / -1; width: var(--cover); aspect-ratio: 4 / 5; }
@@ -4294,15 +4309,19 @@ button.mc-tile:hover .mc-pic img { transform: scale(1.04); }
 .mc-next-more .mc-tile { aspect-ratio: 1; }
 .mc-tile .mc-pic { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 0; background: none; }
 .mc-tile .mc-pic img { object-position: top; transition: transform .25s; }
-.mc-tile > .mc-net { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; border-radius: 7px; }
+.mc-signs { display: inline-flex; gap: 4px; }
+.mc-tile > .mc-signs { position: absolute; top: 6px; left: 6px; }
+.mc-signs .mc-net { width: 22px; height: 22px; border-radius: 7px; box-shadow: 0 1px 5px rgb(0 0 0 / .35); }
+.mc-next-cover .mc-signs { top: 10px; left: 10px; } .mc-next-cover .mc-signs .mc-net { width: 34px; height: 34px; border-radius: 10px; }
+.mc-next-head > small .mc-signs { margin-right: 8px; vertical-align: middle; }
 .mc-tile > b { position: absolute; inset: auto 0 0; padding: 20px 4px 6px; background: linear-gradient(transparent, rgb(8 16 30 / .78) 45%, rgb(8 16 30 / .9)); font-size: 13px; line-height: 1.1; text-align: center; font-variant-numeric: tabular-nums; }
 .mc-tile > b small { display: block; font-size: 11.5px; font-weight: 500; }
 .mc-tile.is-slot { border: 1.5px dashed var(--mm-control-line); }
-.mc-tile:has(> .mc-pic > .mc-net) .mc-pic { height: 66%; } .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic { height: 56%; }
-.mc-tile:has(> .mc-pic > .mc-net) .mc-pic .mc-net { width: 28px; opacity: 1; }
-.mc-next-more .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic { height: 50%; }
-.mc-next-more .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic .mc-net { width: 22px; height: 22px; border-radius: 7px; }
-.mc-tile:has(> .mc-pic > .mc-net) > .mc-net { display: none; }
+/* The signs say every network of the post, so the one that stands for a missing picture is not shown twice. */
+.mc-tile > .mc-pic > .mc-net { display: none; }
+.mc-tile:has(> .mc-pic > .mc-net) > .mc-signs { inset: 0 0 34%; align-items: center; justify-content: center; }
+.mc-tile:has(> .mc-pic > .mc-net):has(> b > small) > .mc-signs { bottom: 50%; }
+.mc-next-cover .mc-tile:has(> .mc-pic > .mc-net):not(:has(> b)) > .mc-signs { inset: 0; }
 .mc-tile:has(> .mc-pic > .mc-net) > b { padding-top: 4px; background: none; }
 @container (max-width: 560px) {
   .mc-next-in { --cover: 112px; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: none; }
@@ -4312,6 +4331,7 @@ button.mc-tile:hover .mc-pic img { transform: scale(1.04); }
   .mc-next-more { grid-row: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); width: auto; margin-top: 12px; }
   .mc-next-more .mc-tile { aspect-ratio: 5 / 4; }
 }
+@container (max-width: 280px) { .mc-next-in { --cover: 92px; } .mc-next-time { font-size: 46px; } }
 @media (prefers-reduced-motion: reduce) { .mc-tile .mc-pic img { transition: none; } button.mc-tile:hover .mc-pic img { transform: none; } }
 #mc .mc-week-news { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 12px 16px; font-size: 14.5px; line-height: 1.4; }
 .mc-week-news .mc-ic { flex: none; }
@@ -4410,19 +4430,22 @@ button.mc-gap:hover { border-color: var(--mm-ink); color: var(--mm-ink); }
   .mc-accounts button { position: relative; }
   .mc-accounts i { position: absolute; top: 2px; right: calc(50% - 24px); width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: #b4341f; }
   .mc-accounts .mc-net { width: 34px; height: 34px; border-radius: 10px; }
+  #mc { padding-bottom: 64px; }
+  #mc-toast { right: 16px; left: 16px; bottom: calc(var(--cc-tabbar, 66px) + 14px + env(safe-area-inset-bottom)); }
+}
+/* Seven columns need room: a narrower window gets the list of one day, as a phone does. */
+@media (max-width: 1180px) {
   .mc-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
   .mc-days button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 64px; padding: 4px 0; border: 1px solid transparent; border-radius: 14px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; cursor: pointer; }
   .mc-days button[aria-pressed="true"] { background: var(--mc-pri); color: var(--mc-pri-ink); }
   .mc-days small { font-size: 12px; opacity: .75; } .mc-days b { font-size: 17px; }
   .mc-days i { font-size: 11px; font-style: normal; min-height: 14px; opacity: .85; }
   .mc-week { display: none; }
-  #mc { padding-bottom: 64px; }
   .mc-days + .mc-list { margin-top: 12px; }
-  .mc-row > .mc-free { flex: none; display: flex; justify-content: flex-start; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; font: inherit; }
+  .mc-row > .mc-free { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-height: 48px; padding: 0 14px; border: 1.5px dashed var(--mm-control-line); border-radius: 12px; font: inherit; }
   .mc-row > .mc-free::after { content: 'Добавить пост'; }
-  #mc-toast { right: 16px; left: 16px; bottom: calc(var(--cc-tabbar, 66px) + 14px + env(safe-area-inset-bottom)); }
 }
-@media (min-width: 821px) { .mc-dayview { display: none; } }
+@media (min-width: 1181px) { .mc-dayview { display: none; } }
 @media (prefers-reduced-motion: no-preference) { .mc-strip { scroll-behavior: smooth; } }
 
 .media-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -15673,6 +15696,7 @@ let mediaReview = [];
 let mediaNews = [];
 let mediaLoading = false;
 let mediaSettings = null;
+let mediaNextStories = [];  // what the Telegram bot would take at its next times: a forecast
 let mediaNewsAll = false;
 const MEDIA_NEWS_SHOWN = 6;
 
@@ -16223,6 +16247,7 @@ function mediaClearLinkedinState() {
   mediaNews = [];
   mediaReview = [];
   mediaSettings = null;
+  mediaNextStories = [];
   mediaChannelPosts = [];
   mediaDigests = null;
   if (typeof mediaComments !== 'undefined') mediaComments = [];
@@ -16559,6 +16584,7 @@ function mediaDigestSaved(id, channel, text) {
 function mediaRender(data) {
   const schedule = data.schedule || {};
   mediaSettings = schedule.settings || null;
+  mediaNextStories = Array.isArray(schedule.telegram_next_stories) ? schedule.telegram_next_stories : [];
   mediaRenderTrain(schedule, data.today);
   mediaRenderStats(schedule, data.today);
   mediaRenderComments(data.comments);
@@ -18134,9 +18160,27 @@ function mcTelegramSlots() {
   const first = minutes(mcClock(next));
   return [0, ...(mediaSettings.telegram_hours || []).map(hour => minutes(hour) - first).filter(wait => wait > 0)].map(wait => {
     const at = new Date(next + wait * 6e4).toISOString();
-    return { key: `telegram-slot:${at}`, state: 'slot', net: 'telegram', account: 'AI Singularity', title: 'Бот подберёт свежую новость', text: '', at, actions: [], image: '', url: '' };
+    const slot = { key: `telegram-slot:${at}`, state: 'slot', net: 'telegram', account: 'AI Singularity', title: 'Бот подберёт свежую новость', text: '', at, actions: [], image: '', url: '' };
+    const story = mediaNextStories.find(next => next?.title && Math.abs(Date.parse(next.at) - Date.parse(at)) < 6e4);
+    return story ? { ...slot, story, title: mcPlain(story.title), text: String(story.text || ''), img: mcStoryImage(story.image_url) } : slot;
   });
 }
+
+// Max 2026-12-14: «хочется, чтобы все-таки были везде картинки видны, да, каждой новости можно было ее тыкнуть».
+// The picture of the article itself; only a plain https address is opened.
+function mcStoryImage(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) return '';
+    return `<img src="${mediaEsc(url.href)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-factory-image>`;
+  } catch (_) {
+    return '';
+  }
+}
+// A bot's time without a chosen story has nothing to open.
+const mcEmptySlot = item => item.state === 'slot' && !item.story;
+const mcLook = item => item.story ? 'story' : item.state;
+const MC_MAY_CHANGE = 'может смениться';
 
 // A stopped post stays for a day after its time. Every list follows this: a button works only on a post the console knows.
 const mcGone = row => row.status === 'cancelled' && (!(row.actions || []).includes('restore') || Date.parse(row.due_at) < Date.now() - 864e5);
@@ -18285,14 +18329,14 @@ function mcControl(item) {
 }
 
 function mcRow(item) {
-  const open = item.state !== 'slot';
+  const open = !mcEmptySlot(item);
   const time = item.at ? mcClock(item.at) : '—';
   const note = item.state === 'stopped' ? 'Остановлен, не выйдет' : item.sending ? 'Отправляется…' : mcLate(item) ? 'Время прошло, проверяем'
     : item.state === 'out' ? `<b class="mc-ok">Вышло</b>${item.views != null ? ` · ${mediaEsc(item.views.toLocaleString('ru-RU'))} ${mediaPluralViews(item.views, item.pub?.metric_label)}` : ''}`
-    : mediaEsc(item.account) + (item.handed && item.net === 'linkedin' ? ' · уже в Buffer' : '') + (item.moved ? ` · ${item.moved}` : '');
+    : mediaEsc(item.account) + (item.handed && item.net === 'linkedin' ? ' · уже в Buffer' : '') + (item.moved ? ` · ${item.moved}` : '') + (item.story ? ` · ${MC_MAY_CHANGE}` : '');
   const control = mcControl(item);
   const body = `<b class="mc-time">${time}</b>${mcPic(item)}<span class="mc-what"><span class="mc-title">${mediaEsc(item.title)}</span>${mcSub(item, note)}</span>`;
-  return `<li class="mc-row is-${item.state}">${open
+  return `<li class="mc-row is-${mcLook(item)}">${open
     ? `<button type="button" class="mc-open" data-mc-act="open" data-mc-key="${mediaEsc(item.key)}" aria-haspopup="dialog">${body}</button>`
     : `<span class="mc-open">${body}</span>`}${control}</li>`;
 }
@@ -18400,7 +18444,7 @@ function mcNetBar() {
 }
 
 function mcNextGroup() {
-  const next = mcItems.find(item => mcShown(item) && mcReady(item));
+  const next = mcItems.find(item => mcShown(item) && mcAhead(item) && !mcEmptySlot(item));
   return !next ? [] : !next.row ? [next] : mcItems.filter(mcShown).filter(item => item === next
     || (item.row && item.state === 'plan' && item.at === next.at && item.title.toLowerCase() === next.title.toLowerCase()));
 }
@@ -18414,7 +18458,7 @@ function mcFollowing(group) {
   const rest = mcItems.filter(item => mcShown(item) && !group.includes(item) && mcAhead(item) && Date.parse(item.at) >= from);
   const work = item => item.state === 'slot' ? item.key : `${item.account}|${item.title.toLowerCase()}`;
   const picked = [];
-  for (const [spread, list] of [[true, rest], [false, rest.filter(item => item.state !== 'slot')], [false, rest]]) {
+  for (const [spread, list] of [[true, rest], [false, rest.filter(item => !mcEmptySlot(item))], [false, rest]]) {
     for (const item of list) {
       if (picked.length < 3 && ![...group, ...picked].some(other => work(other) === work(item)) && !(spread && [...group, ...picked].some(other => other.net === item.net))) picked.push(item);
     }
@@ -18422,11 +18466,13 @@ function mcFollowing(group) {
   return picked.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
+const mcSigns = items => `<span class="mc-signs">${items.map(({ net }) => net).sort().map(mcNet).join('')}</span>`;
+
 function mcTile(item) {
   const day = mediaDayName(item.at).toLowerCase();
   const said = `${MC_NETS[item.net][0]}, ${item.state === 'out' ? 'вышло ' : ''}${day} в ${mcClock(item.at)}: ${item.title}`;
-  const body = `${mcPic(item)}${!mcOnly && (item.img || item.image) ? mcNet(item.net) : ''}<b>${item.state === 'out' ? `<small>вышло${day === 'сегодня' ? '' : ` ${day}`}</small>` : day === 'сегодня' ? '' : `<small>${day}</small>`}${mcClock(item.at)}</b>`;
-  return item.state === 'slot' ? `<span class="mc-tile is-slot" role="img" aria-label="${mediaEsc(said)}">${body}</span>`
+  const body = `${mcPic(item)}${mcSigns(item.state === 'plan' ? [item, ...mcTwins(item).filter(other => other.state === 'plan' && mcShown(other))] : [item])}<b>${item.state === 'out' ? `<small>вышло${day === 'сегодня' ? '' : ` ${day}`}</small>` : day === 'сегодня' ? '' : `<small>${day}</small>`}${mcClock(item.at)}</b>`;
+  return mcEmptySlot(item) ? `<span class="mc-tile is-slot" role="img" aria-label="${mediaEsc(said)}">${body}</span>`
     : `<button type="button" class="mc-tile" data-mc-act="open" data-mc-key="${mediaEsc(item.key)}" aria-haspopup="dialog" aria-label="${mediaEsc(said)}" title="${mediaEsc(item.title)}">${body}</button>`;
 }
 
@@ -18458,18 +18504,19 @@ function mcNextCard() {
       `${note ? `<p class="mc-mut">${note}</p>` : ''}${free ? `<p class="mc-mut">Art Euphoria: своих постов в плане нет, свободно ${mediaDayName(free).toLowerCase()} в ${mcClock(free)}.</p>` : ''}`, '', last ? mcTile(last) : '', before);
   }
   const day = mediaDayName(next.at);
-  // The bot's own time has no post yet, so the big card shows the next ready one and names what comes earlier.
-  const before = mcItems.find(item => mcShown(item) && item.state === 'slot' && Date.parse(item.at) > Date.now() && Date.parse(item.at) < Date.parse(next.at));
+  // A bot's time without a story yet: the big card shows the next post there is and names what comes earlier.
+  const before = mcItems.find(item => mcShown(item) && mcEmptySlot(item) && Date.parse(item.at) > Date.now() && Date.parse(item.at) < Date.parse(next.at));
   const can = action => group.every(item => item.actions.includes(action));
   // The first slide is the picture of the card, the strip below goes on from the second.
   const slides = next.row?.has_draft && next.row.image_count > 2 ? Array.from({ length: Math.min(next.row.image_count, 8) - 1 }, (_, index) => index + 1).map(index =>
     `<button type="button" data-mc-act="open" data-mc-key="${mediaEsc(next.key)}" data-mc-at="${index}" aria-label="Слайд ${index + 1}"><span class="mc-pic" data-mc-net="${next.net}" data-mc-img="${mediaEsc(`queue|${next.platform}|${next.row.id}|${index + 1}`)}"></span></button>`).join('') : '';
-  return mcNextBox(`<small>${before ? 'Следующий готовый пост' : 'Следующая публикация'}${day === 'Сегодня' ? '' : `, ${day.toLowerCase()}`}</small><div class="mc-next-time">${mcClock(next.at)}</div><h3>${mediaEsc(next.title)}</h3>`,
-    `<p class="mc-mut">${mediaEsc(next.account)}. ${mcNetNames(group)}, ${next.sending ? 'отправляется…' : `выйдет само <span data-mc-until="${mediaEsc(next.at)}"></span>`}</p>
-    ${before ? `<p class="mc-mut">До него, ${mediaDayName(before.at).toLowerCase()} в ${mcClock(before.at)}, бот сам выпустит новость в ${MC_NETS[before.net][0]}.</p>` : ''}`,
+  // Max 2026-12-14: «тут много шрифта». The sign on the picture says where, so the words are the time and the title.
+  const cover = next.img || next.image;
+  return mcNextBox(`<small>${cover ? '' : mcSigns(group)}${next.sending ? 'Отправляется…' : `${day === 'Сегодня' ? 'Выйдет' : `${day},`} <span data-mc-until="${mediaEsc(next.at)}"></span>`}</small><div class="mc-next-time">${mcClock(next.at)}</div><h3>${mediaEsc(next.title)}</h3>`,
+    next.story ? `<p class="mc-mut">Новость ${MC_MAY_CHANGE}</p>` : before ? `<p class="mc-mut">Раньше, ${mediaDayName(before.at) === 'Сегодня' ? '' : `${mediaDayName(before.at).toLowerCase()} `}в ${mcClock(before.at)}: новость в ${MC_NETS[before.net][0]}</p>` : '',
     `${can('cancel') ? mcButton('stop-next', next, 'Остановить', { icon: 'stop', kind: 'is-stop' }) : ''}
       ${can('now') ? mcButton('now', next, 'Сейчас', { icon: 'send', kind: 'is-pri' }) : mcButton('open', next, 'Посмотреть', { kind: 'is-pri' })}`,
-    next.img || next.image ? `<button type="button" class="mc-tile" data-mc-act="open" data-mc-key="${mediaEsc(next.key)}" aria-haspopup="dialog" aria-label="Посмотреть пост: ${mediaEsc(next.title)}">${mcPic(next)}</button>` : '',
+    cover ? `<button type="button" class="mc-tile" data-mc-act="open" data-mc-key="${mediaEsc(next.key)}" aria-haspopup="dialog" aria-label="Посмотреть пост: ${mediaEsc(next.title)}, ${mediaEsc(next.account)}, ${mcNetNames(group)}">${mcPic(next)}${mcSigns(group)}</button>` : '',
     mcFollowing(group)) + (slides ? `<div class="mc-film">${slides}</div>` : '');
 }
 
@@ -18510,14 +18557,18 @@ function mcFocusAdd({ mcAdd, mcPlatforms }, preventScroll = false) {
     || open.sort((a, b) => foreign(a) - foreign(b) || away(a) - away(b))[0] || document.getElementById('mc-new')).focus({ preventScroll });
 }
 
+// A card of one post for several networks answers for each of them.
+const mcHolds = (node, key) => node.dataset.mcKey === key || (node.dataset.mcWith || '').split(' ').includes(key);
+
 // Replace a block only when it changed, and keep the keyboard focus on the same control.
 function mcSet(element, html) {
-  if (element.mcHtml === html) return;
+  // The same block may have been drawn while it was hidden, and its pictures were skipped then.
+  if (element.mcHtml === html) { mediaConsoleImages(element); return; }
   const active = element.contains(document.activeElement) ? document.activeElement.dataset : null;
   element.mcHtml = html;
   element.innerHTML = html;
   if (active?.mcKey) {
-    const same = [...element.querySelectorAll('[data-mc-key]')].filter(node => node.dataset.mcKey === active.mcKey);
+    const same = [...element.querySelectorAll('[data-mc-key]')].filter(node => mcHolds(node, active.mcKey) && node.getClientRects().length);
     (same.find(node => node.dataset.mcAct === active.mcAct && node.dataset.mcAt === active.mcAt) || same.find(node => node.dataset.mcAct === active.mcAct) || same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus({ preventScroll: true });
   } else if (active?.mcAdd) {
     mcFocusAdd(active, true);
@@ -18630,13 +18681,13 @@ function mcAir(item) {
   const time = item.at ? `${day === 'Сегодня' ? '' : `${day}, `}${mcClock(item.at)}` : '';
   const [title, note] = item.state === 'out' ? [`Вышло${time ? ` ${day === 'Сегодня' ? 'в ' : ''}${time.charAt(0).toLowerCase()}${time.slice(1)}` : ''}`, '']
     : item.state === 'stopped' ? ['Остановлен', 'не выйдет'] : item.state === 'decide' ? [mcUrgent(item) ? 'Ждёт решения' : 'Черновик', mcUrgent(item) ? '' : 'само не выйдет']
-    : item.sending ? ['Отправляется…', ''] : mcLate(item) ? [time, 'время прошло, проверяем'] : time ? [time, item.moved || 'выйдет само'] : ['В запасе', 'выйдет в свободное время'];
+    : item.sending ? ['Отправляется…', ''] : mcLate(item) ? [time, 'время прошло, проверяем'] : time ? [time, item.story ? `${MC_MAY_CHANGE}${item.story.written ? '' : ', пока краткое содержание'}` : item.moved || 'выйдет само'] : ['В запасе', 'выйдет в свободное время'];
   const can = action => item.actions.includes(action);
   const tool = (act, label, icon) => mcButton(act, item, label, { icon, text: false });
   const buttons = item.state === 'plan' ? (can('cancel') ? tool('cancel', 'Остановить', 'stop') : '') + (can('edit') ? tool('edit', 'Поправить', 'edit') : '') + (can('now') ? tool('now', 'Опубликовать сейчас', 'send') : '')
     : item.state === 'out' ? (item.url ? mcControl(item) : '') : can('restore') && item.state === 'stopped' ? mcButton('restore', item, 'Вернуть') : tool('open', 'Посмотреть', 'next');
   const calm = item.state === 'decide' && !mcUrgent(item);
-  return `<article class="mc-air is-${calm ? 'calm' : item.state}"><div class="mc-air-bar">${item.state === 'out' ? mcIcon('check') : ''}<span><b>${title}</b>${note ? `<small>${note}</small>` : ''}</span>${buttons}</div>
+  return `<article class="mc-air is-${calm ? 'calm' : mcLook(item)}"><div class="mc-air-bar">${item.state === 'out' ? mcIcon('check') : ''}<span><b>${title}</b>${note ? `<small>${note}</small>` : ''}</span>${buttons}</div>
     ${item.state === 'decide' && !calm ? `<p class="mc-air-why">${mediaEsc(item.why)}</p>` : ''}${mcSocial(item)}</article>`;
 }
 
@@ -18662,7 +18713,7 @@ function mcRenderFeed() {
     const free = account.platform ? (mediaScheduleData[account.platform]?.slots || []).filter(slot => slot.status === 'free').slice(0, 3)
       .map(slot => `<button type="button" class="mc-gap" data-mc-add="${mediaEsc(slot.due_at)}" data-mc-platforms="${account.platform}"><span>${mediaDayName(slot.due_at)}, ${mcClock(slot.due_at)} свободно</span>${mcIcon('plus')}</button>`)
       : is('slot').filter(item => Date.parse(item.at) > now).slice(0, 3)
-        .map(item => `<p class="mc-gap"><span>${mediaDayName(item.at)}, ${mcClock(item.at)}: бот подберёт новость</span></p>`);
+        .map(item => item.story ? mcAir(item) : `<p class="mc-gap"><span>${mediaDayName(item.at)}, ${mcClock(item.at)}: бот подберёт новость</span></p>`);
     const note = account.off ? 'не подключён' : account.handle ? `@${account.handle}` : MC_NETS[account.net][0];
     const out = is('out').reverse().slice(0, 5);
     const blind = !account.off && (account.platform ? unseen.queues.includes(account.platform) : unseen.news);
@@ -18684,23 +18735,37 @@ function mcRenderWeek() {
   if (!times.length) times.push('09:00', '13:00', '15:00', '17:00', '20:00', '22:00');
   // A post belongs to the row of the last calendar time before it; a minute of delay is still that time.
   const rowOf = at => { const clock = mcClock(at); let row = times[0]; for (const time of times) if (time <= clock) row = time; return row; };
-  const dated = mcItems.filter(item => mcShown(item) && item.at && item.state !== 'slot');
-  const entry = item => `<button type="button" class="mc-entry is-${item.state}" data-mc-act="open" data-mc-key="${mediaEsc(item.key)}" aria-haspopup="dialog">${mcPic(item)}
-    <span class="mc-sub">${mcNet(item.net)}<span>${item.state === 'stopped' ? 'остановлен' : mcClock(item.at)}</span></span><span class="mc-title">${mediaEsc(item.title)}</span></button>`;
+  const dated = mcItems.filter(item => mcShown(item) && item.at && !mcEmptySlot(item) && !(item.story && Date.parse(item.at) < Date.now()));
+  const entry = (item, works = [item]) => `<button type="button" class="mc-entry is-${mcLook(item)}" data-mc-act="open" data-mc-key="${mediaEsc(item.key)}"${works.length > 1 ? ` data-mc-with="${mediaEsc(works.map(({ key }) => key).join(' '))}"` : ''} aria-haspopup="dialog">${mcPic(item)}
+    <span class="mc-sub">${works.map(({ net }) => mcNet(net)).join('')}<span>${item.state === 'stopped' ? 'остановлен' : `${mcClock(item.at)}${item.story ? ', прогноз' : ''}`}</span></span><span class="mc-title">${mediaEsc(item.title)}</span></button>`;
   const cellItems = (date, time) => dated.filter(item => key(Date.parse(item.at)) === key(date) && rowOf(item.at) === time);
   const free = (date, time) => slots.filter(slot => slot.status === 'free' && slot.time === time && slot.date === key(date));
-  const add = (open, label) => open.length ? `<button type="button" class="mc-free" data-mc-add="${mediaEsc(open[0].due_at)}" data-mc-platforms="${open.map(slot => slot.platform).join(',')}" aria-label="Новый пост: ${label}" title="Свободно: ${open.map(slot => MC_NETS[slot.platform][0]).join(', ')}">${mcIcon('plus')}</button>` : '';
+  const add = (open, label, text = mcIcon('plus')) => open.length ? `<button type="button" class="mc-free" data-mc-add="${mediaEsc(open[0].due_at)}" data-mc-platforms="${open.map(slot => slot.platform).join(',')}" aria-label="Новый пост: ${label}" title="Свободно: ${open.map(slot => MC_NETS[slot.platform][0]).join(', ')}">${text}</button>` : '';
   const name = date => mediaParis(date, { weekday: 'short' });
   const number = date => mediaParis(date, { day: 'numeric' });
-  const grid = `<div class="mc-card mc-week"><span></span>${days.map((date, index) => `<b class="${index ? '' : 'is-today'}">${index ? `${name(date)} ${number(date)}` : `Сегодня ${number(date)}`}</b>`).join('')}
-    ${times.map(time => `<time>${time}</time>${days.map(date => `<div class="mc-cell">${cellItems(date, time).map(entry).join('')}${add(free(date, time), `${name(date)} ${number(date)}, ${time}`)}</div>`).join('')}`).join('')}</div>`;
   const chosen = days[mcDay] || days[0];
-  // News has no card in the week: the bot picks it at its time. Without these times a day of news looks empty.
+  // The bot picks news a day ahead at most, so the later days have no card for it. Without these times they look empty.
   const perDay = Number(mediaSettings?.telegram_posts_per_day);
   const unseen = mcUnseen();
   const news = [['telegram', ['off', 'late'].includes(mcTelegramBot()) || unseen.news ? [] : mediaSettings?.telegram_hours_by_count?.[perDay] || []],
     ['linkedin', !mediaSettings || unseen.news ? [] : [...mediaSavedSlots].sort().slice(0, mediaSettings.posts_per_day || 10)]].filter(([net, hours]) => (!mcOnly || net === mcOnly) && hours.length);
   const bot = news.length ? `<p class="mc-card mc-week-news">${mcIcon('repeat')}<span>Новости бот подбирает сам, каждый день. ${news.map(([net, hours]) => `<b>${MC_NETS[net][0]}</b>: ${hours.map(mediaEsc).join(', ')}`).join('. ')}.</span></p>` : '';
+  // A column is a day: what comes as cards, the news nobody has chosen yet, the free times, then what is out in one line each.
+  // The same post for two networks at one time is one card while the same can be done with both.
+  const cards = items => [...items.reduce((works, item) => {
+    const work = item.row ? [item.account, item.title.toLowerCase(), Date.parse(item.at), item.state, Boolean(item.sending), mcLate(item), item.why || ''].join('|') : item.key;
+    return works.set(work, [...(works.get(work) || []), item]);
+  }, new Map()).values()].map(works => entry(works[0], works)).join('');
+  const column = (date, index) => {
+    const own = dated.filter(item => key(Date.parse(item.at)) === key(date));
+    const out = own.filter(item => item.state === 'out').reverse();
+    const later = news.map(([net, hours]) => [net, index ? hours.length - own.filter(item => item.net === net && (item.story || item.car) && item.state !== 'stopped').length
+      : mcItems.filter(item => item.net === net && mcEmptySlot(item) && Date.parse(item.at) > Date.now() && key(Date.parse(item.at)) === key(date)).length]).filter(([, left]) => left > 0);
+    const open = times.map(time => add(free(date, time), `${name(date)} ${number(date)}, ${time}`, time)).join('');
+    return `<section class="mc-date${index ? '' : ' is-today'}" aria-label="${mediaEsc(mediaParis(date, { weekday: 'long', day: 'numeric', month: 'long' }))}"><h4>${index ? name(date) : 'Сегодня'} <b>${number(date)}</b></h4>${cards(own.filter(item => item.state !== 'out'))}${later.length
+      ? `<p class="mc-later">${later.map(([net, left]) => `<span>${mcNet(net)}${mcCount(left, 'новость', 'новости', 'новостей')}</span>`).join('')}</p>` : ''}${open ? `<div class="mc-frees"><small>Свободно</small>${open}</div>` : ''}${out.length ? `<small>Вышло</small>${out.map(item => entry(item)).join('')}` : ''}</section>`;
+  };
+  const grid = `<div class="mc-card mc-week">${days.map(column).join('')}</div>`;
   const strip = `<div class="mc-dayview"><div class="mc-days" role="group" aria-label="День">${days.map((date, index) => {
     const count = dated.filter(item => key(Date.parse(item.at)) === key(date) && item.state !== 'stopped').length;
     return `<button type="button" data-mc-day="${index}" data-mc-key="day" data-mc-act="${index}" aria-pressed="${index === mcDay}"><small>${name(date)}</small><b>${number(date)}</b><i>${count || ''}</i></button>`;
@@ -18782,7 +18847,7 @@ async function mcRun(key, buttons, work, show) {
 
 function mediaConsoleFocus(key) {
   const same = [...document.querySelectorAll('[data-mc-col] [data-mc-key], #mc-feed [data-mc-key], #mc-calendar [data-mc-key], #media-publication-list [data-mc-key]')]
-    .filter(node => node.dataset.mcKey === key && node.offsetParent);
+    .filter(node => mcHolds(node, key) && node.offsetParent);
   (same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus();
 }
 
@@ -18791,10 +18856,16 @@ const mcOnScreen = node => Boolean(node?.isConnected && document.getElementById(
 
 const mcFind = key => mcItems.find(item => item.key === key);
 
+// The same post in the other networks at the same time: the week shows them as one card, the window switches between them.
+const mcTwins = item => !item?.row ? [] : mcItems.filter(other => other.row && other.net !== item.net && other.account === item.account
+  && other.title.toLowerCase() === item.title.toLowerCase() && Date.parse(other.at) === Date.parse(item.at));
+
 async function mcStopOrReturn(item, back) {
   if (item.row) {
     const row = await mcPost(item.platform, { [back ? 'restore_id' : 'cancel_id']: item.row.id });
-    if (!back) return item.state === 'decide' ? 'Убрал из списка.' : `«${item.title}» не выйдет. Передумал: нажми «Вернуть».`;
+    const rest = mcTwins(item).filter(other => other.state === 'plan');
+    if (!back) return item.state === 'decide' ? 'Убрал из списка.'
+      : `«${item.title}» не выйдет в ${MC_NETS[item.net][0]}.${rest.length ? ` В ${mcNetNames(rest)} ${rest.some(other => other.sending) ? 'уже отправляется' : `остаётся в плане, ${mcClock(item.at)}`}.` : ''} Передумал: нажми «Вернуть».`;
     return `Снова в плане: ${mediaDayName(row.due_at).toLowerCase()}, ${mcClock(row.due_at)}.`;
   }
   try {
@@ -18848,9 +18919,10 @@ function mcStats(pub) {
 }
 
 function mcShowPost(item, opener, mode = '') {
+  const twins = mcTwins(item);
   const when = item.at ? `${mediaDayName(item.at)}, ${mcClock(item.at)}` : '';
   const status = item.sending ? 'Отправляется, ждём ссылку на пост' : item.state === 'stopped' ? 'Остановлен, не выйдет'
-    : item.state === 'decide' ? mediaEsc(item.why) : item.state === 'out' ? `<b>${when}</b> · вышло` : item.state === 'other' ? `${when ? `<b>${when}</b> · ` : ''}${mediaEsc(mediaPublicationState(item.pub.status)[0])}` : `<b>${when}</b> · ${mcLate(item) ? 'время прошло, проверяем' : `выйдет само${item.moved ? `<br><small>${item.moved}</small>` : ''}`}`;
+    : item.state === 'decide' ? mediaEsc(item.why) : item.state === 'out' ? `<b>${when}</b> · вышло` : item.state === 'other' ? `${when ? `<b>${when}</b> · ` : ''}${mediaEsc(mediaPublicationState(item.pub.status)[0])}` : `<b>${when}</b> · ${mcLate(item) ? 'время прошло, проверяем' : `${twins.length ? `в ${MC_NETS[item.net][0]} ` : ''}выйдет само${item.story ? '<br><small>Пока это лучшая новость. Появится важнее, бот возьмёт её.</small>' : item.moved ? `<br><small>${item.moved}</small>` : ''}`}`;
   const can = name => item.actions.includes(name);
   const tool = (act, label, icon, full, kind = '') => `<button type="button" class="mc-btn mc-tool ${kind}" data-mc-act="${act}" data-mc-key="${mediaEsc(item.key)}" aria-label="${full}">${mcIcon(icon)}<span>${label}</span></button>`;
   const actions = (can('restore') ? mcButton('restore', item, 'Вернуть в план', { icon: 'back', kind: 'is-wide' }) : '')
@@ -18858,10 +18930,13 @@ function mcShowPost(item, opener, mode = '') {
     + (can('now') ? tool('now', 'Сейчас', 'send', 'Опубликовать сейчас') : '') + (can('edit') ? tool('edit', 'Текст', 'edit', 'Поправить') : '')
     + (can('move') ? tool('move', 'Время', 'move', 'Перенести') : '')
     + (can('cancel') && item.state === 'plan' ? tool('cancel', 'Стоп', 'stop', 'Остановить', 'is-stop') : '')
+    + (mediaSafeUrl(item.story?.url) ? `<a class="mc-btn" href="${mediaEsc(mediaSafeUrl(item.story.url))}" target="_blank" rel="noopener noreferrer">${mcIcon('link')}Источник</a>` : '')
     + (item.pub && item.url ? `<a class="mc-btn" href="${mediaEsc(item.url)}" target="_blank" rel="noopener noreferrer">${mcIcon('link')}Открыть в ${MC_NETS[item.net][0]}</a>` : '');
   mediaDialogShow(item.title, `<li class="mc-view" data-mc-view-key="${mediaEsc(item.key)}" data-mc-platform="${item.net}">
+    ${twins.length ? `<div class="mc-twins" role="group" aria-label="Соцсеть">${[item, ...twins].sort((a, b) => a.net.localeCompare(b.net)).map(other =>
+      `<button type="button" data-mc-twin="${mediaEsc(other.key)}" aria-pressed="${other === item}">${mcNet(other.net)}<span>${{ stopped: 'остановлен', out: 'вышло', decide: 'ждёт решения' }[other.state] || (other.sending ? 'отправляется' : mcClock(other.at))}</span></button>`).join('')}</div>` : ''}
     <div class="mc-bar${mcUrgent(item) ? ' is-bad' : item.state === 'out' ? ' is-ok' : ''}"><span>${status}</span>${actions ? `<div class="mc-btns">${actions}</div>` : ''}</div>
-    <div id="mc-panel"></div><p class="mc-note" id="mc-result" role="status"></p>
+    <div id="mc-panel"></div><p class="mc-note" id="mc-result" role="status"></p>${item.story && !item.story.written ? '<p class="mc-note">Здесь краткое содержание. Сам пост бот напишет ближе к выходу.</p>' : ''}
     ${item.versions ? item.versions.map(({ net, text, reason }) => `<h4 class="mc-name">${mcNet(net)} ${MC_NETS[net][0]}</h4>${text
       ? mcSocial({ ...item, net, text, account: mcDigestAccount(net) })
       : `<p class="mc-note">Версии нет: ${mediaEsc(MEDIA_REASONS[reason] || 'не получилась')}. Сюда дайджест не выйдет.</p>`}`).join('') : mcSocial(item)}${item.pub ? `${mcStats(item.pub)}<div data-factory-slot="${item.pub.id}"></div>` : ''}</li>`, opener);
@@ -18874,8 +18949,8 @@ function mcPanel(item, mode) {
   const back = '<button type="button" class="mc-btn" data-mc-close>Отмена</button>';
   if (mode === 'now') {
     panel.innerHTML = `<form class="mc-form mc-card" style="padding:14px" data-mc-form="now"><p><b>Опубликовать сейчас в ${MC_NETS[item.net][0]}, @${mediaEsc(item.handle)}?</b><br><span class="mc-mut">Пост уйдёт один раз в течение минуты. Вернуть его отсюда будет нельзя.</span></p>
-      ${mcNextGroup().includes(item) ? mcNextGroup().filter(other => other !== item && other.actions.includes('now')).map(other =>
-        `<label class="mc-also"><input type="checkbox" name="also" value="${mediaEsc(other.key)}" checked> И в ${MC_NETS[other.net][0]}, @${mediaEsc(other.handle)}</label>`).join('') : ''}
+      ${mcTwins(item).filter(other => other.state === 'plan' && other.actions.includes('now')).map(other =>
+        `<label class="mc-also"><input type="checkbox" name="also" value="${mediaEsc(other.key)}" checked> И в ${MC_NETS[other.net][0]}, @${mediaEsc(other.handle)}</label>`).join('')}
       <div class="mc-btns"><button class="mc-btn is-pri is-wide">Опубликовать</button>${back}</div></form>`;
   } else if (mode === 'edit') {
     const limit = platform === 'x' ? mediaScheduleData.x?.max_text_length || 280 : 2200;
@@ -19033,6 +19108,8 @@ function mediaConsoleInit() {
     mediaConsoleRender();
   });
   document.getElementById('mc-new').addEventListener('click', event => mcCompose(event.currentTarget));
+  // Another layout shows what was hidden, and the pictures of it are not loaded yet.
+  for (const width of [821, 1181]) window.matchMedia(`(min-width: ${width}px)`).addEventListener('change', () => mediaConsoleImages(document.getElementById('mc')));
   const act = event => {
     const button = event.target.closest('[data-mc-act]');
     const item = button && mcFind(button.dataset.mcKey);
@@ -19120,6 +19197,15 @@ function mediaConsoleInit() {
     const slide = event.target.closest('[data-mc-slide]');
     if (slide) {
       mcArrow(slide);
+    } else if (event.target.closest('[data-mc-twin]')) {
+      const { mcTwin } = event.target.closest('[data-mc-twin]').dataset;
+      const other = mcFind(mcTwin);
+      const note = document.getElementById('mc-result');
+      const { mcViewKey, mcPlatform } = note.closest('[data-mc-view-key]').dataset;
+      if (mcRunning.has(mcViewKey)) note.textContent = 'Подожди: прошлое действие ещё идёт.';
+      else if ([...document.querySelectorAll('#mc-panel :is(textarea, input[name="title"])')].some(field => field.value !== field.defaultValue)) note.textContent = 'Сначала сохрани правку или нажми «Отмена».';
+      else if (!other) note.textContent = mcUnseen().queues.includes(mcPlatform === 'x' ? 'instagram' : 'x') ? 'Очередь сейчас не отвечает. Попробуй чуть позже.' : 'Пост уже изменился. Закрой окно и открой его заново.';
+      else { mcShowPost(other, mediaDialogOpener); document.querySelector('#media-post-dialog-list .mc-twins [aria-pressed="true"]')?.focus(); }
     } else if (event.target.closest('[data-mc-close]')) document.getElementById('mc-panel').replaceChildren();
     else act(event);
   });
