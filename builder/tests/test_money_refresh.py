@@ -29,7 +29,7 @@ const sample = merchant => ({
   },
   finance: {
     updated_at: `${day}T12:00:00Z`,
-    due: [{ id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 8, currency: 'EUR' }],
+    due: [{ id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 123456.78, currency: 'RUB' }],
     hidden: [{ id: 'fixture-hidden', title: 'Fixture hidden bill', mark: 'ignored' }],
   },
 });
@@ -98,6 +98,16 @@ async function check(browser, width) {
     assert.equal(await body.isVisible(), true);
     assert.equal(await body.locator(':scope > :first-child').getAttribute('aria-labelledby'), 'money-ops-title');
     assert.equal(await body.locator(':scope > .money-grid').evaluate(grid => grid.clientWidth === grid.parentElement.clientWidth), true);
+    const buttonsFit = await page.locator('#money-due .money-due-acts').evaluate(actions => {
+      const bounds = actions.getBoundingClientRect();
+      const amount = actions.closest('li').querySelector('.money-due-right').getBoundingClientRect();
+      return [...actions.querySelectorAll('button')].map(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= bounds.left && rect.right <= bounds.right + 0.5
+          && (rect.top >= amount.bottom || rect.right <= amount.left);
+      });
+    });
+    assert.deepEqual(buttonsFit, [true, true], `Payment buttons at ${width}px`);
     assert.equal(await archive.evaluate(details => details.open), false);
     assert.equal(await page.locator('#money-chart').isVisible(), false);
     assert.equal(await period('month').getAttribute('aria-pressed'), 'true');

@@ -5035,7 +5035,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-agent { margin: 0; font-size: 12px; color: var(--g-muted); }
 .money-agent b { color: var(--g-ink); font-weight: 600; }
 .money-due-list, .money-budget-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-.money-due-list li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
+.money-due-list li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 7px 10px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-due-list li[data-status="overdue"] { border-color: color-mix(in srgb, var(--mm-danger) 55%, transparent); }
 .money-due-list li[data-status="auto"], .money-due-list li[data-status="check"] { opacity: .8; }
 .money-due-main { min-width: 0; }
@@ -5043,6 +5043,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-due-main span { display: block; font-size: 12px; color: var(--g-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-due-right { text-align: right; white-space: nowrap; }
 .money-due-acts { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.money-due-list .money-due-acts { grid-column: 2 / -1; margin-top: 0; }
 .money-due-acts button { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 8px; border: 1px solid var(--g-line); background: transparent; color: var(--g-muted); cursor: pointer; }
 .money-due-acts button:hover, .money-due-acts button:focus-visible { color: inherit; border-color: currentColor; }
 .money-due-acts button:disabled { opacity: .5; cursor: default; }
@@ -16745,12 +16746,12 @@ function moneyRenderFinance(fin) {
     : sumText ? `оплатить: ${sumText}` : `оплатить: ${pay.length} шт., суммы не указаны`;
   document.getElementById('money-due').innerHTML = due.length ? due.slice(0, 12).map(d => `<li data-status="${mediaEsc(d.status)}">`
     + `${moneyIcon(MONEY_DUE_ICON[d.kind] || 'purchase')}<div class="money-due-main"><b>${mediaEsc(d.title)}</b>`
-    + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span>`
+    + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span></div>`
+    + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
+    + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div>`
     + (d.id ? `<div class="money-due-acts"><button type="button" data-money-mark="paid" data-id="${mediaEsc(d.id)}">Оплачено</button>`
       + `<button type="button" data-money-mark="ignored" data-id="${mediaEsc(d.id)}">Скрыть</button></div>` : '')
-    + `</div>`
-    + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
-    + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div></li>`).join('')
+    + `</li>`).join('')
     : '<li><span class="money-muted">Платежей и долгов не нашёл.</span></li>';
   const budget = (fin.budget || {})[moneyCur] || [];
   document.getElementById('money-budget-note').textContent = budget.length ? (budget.some(r => r.plan_source === 'твой лимит') ? 'твои лимиты' : 'план = среднее за 3 месяца') : '';
