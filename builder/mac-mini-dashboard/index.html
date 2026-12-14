@@ -4952,6 +4952,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-period { margin: 0; color: var(--g-muted); font-size: 13px; white-space: nowrap; }
 .money-state { margin: 0; }
 .money-body { display: grid; gap: 12px; }
+.money-body[hidden] { display: none; }
 .money-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
 .money-card { grid-column: span 12; min-width: 0; padding: 16px 18px; border-radius: 18px; background: var(--g-card); border: 1px solid var(--g-line);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
@@ -13197,7 +13198,7 @@ function showSection(name) {
   if (name === 'work') setTimeout(openMainManager, 0);
   if (name === 'growth') setTimeout(loadGrowth, 0);
   if (name === 'weekly') setTimeout(weeklyLoad, 0);
-  if (name === 'money') setTimeout(moneyLoad, 0);
+  window.dispatchEvent(new Event('cc-money-section-change'));
   if (name === 'telephony') setTimeout(telLoad, 0);
   if (name === 'rules') { setTimeout(rulesLoad, 0); setTimeout(claudeModeLoad, 0); setTimeout(ruVpnLoad, 0); }
   if (name === 'architecture') setTimeout(archLoad, 0);
@@ -16101,7 +16102,11 @@ let moneyData = null, moneyDays = 31, moneyCur = null;
 function moneyChart() {
   const box = document.getElementById('money-chart');
   const series = ((moneyData?.spend?.daily || {})[moneyCur] || []).slice(-moneyDays);
-  if (!series.length) { box.innerHTML = '<p class="money-muted">Трат за этот период нет.</p>'; return; }
+  if (!series.length) {
+    box.innerHTML = '<p class="money-muted">Трат за этот период нет.</p>';
+    box.setAttribute('aria-label', 'График трат по дням');
+    return;
+  }
   // Ширина — настоящая ширина блока: подписи не сжимаются на телефоне
   const W = Math.max(280, Math.round(box.clientWidth || 640)), H = 170, L = 52, R = 8, T = 10, B = 24;
   const max = Math.max(...series.map(p => p[1]), 1);
@@ -16147,7 +16152,8 @@ function moneyRender(data) {
   const now = new Date();
   document.getElementById('money-period').textContent = `${MONEY_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
   const curs = moneyCurrencies(spend.month);
-  if (!moneyCur || !curs.includes(moneyCur)) moneyCur = curs[0] || Object.keys(spend.daily || {})[0] || 'RUB';
+  const chartCurs = Object.keys(spend.daily || {}).sort((a, b) => curs.indexOf(a) - curs.indexOf(b));
+  if (!curs.includes(moneyCur) && !chartCurs.includes(moneyCur)) moneyCur = curs[0] || chartCurs[0] || 'RUB';
   // Главная сумма: в главной валюте; остальные валюты строкой ниже — рубли и евро не складываются.
   const month = spend.month || {};
   document.getElementById('money-hero-amount').textContent = moneyFmt(month[moneyCur] ?? 0, moneyCur, 0);
@@ -16166,8 +16172,12 @@ function moneyRender(data) {
   const acc = document.getElementById('money-access');
   acc.textContent = access; acc.hidden = !access;
   const curBox = document.getElementById('money-cur');
-  const chartCurs = Object.keys(spend.daily || {}).sort((a, b) => curs.indexOf(a) - curs.indexOf(b));
-  curBox.innerHTML = chartCurs.length > 1 ? chartCurs.map(c => `<button type="button" data-cur="${mediaEsc(c)}" aria-pressed="${c === moneyCur}">${mediaEsc(MONEY_SYM[c] || c)}</button>`).join('') : '';
+  const currencyButtons = chartCurs.length > 1 ? chartCurs.map(c => `<button type="button" data-cur="${mediaEsc(c)}" aria-pressed="${c === moneyCur}">${mediaEsc(MONEY_SYM[c] || c)}</button>`).join('') : '';
+  if (curBox.innerHTML !== currencyButtons) {
+    const focusedCurrency = curBox.contains(document.activeElement) ? document.activeElement.dataset.cur : null;
+    curBox.innerHTML = currencyButtons;
+    if (focusedCurrency) Array.from(curBox.children).find(button => button.dataset.cur === focusedCurrency)?.focus({ preventScroll: true });
+  }
   moneyChart();
   moneyDonut();
   moneyRenderFinance(data.finance);
@@ -16215,18 +16225,32 @@ const MONEY_DUE_ICON = { card: 'cash', autopay: 'sub', topup: 'cash', phone: 'ca
   property: 'purchase', tax: 'mail', telegram: 'transfer', bank: 'cash', negative: 'refund', bill: 'mail', debt: 'refund',
   fine: 'refund', utility: 'purchase' };
 const MONEY_MARK_RU = { paid: 'оплачено', ignored: 'скрыто' };
+const moneyMarksPending = new Set();
+function moneyUpdateMarkButtons() {
+  document.querySelectorAll('#money-body [data-money-mark]').forEach(button => {
+    button.disabled = moneyMarksPending.has(button.dataset.id);
+  });
+}
 // Отметка Макса (05.12): «Оплачено» / «Скрыть» / «Вернуть». Только пометка в файле Command Center — ничего не оплачивает.
 async function moneyMark(id, status, button) {
-  if (!MONEY_API || !id) return;
-  if (button) button.disabled = true;
+  if (!moneyVisible() || !id || moneyMarksPending.has(id)) return;
+  moneyMarksPending.add(id);
+  moneyUpdateMarkButtons();
   try {
     const response = await fetch(`${MONEY_API}/mark`, { method: 'POST', cache: 'no-store',
       headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) });
+    if (response.status === 401 || response.status === 403) {
+      moneyRequest?.controller.abort(new DOMException('Money access denied', 'MoneyAccessDenied'));
+      moneyClear(MONEY_OWNER_REQUIRED);
+      return;
+    }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    moneyLoading = false;  // свежая отметка важнее идущей загрузки: перечитать сразу (ревью #270)
-    await moneyLoad();
+    await moneyLoad(true);
   } catch (_) {
-    if (button) { button.disabled = false; button.textContent = 'не вышло, ещё раз'; }
+    if (button) button.textContent = 'не вышло, ещё раз';
+  } finally {
+    moneyMarksPending.delete(id);
+    moneyUpdateMarkButtons();
   }
 }
 document.addEventListener('click', event => {
@@ -16236,6 +16260,7 @@ document.addEventListener('click', event => {
 const MONEY_SRC = { sms: 'SMS', mail: 'Почта', applepay: 'Apple Pay', financial_os: 'Financial OS', taxes: 'Налоги', telegram: 'Telegram' };
 function moneyRenderFinance(fin) {
   fin = fin || {};
+  const focusedMark = document.activeElement?.closest('#money-body [data-money-mark]');
   const agent = document.getElementById('money-agent');
   const src = fin.sources || {};
   const parts = Object.entries(MONEY_SRC).filter(([k]) => src[k]).map(([k, label]) => `${label} ${src[k].ok ? '✓' : '—'}`);
@@ -16244,7 +16269,15 @@ function moneyRenderFinance(fin) {
     const at = new Date(fin.updated_at);
     agent.innerHTML = `🤖 <b>Финансовый агент</b> · проверил ${mediaEsc(Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }))}`
       + ` · ${mediaEsc(parts.join(' · '))}`;
-  }
+  } else agent.textContent = '';
+  const hidden = fin.updated_at && Array.isArray(fin.hidden) ? fin.hidden : [];
+  const hiddenDetails = document.getElementById('money-hidden');
+  hiddenDetails.hidden = !hidden.length;
+  if (!hidden.length) hiddenDetails.open = false;
+  document.getElementById('money-hidden-sum').textContent = hidden.length ? `Отмечено и скрыто: ${hidden.length}` : '';
+  document.getElementById('money-hidden-list').innerHTML = hidden.map(d => `<li><span>${mediaEsc(d.title)}`
+    + ` · ${mediaEsc(MONEY_MARK_RU[d.mark] || '')}</span>`
+    + `<span class="money-due-acts"><button type="button" data-money-mark="open" data-id="${mediaEsc(d.id || '')}">Вернуть</button></span></li>`).join('');
   const due = Array.isArray(fin.due) ? fin.due : [];
   if (!fin.updated_at) {  // агент ещё не запускался: не говорим «ничего срочного», раз никто не проверял
     document.getElementById('money-due-note').textContent = 'агент ещё не запускался';
@@ -16268,12 +16301,6 @@ function moneyRenderFinance(fin) {
     + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
     + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div></li>`).join('')
     : '<li><span class="money-muted">Платежей и долгов не нашёл.</span></li>';
-  const hidden = Array.isArray(fin.hidden) ? fin.hidden : [];
-  document.getElementById('money-hidden').hidden = !hidden.length;
-  document.getElementById('money-hidden-sum').textContent = `Отмечено и скрыто: ${hidden.length}`;
-  document.getElementById('money-hidden-list').innerHTML = hidden.map(d => `<li><span>${mediaEsc(d.title)}`
-    + ` · ${mediaEsc(MONEY_MARK_RU[d.mark] || '')}</span>`
-    + `<span class="money-due-acts"><button type="button" data-money-mark="open" data-id="${mediaEsc(d.id || '')}">Вернуть</button></span></li>`).join('');
   const budget = (fin.budget || {})[moneyCur] || [];
   document.getElementById('money-budget-note').textContent = budget.length ? (budget.some(r => r.plan_source === 'твой лимит') ? 'твои лимиты' : 'план = среднее за 3 месяца') : '';
   document.getElementById('money-budget').innerHTML = budget.length ? budget.slice(0, 8).map(r => {
@@ -16283,40 +16310,104 @@ function moneyRenderFinance(fin) {
       + `${r.plan ? ` из ${mediaEsc(moneyFmt(r.plan, moneyCur, 0))}` : ' · плана нет'}</span></div>`
       + `<div class="money-bar"><i data-over="${over}" style="width:${pct}%"></i></div></li>`;
   }).join('') : '<li><span class="money-muted">Для этой валюты бюджета пока нет.</span></li>';
+  moneyUpdateMarkButtons();
+  if (focusedMark && !focusedMark.isConnected) {
+    const { id, moneyMark } = focusedMark.dataset;
+    Array.from(document.querySelectorAll('#money-body [data-money-mark]'))
+      .find(button => button.dataset.id === id && button.dataset.moneyMark === moneyMark)?.focus({ preventScroll: true });
+  }
 }
 let moneyResize = 0;
 window.addEventListener('resize', () => {
   clearTimeout(moneyResize);
   moneyResize = setTimeout(() => { if (moneyData && document.getElementById('section-money')?.classList.contains('active')) moneyChart(); }, 150);
 });
-let moneyLoading = false;
-async function moneyLoad() {
+const MONEY_REFRESH_MS = 10000;
+const MONEY_LOADING = 'Загружаю подписки и траты…';
+const MONEY_OWNER_REQUIRED = 'Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.';
+let moneyRequest = null, moneyPollTimer = 0, moneyPageHidden = false;
+
+function moneyClear(message) {
+  moneyData = null;
+  document.getElementById('money-body').hidden = true;
+  for (const id of ['period', 'agent', 'alerts', 'hero-amount', 'hero-extra', 'hero-compare', 'today', 'week', 'access', 'cur',
+    'chart', 'due-note', 'due', 'hidden-sum', 'hidden-list', 'budget-note', 'budget', 'ops-note', 'spend-ops', 'split-cur',
+    'donut', 'legend', 'subs-note', 'subs']) {
+    document.getElementById(`money-${id}`).textContent = '';
+  }
+  document.getElementById('money-chart').setAttribute('aria-label', 'График трат по дням');
   const state = document.getElementById('money-state');
-  const body = document.getElementById('money-body');
-  if (!MONEY_API || !state || moneyLoading) return;
-  moneyLoading = true;
+  if (state.textContent !== message) state.textContent = message;
+  state.hidden = false;
+}
+
+function moneyVisible() {
+  return MONEY_API && !moneyPageHidden && !document.hidden && document.getElementById('section-money')?.classList.contains('active');
+}
+
+function moneySyncPolling() {
+  if (moneyVisible()) {
+    if (!moneyPollTimer) void moneyLoad();
+    return;
+  }
+  clearTimeout(moneyPollTimer);
+  moneyPollTimer = 0;
+  moneyRequest?.controller.abort();
+  if (moneyData) moneyClear(MONEY_LOADING);
+}
+
+function moneyLoad(afterMark = false) {
+  if (!moneyVisible()) return;
+  if (moneyRequest) {
+    if (afterMark) moneyRequest.controller.abort(); // Discard any read started before the saved mark.
+    return moneyRequest.done;
+  }
+  clearTimeout(moneyPollTimer);
+  moneyPollTimer = 0;
+  const controller = new AbortController();
+  const pending = { controller, done: null };
+  moneyRequest = pending;
+  pending.done = moneyFetch(controller).then(() => {
+    moneyRequest = null;
+    if (!moneyVisible()) return;
+    if (controller.signal.reason?.name === 'AbortError') return moneyLoad();
+    moneyPollTimer = setTimeout(moneyLoad, MONEY_REFRESH_MS);
+  });
+  return pending.done;
+}
+
+async function moneyFetch(request) {
+  const deadline = setTimeout(() => request.abort(new DOMException('Money request timed out', 'TimeoutError')), MONEY_REFRESH_MS);
+  const isCurrent = () => !request.signal.aborted && moneyVisible();
   try {
-    const response = await fetch(MONEY_API, { headers: mmHeaders(), cache: 'no-store' });
-    const data = await response.json().catch(() => ({}));
-    if (response.status === 401) {
-      body.hidden = true;
-      state.hidden = false;
-      state.textContent = 'Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.';
+    const response = await fetch(MONEY_API, { headers: mmHeaders(), cache: 'no-store', signal: request.signal });
+    if (!isCurrent()) return;
+    if (response.status === 401 || response.status === 403) {
+      moneyClear(MONEY_OWNER_REQUIRED);
       return;
     }
-    if (!response.ok || data.state !== 'ready') throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!isCurrent()) return;
+    if (data?.state !== 'ready') throw new Error('Invalid Money response');
+    document.getElementById('money-body').hidden = false;
+    if (JSON.stringify(data) !== JSON.stringify(moneyData)) moneyRender(data);
+    const state = document.getElementById('money-state');
     state.textContent = '';
     state.hidden = true;
-    body.hidden = false;
-    moneyRender(data);
   } catch (_) {
-    body.hidden = true;
-    state.hidden = false;
-    state.textContent = 'Данные о деньгах сейчас не загрузились. Ничего не показываю, чтобы не гадать.';
+    if (moneyVisible() && (!request.signal.aborted || request.signal.reason?.name === 'TimeoutError')) {
+      moneyClear('Данные о деньгах сейчас не загрузились. Ничего не показываю, чтобы не гадать.');
+    }
   } finally {
-    moneyLoading = false;
+    clearTimeout(deadline);
   }
 }
+window.addEventListener('cc-money-section-change', moneySyncPolling);
+document.addEventListener('visibilitychange', moneySyncPolling);
+window.addEventListener('pagehide', () => { moneyPageHidden = true; moneySyncPolling(); });
+window.addEventListener('pageshow', () => { moneyPageHidden = false; moneySyncPolling(); });
+setTimeout(moneySyncPolling, 0); // The initial section can be selected before this block runs.
 
 const MEDIA_PERSONAL_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/personal`;
 function mediaPersonalDay(value) {
