@@ -8,15 +8,37 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+from typing import NamedTuple
 
 from . import media_buffer, media_factory, media_schedule
 
 
+class Lane(NamedTuple):
+    """One account with its own calendar, queue and Buffer access."""
+
+    network: str  # what the post is made for: instagram or x
+    config: str
+    health: str
+    buffer: str
+    publication: str  # the platform of its published posts in the content factory
+    account: str | None = None  # the only account this lane may ever send to
+
+
 ART_X_ACCOUNT = "arteuphoriaclub"
-SCHEDULE_FILES = {
-    "instagram": ("posting-schedule.json", "posting-schedule-runtime.json"),
-    "x": ("posting-schedule-x.json", "posting-schedule-x-runtime.json"),
+# The first two keep the names they had when Art Euphoria was the only project.
+LANES = {
+    "instagram": Lane("instagram", "posting-schedule.json", "posting-schedule-runtime.json", "art-buffer.json",
+                      "instagram"),
+    "x": Lane("x", "posting-schedule-x.json", "posting-schedule-x-runtime.json", "art-buffer.json",
+              media_factory.ART_X_PLATFORM, ART_X_ACCOUNT),
+    "instagram-ai": Lane("instagram", "posting-schedule-instagram-ai.json",
+                         "posting-schedule-instagram-ai-runtime.json", "ai-buffer.json",
+                         media_factory.AI_INSTAGRAM_PLATFORM, media_schedule.AI_INSTAGRAM_ACCOUNT),
+    "x-ai": Lane("x", "posting-schedule-x-ai.json", "posting-schedule-x-ai-runtime.json", "ai-buffer.json",
+                 "x", media_schedule.AI_X_ACCOUNT),
 }
+PER_DAY_FILE = "posting-per-day.json"
+DEFAULT_PER_DAY = 1  # until the owner says otherwise
 
 
 def _read(name: str) -> dict | None:
@@ -25,45 +47,94 @@ def _read(name: str) -> dict | None:
 
 def _read_private(path: Path) -> dict | None:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        raw = _private_bytes(path)
     except FileNotFoundError:
         return None
-    with os.fdopen(fd, "rb") as handle:
-        info = os.fstat(handle.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ValueError("unsafe_schedule_file")
-        raw = handle.read(16 * 1024 + 1)
-    if len(raw) > 16 * 1024:
-        raise ValueError("schedule_file_too_large")
     data = json.loads(raw)
     if not isinstance(data, dict):
         raise ValueError("invalid_schedule_file")
     return data
 
 
+def _private_bytes(path: Path) -> bytes:
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("unsafe_schedule_file")
+        raw = handle.read(16 * 1024 + 1)
+    if len(raw) > 16 * 1024:
+        raise ValueError("schedule_file_too_large")
+    return raw
+
+
 def config(platform: str = "instagram") -> dict | None:
-    data = _read(SCHEDULE_FILES[platform][0])
+    lane = LANES[platform]
+    data = _read(lane.config)
     if data is None:
         return None
-    schedule = media_schedule.validate_config(data, platform=platform)
-    if platform == "x" and schedule["account"] != ART_X_ACCOUNT:
+    schedule = media_schedule.validate_config(data, platform=lane.network)
+    # Without a fixed name Art Euphoria may rename its Instagram, but not into the other project's.
+    if schedule["account"] != lane.account if lane.account else schedule["account"] == media_schedule.AI_INSTAGRAM_ACCOUNT:
         raise ValueError("unexpected_schedule_account")
     return schedule
 
 
-def buffer_settings_path() -> Path:
+def per_day(platform: str, slots: int) -> int:
+    """How many posts a day whoever prepares them should plan; never more than the day has slots."""
+    try:
+        wanted = (_read(PER_DAY_FILE) or {}).get(platform)
+    except (OSError, ValueError):
+        wanted = None
+    return min(wanted if type(wanted) is int and wanted >= 0 else DEFAULT_PER_DAY, slots)
+
+
+def _slots_a_day(schedule: dict) -> int:
+    return min(len(day) for day in schedule["week"].values())
+
+
+def set_per_day(platform: str, schedule: dict, value: object) -> dict:
+    """The owner's number. Posts that are already planned stay where they are."""
+    most = _slots_a_day(schedule)
+    if type(value) is not int or not 0 <= value <= most:
+        raise media_schedule.ScheduleError("invalid_per_day")
+    _write(media_factory.default_db_path().with_name(PER_DAY_FILE), {**(_read(PER_DAY_FILE) or {}), platform: value})
+    return {"per_day": value, "max_per_day": most}
+
+
+def buffer_settings_path(platform: str = "instagram") -> Path:
     # Never beside the database: CONTENT_FACTORY_DB may point into a served folder, while the
     # web server refuses everything under ~/.agent-bridge.
-    return Path.home() / ".agent-bridge" / "art-buffer.json"
+    return Path.home() / ".agent-bridge" / LANES[platform].buffer
+
+
+def _shared_key(source: object) -> str:
+    """The key of a service that already uses this Buffer account, read in its own private file.
+
+    The key stays in one place: a second copy would be forgotten when the key is replaced.
+    """
+    if not isinstance(source, dict) or set(source) != {"file", "name"} or not all(
+            isinstance(value, str) and value for value in source.values()):
+        raise ValueError("invalid_buffer_key_source")
+    path = (Path.home() / source["file"]).resolve()
+    if not path.is_relative_to(Path.home().resolve()):
+        raise ValueError("invalid_buffer_key_source")
+    # The last line wins, as it does for the service that owns the file.
+    for line in reversed(_private_bytes(path).decode("utf-8").splitlines()):
+        name, found, value = line.partition("=")
+        if found and name.strip() == source["name"]:
+            return value.strip().strip("\"'")
+    raise ValueError("buffer_key_not_found")
 
 
 def buffer_settings(platform: str) -> dict | None:
     """Private Buffer access for this platform; None means that Buffer is not connected."""
-    data = _read_private(buffer_settings_path())
+    data = _read_private(buffer_settings_path(platform))
     if data is None:
         return None
+    if "key_from" in data:
+        data = {**data, "api_key": _shared_key(data["key_from"])}
     settings = media_buffer.validate_config(data)
-    return settings if platform in settings["channels"] else None
+    return settings if LANES[platform].network in settings["channels"] else None
 
 
 def save_buffer_settings(settings: dict) -> Path:
@@ -75,7 +146,7 @@ def save_buffer_settings(settings: dict) -> Path:
 
 def _health(platform: str) -> dict:
     try:
-        health = _read(SCHEDULE_FILES[platform][1]) or {}
+        health = _read(LANES[platform].health) or {}
         when = datetime.fromisoformat(health["checked_at"])
         age = datetime.now(timezone.utc) - when
         if not timedelta(0) <= age < timedelta(minutes=3):
@@ -93,12 +164,15 @@ def overview(platform: str = "instagram") -> dict:
     credentials = health.get("provider_configured") is True
     available = credentials and health.get("editorial_filter") is True
     data = media_schedule.overview(schedule, provider_configured=available)
-    return {**data, "state": "ready", "worker_online": bool(health),
+    most = _slots_a_day(schedule)
+    return {**data, "state": "ready", "per_day": per_day(platform, most), "max_per_day": most, "worker_online": bool(health),
             "provider_configured": credentials, "editorial_filter": health.get("editorial_filter") is True}
 
 
 def act(platform: str, schedule: dict, body: dict) -> dict:
     """An owner request. «Publish now» needs a working sender, otherwise it would only lose its slot."""
+    if set(body) == {"per_day"}:
+        return set_per_day(platform, schedule, body["per_day"])
     if "now_id" in body:
         health = _health(platform)
         if health.get("provider_configured") is not True or health.get("editorial_filter") is not True:
@@ -107,7 +181,7 @@ def act(platform: str, schedule: dict, body: dict) -> dict:
 
 
 def record_health(*, provider_configured: bool, editorial_filter: bool, platform: str = "instagram") -> None:
-    path = media_factory.default_db_path().with_name(SCHEDULE_FILES[platform][1])
+    path = media_factory.default_db_path().with_name(LANES[platform].health)
     payload = {"checked_at": datetime.now(timezone.utc).isoformat(),
                "provider_configured": provider_configured, "editorial_filter": editorial_filter}
     _write(path, payload)
