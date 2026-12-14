@@ -23,6 +23,7 @@ const sample = merchant => ({
     today: { EUR: 9 },
     week: { EUR: 70 },
     month: { EUR: 150.25, USD: 6 },
+    prev_month_same_days: { EUR: 200, USD: 3 },
     year: { EUR: 310.5, USD: 20 },
     daily: { EUR: [[day, 9]], USD: [[day, 3]] },
     recent: [{ date: day, amount: 9, currency: 'EUR', kind: 'purchase', merchant }],
@@ -148,6 +149,7 @@ async function check(browser, width) {
     assert.equal(await period('month').getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await totals(), ['150,25 €', '6 $']);
     await archiveSummary.evaluate(summary => summary.click());
+    assert.equal(await archive.locator('#money-hero-compare b').textContent(), '-25% · EUR');
     assert.equal(await archive.locator('#money-budget').isVisible(), true);
     assert.equal(await archive.locator('#money-budget .money-budget-row').evaluate(row => {
       const bounds = row.closest('article').getBoundingClientRect();
@@ -183,6 +185,7 @@ async function check(browser, width) {
     assert.equal(await plannedFold.getAttribute('aria-expanded'), 'true');
     assert.equal(await week.getAttribute('aria-pressed'), 'true');
     assert.equal(await usd.getAttribute('aria-pressed'), 'true');
+    assert.equal(await archive.locator('#money-hero-compare b').textContent(), '+100% · USD');
     assert.equal(await period('week').getAttribute('aria-pressed'), 'true');
     assert.equal(await period('week').evaluate(button => button === document.activeElement), true);
     assert.deepEqual(await totals(), ['70 €']);

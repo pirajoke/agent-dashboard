@@ -16648,7 +16648,7 @@ function moneyRender(data) {
   const cmp = document.getElementById('money-hero-compare');
   if (typeof prev === 'number' && prev > 0 && month[moneyCur] >= 0) {
     const pct = Math.round((month[moneyCur] - prev) / prev * 100);
-    cmp.innerHTML = `<b>${pct > 0 ? '+' : ''}${pct}%</b>к тем же дням прошлого месяца`;
+    cmp.innerHTML = `<b>${pct > 0 ? '+' : ''}${pct}% · ${mediaEsc(moneyCur)}</b>к тем же дням прошлого месяца`;
   } else cmp.textContent = '';
   document.getElementById('money-today').innerHTML = moneyNetSummary(spend.today, archiveLabel);
   document.getElementById('money-week').innerHTML = moneyNetSummary(spend.week, archiveLabel);
