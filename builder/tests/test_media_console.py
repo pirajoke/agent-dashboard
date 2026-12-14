@@ -480,6 +480,120 @@ const [url, slide] = process.argv.slice(2);
 """
 
 
+LATE_ANSWERS = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url);
+  const view = name => page.locator(`[data-mc-view="${name}"]`).click();
+  const row = (name, text) => page.locator(`[data-mc-col="${name}"]`).locator('.mc-row, .mc-work, .mc-decide').filter({ hasText: text });
+  const dialog = page.locator('#media-post-dialog');
+  const toast = text => page.locator('#mc-toast').filter({ hasText: text }).waitFor();
+  // Holds one POST until the owner has done something else meanwhile.
+  const hold = async (pattern, answer) => {
+    let release, seen, used = false;
+    const held = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { seen = resolve; });
+    await page.route(pattern, async route => {
+      if (used || route.request().method() !== 'POST') return route.fallback();
+      used = true;
+      seen(route.request().postDataJSON());
+      await held;
+      return answer ? route.fulfill(answer) : route.continue();
+    });
+    return { started, release };
+  };
+
+  // A post the service is sending right now is not a failure yet.
+  await row('plan', 'Уходит сейчас').filter({ hasText: 'тправля' }).waitFor();
+  assert.equal(await row('decide', 'Уходит сейчас').count(), 0);
+
+  // Closing the form does not leave the old text in the window.
+  await row('plan', 'Первый').locator('[data-mc-act="open"]').first().click();
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Новый текст поста');
+  let wait = await hold('**/api/media/factory/schedule');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await wait.started;
+  await dialog.getByRole('button', { name: 'Отмена' }).click({ force: true });
+  wait.release();
+  await dialog.locator('#mc-result').filter({ hasText: 'Сохранил' }).waitFor();
+  assert((await dialog.innerText()).includes('Новый текст поста'));
+  await page.keyboard.press('Escape');
+
+  // Closing «new post» returns the keyboard to the plus, on the wide grid and on the narrow list.
+  await view('week');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const plus = page.locator('#mc-calendar [data-mc-add]:visible').last();
+    const time = await plus.getAttribute('data-mc-add');
+    await plus.focus();
+    await page.keyboard.press('Enter');
+    await dialog.getByLabel('Название для себя').waitFor();
+    await page.evaluate(() => { const box = document.getElementById('mc-calendar'); mcSet(box, `${box.mcHtml}<!-- changed -->`); });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(at => document.activeElement.dataset.mcAdd === at, time);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An edit can be taken back, and its error is told when the card has been drawn again.
+  await view('channels');
+  await page.evaluate(() => mediaShowChannel('telegram'));
+  const card = page.locator('.media-digest[data-channel="telegram"]').filter({ hasText: 'Дайджест понедельника' });
+  const area = page.locator('.media-digest[data-channel="telegram"] [data-digest-text]').first();
+  const reset = page.locator('.media-digest[data-channel="telegram"] [data-digest-reset]').first();
+  await card.locator('summary').click();
+  await card.locator('[data-digest-edit]').click();
+  assert(!await reset.isVisible());
+  await area.fill('');
+  await reset.click();
+  assert.equal(await area.inputValue(), 'Дайджест понедельника');
+  assert(!await reset.isVisible());
+  assert.equal(await page.evaluate(() => mediaDigestEdits.size), 0);
+  await area.fill('Правка с ошибкой');
+  wait = await hold('**/api/media/linkedin/digest-text', { status: 503, json: { error: 'unavailable' } });
+  await card.locator('[data-digest-save]').click();
+  await wait.started;
+  await page.evaluate(() => mediaLoad());
+  wait.release();
+  await toast('Дайджест: Не получилось');
+  assert.equal(await area.inputValue(), 'Правка с ошибкой');
+
+  // A time added while the previous list is being saved is kept as unsaved.
+  await page.evaluate(() => { mediaSlots = ['09:00']; mediaRenderSlots(); });
+  wait = await hold('**/api/media/linkedin/schedule', { status: 200, json: {} });
+  await page.evaluate(() => document.getElementById('media-save-slots').click());
+  assert.deepEqual((await wait.started).slots, ['09:00']);
+  await page.evaluate(() => { mediaSlots = [...mediaSlots, '15:00']; mediaRenderSlots(); });
+  const loaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/media/linkedin');
+  wait.release();
+  await loaded;
+  await page.waitForFunction(() => !mediaLoading);
+  assert(await page.evaluate(() => mediaSlots.includes('15:00')));
+  assert.equal(await page.evaluate(() => document.getElementById('media-slots-status').textContent), 'Есть несохранённые изменения');
+
+  // After a refusal nothing on the page names a private post.
+  await view('console');
+  await row('plan', 'Первый').locator('[data-mc-act="open"]').first().click();
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  wait = await hold('**/api/media/factory/schedule', { status: 401, json: { error: 'owner_token_required' } });
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await wait.started;
+  wait.release();
+  await toast('Нужен вход владельца');
+  assert(!(await page.locator('#mc-toast').innerText()).includes('Первый'));
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
 class MediaConsoleTest(unittest.TestCase):
     def test_owner_runs_every_channel_from_one_screen(self):
@@ -564,6 +678,21 @@ class MediaConsoleTest(unittest.TestCase):
             script = Path(tmp) / "input.cjs"
             script.write_text(OWNER_INPUT, encoding="utf-8")
             result = subprocess.run([shutil.which("node"), str(script), server.url, server.slide],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_late_answers_keep_the_owners_place(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            server.add("instagram", "Первый", "Первый, старый текст", 3)
+            server.digest = {"id": "33333333-3333-4333-8333-333333333333", "editable": True,
+                             "telegram": {"state": "draft", "text": "Дайджест понедельника"}}
+            server.channel = [{"id": "66666666-6666-4666-8666-666666666666", "state": "reconcile_required",
+                               "text": "Уходит сейчас", "due_at": server.at(-.001)}]
+            script = Path(tmp) / "late.cjs"
+            script.write_text(LATE_ANSWERS, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url],
                                     capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
 
