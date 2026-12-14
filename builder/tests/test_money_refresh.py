@@ -29,8 +29,29 @@ const sample = merchant => ({
   },
   finance: {
     updated_at: `${day}T12:00:00Z`,
-    due: [{ id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 123456.78, currency: 'RUB' }],
+    sources: { sms: { ok: true }, applepay: { ok: true } },
+    due: [
+      { id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 123456.78, currency: 'RUB' },
+      { kind: 'card', status: 'check', title: 'Fixture check', amount: 19, currency: 'EUR' },
+      ...Array.from({ length: 5 }, (_, i) => ({
+        id: `fixture-plan-${i}`, kind: 'autopay', status: i ? 'plan' : 'auto',
+        title: `Fixture scheduled ${i + 1}`, amount: 7, currency: 'EUR', due: '2025-01-15',
+      })),
+    ],
     hidden: [{ id: 'fixture-hidden', title: 'Fixture hidden bill', mark: 'ignored' }],
+    budget: { EUR: [{ category: 'Fixture category', spent: 5, plan: 10 }] },
+  },
+  subscriptions: {
+    services: [
+      { service: 'Fixture streaming', status: 'active', amount: 10, currency: 'EUR' },
+      { service: 'Fixture failed payment', status: 'failed' },
+      { service: 'Fixture failed backup', status: 'failed' },
+    ],
+    alerts: [
+      { kind: 'failed', service: 'Fixture failed payment', text: 'Fixture failed charge' },
+      { kind: 'renewal', service: 'Fixture renewal', text: 'Fixture due soon', date: day },
+      { kind: 'price', service: 'Fixture price change', text: 'Fixture new price' },
+    ],
   },
 });
 const operation = (date, time, kind, amount, currency, merchant) => ({ date, time, kind, amount, currency, merchant });
@@ -72,6 +93,9 @@ async function check(browser, width) {
   const body = page.locator('#money-body');
   const ops = page.locator('#money-spend-ops');
   const archive = page.locator('#money-archive');
+  const attention = page.locator('#money-attention');
+  const archiveSummary = archive.locator(':scope > summary');
+  const archiveIds = ['planned', 'budget', 'legend', 'subs', 'agent', 'archive-alerts'];
   const periodTotal = page.locator('#money-period-total');
   const period = key => page.locator(`#money-periods [data-money-period="${key}"]`);
   const selectPeriod = key => period(key).evaluate(button => { button.focus(); button.click(); });
@@ -97,7 +121,9 @@ async function check(browser, width) {
     await render('Fixture One');
     assert.equal(await body.isVisible(), true);
     assert.equal(await body.locator(':scope > :first-child').getAttribute('aria-labelledby'), 'money-ops-title');
-    assert.equal(await body.locator(':scope > .money-grid').evaluate(grid => grid.clientWidth === grid.parentElement.clientWidth), true);
+    for (const card of [ops.locator('..'), attention, archive]) {
+      assert.equal(await card.evaluate(node => node.clientWidth === node.parentElement.clientWidth - 2), true);
+    }
     const buttonsFit = await page.locator('#money-due .money-due-acts').evaluate(actions => {
       const bounds = actions.getBoundingClientRect();
       const amount = actions.closest('li').querySelector('.money-due-right').getBoundingClientRect();
@@ -108,11 +134,25 @@ async function check(browser, width) {
       });
     });
     assert.deepEqual(buttonsFit, [true, true], `Payment buttons at ${width}px`);
+    assert.equal(await attention.isVisible(), true);
+    assert.match(await attention.textContent(), /Fixture check/);
+    assert.doesNotMatch(await attention.textContent(), /Fixture scheduled|Fixture renewal|Fixture price change/);
+    assert.deepEqual(await attention.locator('#money-alerts b').allTextContents(), ['Fixture failed payment', 'Fixture failed backup']);
     assert.equal(await archive.evaluate(details => details.open), false);
+    for (const id of archiveIds) assert.equal(await archive.locator(`#money-${id}`).isVisible(), false);
     assert.equal(await page.locator('#money-chart').isVisible(), false);
     assert.equal(await period('month').getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await totals(), ['150,25 €', '6 $']);
-    await archive.locator('summary').evaluate(summary => summary.click());
+    await archiveSummary.evaluate(summary => summary.click());
+    assert.equal(await archive.locator('#money-budget').isVisible(), true);
+    assert.equal(await archive.locator('#money-subs').isVisible(), true);
+    assert.deepEqual(await archive.locator('#money-archive-alerts b').allTextContents(), ['Fixture renewal', 'Fixture price change']);
+    const plannedFold = archive.locator('[data-money-fold="money-planned"]');
+    assert.equal(await plannedFold.getAttribute('aria-expanded'), 'false');
+    assert.equal(await archive.locator('#money-planned > li:visible').count(), 4);
+    await plannedFold.evaluate(button => button.click());
+    assert.equal(await plannedFold.getAttribute('aria-expanded'), 'true');
+    assert.equal(await archive.locator('#money-planned > li:visible').count(), 5);
     await until(() => page.locator('#money-chart svg').count(), 'Archive chart did not render');
     assert.equal(await page.locator('#money-chart').evaluate(chart =>
       chart.firstElementChild.viewBox.baseVal.width === Math.max(280, chart.clientWidth)), true);
@@ -127,6 +167,7 @@ async function check(browser, width) {
     assert.equal(await body.isVisible(), true);
     await pending[1].fulfill({ json: sample('Fixture Two') });
     await render('Fixture Two');
+    assert.equal(await plannedFold.getAttribute('aria-expanded'), 'true');
     assert.equal(await week.getAttribute('aria-pressed'), 'true');
     assert.equal(await usd.getAttribute('aria-pressed'), 'true');
     assert.equal(await period('week').getAttribute('aria-pressed'), 'true');
@@ -147,6 +188,8 @@ async function check(browser, width) {
     await until(async () => (await page.locator('#money-state').textContent()).includes('только для владельца'), 'Missing denial');
     assert.equal(await body.isVisible(), false);
     assert.equal(await ops.textContent(), '');
+    for (const id of archiveIds) assert.equal(await archive.locator(`#money-${id}`).textContent(), '');
+    assert.equal(await body.locator('[data-money-fold]').count(), 0);
     assert.equal(await page.evaluate(() => moneyData), null);
 
     await rotate();
@@ -209,9 +252,11 @@ async function check(browser, width) {
     await calls(13);
     const absentFinance = sample('Fixture Without Finance');
     absentFinance.finance = { updated_at: null, hidden: [] };
+    absentFinance.subscriptions = {};
     await pending[12].fulfill({ json: absentFinance });
     await render('Fixture Without Finance');
     assert.equal(await hidden.isVisible(), false);
+    assert.equal(await attention.isVisible(), false);
     assert.equal(await hidden.locator('#money-hidden-list').textContent(), '');
     assert.equal(await hidden.locator('#money-hidden-sum').textContent(), '');
 
@@ -250,13 +295,25 @@ async function check(browser, width) {
     const later = sample('Fixture Uncapped');
     later.spend.as_of = '2025-02-02';
     later.spend.recent.push(operation('2025-02-02', '17:02', 'purchase', 2, 'EUR', 'Fixture February'));
+    for (const d of ['02', '03', '04', '05']) later.spend.recent.push(operation(`2025-01-${d}`, '12:00', 'purchase', 1, 'EUR', `Fixture January ${d}`));
     await pending[14].fulfill({ json: later });
     await render('Fixture Uncapped');
     assert.equal(await period('year').getAttribute('aria-pressed'), 'true');
-    assert.equal(await dayGroups.count(), 2);
+    assert.equal(await dayGroups.count(), 6);
+    const historyFold = body.locator('[data-money-fold="money-spend-ops"]');
+    assert.equal(await historyFold.getAttribute('aria-expanded'), 'false');
+    assert.equal(await ops.locator('.money-ops-day:visible').count(), 4);
+    await historyFold.evaluate(button => { button.focus(); button.click(); });
+    assert.equal(await ops.locator('.money-ops-day:visible').count(), 6);
+    assert.equal(await historyFold.evaluate(button => document.activeElement === button), true);
     await selectPeriod('month');
+    assert.equal(await historyFold.count(), 0);
     assert.deepEqual(await dayGroups.locator('time').evaluateAll(nodes => nodes.map(node => node.dateTime)), ['2025-02-02']);
     assert.equal(await dayGroups.locator('.money-ops-day-note').count(), 0);
+    await selectPeriod('year');
+    assert.equal(await historyFold.getAttribute('aria-expanded'), 'true');
+    await historyFold.evaluate(button => button.click());
+    assert.equal(await ops.locator('.money-ops-day:visible').count(), 4);
 
     await rotate();
     await calls(16);

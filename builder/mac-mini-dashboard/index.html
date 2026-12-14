@@ -4959,42 +4959,37 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
     radial-gradient(70% 60% at 70% 92%, #2d2419 0, transparent 70%), linear-gradient(160deg, #1c1713, #15110e);
   --g-line-chart: #f3ebe1; --g-fill-chart: rgb(243 235 225 / .12); }
 .money-stage { background: var(--g-stage); border-radius: 22px; padding: 20px; color: var(--g-ink); min-width: 0; }
-.money-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-.money-eyebrow { margin: 0 0 2px; font-size: 12px; color: var(--g-muted); }
+.money-head { margin-bottom: 14px; }
 .cc-main .money-title { margin: 0; color: var(--g-ink); }
 .money-state { margin: 0; }
-.money-body { display: grid; gap: 12px; }
+.money-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .money-body[hidden] { display: none; }
-.money-fold { align-self: flex-start; }
-.money-card > ol > li[hidden] { display: none !important; }
-.money-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.money-body [hidden] { display: none !important; }
 .money-card { min-width: 0; padding: 16px 18px; border-radius: 18px; background: var(--g-card); border: 1px solid var(--g-line);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
-.money-hero { grid-column: span 5; display: flex; flex-direction: column; gap: 6px; }
-.money-flow { grid-column: span 7; }
-.money-split { grid-column: span 7; }
-.money-subs { grid-column: span 5; }
-.money-card h3 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
-.money-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-.money-activity .money-card-head { flex-wrap: wrap; }
-.money-activity .money-card-head h3 { font-size: 16px; }
+.money-card h3 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.money-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; }
 .money-activity-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   gap: 8px 18px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--g-line); border-radius: 12px; }
 .money-activity-total { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
 .money-activity-total b { font-size: clamp(20px, 2.4vw, 28px); font-weight: 650; font-variant-numeric: tabular-nums; }
 .money-activity .money-access { margin: 0 0 10px; }
-.money-archive > summary { cursor: pointer; font-size: 14px; font-weight: 600; }
-.money-archive[open] > summary { margin-bottom: 12px; }
-.money-label, .money-muted { margin: 0; color: var(--g-muted); font-size: 13px; }
+.money-archive > summary { cursor: pointer; font-size: 16px; font-weight: 650; padding-block: 4px; }
+.money-archive > summary span { margin-left: 6px; font-weight: 400; }
+.money-archive[open] > summary { margin-bottom: 8px; }
+.money-archive-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 22px; }
+.money-archive-sections > article { min-width: 0; padding: 14px 0; border-top: 1px solid var(--g-line); }
+.money-flow { grid-column: 1 / -1; }
+.money-muted { margin: 0; color: var(--g-muted); font-size: 13px; }
 .money-ops-note { margin-bottom: 10px; }
 .money-big { margin: 4px 0 0; font-size: clamp(26px, 2.6vw, 32px); line-height: 1.1; font-weight: 650; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
 .money-extra { margin: 2px 0 0; font-size: 14px; color: var(--g-muted); font-variant-numeric: tabular-nums; }
 .money-compare { margin: 6px 0 0; font-size: 12px; color: var(--g-muted); }
 .money-compare b { display: inline-block; padding: 2px 8px; margin-right: 6px; border-radius: 8px; background: var(--g-soft); color: var(--g-ink); font-weight: 600; }
-.money-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; padding-top: 12px; }
+.money-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 12px; }
 .money-chip { padding: 8px 12px; border-radius: 12px; min-width: 0; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-chip span { display: block; font-size: 12px; color: var(--g-muted); }
-.money-chip b { display: block; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.money-chip b { display: block; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .money-access { margin: 10px 0 0; font-size: 12px; color: var(--g-muted); }
 .money-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--g-soft); }
 .money-seg button { border: 0; background: transparent; color: var(--g-muted); font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 9px; cursor: pointer; }
@@ -5006,12 +5001,16 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-chart { width: 100%; min-height: 150px; }
 .money-chart svg { display: block; max-width: 100%; height: auto; overflow: visible; }
 .money-chart text { fill: var(--g-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.money-alerts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.money-alerts { margin: 0; padding: 0; list-style: none; }
 .money-alerts:empty { display: none; }
-.money-alerts li { padding: 6px 12px; border-radius: 999px; background: var(--g-card); border: 1px solid var(--g-line); font-size: 13px;
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-.money-alerts li[data-kind="failed"] { border-color: color-mix(in srgb, var(--mm-danger) 55%, transparent); }
-.money-ops, .money-day-ops, .money-subs-list, .money-legend { margin: 0; padding: 0; list-style: none; }
+#money-due:not(:empty) ~ .money-alerts:not(:empty),
+#money-subs:not(:empty) ~ .money-alerts:not(:empty) { border-top: 1px solid var(--g-line); }
+.money-alerts li[data-kind="failed"] .money-ico { color: var(--mm-danger); }
+.money-alerts .money-muted { white-space: nowrap; }
+.money-ops, .money-row-list, .money-legend { margin: 0; padding: 0; list-style: none; }
+.money-row-list > li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 7px 0; }
+.money-row-list > li + li { border-top: 1px solid var(--g-line); }
+.money-row-list > li > .money-muted:only-child { grid-column: 1 / -1; }
 .money-ops-day + .money-ops-day { margin-top: 14px; }
 .money-ops-day-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px;
   padding: 7px 10px; border-radius: 9px; background: var(--g-soft); }
@@ -5019,15 +5018,11 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-ops-day-total { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-variant-numeric: tabular-nums; }
 .money-ops-day-total b { font-size: 13px; font-weight: 650; }
 .money-ops-day-note { margin: 4px 0 0; color: var(--g-muted); font-size: 12px; }
-.money-day-ops > li { display: grid; grid-template-columns: 30px minmax(0,1fr) auto; align-items: center; gap: 10px;
-  padding: 7px 0; border-top: 1px solid var(--g-line); }
-.money-day-ops > li:first-child { border-top: 0; }
 .money-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-ico svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .money-op-main { min-width: 0; }
-.money-op-main b { display: block; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.money-op-main span, .money-sub-main span { display: block; font-size: 12px; color: var(--g-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.money-day-ops .money-op-main :is(b, span) { white-space: normal; overflow-wrap: anywhere; }
+.money-op-main b { display: block; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.money-op-main span { display: block; font-size: 12px; color: var(--g-muted); overflow-wrap: anywhere; }
 .money-amt { font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .money-amt[data-sign="+"] { color: var(--mm-success); }
 .money-donut-wrap { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 14px; }
@@ -5036,20 +5031,12 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-legend i { width: 8px; height: 8px; border-radius: 3px; }
 .money-legend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-legend b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.money-subs-list { display: grid; gap: 6px; }
 /* Финансовый агент (05.12): «К оплате» и «Бюджет месяца» */
-.money-due { grid-column: span 7; }
-.money-budget { grid-column: span 5; }
 .money-agent { margin: 0; font-size: 12px; color: var(--g-muted); }
-.money-agent b { color: var(--g-ink); font-weight: 600; }
-.money-due-list, .money-budget-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-.money-due-list li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 7px 10px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
-.money-due-list li[data-status="overdue"] { border-color: color-mix(in srgb, var(--mm-danger) 55%, transparent); }
+.money-budget-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.money-due-list li[data-status="overdue"] .money-ico { color: var(--mm-danger); }
 .money-due-list li[data-status="auto"], .money-due-list li[data-status="check"] { opacity: .8; }
-.money-due-main { min-width: 0; }
-.money-due-main b { display: block; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.money-due-main span { display: block; font-size: 12px; color: var(--g-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.money-due-right { text-align: right; white-space: nowrap; }
+.money-due-right { text-align: right; white-space: nowrap; align-self: start; }
 .money-due-acts { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .money-due-list .money-due-acts { grid-column: 2 / -1; margin-top: 0; }
 .money-due-acts button { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 8px; border: 1px solid var(--g-line); background: transparent; color: var(--g-muted); cursor: pointer; }
@@ -5067,18 +5054,16 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-bar { height: 6px; border-radius: 999px; background: var(--g-soft); overflow: hidden; border: 1px solid var(--g-line); }
 .money-bar i { display: block; height: 100%; border-radius: 999px; background: var(--g-line-chart); }
 .money-bar i[data-over="1"] { background: var(--mm-danger); }
-@media (max-width: 900px) { .money-due, .money-budget { grid-column: span 12; } }
-.money-subs-list li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-subs-list li[data-status="canceled"], .money-subs-list li[data-status="stale"] { opacity: .55; }
-.money-sub-main { min-width: 0; }
-.money-sub-main b { display: block; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-pill { justify-self: end; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--g-card); border: 1px solid var(--g-line); white-space: nowrap; }
 .money-pill[data-status="failed"] { color: var(--mm-danger); }
 .money-pill[data-status="trial"] { color: var(--mm-warning); }
-@media (max-width: 900px) { .money-hero, .money-flow, .money-split, .money-subs { grid-column: span 12; } }
-@media (max-width: 560px) { .money-stage { padding: 14px; border-radius: 18px; } .money-head { align-items: flex-start; flex-direction: column; gap: 4px; }
+@media (max-width: 900px) { .money-archive-sections { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .money-stage { padding: 14px; border-radius: 18px; }
   .money-card { padding: 14px; border-radius: 16px; }
-  .money-subs-list li { grid-template-columns: 30px 1fr; } .money-subs-list .money-pill { grid-column: 2; justify-self: start; }
+  .money-activity-total > .money-muted { flex-basis: 100%; }
+  .money-subs-list .money-pill { grid-column: 2 / -1; justify-self: start; }
+  .money-subs-list li { grid-template-columns: 30px minmax(0, 1fr); }
   .money-donut-wrap { grid-template-columns: 1fr; justify-items: center; } .money-legend { width: 100%; } }
 /* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
 .tel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
@@ -9066,10 +9051,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
   <section id="section-money" class="section money-glass" aria-labelledby="money-title">
     <div class="money-stage">
       <header class="money-head">
-        <div>
-          <p class="money-eyebrow">Только чтение · SMS банков, Apple Pay, чеки из почты</p>
-          <h2 class="cc-page-title money-title" id="money-title">Деньги</h2>
-        </div>
+        <h2 class="cc-page-title money-title" id="money-title">Деньги</h2>
       </header>
       <p class="mm-notice money-state" id="money-state" role="status" aria-live="polite">Загружаю подписки и траты…</p>
       <div class="money-body" id="money-body" hidden>
@@ -9091,51 +9073,58 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           <p class="money-muted money-ops-note" id="money-ops-note"></p>
           <ol class="money-ops" id="money-spend-ops"></ol>
         </article>
-        <p class="money-agent" id="money-agent" hidden></p>
-        <ul class="money-alerts" id="money-alerts"></ul>
-        <div class="money-grid">
-          <article class="money-card money-due" aria-labelledby="money-due-title">
-            <header class="money-card-head"><h3 id="money-due-title">К оплате</h3><span class="money-muted" id="money-due-note"></span></header>
-            <ol class="money-due-list" id="money-due"></ol>
-            <details class="money-hidden" id="money-hidden" hidden><summary id="money-hidden-sum"></summary><ol id="money-hidden-list"></ol></details>
-          </article>
-          <article class="money-card money-budget" aria-labelledby="money-budget-title">
-            <header class="money-card-head"><h3 id="money-budget-title">Бюджет месяца</h3><span class="money-muted" id="money-budget-note"></span></header>
-            <ol class="money-budget-list" id="money-budget"></ol>
-          </article>
-          <article class="money-card money-split" aria-labelledby="money-split-title">
-            <header class="money-card-head"><h3 id="money-split-title">На что ушло</h3><span class="money-muted" id="money-split-cur"></span></header>
-            <div class="money-donut-wrap"><svg class="money-donut" id="money-donut" viewBox="0 0 120 120" aria-hidden="true"></svg><ol class="money-legend" id="money-legend"></ol></div>
-          </article>
-          <article class="money-card money-subs" aria-labelledby="money-subs-title">
-            <header class="money-card-head"><h3 id="money-subs-title">Подписки</h3><span class="money-muted" id="money-subs-note"></span></header>
-            <ol class="money-subs-list" id="money-subs"></ol>
-          </article>
-        </div>
+        <article class="money-card" id="money-attention" aria-labelledby="money-due-title" hidden>
+          <header class="money-card-head"><h3 id="money-due-title">Требует внимания</h3><span class="money-muted" id="money-due-note"></span></header>
+          <ol class="money-row-list money-due-list" id="money-due"></ol>
+          <ul class="money-row-list money-alerts" id="money-alerts"></ul>
+        </article>
         <details class="money-card money-archive" id="money-archive">
-          <summary>Архив · сводка и график</summary>
-          <div class="money-grid">
-              <article class="money-card money-hero" aria-labelledby="money-hero-label">
-                <p class="money-label" id="money-hero-label">Потрачено с 1-го числа</p>
-                <p class="money-big" id="money-hero-amount">—</p>
-                <p class="money-extra" id="money-hero-extra"></p>
-                <p class="money-compare" id="money-hero-compare"></p>
-                <div class="money-chips">
-                  <div class="money-chip"><span>Сегодня</span><b id="money-today">—</b></div>
-                  <div class="money-chip"><span>С понедельника</span><b id="money-week">—</b></div>
+          <summary>Архив <span class="money-muted">Бюджет, подписки и сводки</span></summary>
+          <div class="money-seg money-cur" role="group" aria-label="Валюта сводок" id="money-cur"></div>
+          <div class="money-archive-sections">
+            <article id="money-scheduled" aria-labelledby="money-planned-title" hidden>
+              <header class="money-card-head"><h3 id="money-planned-title">Платежи по графику</h3></header>
+              <ol class="money-row-list money-due-list" id="money-planned"></ol>
+              <details class="money-hidden" id="money-hidden" hidden><summary id="money-hidden-sum"></summary><ol id="money-hidden-list"></ol></details>
+            </article>
+            <article aria-labelledby="money-budget-title">
+              <header class="money-card-head"><h3 id="money-budget-title">Бюджет месяца</h3><span class="money-muted" id="money-budget-note"></span></header>
+              <ol class="money-budget-list" id="money-budget"></ol>
+            </article>
+            <article aria-labelledby="money-split-title">
+              <header class="money-card-head"><h3 id="money-split-title">На что ушло</h3><span class="money-muted" id="money-split-cur"></span></header>
+              <div class="money-donut-wrap"><svg class="money-donut" id="money-donut" viewBox="0 0 120 120" aria-hidden="true"></svg><ol class="money-legend" id="money-legend"></ol></div>
+            </article>
+            <article aria-labelledby="money-subs-title">
+              <header class="money-card-head"><h3 id="money-subs-title">Подписки</h3><span class="money-muted" id="money-subs-note"></span></header>
+              <ol class="money-row-list money-subs-list" id="money-subs"></ol>
+              <ul class="money-row-list money-alerts" id="money-archive-alerts"></ul>
+            </article>
+            <article aria-labelledby="money-hero-label">
+              <header class="money-card-head"><h3 id="money-hero-label">Сводка с начала месяца</h3></header>
+              <p class="money-big" id="money-hero-amount">—</p>
+              <p class="money-extra" id="money-hero-extra"></p>
+              <p class="money-compare" id="money-hero-compare"></p>
+              <div class="money-chips">
+                <div class="money-chip"><span>Сегодня</span><b id="money-today">—</b></div>
+                <div class="money-chip"><span>С понедельника</span><b id="money-week">—</b></div>
+              </div>
+            </article>
+            <article aria-labelledby="money-sources-title">
+              <header class="money-card-head"><h3 id="money-sources-title">Источники данных</h3></header>
+              <p class="money-muted">SMS банков, Apple Pay и чеки из почты</p>
+              <p class="money-agent" id="money-agent"></p>
+            </article>
+            <article class="money-flow" aria-labelledby="money-flow-title">
+              <header class="money-card-head">
+                <h3 id="money-flow-title">График расходов</h3>
+                <div class="money-seg" role="group" aria-label="Период графика" id="money-range">
+                  <button type="button" data-days="7" aria-pressed="false">7 дней</button>
+                  <button type="button" data-days="31" aria-pressed="true">31 день</button>
                 </div>
-              </article>
-              <article class="money-card money-flow" aria-labelledby="money-flow-title">
-                <header class="money-card-head">
-                  <h3 id="money-flow-title">Траты по дням</h3>
-                  <div class="money-seg" role="group" aria-label="Период" id="money-range">
-                    <button type="button" data-days="7" aria-pressed="false">Неделя</button>
-                    <button type="button" data-days="31" aria-pressed="true">Месяц</button>
-                  </div>
-                </header>
-                <div class="money-seg money-cur" role="group" aria-label="Валюта" id="money-cur"></div>
-                <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
-              </article>
+              </header>
+              <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
+            </article>
           </div>
         </details>
       </div>
@@ -16606,7 +16595,7 @@ function moneyRenderOperations(spend, now) {
     const note = day === oldest && capped ? '<p class="money-ops-day-note">Лента может показывать часть операций за этот день.</p>' : '';
     return `<li class="money-ops-day"><div class="money-ops-day-head"><h4>${heading}</h4>`
       + `${totals ? `<div class="money-ops-day-total"><span class="money-muted">Расходы</span>${totals}</div>` : ''}</div>`
-      + `${note}<ol class="money-day-ops">${rows}</ol></li>`;
+      + `${note}<ol class="money-day-ops money-row-list">${rows}</ol></li>`;
   }).join('') : '<li><span class="money-muted">В ленте нет операций за этот период.</span></li>';
 }
 function moneyRender(data) {
@@ -16615,8 +16604,8 @@ function moneyRender(data) {
   const spend = data.spend || {};
   const now = new Date();
   const curs = moneyCurrencies(spend.month);
-  const chartCurs = Object.keys(spend.daily || {}).sort((a, b) => curs.indexOf(a) - curs.indexOf(b));
-  if (!curs.includes(moneyCur) && !chartCurs.includes(moneyCur)) moneyCur = curs[0] || chartCurs[0] || 'RUB';
+  const archiveCurrencies = [...new Set([...curs, ...Object.keys(spend.daily || {}), ...Object.keys(data.finance?.budget || {})])];
+  if (!archiveCurrencies.includes(moneyCur)) moneyCur = archiveCurrencies[0] || 'RUB';
   // Главная сумма: в главной валюте; остальные валюты строкой ниже — рубли и евро не складываются.
   const month = spend.month || {};
   document.getElementById('money-hero-amount').textContent = moneyFmt(month[moneyCur] ?? 0, moneyCur, 0);
@@ -16635,7 +16624,7 @@ function moneyRender(data) {
   const acc = document.getElementById('money-access');
   acc.textContent = access; acc.hidden = !access;
   const curBox = document.getElementById('money-cur');
-  const currencyButtons = chartCurs.length > 1 ? chartCurs.map(c => `<button type="button" data-cur="${mediaEsc(c)}" aria-pressed="${c === moneyCur}">${mediaEsc(MONEY_SYM[c] || c)}</button>`).join('') : '';
+  const currencyButtons = archiveCurrencies.length > 1 ? archiveCurrencies.map(c => `<button type="button" data-cur="${mediaEsc(c)}" aria-pressed="${c === moneyCur}">${mediaEsc(MONEY_SYM[c] || c)}</button>`).join('') : '';
   if (curBox.innerHTML !== currencyButtons) {
     const focusedCurrency = curBox.contains(document.activeElement) ? document.activeElement.dataset.cur : null;
     curBox.innerHTML = currencyButtons;
@@ -16643,17 +16632,27 @@ function moneyRender(data) {
   }
   moneyChart();
   moneyDonut();
-  moneyRenderFinance(data.finance);
-  const alerts = Array.isArray(subs.alerts) ? subs.alerts : [];
-  const aicon = { failed: '🔴', renewal: '🔁', price: '📈' };
-  document.getElementById('money-alerts').innerHTML = alerts.map(a => `<li data-kind="${mediaEsc(a.kind)}">${aicon[a.kind] || '•'} `
-    + `<b>${mediaEsc(a.service)}</b>: ${mediaEsc(a.text)}${a.date ? ` · ${mediaEsc(moneyDay(a.date))}` : ''}</li>`).join('');
-  moneyRenderOperations(spend, now);
   const services = (Array.isArray(subs.services) ? subs.services : []).filter(s => s.status !== 'stale');
+  const alerts = Array.isArray(subs.alerts) ? subs.alerts : [];
+  const failed = alerts.filter(a => a.kind === 'failed');
+  const failedServices = new Set(failed.map(a => a.service));
+  for (const service of services) {
+    if (service.status === 'failed' && !failedServices.has(service.service)) {
+      failed.push({ kind: 'failed', service: service.service, text: 'Оплата не прошла' });
+      failedServices.add(service.service);
+    }
+  }
+  const alertRow = a => `<li data-kind="${mediaEsc(a.kind)}">${moneyIcon(a.kind === 'failed' ? 'refund' : 'sub')}`
+    + `<div class="money-op-main"><b>${mediaEsc(a.service)}</b><span>${mediaEsc(a.text)}</span></div>`
+    + `${a.date ? `<time class="money-muted" datetime="${mediaEsc(a.date)}">${mediaEsc(moneyDay(a.date))}</time>` : ''}</li>`;
+  document.getElementById('money-alerts').innerHTML = failed.map(alertRow).join('');
+  document.getElementById('money-archive-alerts').innerHTML = alerts.filter(a => a.kind !== 'failed').map(alertRow).join('');
+  moneyRenderFinance(data.finance, failed.length > 0);
+  moneyRenderOperations(spend, now);
   const totals = moneyCurrencies(subs.monthly_totals || {}).map(c => moneyFmt(subs.monthly_totals[c], c)).join(' + ');
   document.getElementById('money-subs-note').textContent = totals ? `≈ ${totals} в месяц` : 'из обеих почт';
   document.getElementById('money-subs').innerHTML = services.length ? services.map(s => `<li data-status="${mediaEsc(s.status)}">${moneyIcon('sub')}`
-    + `<div class="money-sub-main"><b>${mediaEsc(s.service)}</b><span>${mediaEsc([s.amount != null ? `${moneyFmt(s.amount, s.currency)}${s.cycle ? ` ${MONEY_CYCLE[s.cycle]}` : ''}` : '',
+    + `<div class="money-op-main"><b>${mediaEsc(s.service)}</b><span>${mediaEsc([s.amount != null ? `${moneyFmt(s.amount, s.currency)}${s.cycle ? ` ${MONEY_CYCLE[s.cycle]}` : ''}` : '',
       s.next_on ? `следующее ${moneyDay(s.next_on, true)}` : ''].filter(Boolean).join(' · ') || '—')}</span></div>`
     + `<span class="money-pill" data-status="${mediaEsc(s.status)}">${mediaEsc(MONEY_STATUS[s.status] || s.status)}</span></li>`).join('')
     : '<li><span class="money-muted">Подписок пока не нашёл.</span></li>';
@@ -16661,35 +16660,43 @@ function moneyRender(data) {
 }
 // Max 2026-12-08 «ограничить объём карточек тем, что можно скрыть и развернуть»: each list shows its first rows
 // and the rest behind «Ещё N»; an opened list stays open on re-render.
-const MONEY_FOLDS = { 'money-due': 4, 'money-budget': 5, 'money-spend-ops': 4, 'money-subs': 4 };
+const MONEY_FOLDS = { 'money-due': 4, 'money-planned': 4, 'money-budget': 5, 'money-spend-ops': 4, 'money-subs': 4 };
 const moneyOpen = new Set();
 function moneyFoldAll() {
-  // Live refresh re-renders the lists; keep focus on the fold button the owner was on.
-  const focused = document.activeElement?.dataset?.moneyFold || null;
   Object.entries(MONEY_FOLDS).forEach(([id, shown]) => {
     const list = document.getElementById(id);
-    if (!list) return;
-    list.parentElement.querySelector(`button[data-money-fold="${id}"]`)?.remove();
+    let button = list.parentElement.querySelector(`button[data-money-fold="${id}"]`);
     const rows = [...list.children];
     const open = moneyOpen.has(id);
     rows.forEach((row, index) => { row.hidden = !open && index >= shown; });
-    if (rows.length <= shown) return;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'td-fold money-fold';
-    button.dataset.moneyFold = id;
+    if (rows.length <= shown) { button?.remove(); return; }
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'td-fold';
+      button.dataset.moneyFold = id;
+      button.setAttribute('aria-controls', id);
+      list.after(button);
+    }
     button.setAttribute('aria-expanded', String(open));
     button.textContent = open ? 'Свернуть' : `Ещё ${rows.length - shown}`;
-    list.after(button);
-    if (focused === id) button.focus({ preventScroll: true });
   });
 }
 document.addEventListener('click', event => {
+  const fold = event.target.closest('#money-body button[data-money-fold]');
+  if (fold && moneyData) {
+    const id = fold.dataset.moneyFold;
+    if (moneyOpen.has(id)) moneyOpen.delete(id);
+    else moneyOpen.add(id);
+    moneyFoldAll();
+    return;
+  }
   const period = event.target.closest('#money-periods button[data-money-period]');
   if (period && moneyData) {
     moneyPeriod = period.dataset.moneyPeriod;
     document.querySelectorAll('#money-periods button').forEach(button => button.setAttribute('aria-pressed', String(button === period)));
     moneyRenderOperations(moneyData.spend || {}, new Date());
+    moneyFoldAll();
     return;
   }
   const range = event.target.closest('#money-range button[data-days]');
@@ -16746,18 +16753,26 @@ document.addEventListener('click', event => {
   if (button) moneyMark(button.dataset.id, button.dataset.moneyMark, button);
 });
 const MONEY_SRC = { sms: 'SMS', mail: 'Почта', applepay: 'Apple Pay', financial_os: 'Financial OS', taxes: 'Налоги', telegram: 'Telegram' };
-function moneyRenderFinance(fin) {
+function moneyDueRows(items) {
+  return items.map(d => `<li data-status="${mediaEsc(d.status)}">`
+    + `${moneyIcon(MONEY_DUE_ICON[d.kind] || 'purchase')}<div class="money-op-main"><b>${mediaEsc(d.title)}</b>`
+    + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span></div>`
+    + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
+    + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div>`
+    + (d.id ? `<div class="money-due-acts"><button type="button" data-money-mark="paid" data-id="${mediaEsc(d.id)}">Оплачено</button>`
+      + `<button type="button" data-money-mark="ignored" data-id="${mediaEsc(d.id)}">Скрыть</button></div>` : '')
+    + `</li>`).join('');
+}
+function moneyRenderFinance(fin, hasFailedCharges) {
   fin = fin || {};
   const focusedMark = document.activeElement?.closest('#money-body [data-money-mark]');
   const agent = document.getElementById('money-agent');
   const src = fin.sources || {};
   const parts = Object.entries(MONEY_SRC).filter(([k]) => src[k]).map(([k, label]) => `${label} ${src[k].ok ? '✓' : '—'}`);
-  agent.hidden = !fin.updated_at;
-  if (fin.updated_at) {
-    const at = new Date(fin.updated_at);
-    agent.innerHTML = `🤖 <b>Финансовый агент</b> · проверил ${mediaEsc(Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }))}`
-      + ` · ${mediaEsc(parts.join(' · '))}`;
-  } else agent.textContent = '';
+  const at = new Date(fin.updated_at || '');
+  const checkedAt = Number.isFinite(at.getTime())
+    ? at.toLocaleString('ru-RU', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  agent.textContent = [checkedAt ? `Последняя проверка ${checkedAt}` : 'Проверка источников ещё не проводилась', ...parts].join(' · ');
   const hidden = fin.updated_at && Array.isArray(fin.hidden) ? fin.hidden : [];
   const hiddenDetails = document.getElementById('money-hidden');
   hiddenDetails.hidden = !hidden.length;
@@ -16766,30 +16781,25 @@ function moneyRenderFinance(fin) {
   document.getElementById('money-hidden-list').innerHTML = hidden.map(d => `<li><span>${mediaEsc(d.title)}`
     + ` · ${mediaEsc(MONEY_MARK_RU[d.mark] || '')}</span>`
     + `<span class="money-due-acts"><button type="button" data-money-mark="open" data-id="${mediaEsc(d.id || '')}">Вернуть</button></span></li>`).join('');
-  const due = Array.isArray(fin.due) ? fin.due : [];
-  if (!fin.updated_at) {  // агент ещё не запускался: не говорим «ничего срочного», раз никто не проверял
-    document.getElementById('money-due-note').textContent = 'агент ещё не запускался';
-    document.getElementById('money-due').innerHTML = '<li><span class="money-muted">Финансовый агент ещё не проверял источники.</span></li>';
-    document.getElementById('money-budget-note').textContent = '';
-    document.getElementById('money-budget').innerHTML = '<li><span class="money-muted">Появится после первой проверки агента.</span></li>';
-    return;
-  }
-  const pay = due.filter(d => d.status === 'due' || d.status === 'overdue');
+  const due = fin.updated_at && Array.isArray(fin.due) ? fin.due : [];
+  const planned = due.filter(d => d.status === 'plan' || d.status === 'auto');
+  const urgent = due.filter(d => d.status === 'due' || d.status === 'overdue' || d.status === 'check');
+  const pay = urgent.filter(d => d.status !== 'check');
+  const checkCount = urgent.length - pay.length;
   const sums = {};
   pay.forEach(d => { if (typeof d.amount === 'number' && d.currency) sums[d.currency] = (sums[d.currency] || 0) + d.amount; });
-  const sumText = moneyCurrencies(sums).map(c => moneyFmt(sums[c], c, 0)).join(' + ');
-  document.getElementById('money-due-note').textContent = !pay.length ? 'ничего срочного'
-    : sumText ? `оплатить: ${sumText}` : `оплатить: ${pay.length} шт., суммы не указаны`;
-  document.getElementById('money-due').innerHTML = due.length ? due.slice(0, 12).map(d => `<li data-status="${mediaEsc(d.status)}">`
-    + `${moneyIcon(MONEY_DUE_ICON[d.kind] || 'purchase')}<div class="money-due-main"><b>${mediaEsc(d.title)}</b>`
-    + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span></div>`
-    + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
-    + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div>`
-    + (d.id ? `<div class="money-due-acts"><button type="button" data-money-mark="paid" data-id="${mediaEsc(d.id)}">Оплачено</button>`
-      + `<button type="button" data-money-mark="ignored" data-id="${mediaEsc(d.id)}">Скрыть</button></div>` : '')
-    + `</li>`).join('')
-    : '<li><span class="money-muted">Платежей и долгов не нашёл.</span></li>';
-  const budget = (fin.budget || {})[moneyCur] || [];
+  const sumText = moneyCurrencies(sums).map(c => moneyFmt(sums[c], c)).join(' · ');
+  document.getElementById('money-attention').hidden = !urgent.length && !hasFailedCharges;
+  document.getElementById('money-due-note').textContent = [
+    pay.length ? `К оплате · ${sumText || `${pay.length} без суммы`}` : '',
+    checkCount ? `На проверку · ${checkCount}` : '',
+  ].filter(Boolean).join(' · ');
+  document.getElementById('money-due').innerHTML = moneyDueRows(urgent);
+  const plannedList = document.getElementById('money-planned');
+  plannedList.innerHTML = moneyDueRows(planned);
+  plannedList.hidden = !planned.length;
+  document.getElementById('money-scheduled').hidden = !planned.length && !hidden.length;
+  const budget = fin.updated_at ? (fin.budget || {})[moneyCur] || [] : [];
   document.getElementById('money-budget-note').textContent = budget.length ? (budget.some(r => r.plan_source === 'твой лимит') ? 'твои лимиты' : 'план = среднее за 3 месяца') : '';
   document.getElementById('money-budget').innerHTML = budget.length ? budget.slice(0, 8).map(r => {
     const pct = r.plan ? Math.min(100, Math.round(r.spent / r.plan * 100)) : 0;  // без плана — пустая полоса, а не «100 %»
@@ -16818,11 +16828,12 @@ let moneyRequest = null, moneyPollTimer = 0, moneyPageHidden = false;
 function moneyClear(message) {
   moneyData = null;
   document.getElementById('money-body').hidden = true;
-  for (const id of ['agent', 'alerts', 'hero-amount', 'hero-extra', 'hero-compare', 'today', 'week', 'access', 'cur',
-    'chart', 'due-note', 'due', 'hidden-sum', 'hidden-list', 'budget-note', 'budget', 'period-total', 'period-dates', 'ops-note', 'spend-ops', 'split-cur',
+  for (const id of ['agent', 'alerts', 'archive-alerts', 'hero-amount', 'hero-extra', 'hero-compare', 'today', 'week', 'access', 'cur',
+    'chart', 'due-note', 'due', 'planned', 'hidden-sum', 'hidden-list', 'budget-note', 'budget', 'period-total', 'period-dates', 'ops-note', 'spend-ops', 'split-cur',
     'donut', 'legend', 'subs-note', 'subs']) {
     document.getElementById(`money-${id}`).textContent = '';
   }
+  moneyFoldAll();
   document.getElementById('money-chart').setAttribute('aria-label', 'График трат по дням');
   const state = document.getElementById('money-state');
   if (state.textContent !== message) state.textContent = message;
