@@ -40,7 +40,7 @@ class ConsoleServer:
         self.requests = []
         self.denied = False
         self.ready = True
-        self.news = self.queue = True
+        self.news = self.queue = self.factory = True
         self.post_status = 200
         self.digest = None
         self.queued = []
@@ -106,7 +106,8 @@ class ConsoleServer:
             for name, value in query.items():
                 setattr(self, name, int(value))
             return 200, {}
-        if (path == "/api/media/linkedin" and not self.news) or (path.startswith("/api/media/factory/schedule") and not self.queue):
+        if (path == "/api/media/linkedin" and not self.news) or (path.startswith("/api/media/factory/schedule") and not self.queue) or (
+                path == "/api/media/factory" and not self.factory):
             return 503, {"error": "unavailable"}
         if path == "/api/media/linkedin":
             post = {"id": LINKEDIN_ID, "title": "Новость для LinkedIn", "text": "Новость для LinkedIn целиком", "preview": {}}
@@ -358,7 +359,10 @@ const [url, slide] = process.argv.slice(2);
   assert(!(await page.locator('#mc-next').innerText()).includes('плане нет'));
   await set('news=1&queue=1&ready=0');
   await alert.filter({ hasText: 'сейчас не выходит: нет доступа к Buffer' }).waitFor();
-  await set('ready=1');
+  // The list of published posts stops answering after a good load: the old list stays, marked as old.
+  await set('ready=1&factory=0');
+  await alert.filter({ hasText: 'Список вышедших постов не обновился' }).waitFor();
+  await set('factory=1');
   await page.waitForFunction(() => !document.getElementById('mc-alert').textContent);
 
   // The news service refuses the owner too: private posts leave the page, the words stay readable.
