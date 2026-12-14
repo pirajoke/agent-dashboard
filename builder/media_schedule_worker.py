@@ -86,12 +86,17 @@ def _process_schedule(platform: str, schedule: dict) -> int:
 
     def publish(manifest: dict) -> dict:
         text = manifest["text"] if platform == "x" else manifest["caption"]
-        if blocked_topic(manifest["title"], text):
-            raise media_direct_publish.PublishError("editorial_topic_blocked")
+
+        def topic_guard() -> None:
+            if blocked_topic(manifest["title"], text):
+                raise media_direct_publish.Rejected("editorial_topic_blocked")
+
         journal = db.parent / "direct-publisher" / f'{manifest["id"]}.json'
         deadline = media_direct_publish.parse_timestamp(manifest["publish_at"]) + media_schedule.GRACE
 
         def buffer_guard() -> None:
+            # Runs right before the one send. A later look for the link must not refuse a post that is already out.
+            topic_guard()
             if datetime.now(timezone.utc) > deadline:
                 raise media_direct_publish.NotSent("slot_expired")
             if not release_has_worker(platform=platform) or media_schedule_runtime.config(platform) != schedule:
@@ -106,6 +111,9 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                 if str(error) != "awaiting_confirmation":
                     print(f"{platform}_buffer_{error}", file=sys.stderr)
                 raise
+
+        # The direct path is called once for a planned post and never repeats a send.
+        topic_guard()
 
         def request_in_slot(method: str, path: str, body: dict | None) -> dict:
             guarded = path in ("/2/media/upload", "/2/tweets") if platform == "x" else path.endswith("/media_publish")

@@ -160,6 +160,16 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(parsed["posts"][0]["views"], 1200)
         self.assertEqual(len(parsed["warnings"]), 1)
 
+    def test_telegram_text_keeps_a_long_first_paragraph_whole(self):
+        def excerpt(first):
+            html = ('<div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="technoosingularity/12">'
+                    f'<div class="tgme_widget_message_text">{first}<br>Второй абзац</div><span class="tgme_widget_message_views">5</span>'
+                    '<time datetime="2026-12-08T10:00:00+00:00"></time></div></div>')
+            return media_factory.parse_telegram_html(html)["posts"][0]["excerpt"]
+        long = "слово " * 60 + "конец"
+        self.assertEqual(excerpt(long), f"{long}\nВторой абзац")
+        self.assertEqual(excerpt("Короткий заголовок"), "Второй абзац")
+
     def test_corp_media_rejects_symlink_dir_escape(self):
         tmp = Path(tempfile.mkdtemp())
         cm = tmp / "corp-media"
