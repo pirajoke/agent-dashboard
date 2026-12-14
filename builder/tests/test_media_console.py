@@ -769,12 +769,20 @@ const [url, nextAt] = process.argv.slice(2);
   // The bot's time is not a ready post: the big card shows the post and names what comes before it.
   assert((await next.innerText()).includes('Ночной дозор'));
   assert((await next.innerText()).includes(`в ${clock}, бот сам выпустит новость в Telegram`));
+  assert.match(await next.locator('[data-mc-until]').innerText(), /через/);
   // Its own picture, then squares: what the other channels send after it, one material once.
   await next.locator('.mc-next-cover img').waitFor();
   const tiles = await next.locator('.mc-next-more .mc-tile').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
   assert.equal(tiles.length, 3, tiles.join('|'));
   assert.equal(new Set(tiles.map(label => label.split(',')[0])).size, 3, tiles.join('|'));
+  assert(tiles.filter(label => label.includes('Бот подберёт')).length <= 1, tiles.join('|'));
   assert(tiles.some(label => /^(Instagram|X),.*Долгая карусель/.test(label)), tiles.join('|'));
+  assert(tiles.some(label => label.startsWith('LinkedIn')), tiles.join('|'));
+  // The icon of a post without a picture stays above its time.
+  assert(await next.locator('.mc-next-more .mc-tile').evaluateAll(nodes => nodes.every(node => {
+    const icon = node.querySelector('.mc-pic > .mc-net');
+    return !icon || icon.getBoundingClientRect().bottom <= (node.querySelector('b small') || node.querySelector('b')).getBoundingClientRect().top + 1;
+  })));
   assert(!tiles.some(label => label.includes('Ночной дозор') || label.includes('Запрещённая')), tiles.join('|'));
   await next.locator('.mc-next-more button.mc-tile').filter({ has: page.locator('.is-instagram, .is-x') }).first().click();
   assert((await dialog.innerText()).includes('Много слайдов'));
@@ -783,6 +791,11 @@ const [url, nextAt] = process.argv.slice(2);
   await net('instagram').click();
   await page.evaluate(() => { mcItems.find(item => item.row).row.image_count = 8; mcSet(document.getElementById('mc-next'), mcNextCard()); });
   assert.equal(await next.locator('.mc-film button').count(), 7);
+  // The minute goes by: the card is not drawn again, and a redraw keeps the same slide in focus.
+  assert(await page.evaluate(() => { const card = document.getElementById('mc-next'); const now = Date.now; const drawn = card.mcHtml; Date.now = () => now() + 65e3; const same = mcNextCard() === drawn; Date.now = now; return same; }));
+  await next.locator('.mc-film button').nth(4).focus();
+  await page.evaluate(() => { const card = document.getElementById('mc-next'); const html = card.mcHtml; mcSet(card, html + ' '); mcSet(card, html); });
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.mcAt), '5');
   assert(await page.evaluate(() => document.querySelector('.mc-film').getBoundingClientRect().right <= document.querySelector('.mc-side[data-mc-col], [data-mc-col="plan"]').getBoundingClientRect().left));
   await net('').click();
 
@@ -839,8 +852,9 @@ const [url, nextAt] = process.argv.slice(2);
   // How many a day: the number, the hours it means, and only the changed number is sent.
   const bodies = [];
   let before = {};
-  const answered = () => before;
-  await page.route('**/api/media/linkedin/settings', route => { bodies.push(route.request().postDataJSON()); return route.fulfill({ status: 200, json: { state: 'ready', budget: { used: 1 }, posts: [], upcoming_slots: [], settings: { ...answered(), ...route.request().postDataJSON() } } }); });
+  // The bot answers with all its numbers.
+  const answered = body => ({ ...before, ...body, ...('telegram_posts_per_day' in body ? { telegram_posts_per_day: body.telegram_posts_per_day || 6, telegram_posts_per_day_set: body.telegram_posts_per_day !== null } : {}) });
+  await page.route('**/api/media/linkedin/settings', route => { bodies.push(route.request().postDataJSON()); return route.fulfill({ status: 200, json: { state: 'ready', budget: { used: 1 }, posts: [], upcoming_slots: [], settings: answered(route.request().postDataJSON()) } }); });
   before = await page.evaluate(() => mediaSettings);
   await col('plan').getByRole('button', { name: /6 в день и срочные/ }).click();
   const limit = page.locator('#media-telegram-per-day');
@@ -850,11 +864,28 @@ const [url, nextAt] = process.argv.slice(2);
   assert.equal(await urgent.getAttribute('aria-checked'), 'false');
   assert((await page.locator('#media-telegram-help').innerText()).includes('сверх этих постов'));
   assert(await save.isDisabled());
+  // A grey step is not a way to switch urgent news on.
+  await page.getByRole('button', { name: 'Telegram: на один пост больше' }).click({ force: true });
+  assert.equal(await urgent.getAttribute('aria-checked'), 'false');
+  assert(await save.isDisabled());
   // The same six, but with urgent news inside, is a choice of its own.
   await urgent.click();
   assert(!await save.isDisabled());
+  assert.equal(await save.evaluate(node => getComputedStyle(node).opacity), '1');
   await urgent.click();
   assert(await save.isDisabled());
+  await limit.fill('4');
+  await urgent.click();
+  assert.equal(await limit.inputValue(), '6');
+  await urgent.click();
+  assert.equal(await limit.inputValue(), '4');
+  // At its end a step keeps the focus.
+  await limit.fill('2');
+  const less = page.getByRole('button', { name: 'Telegram: на один пост меньше' });
+  await less.click();
+  assert.equal(await less.getAttribute('aria-disabled'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.mediaStep), '-1');
+  await limit.fill('6');
   await page.getByRole('button', { name: 'Telegram: на один пост меньше' }).click();
   await limit.fill('3');
   assert.equal(await urgent.getAttribute('aria-checked'), 'true');
@@ -874,7 +905,8 @@ const [url, nextAt] = process.argv.slice(2);
   // Saved before: the limit can be taken away again.
   const reload = async query => { await page.evaluate(value => fetch(`/set?${value}`), query); await page.waitForFunction(() => !mediaLoading); await page.evaluate(() => mediaLoad()); };
   await reload('limit=3');
-  await page.waitForFunction(() => mediaSettings?.telegram_posts_per_day_set);
+  await page.waitForFunction(() => !mediaLoading && mediaSettings?.telegram_posts_per_day_set);
+  before = await page.evaluate(() => mediaSettings);
   await page.locator('#mc-settings').click();
   assert.equal(await urgent.getAttribute('aria-checked'), 'true');
   await urgent.click();
@@ -882,6 +914,73 @@ const [url, nextAt] = process.argv.slice(2);
   await page.locator('#media-settings-save').click();
   await page.waitForFunction(() => !document.getElementById('media-settings-dialog').open);
   assert.deepEqual(bodies[1], { telegram_posts_per_day: null });
+
+  // More LinkedIn posts than times: the number is saved before the times are opened.
+  await page.waitForFunction(() => !mediaLoading);
+  await page.evaluate(() => { mediaSavedSlots = ['09:00', '14:00']; });
+  await page.locator('#mc-settings').click();
+  await page.locator('#media-per-day').fill('7');
+  await page.getByRole('button', { name: 'Сохранить и добавить время' }).click();
+  await page.waitForFunction(() => !document.getElementById('media-settings-dialog').open);
+  assert.deepEqual(bodies[2], { posts_per_day: 7 });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'media-add-time');
+  await page.locator('[data-mc-view="console"]').click();
+
+  // A number changed while the one before it is on its way is not called saved.
+  const sent = [];
+  let answer = () => {};
+  let code = 200;
+  await page.unroute('**/api/media/linkedin/settings');
+  await page.route('**/api/media/linkedin/settings', async route => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    await new Promise(resolve => { answer = resolve; });
+    return route.fulfill({ status: code, json: code === 200 ? { state: 'ready', settings: answered(body) } : {} });
+  });
+  const arrived = async count => { for (let i = 0; i < 100 && sent.length < count; i += 1) await page.waitForTimeout(20); assert.equal(sent.length, count); };
+  const status = page.locator('#media-settings-status');
+  const linkedin = page.locator('#media-per-day');
+  const shut = () => page.waitForFunction(() => !document.getElementById('media-settings-dialog').open);
+  await page.waitForFunction(() => !mediaLoading);
+  await page.locator('#mc-settings').click();
+  await linkedin.fill('3');
+  await save.click();
+  await arrived(1);
+  await linkedin.fill('2');
+  assert(await save.isDisabled());
+  await status.evaluate(node => { window.said = []; new MutationObserver(() => window.said.push(node.textContent)).observe(node, { childList: true }); });
+  answer();
+  await status.filter({ hasText: 'новое ещё нет' }).waitFor();
+  assert(!(await page.evaluate(() => window.said)).includes('Сохранено.'));
+  assert(!await save.isDisabled());
+  await save.click();
+  await arrived(2);
+  answer();
+  await status.filter({ hasText: 'Сохранено.' }).waitFor();
+  // Also in the moment before the window closes by itself.
+  await linkedin.fill('4');
+  await status.filter({ hasText: 'новое ещё нет' }).waitFor();
+  assert(await page.evaluate(() => document.getElementById('media-settings-dialog').open));
+  assert.deepEqual(sent, [{ posts_per_day: 3 }, { posts_per_day: 2 }]);
+  // Closed by hand: the page still loads what was saved.
+  await page.evaluate(() => { window.loads = 0; const load = mediaLoad; mediaLoad = () => { window.loads += 1; return load(); }; });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.loads === 1);
+  await page.waitForFunction(() => !mediaLoading);
+  // Closed before the answer: a failure is said on the page, and the window waits for the answer.
+  code = 503;
+  await page.locator('#mc-settings').click();
+  await linkedin.fill('9');
+  await save.click();
+  await arrived(3);
+  await page.keyboard.press('Escape');
+  await shut();
+  await page.locator('#mc-settings').click();
+  await page.locator('#mc-toast').filter({ hasText: 'ещё сохраняется' }).waitFor();
+  assert(!await page.evaluate(() => document.getElementById('media-settings-dialog').open));
+  answer();
+  await page.locator('#mc-toast').filter({ hasText: 'не сохранилось' }).waitFor();
+  assert.equal(await page.evaluate(() => window.loads), 1);
 
   // A switched off bot, and one that missed its time, are not «сам».
   await reload('limit=3&bot=1');
@@ -894,10 +993,26 @@ const [url, nextAt] = process.argv.slice(2);
   await net('telegram').filter({ hasText: 'опаздывает' }).waitFor();
   assert.match(await next.innerText(), /Бот не выпустил пост/);
   assert.match(await page.locator('#mc-alert').innerText(), /Бот не выпустил пост в Telegram/);
+  await page.locator('[data-mc-view="week"]').click();
+  assert.equal(await page.locator('.mc-week-news').count(), 0);
+  await page.locator('[data-mc-view="console"]').click();
+  // An older post says its day.
+  await page.evaluate(() => { mcItems.filter(item => item.state === 'out').forEach(item => { item.at = new Date(Date.now() - 3 * 864e5).toISOString(); }); mcSet(document.getElementById('mc-next'), mcNextCard()); });
+  assert.match(await next.locator('.mc-next-cover .mc-tile').innerText(), /вышло \d+ [а-я]+/);
   // A part of the plan did not load: the sum says so.
   await reload('bot=0&queue=0');
   await page.waitForFunction(() => mediaScheduleData.x?.state === 'unavailable');
   await net('').filter({ hasText: /не видно|\d\+/ }).waitFor();
+  await page.locator('[data-mc-view="week"]').click();
+  await net('instagram').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('[data-mc-day="6"]').click();
+  assert((await page.locator('#mc-calendar .mc-dayview').innerText()).includes('не загрузилась'));
+  const loading = await page.evaluate(() => { const at = mcLoadedAt; mcLoadedAt = 0; mcRenderWeek(); const text = document.querySelector('#mc-calendar .mc-dayview').innerText; mcLoadedAt = at; mcRenderWeek(); return text; });
+  assert(loading.includes('Загружаю'), loading);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('[data-mc-view="console"]').click();
+  await net('telegram').click();
   await reload('queue=1');
   await page.waitForFunction(() => mediaScheduleData.x?.state === 'ready');
 
@@ -918,6 +1033,15 @@ const [url, nextAt] = process.argv.slice(2);
     const box = await net(name).boundingBox();
     assert(box.x >= 0 && box.x + box.width <= 390 && box.height >= 44);
   }
+  // The owner key is refused while saving: nothing private stays, the title of the last post included.
+  await page.unroute('**/api/media/linkedin/settings');
+  await page.route('**/api/media/linkedin/settings', route => route.fulfill({ status: 401, json: {} }));
+  await page.locator('#mc-settings').click();
+  await page.locator('#media-per-day').fill('8');
+  await page.locator('#media-settings-save').click();
+  await page.waitForFunction(() => mediaOwnerDenied && !document.getElementById('media-settings-dialog').open);
+  assert.equal(await page.locator('#media-post-dialog-title').textContent(), 'Пост');
+  assert.equal(await page.locator('#mc').isVisible(), false);
   assert.deepEqual(errors, []);
   await browser.close();
 })().catch(error => { console.error(error); process.exit(1); });
