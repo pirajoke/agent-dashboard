@@ -1,15 +1,16 @@
 """Two projects share the queue, the worker and the page, but never an account."""
 
 import base64
-import io
 import json
 import os
 from pathlib import Path
+import shutil
+import struct
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-
-from PIL import Image
+import zlib
 
 from dashboard_builder import media_buffer, media_factory, media_schedule, media_schedule_runtime
 import media_schedule_worker
@@ -23,9 +24,10 @@ ACCOUNTS = {"instagram": "art_euphoria_club", "x": "arteuphoriaclub",
 
 
 def picture(shade=10):
-    out = io.BytesIO()
-    Image.new("RGB", (1080, 1350), (shade, 20, 30)).save(out, "JPEG")
-    return base64.b64encode(out.getvalue()).decode()
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    pixels = (b"\0" + bytes((shade, 20, 30)) * 64) * 80
+    return base64.b64encode(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 80, 8, 2, 0, 0, 0))
+                            + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")).decode()
 
 
 def body(lane, key="ai-first-post", caption="A model wrote this test."):
@@ -97,7 +99,7 @@ class MediaScheduleLanesTest(unittest.TestCase):
     def test_the_owner_sets_how_many_posts_a_day_are_prepared(self):
         numbers = {lane: self.request(path=self.path(lane))["json"] for lane in ACCOUNTS}
         self.assertEqual({lane: (view["per_day"], view["max_per_day"]) for lane, view in numbers.items()},
-                         {"instagram": (1, 3), "x": (1, 3), "instagram-ai": (1, 3), "x-ai": (3, 3)})
+                         {"instagram": (1, 3), "x": (1, 3), "instagram-ai": (1, 3), "x-ai": (1, 3)})
         self.assertEqual(self.request("POST", self.path("x-ai"), body={"per_day": 2})["json"],
                          {"per_day": 2, "max_per_day": 3})
         self.assertEqual(self.request("POST", self.path("instagram"), body={"per_day": 0})["status"], 200)
@@ -164,15 +166,34 @@ class MediaScheduleLanesTest(unittest.TestCase):
             self.assertEqual(conn.execute("""SELECT COUNT(*) FROM publications JOIN platforms
                 ON platforms.id = platform_id WHERE slug = ?""", (platform,)).fetchone()[0], 1)
 
-    def test_worker_waits_for_a_release_that_knows_the_lane(self):
-        (self.home / "state.json").write_text(json.dumps({"deployed_sha": "1" * 40}))
-        source = Path(media_schedule_runtime.__file__).read_text()
-        with patch.object(media_schedule_worker.subprocess, "run") as git:
-            git.return_value.returncode = 1
-            for lane in ("x-ai", "instagram-ai"):
-                self.assertFalse(media_schedule_worker.release_has_worker(self.home, self.home, platform=lane))
-                command = git.call_args.args[0]
-                self.assertIn(command[command.index("-qF") + 1], source)
+    @unittest.skipUnless(shutil.which("git"), "git is needed to look into a release")
+    def test_worker_knows_this_release_and_waits_with_lanes_older_ones_do_not_have(self):
+        repo = self.home / "repo"
+        server, runtime = "builder/dashboard-server-m4.py", "builder/dashboard_builder/media_schedule_runtime.py"
+
+        def git(*command):
+            return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *command],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        def release(files):
+            for name, text in files.items():
+                (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                (repo / name).write_text(text)
+            git("add", "-A")
+            git("commit", "-qm", "release")
+            (self.home / "state.json").write_text(json.dumps({"deployed_sha": git("rev-parse", "HEAD")}))
+            return {lane: media_schedule_worker.release_has_worker(self.home, repo, platform=lane) for lane in ACCOUNTS}
+
+        repo.mkdir()
+        git("init", "-q")
+        worker = {"builder/media_schedule_worker.py": ""}
+        self.assertEqual(release({**worker, server: "", runtime: ""}),
+                         {"instagram": True, "x": False, "instagram-ai": False, "x-ai": False})
+        self.assertEqual(release({server: 'if parsed.path == "/api/media/factory/schedule/x":'}),
+                         {"instagram": True, "x": True, "instagram-ai": False, "x-ai": False})
+        here = Path(media_schedule_worker.__file__).parent
+        self.assertEqual(release({server: (here / "dashboard-server-m4.py").read_text(),
+                                  runtime: Path(media_schedule_runtime.__file__).read_text()}), dict.fromkeys(ACCOUNTS, True))
 
 
 if __name__ == "__main__":

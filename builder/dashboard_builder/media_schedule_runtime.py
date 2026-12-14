@@ -22,7 +22,6 @@ class Lane(NamedTuple):
     buffer: str
     publication: str  # the platform of its published posts in the content factory
     account: str | None = None  # the only account this lane may ever send to
-    per_day: int = 1  # how many posts a day are prepared until the owner says otherwise
 
 
 ART_X_ACCOUNT = "arteuphoriaclub"
@@ -36,9 +35,10 @@ LANES = {
                          "posting-schedule-instagram-ai-runtime.json", "ai-buffer.json",
                          media_factory.AI_INSTAGRAM_PLATFORM, media_schedule.AI_INSTAGRAM_ACCOUNT),
     "x-ai": Lane("x", "posting-schedule-x-ai.json", "posting-schedule-x-ai-runtime.json", "ai-buffer.json",
-                 "x", media_schedule.AI_X_ACCOUNT, 3),
+                 "x", media_schedule.AI_X_ACCOUNT),
 }
 PER_DAY_FILE = "posting-per-day.json"
+DEFAULT_PER_DAY = 1  # until the owner says otherwise
 
 
 def _read(name: str) -> dict | None:
@@ -84,7 +84,7 @@ def per_day(platform: str, slots: int) -> int:
         wanted = (_read(PER_DAY_FILE) or {}).get(platform)
     except (OSError, ValueError):
         wanted = None
-    return min(wanted if type(wanted) is int and wanted >= 0 else LANES[platform].per_day, slots)
+    return min(wanted if type(wanted) is int and wanted >= 0 else DEFAULT_PER_DAY, slots)
 
 
 def _slots_a_day(schedule: dict) -> int:

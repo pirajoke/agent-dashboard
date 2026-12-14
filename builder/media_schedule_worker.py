@@ -36,15 +36,14 @@ def release_has_worker(state_dir: Path | None = None, repo: Path | None = None, 
         if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
             return False
         command = ["git", "-C", str(repo)]
-        if platform.endswith("-ai"):
-            # A release from before these lanes would send, but could not show or stop the posts.
-            command.extend(["grep", "-qF", f'"{platform}": Lane(', sha, "--",
-                            "builder/dashboard_builder/media_schedule_runtime.py"])
-        elif platform == "x":
-            # Earlier deployed releases already had an Instagram-only worker.
-            command.extend(["grep", "-qF", "/api/media/factory/schedule/x", sha, "--",
-                            "builder/dashboard-server-m4.py"])
+        if platform != "instagram":
+            # A release from before this lane would send, but could not show or stop its posts.
+            # X of Art Euphoria is older than the lanes: there its route stood in the server by name.
+            before = ["-e", "/api/media/factory/schedule/x"] if platform == "x" else []
+            command.extend(["grep", "-qF", "-e", f'"{platform}": Lane(', *before, sha, "--",
+                            "builder/dashboard_builder/media_schedule_runtime.py", "builder/dashboard-server-m4.py"])
         else:
+            # Earlier deployed releases already had an Instagram-only worker.
             command.extend(["cat-file", "-e", f"{sha}:builder/media_schedule_worker.py"])
         result = subprocess.run(command, capture_output=True, timeout=5)
         return result.returncode == 0
