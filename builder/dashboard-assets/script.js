@@ -851,6 +851,8 @@
             refreshDepartmentCampus(true);
         } catch (error) {
             if (control) control.disabled = false;
+            // A button that was off has lost the keyboard: give it back for another try.
+            if (control && document.activeElement === document.body) control.focus({preventScroll: true});
             if (archiveErrorEl && !archived) {
                 archiveErrorEl.textContent = error.message === '401'
                     ? 'Вернуть может только владелец: открой сайт под своим входом.'
@@ -2069,17 +2071,22 @@
         stage.append(deptCard);
         let deptOpen = null;
         let managerLine = '';
+        let deptFocus = null;
         function archiveButton(route) {
             const button = document.createElement('button');
             button.type = 'button';
             button.dataset.campusDeptAction = `archive:${route}`;
             button.className = 'campus-3d-dept-archive';
             button.textContent = 'В архив';
-            button.addEventListener('click', () => campus.campusArchive?.(route, button));
+            button.addEventListener('click', (event) => {
+                // While the answer is on its way the button is off and loses the keyboard; the next list gives it back.
+                deptFocus = event.detail === 0 ? button.dataset.campusDeptAction : null;
+                campus.campusArchive?.(route, button);
+            });
             return button;
         }
         function renderDeptCard() {
-            if (!deptOpen) { deptCard.hidden = true; deptCard.replaceChildren(); return; }
+            if (!deptOpen) { deptFocus = null; deptCard.hidden = true; deptCard.replaceChildren(); return; }
             const room = ROOMS[deptOpen.id];
             const head = document.createElement('header');
             const title = document.createElement('h3');
@@ -2157,13 +2164,17 @@
             }
             // The list may have changed: the focus follows the same chat or project, never the same line,
             // or Enter on «В архив» would hit a neighbour. If it is gone, the focus goes to «Закрыть».
-            const focused = deptCard.contains(document.activeElement) ? document.activeElement.dataset.campusDeptAction || 'close' : null;
+            const focused = deptCard.contains(document.activeElement)
+                ? document.activeElement.dataset.campusDeptAction || 'close'
+                : document.activeElement === document.body ? deptFocus : null;
             deptCard.replaceChildren(...parts);
             deptCard.hidden = false;
-            if (focused) {
-                (Array.from(deptCard.querySelectorAll('button')).find((button) => button.dataset.campusDeptAction === focused) || close)
-                    .focus({preventScroll: true});
-            }
+            if (!focused) return;
+            const same = Array.from(deptCard.querySelectorAll('button')).find((button) => button.dataset.campusDeptAction === focused);
+            if (!same) deptFocus = null;
+            // The same line stays where it is; «Закрыть» may be above a scrolled list, so the card goes up to it.
+            if (same) same.focus({preventScroll: true});
+            else close.focus();
         }
         labels.filter((label) => label.el.classList.contains('is-department')).forEach((label) => {
             label.el.dataset.clickable = 'true';
