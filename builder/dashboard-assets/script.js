@@ -2304,7 +2304,6 @@
         }
 
         let narrowStage = false;
-        let arrivals = 0;
         const actors = [];
         const residents = new Map();
         const liveActors = new Map();
@@ -2413,7 +2412,7 @@
             if (pickRoots.includes(actor.person.group)) pickRoots.splice(pickRoots.indexOf(actor.person.group), 1);
             actors.splice(actors.indexOf(actor), 1);
         }
-        function moveSession(actor, destination, status, old) {
+        function moveSession(actor, destination, status, old, arrivals) {
             const arriving = actor.destinationKey === null;
             const moved = actor.destinationKey !== destination.key;
             actor.chatRoom = destination.room;
@@ -2424,16 +2423,15 @@
                 actor.travelling = false;
                 actor.room = destination.room;
                 actor.mode = 'arrived';
-                return;
+                return false;
             }
             if (arriving) {
                 // Sessions open at the first look come in one after another, not in one heap.
                 const room = ROOMS[destination.room];
                 placeActor(actor, room.doorOuter, room.top ? Math.PI : 0);
                 actor.room = null;
-                walkSession(actor, destination, arrivals * 0.35);
+                walkSession(actor, destination, Math.min(arrivals * 0.2, 1.6));
                 actor.steps.splice(arrivals ? 1 : 0, 1);
-                arrivals += 1;
             } else if (moved) {
                 walkSession(actor, destination);
             } else if (actor.status !== status && !actor.travelling) {
@@ -2442,6 +2440,7 @@
             if (status !== 'running') actor.typing = 0;
             if (status === 'idle' && actor.status && actor.status !== 'idle') cheer(actor);
             else if (status !== 'idle') stopCheering(actor);
+            return arriving;
         }
         function leaveRoom(actor) {
             const room = ROOMS[actor.room];
@@ -2661,7 +2660,7 @@
                 wanted.set(`${button.dataset.campusTaskId}|${button.dataset.campusAgentId}`, button);
             });
 
-            if (!sessionsDeclared) actors.filter((actor) => actor.leaving).forEach(removeActor);
+            if (!sessionsDeclared) actors.filter((actor) => actor.leaving).forEach((actor) => removeActor(actor));
             liveActors.forEach((actor, key) => {
                 if (wanted.has(key)) return;
                 liveActors.delete(key);
@@ -2684,7 +2683,7 @@
                 }
             });
 
-            arrivals = 0;
+            let arrivals = 0;
             const slotCounters = {};
             const primaryByTask = new Map();
             wanted.forEach((button, key) => {
@@ -2750,7 +2749,7 @@
                     actor.label.front = destination.front;
                     actor.bubble.el.classList.toggle('is-front', destination.front);
                     if (!actor.person.laptop) giveLaptop(actor);
-                    moveSession(actor, destination, status, old);
+                    if (moveSession(actor, destination, status, old, arrivals)) arrivals += 1;
                     actor.status = status;
                     actor.destinationKey = destination.key;
                     return;
@@ -2860,7 +2859,7 @@
                 // Their label still says they wait for tasks; only verified events send them elsewhere.
                 // Among live sessions nobody strolls for nothing: there walking means working.
                 const stale = campus.dataset.campusSessionsStale === 'true';
-                if (actor.asks && !actor.travelling) actor.bubble.visible = true;
+                if (actor.asks && actor.steps[0]?.wait === undefined) actor.bubble.visible = true;
                 if (actor.session && stale) actor.steps = [];
                 if (actor.session && actor.status === 'running' && !stale && !actor.steps.length) pace(actor, time);
                 if (campus.dataset.campusSessions !== 'true' && actor.mode === 'idle' && !actor.meeting && actor !== coordinator && !actor.steps.length && actor.room === actor.homeRoom && actor.home && ROOMS[actor.homeRoom]) {
