@@ -97,6 +97,7 @@ async function check(browser, width) {
     await render('Fixture One');
     assert.equal(await body.isVisible(), true);
     assert.equal(await body.locator(':scope > :first-child').getAttribute('aria-labelledby'), 'money-ops-title');
+    assert.equal(await body.locator(':scope > .money-grid').evaluate(grid => grid.clientWidth === grid.parentElement.clientWidth), true);
     assert.equal(await archive.evaluate(details => details.open), false);
     assert.equal(await page.locator('#money-chart').isVisible(), false);
     assert.equal(await period('month').getAttribute('aria-pressed'), 'true');
