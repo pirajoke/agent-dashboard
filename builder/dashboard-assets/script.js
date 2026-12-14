@@ -2387,6 +2387,7 @@
         }
 
         let narrowStage = false;
+        let smallStage = false;
         const actors = [];
         const residents = new Map();
         const liveActors = new Map();
@@ -2733,6 +2734,9 @@
                     actor.label.el.classList.add('is-session', `is-${agentId.toLowerCase()}`);
                     setLabelText(actor.bubble, 'Нужен твой ответ');
                     actor.bubble.el.classList.add('is-ask');
+                    // On a small stage the name itself says it waits: a bubble would hide the name behind.
+                    actor.bubble.spares = true;
+                    actor.label.el.classList.toggle('is-waiting', actor.asks);
                 } else {
                     setLabelText(actor.label, actorLabel, describeStatus(status, statusText));
                 }
@@ -2989,16 +2993,57 @@
             );
             camera.lookAt(lookTarget);
             camera.updateProjectionMatrix();
-            labelsEl.classList.toggle('is-compact', width < 720);
+            smallStage = narrow || width < 1000;
+            labelsEl.classList.toggle('is-compact', smallStage);
         }
 
         const projected = new THREE.Vector3();
         let focusAnchor = null;
+        // Who stays and who steps aside when names meet.
+        function labelRank({el}) {
+            const order = ['is-waiting', 'is-session', 'is-bubble', 'is-department', 'is-live', 'is-waypoint'];
+            const rank = order.findIndex((name) => el.classList.contains(name));
+            return rank < 0 ? order.length : rank;
+        }
+        // The shifts to try, the nearest first. The sign of a room never climbs: above it is another room, and
+        // the people there would get the wrong sign. It goes aside, to the boulevard, or down into its own room.
+        function labelShifts(price) {
+            const shifts = [];
+            for (let dx = -96; dx <= 96; dx += 6) {
+                for (let dy = -48; dy <= 48; dy += 3) shifts.push({dx, dy, cost: price(Math.abs(dx), dy)});
+            }
+            return shifts.filter(({cost}) => cost < Infinity).sort((a, b) => a.cost - b.cost);
+        }
+        const NAME_SHIFTS = labelShifts((dx, dy) => dx * 0.8 + Math.abs(dy));
+        const SIGN_SHIFTS = labelShifts((dx, dy) => (dy < -3 || dy > 30 ? Infinity : dx * 0.35 + Math.abs(dy)));
+        function tidyLabels(placed, width, height) {
+            const taken = [];
+            const order = placed.map((item) => ({item, rank: labelRank(item.label)})).sort((a, b) => a.rank - b.rank);
+            order.forEach(({item}) => {
+                const {w, h} = item;
+                const left = Math.min(Math.max(item.x - w / 2, 2), Math.max(2, width - w - 2));
+                const top = Math.min(Math.max(item.top, 2), Math.max(2, height - h - 2));
+                const free = ({dx, dy}) => {
+                    const x = left + dx;
+                    const y = top + dy;
+                    return x >= 2 && y >= 2 && x + w <= width - 2 && y + h <= height - 2
+                        && !taken.some((box) => x < box.x + box.w + 1 && x + w + 1 > box.x && y < box.y + box.h + 1 && y + h + 1 > box.y);
+                };
+                const shifts = item.label.roomId ? SIGN_SHIFTS : NAME_SHIFTS;
+                const {dx, dy} = shifts.find(free) || shifts[0];
+                item.x = left + dx + w / 2;
+                item.top = top + dy;
+                taken.push({x: left + dx, y: top + dy, w, h});
+            });
+        }
         function placeLabels() {
             const width = stage.clientWidth;
             const height = stage.clientHeight;
+            const placed = [];
+            // On a wide stage without sessions the names follow their people, as before.
+            const tidy = smallStage || campus.dataset.campusSessions === 'true';
             labels.forEach((label) => {
-                if (!label.visible) {
+                if (!label.visible || (smallStage && label.spares)) {
                     label.el.hidden = true;
                     return;
                 }
@@ -3016,9 +3061,27 @@
                 // On a phone the name of a session goes under its feet: above it is the name of the room.
                 const session = label.el.classList.contains('is-session');
                 const under = session && (narrowStage || label.front);
-                label.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${under ? `${4 + (narrowStage ? (label.row || 0) * 17 : 0)}px` : '-100%'})`;
                 label.el.style.zIndex = String(Math.round((1 - projected.z) * 100000));
+                if (tidy) {
+                    placed.push({label, x, y, under});
+                    return;
+                }
+                label.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${under ? '4px' : '-100%'})`;
             });
+            if (placed.length) {
+                // All sizes are read before anything is moved, so the page is laid out once.
+                placed.forEach((item) => {
+                    item.w = item.label.el.offsetWidth;
+                    item.h = item.label.el.offsetHeight;
+                    item.lift = item.label.el.offsetTop;
+                    item.top = item.under ? item.y + 4 + (narrowStage ? (item.label.row || 0) * 17 : 0) : item.y - item.h;
+                    item.top += item.lift;
+                });
+                tidyLabels(placed, width, height);
+                placed.forEach((item) => {
+                    item.label.el.style.transform = `translate(${(item.x - item.w / 2).toFixed(1)}px, ${(item.top - item.lift).toFixed(1)}px)`;
+                });
+            }
             if (focusAnchor) {
                 projected.copy(typeof focusAnchor === 'function' ? focusAnchor() : focusAnchor).project(camera);
                 focusEl.hidden = projected.z > 1;

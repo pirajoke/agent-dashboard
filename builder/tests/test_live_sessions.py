@@ -354,5 +354,35 @@ class PageTests(unittest.TestCase):
         self.assertIn('cp "$SRC_DIR/live_sessions_collector.py" "$SCRIPTS_DIR/live_sessions_collector.py"', deploy)
 
 
+class CampusLabelTest(unittest.TestCase):
+    """On a small stage names meet: they step aside, but a room keeps its own sign."""
+
+    def test_names_do_not_cover_each_other_and_signs_never_climb(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        script = (Path(__file__).resolve().parents[1] / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
+        start = script.index("        // Who stays and who steps aside when names meet.")
+        code = script[start:script.index("        function placeLabels() {", start)]
+        check = code + """
+const label = (names, roomId) => ({roomId, el: {classList: {contains: (name) => names.includes(name)}}});
+const ask = {label: label(['is-session', 'is-waiting']), x: 110, top: 140, w: 90, h: 16};
+const second = {label: label(['is-session']), x: 112, top: 146, w: 90, h: 16};
+const sign = {label: label(['is-department'], 'infrastructure'), x: 150, top: 135, w: 92, h: 17};
+const edge = {label: label(['is-department'], 'design'), x: 370, top: 300, w: 90, h: 17};
+const all = [edge, sign, second, ask];
+tidyLabels(all, 390, 480);
+const boxes = all.map(({x, top, w, h}) => ({l: x - w / 2, r: x + w / 2, t: top, b: top + h}));
+let covered = 0;
+boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+    if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) covered += 1;
+}));
+console.log(JSON.stringify({covered, ask: [ask.x, ask.top], climbed: sign.top < 132, edge: edge.x + edge.w / 2 <= 390}));
+"""
+        result = subprocess.run([node, "-e", check], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"covered": 0, "ask": [110, 140], "climbed": False, "edge": True})
+
+
 if __name__ == "__main__":
     unittest.main()

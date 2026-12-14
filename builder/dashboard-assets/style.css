@@ -5694,6 +5694,8 @@ button.campus-task-lane:focus-visible { outline: 2px solid #0a7f93; outline-offs
 .campus-3d-labels.is-compact .campus-3d-label.is-session { max-width: 104px; }
 .campus-3d-labels.is-compact .campus-3d-label.is-session strong { display: block; white-space: nowrap; }
 .campus-3d-labels.is-compact .campus-3d-label.is-session small { display: none; }
+.campus-3d-labels.is-compact .campus-3d-label.is-session.is-waiting { border-color: #e6a23c; background: #e6a23c; }
+.campus-3d-labels.is-compact .campus-3d-label.is-session.is-waiting strong::before { content: '✋ '; }
 .campus-3d-labels.is-compact .campus-3d-label.is-bubble.is-ask, .campus-3d-label.is-bubble.is-ask.is-front { margin-top: 0; }
 .department-campus { position: relative; }
 .campus-session-detail.is-over-scene { position: absolute; z-index: 200001; top: calc(var(--campus-scene-top, 0px) + 14px); right: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(var(--campus-scene-height, 480px) - 28px); margin: 0; overflow: auto; box-shadow: 0 10px 30px rgba(60, 45, 20, 0.16); }
