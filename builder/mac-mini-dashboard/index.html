@@ -4583,7 +4583,15 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-post-dialog .media-post:has(> .media-post-image:not([hidden])) { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
 .media-post-dialog .media-post:has(> .media-post-image:not([hidden])) > * { grid-column: 2; min-width: 0; }
 .media-post-dialog .media-post:has(> .media-post-image:not([hidden])) > .media-post-image { grid-column: 1; grid-row: 1 / span 20; position: relative; overflow: hidden; align-self: stretch; display: flex; align-items: center; margin: 0; border: 0; border-right: 1px solid var(--mm-line); background: var(--mm-background); }
-.media-post-dialog .media-post-text { margin: 8px 16px 10px; font-size: 13.5px; line-height: 1.5; }
+.media-post-dialog .media-post-text { margin: 12px 20px 16px; font-size: 15px; line-height: 1.5; }
+.pt { display: block; text-wrap: pretty; } .pt-end { display: none; } .pt.is-gap { height: 12px; }
+.pt.is-head { font-size: 20px; font-weight: 750; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; }
+.pt.is-sub { margin-bottom: 4px; font-weight: 700; }
+.pt.is-item { padding: 2px 0 2px 22px; text-indent: -22px; }
+.pt.is-quote { padding: 8px 14px 2px; border-left: 3px solid var(--mm-accent); background: color-mix(in srgb, var(--mm-accent) 9%, transparent); font-style: italic; }
+.pt.is-who { padding: 0 14px 8px; color: color-mix(in srgb, var(--mm-ink) 72%, var(--mm-muted)); font-size: 13.5px; font-style: normal; }
+.pt.is-from { color: var(--mm-muted); font-size: 13px; } .pt.is-tags { color: var(--mm-accent); font-size: 13.5px; }
+.pt-link { display: inline-block; max-width: min(100%, 300px); overflow: hidden; color: inherit; text-indent: 0; text-overflow: ellipsis; text-underline-offset: 3px; white-space: nowrap; vertical-align: bottom; }
 .media-post-dialog .media-post-foot { flex-wrap: wrap; }
 .media-post-dialog .media-edit textarea { min-height: 14em; }
 .media-post-dialog .media-post-text.is-clamped { display: block; -webkit-line-clamp: unset; overflow: visible; }
@@ -17399,6 +17407,39 @@ function mediaPostHead(status, statusClass = '') {
   return `<div class="media-post-head"><span class="media-avatar" aria-hidden="true">${projectLogo('AI Singularity')}</span><div><strong>AI Singularity</strong>${status ? `<small class="${statusClass}">${mediaEsc(status)}</small>` : ''}</div></div>`;
 }
 
+// The post in its window reads like a page: a headline, short paragraphs, lists, a quote (Max 2026-12-14). Only the
+// look changes: «Изменить» takes the words from here, so textContent stays the same to the last character.
+function mediaPostPaint(node) {
+  if (!node) return;
+  const lines = node.textContent.split('\n');
+  const first = lines.findIndex(line => line.trim());
+  const listed = line => /^\s*(?:[→•✓✔▪–-]|\d+[.)])\s/.test(line || '');
+  let quoted = false;
+  const kind = (line, index) => {
+    if (!line.trim()) return 'gap';
+    if (index === first) return 'head';
+    if (/^(?:\p{Extended_Pictographic}\uFE0F?\s*)?["«“]/u.test(line)) return 'quote';
+    if (quoted && /^[—–-]\s/.test(line)) return 'quote is-who';
+    if (listed(line)) return 'item';
+    if (listed(lines[index + 1])) return 'sub';
+    if (/^(?:#[\p{L}\p{N}_]+\s*)+$/u.test(line)) return 'tags';
+    return /^(?:Source|Image|Источник|Фото)\s*:/i.test(line) ? 'from' : 'para';
+  };
+  node.replaceChildren(...lines.flatMap((line, index) => {
+    const look = kind(line, index);
+    quoted = look === 'quote';
+    const row = mmEl('span', `pt is-${look}`);
+    line.split(/(https:\/\/(?:[^\s<>"«»()]|\([^\s<>"«»()]*\))*(?:[^\s<>"«»().,;:!?…'’]|\([^\s<>"«»()]*\)))/).forEach((part, at) => {
+      if (!part) return;
+      const bit = at % 2 ? mmEl('a', 'pt-link', part) : document.createTextNode(part);
+      if (at % 2) { bit.href = part; bit.target = '_blank'; bit.rel = 'noopener noreferrer'; }
+      row.append(bit);
+    });
+    if (look === 'gap') row.append(document.createElement('br')); // an empty line stays one when the post is copied
+    return index < lines.length - 1 ? [row, mmEl('span', 'pt-end', '\n')] : [row];
+  }));
+}
+
 function mediaPostBody(text, candidateId) {
   return `<pre class="media-post-text is-clamped">${mediaEsc(text)}</pre>
     <button type="button" class="media-post-more" data-media-more hidden aria-expanded="false">…ещё</button>
@@ -18088,6 +18129,7 @@ function mediaImageUrl(id) {
 }
 
 function mediaPostsReady(list) {
+  if (list.closest('.media-post-dialog')) list.querySelectorAll('.media-post-text').forEach(mediaPostPaint);
   list.querySelectorAll('.media-post-text.is-clamped').forEach(text => {
     const more = text.nextElementSibling;
     if (!more || !more.matches('[data-media-more]')) return;
@@ -18118,7 +18160,7 @@ function mediaPostsReady(list) {
       // The window fills the height beside the text with the same picture, blurred (Max 2026-12-14).
       img.onload = () => { figure.classList.remove('is-loading'); if (img.naturalWidth > img.naturalHeight * 1.2) figure.classList.add('is-wide'); figure.style.setProperty('--picture', `url("${url}")`); };
       // The closer look hides the sides of a wide photo; a click shows the whole of it.
-      img.onclick = () => { if (img.naturalWidth > img.naturalHeight * 1.2) figure.classList.toggle('is-wide'); };
+      img.onclick = () => { if (img.naturalWidth > img.naturalHeight * 1.2) { figure.classList.toggle('is-wide'); img.onmouseenter(); } };
       img.onmouseenter = () => { img.title = getComputedStyle(img).cursor === 'zoom-in' ? 'Показать целиком' : ''; };
       img.onerror = () => { figure.hidden = true; };
       img.src = url;
