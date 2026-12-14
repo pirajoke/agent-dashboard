@@ -23,6 +23,10 @@ const sample = merchant => ({
     daily: { EUR: [[day, 9]], USD: [[day, 3]] },
     recent: [{ date: day, amount: 9, currency: 'EUR', kind: 'purchase', merchant }],
   },
+  finance: {
+    updated_at: `${day}T12:00:00Z`,
+    due: [{ id: 'fixture-due', kind: 'invoice', status: 'due', title: 'Fixture bill', amount: 8, currency: 'EUR' }],
+  },
 });
 
 async function until(check, message) {
@@ -40,12 +44,13 @@ async function check(browser, width) {
   await page.addInitScript(() => {
     Object.defineProperty(document, 'hidden', { get: () => Boolean(window.testHidden) });
   });
-  const pending = [];
+  const pending = [], marks = [];
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.hostname !== 'dashboard.test') return route.abort();
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
     if (url.pathname === '/api/money') { pending.push(route); return; }
+    if (url.pathname === '/api/money/mark') { marks.push(route); return; }
     return route.fulfill({ status: 404, json: {} });
   });
   const body = page.locator('#money-body');
@@ -70,6 +75,8 @@ async function check(browser, width) {
     await pending[0].fulfill({ json: sample('Fixture One') });
     await render('Fixture One');
     assert.equal(await body.isVisible(), true);
+    assert.equal(await page.locator('#money-chart').evaluate(chart =>
+      chart.firstElementChild.viewBox.baseVal.width === Math.max(280, chart.clientWidth)), true);
 
     const week = page.locator('#money-range [data-days="7"]');
     const usd = page.locator('#money-cur [data-cur="USD"]');
@@ -112,6 +119,34 @@ async function check(browser, width) {
     await pending[5].fulfill({ status: 500, json: {} });
     await until(async () => (await page.locator('#money-state').textContent()).includes('не загрузились'), 'Missing error');
     assert.equal(await body.isVisible(), false);
+
+    await rotate();
+    await calls(7);
+    await pending[6].fulfill({ json: sample('Fixture Before Mark') });
+    await render('Fixture Before Mark');
+    await rotate();
+    await calls(8);
+    const mark = page.locator('#money-due [data-money-mark="paid"]');
+    await mark.evaluate(button => button.click());
+    await until(() => marks.length === 1, 'Missing mark request');
+    assert.deepEqual(marks[0].request().postDataJSON(), { id: 'fixture-due', status: 'paid' });
+    await marks[0].fulfill({ json: { ok: true } });
+    await calls(9);
+    assert.equal(await mark.isDisabled(), true);
+    await pending[7].fulfill({ json: sample('Obsolete Mark Response') }).catch(() => {});
+    await pending[8].fulfill({ json: sample('Fixture After Mark') });
+    await render('Fixture After Mark');
+    await until(async () => !(await mark.isDisabled()), 'Mark button did not recover');
+
+    await rotate();
+    await calls(10);
+    await mark.evaluate(button => button.click());
+    await until(() => marks.length === 2, 'Missing second mark request');
+    await marks[1].fulfill({ status: 401, json: { state: 'owner_required' } });
+    await until(async () => !(await body.isVisible()), 'Denied mark kept the owner panel visible');
+    await pending[9].fulfill({ json: sample('Obsolete Owner Response') }).catch(() => {});
+    assert.equal(await ops.textContent(), '');
+    assert.equal(await page.evaluate(() => moneyData), null);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     assert.deepEqual(errors, []);
   } finally {

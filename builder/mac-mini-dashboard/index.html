@@ -16096,18 +16096,32 @@ const MONEY_DUE_ICON = { card: 'cash', autopay: 'sub', topup: 'cash', phone: 'ca
   property: 'purchase', tax: 'mail', telegram: 'transfer', bank: 'cash', negative: 'refund', bill: 'mail', debt: 'refund',
   fine: 'refund', utility: 'purchase' };
 const MONEY_MARK_RU = { paid: 'оплачено', ignored: 'скрыто' };
+const moneyMarksPending = new Set();
+function moneyUpdateMarkButtons() {
+  document.querySelectorAll('#money-body [data-money-mark]').forEach(button => {
+    button.disabled = moneyMarksPending.has(button.dataset.id);
+  });
+}
 // Отметка Макса (05.12): «Оплачено» / «Скрыть» / «Вернуть». Только пометка в файле Command Center — ничего не оплачивает.
 async function moneyMark(id, status, button) {
-  if (!MONEY_API || !id) return;
-  if (button) button.disabled = true;
+  if (!moneyVisible() || !id || moneyMarksPending.has(id)) return;
+  moneyMarksPending.add(id);
+  moneyUpdateMarkButtons();
   try {
     const response = await fetch(`${MONEY_API}/mark`, { method: 'POST', cache: 'no-store',
       headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) });
+    if (response.status === 401 || response.status === 403) {
+      moneyRequest?.controller.abort(new DOMException('Money access denied', 'MoneyAccessDenied'));
+      moneyClear(MONEY_OWNER_REQUIRED);
+      return;
+    }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     await moneyLoad(true);
-    if (button) button.disabled = false;
   } catch (_) {
-    if (button) { button.disabled = false; button.textContent = 'не вышло, ещё раз'; }
+    if (button) button.textContent = 'не вышло, ещё раз';
+  } finally {
+    moneyMarksPending.delete(id);
+    moneyUpdateMarkButtons();
   }
 }
 document.addEventListener('click', event => {
@@ -16164,6 +16178,7 @@ function moneyRenderFinance(fin) {
       + `${r.plan ? ` из ${mediaEsc(moneyFmt(r.plan, moneyCur, 0))}` : ' · плана нет'}</span></div>`
       + `<div class="money-bar"><i data-over="${over}" style="width:${pct}%"></i></div></li>`;
   }).join('') : '<li><span class="money-muted">Для этой валюты бюджета пока нет.</span></li>';
+  moneyUpdateMarkButtons();
 }
 let moneyResize = 0;
 window.addEventListener('resize', () => {
@@ -16172,6 +16187,7 @@ window.addEventListener('resize', () => {
 });
 const MONEY_REFRESH_MS = 10000;
 const MONEY_LOADING = 'Загружаю подписки и траты…';
+const MONEY_OWNER_REQUIRED = 'Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.';
 let moneyRequest = null, moneyPollTimer = 0, moneyPageHidden = false;
 
 function moneyClear(message) {
@@ -16199,49 +16215,55 @@ function moneySyncPolling() {
   }
   clearTimeout(moneyPollTimer);
   moneyPollTimer = 0;
-  moneyRequest?.abort();
+  moneyRequest?.controller.abort();
   if (moneyData) moneyClear(MONEY_LOADING);
 }
 
-async function moneyLoad(afterMark = false) {
+function moneyLoad(afterMark = false) {
   if (!moneyVisible()) return;
   if (moneyRequest) {
-    if (afterMark) moneyRequest.abort(); // Discard any read started before the saved mark.
-    return;
+    if (afterMark) moneyRequest.controller.abort(); // Discard any read started before the saved mark.
+    return moneyRequest.done;
   }
   clearTimeout(moneyPollTimer);
   moneyPollTimer = 0;
-  const request = new AbortController();
-  moneyRequest = request;
+  const controller = new AbortController();
+  const pending = { controller, done: null };
+  moneyRequest = pending;
+  pending.done = moneyFetch(controller).then(() => {
+    moneyRequest = null;
+    if (!moneyVisible()) return;
+    if (controller.signal.reason?.name === 'AbortError') return moneyLoad();
+    moneyPollTimer = setTimeout(moneyLoad, MONEY_REFRESH_MS);
+  });
+  return pending.done;
+}
+
+async function moneyFetch(request) {
   const deadline = setTimeout(() => request.abort(new DOMException('Money request timed out', 'TimeoutError')), MONEY_REFRESH_MS);
   const isCurrent = () => !request.signal.aborted && moneyVisible();
   try {
     const response = await fetch(MONEY_API, { headers: mmHeaders(), cache: 'no-store', signal: request.signal });
     if (!isCurrent()) return;
     if (response.status === 401 || response.status === 403) {
-      moneyClear('Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.');
+      moneyClear(MONEY_OWNER_REQUIRED);
       return;
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     if (!isCurrent()) return;
     if (data?.state !== 'ready') throw new Error('Invalid Money response');
-    if (JSON.stringify(data) !== JSON.stringify(moneyData)) moneyRender(data);
     document.getElementById('money-body').hidden = false;
+    if (JSON.stringify(data) !== JSON.stringify(moneyData)) moneyRender(data);
     const state = document.getElementById('money-state');
     state.textContent = '';
     state.hidden = true;
   } catch (_) {
-    if (moneyVisible() && request.signal.reason?.name !== 'AbortError') {
+    if (moneyVisible() && (!request.signal.aborted || request.signal.reason?.name === 'TimeoutError')) {
       moneyClear('Данные о деньгах сейчас не загрузились. Ничего не показываю, чтобы не гадать.');
     }
   } finally {
     clearTimeout(deadline);
-    moneyRequest = null;
-    if (moneyVisible()) {
-      if (request.signal.reason?.name === 'AbortError') void moneyLoad();
-      else moneyPollTimer = setTimeout(moneyLoad, MONEY_REFRESH_MS);
-    }
   }
 }
 window.addEventListener('cc-money-section-change', moneySyncPolling);
