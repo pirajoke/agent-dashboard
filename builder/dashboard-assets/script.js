@@ -295,6 +295,7 @@
     const SESSION_GRACE_MS = 1200;
     let lastKind = null;
     let shownSessions = null;
+    let plainState = '';
     let lastSessions = null;
     let lastOffice = null;
     let sessionSignature = null;
@@ -431,7 +432,7 @@
         const stale = campus.dataset.campusSessionsStale === 'true';
         const rows = [
             [stale ? ['Было', lastSessions && `в ${campusClock(lastSessions.at)}`].filter(Boolean).join(' ') : 'Сейчас', text],
-            ['Что нужно от тебя', figure.status === 'waiting' ? session.need : null],
+            [stale ? 'Что было нужно от тебя' : 'Что нужно от тебя', figure.status === 'waiting' ? session.need : null],
             ['Проект', session.project],
             ['Последний ответ', session.reply],
             ['Последний шаг', Number.isNaN(last.getTime()) ? null : campusClock(last)],
@@ -617,8 +618,8 @@
     function noteCampusSessions(kind) {
         if (!stateEl) return;
         const lost = 'Нет данных о чатах Claude и Codex, не видно, кто работает';
-        if (kind === 'signin') stateEl.textContent = 'Вход истёк, обнови страницу';
-        else if (kind === 'lost' && !stateEl.textContent.startsWith(lost)) stateEl.textContent = `${lost} · ${stateEl.textContent}`;
+        stateEl.textContent = kind === 'signin' ? 'Вход истёк, обнови страницу'
+            : kind === 'lost' ? `${lost} · ${plainState}` : plainState;
     }
 
     const journeySignatures = new Set();
@@ -723,6 +724,7 @@
             const queueTime = state === 'loading' ? '' : formatCampusQueueTime(campusQueueUpdatedAt);
             const message = stateMessages[state] || stateMessages.unavailable;
             stateEl.textContent = message;
+            plainState = message;
         }
         if (countEl) {
             const omitted = omittedTasks > 0 ? ` · скрыто задач: ${omittedTasks}` : '';
@@ -2035,6 +2037,7 @@
         deptCard.setAttribute('aria-live', 'polite');
         stage.append(deptCard);
         let deptOpen = null;
+        let managerLine = '';
         function archiveButton(route) {
             const button = document.createElement('button');
             button.type = 'button';
@@ -2056,6 +2059,15 @@
             close.addEventListener('click', () => { deptOpen = null; renderDeptCard(); });
             head.append(title, close);
             const people = document.createElement('ul');
+            if (room.id === 'hq' && managerLine) {
+                const li = document.createElement('li');
+                const name = document.createElement('strong');
+                name.textContent = coordinator.name;
+                const state = document.createElement('small');
+                state.textContent = managerLine;
+                li.append(name, state);
+                people.append(li);
+            }
             actors.filter((actor) => (
                 !actor.suspended
                 && (actor.routeId
@@ -2577,7 +2589,9 @@
                 const statusText = button.querySelector('.campus-agent-status')?.textContent || '';
                 const actorLabel = actor.projectLabel ? `${actor.projectLabel} · ${role}` : role;
                 actor.session = isSession;
-                actor.asks = isSession && status === 'waiting';
+                // An old picture asks for nothing: the question may be answered by now.
+                const old = isSession && campus.dataset.campusSessionsStale === 'true';
+                actor.asks = isSession && status === 'waiting' && !old;
                 if (isSession) {
                     setLabelText(actor.label, role, statusText);
                     actor.label.el.classList.add('is-session', `is-${agentId.toLowerCase()}`);
@@ -2589,7 +2603,7 @@
                 actor.label.el.dataset.clickable = 'true';
                 actor.label.el.classList.add('is-live');
                 const verifiedActivity = !nativeRosterDeclared || status === 'running';
-                actor.person.ring.visible = verifiedActivity || actor.asks;
+                actor.person.ring.visible = (verifiedActivity && !old) || actor.asks;
                 if (actor.asks) {
                     actor.person.ring.material.color.setHex(0xe6a23c);
                 } else if (isSession) {
@@ -2660,6 +2674,13 @@
                 actor.person.ring.visible = false;
             });
 
+            // Chats take the coordinator's place, not its status: the sign of the room and its card keep it.
+            managerLine = sessionsDeclared && coordinator?.suspended
+                ? (campus.querySelector('[data-campus-manager-status]')?.textContent || '').trim()
+                : '';
+            const hqSign = labels.find((label) => label.roomId === 'hq');
+            if (hqSign) setLabelText(hqSign, hqSign.el.querySelector('strong')?.textContent || 'hq', managerLine && `координатор: ${managerLine}`);
+
             renderRoutes(primaryByTask);
             stage.setAttribute('data-campus-3d-agents', String(liveActors.size));
             requestRender();
@@ -2691,9 +2712,8 @@
                 // Mark 2026-10-23: people at rest stroll a little inside their own room now and then.
                 // Their label still says they wait for tasks; only verified events send them elsewhere.
                 // Among live sessions nobody strolls for nothing: there walking means working.
-                // An old picture asks for nothing: the question may be answered by now.
                 const stale = campus.dataset.campusSessionsStale === 'true';
-                if (actor.asks && !stale) actor.bubble.visible = true;
+                if (actor.asks) actor.bubble.visible = true;
                 if (actor.session && stale) actor.steps = [];
                 if (actor.session && actor.status === 'running' && !stale && !actor.steps.length) pace(actor, time);
                 if (campus.dataset.campusSessions !== 'true' && actor.mode === 'idle' && !actor.meeting && actor !== coordinator && !actor.steps.length && actor.room === actor.homeRoom && actor.home && ROOMS[actor.homeRoom]) {
@@ -2889,7 +2909,7 @@
                     if (last) { placeActor(actor, last.to, last.facing ?? actor.facing);
                         if (last.room !== undefined) actor.room = last.room;
                     }
-                    actor.bubble.visible = Boolean(actor.asks) && campus.dataset.campusSessionsStale !== 'true';
+                    actor.bubble.visible = Boolean(actor.asks);
                     if (actor.mode === 'walk' || actor.mode === 'meet') actor.mode = 'arrived';
                     poseActor(actor, false, now / 1000);
                 });

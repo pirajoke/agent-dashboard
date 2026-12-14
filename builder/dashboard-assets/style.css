@@ -5681,6 +5681,7 @@ button.campus-task-lane:focus-visible { outline: 2px solid #0a7f93; outline-offs
 .campus-session.is-codex strong { color: #2c5fbf; }
 .department-campus:not([data-campus-sessions-stale="true"]) .campus-session.is-running .campus-agent-sprite { animation: campusSpriteStep 0.58s steps(1, end) infinite; }
 .campus-3d-label.is-session { max-width: 116px; border-left-width: 4px; }
+.campus-3d-labels:not(.is-compact) .campus-3d-label.is-department { max-width: 220px; }
 .campus-3d-label.is-session.is-claude { border-color: #d97757; }
 .campus-3d-label.is-session.is-codex { border-color: #4b83e8; }
 .campus-3d-label.is-session strong { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
