@@ -33,7 +33,7 @@ const operation = (date, time, kind, amount, currency, merchant) => ({ date, tim
 const grouped = [
   operation(day, '12:03', 'purchase', 0.1, 'EUR', 'Fixture Coffee'),
   ...Array.from({ length: 23 }, (_, index) => operation('2024-12-31', '', 'purchase', 1, 'EUR', `Fixture Older ${index + 1}`)),
-  operation(day, '09:18', 'refund', 0.05, 'EUR', 'Fixture Refund'),
+  operation(day, '9:05', 'refund', 0.05, 'EUR', 'Fixture Refund'),
   operation('2025-01-07', '18:22', 'transfer', 7, 'EUR', 'Fixture Transfer'),
   operation(day, '13:04', 'income', 15, 'EUR', 'Fixture Income'),
   operation('2025-02-31', '', 'purchase', 2, '', 'Fixture Unknown Date'),

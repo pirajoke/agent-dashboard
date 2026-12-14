@@ -16154,6 +16154,12 @@ function moneyDonut() {
   document.getElementById('money-legend').innerHTML = split.length ? split.map((p, i) => `<li><i style="background:${pal[i % pal.length]}"></i>`
     + `<span>${mediaEsc(p.label)}</span><b>${mediaEsc(moneyFmt(p.amount, moneyCur, 0))}</b></li>`).join('') : '<li><span class="money-muted">В этом месяце трат нет.</span></li>';
 }
+function moneyOpMinutes(time) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time || '');
+  if (!match) return -1;
+  const hours = Number(match[1]), minutes = Number(match[2]);
+  return hours < 24 && minutes < 60 ? hours * 60 + minutes : -1;
+}
 function moneyRenderOperations(spend, now) {
   const ops = Array.isArray(spend.recent) ? spend.recent : [];
   document.getElementById('money-ops-note').textContent = ops.length ? `${ops.length} последних` : '';
@@ -16177,7 +16183,7 @@ function moneyRenderOperations(spend, now) {
       ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) }) : 'Дата не указана';
     const heading = day ? `<time datetime="${day}">${day === today ? 'Сегодня, ' : day === yesterday ? 'Вчера, ' : ''}${mediaEsc(label)}</time>` : label;
     const cents = new Map();
-    const rows = groups.get(day).sort((a, b) => (b.time || '').localeCompare(a.time || '')).map(o => {
+    const rows = groups.get(day).sort((a, b) => moneyOpMinutes(b.time) - moneyOpMinutes(a.time)).map(o => {
       if (signs[o.kind] && Number.isFinite(o.amount)) {
         const currency = o.currency || '';
         cents.set(currency, (cents.get(currency) || 0) + signs[o.kind] * Math.round(Math.abs(o.amount) * 100));
