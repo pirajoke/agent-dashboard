@@ -73,7 +73,8 @@ def config(platform: str = "instagram") -> dict | None:
     if data is None:
         return None
     schedule = media_schedule.validate_config(data, platform=lane.network)
-    if lane.account and schedule["account"] != lane.account:
+    # Without a fixed name Art Euphoria may rename its Instagram, but not into the other project's.
+    if schedule["account"] != lane.account if lane.account else schedule["account"] == media_schedule.AI_INSTAGRAM_ACCOUNT:
         raise ValueError("unexpected_schedule_account")
     return schedule
 
@@ -117,7 +118,8 @@ def _shared_key(source: object) -> str:
     path = (Path.home() / source["file"]).resolve()
     if not path.is_relative_to(Path.home().resolve()):
         raise ValueError("invalid_buffer_key_source")
-    for line in _private_bytes(path).decode("utf-8").splitlines():
+    # The last line wins, as it does for the service that owns the file.
+    for line in reversed(_private_bytes(path).decode("utf-8").splitlines()):
         name, found, value = line.partition("=")
         if found and name.strip() == source["name"]:
             return value.strip().strip("\"'")

@@ -4120,6 +4120,7 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .mc-nets :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-nets b { font-size: 14.5px; }
 .mc-nets small { font-size: 12.5px; font-variant-numeric: tabular-nums; opacity: .8; }
+.mc-nets .is-short { display: none; }
 .mc-nets i { position: absolute; top: 6px; left: 34px; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: #b4341f; }
 #section-media[data-media-view="console"] .mc-nets { background: rgb(250 240 220 / .9); border-color: rgb(255 255 255 / .6); }
 #section-media[data-media-view="console"] .mc-nets button { color: #12263f; }
@@ -4343,7 +4344,7 @@ button.mc-tile:hover .mc-pic img { transform: scale(1.04); }
 /* one material, all its versions */
 .mc-work { padding: 10px 0; }
 .mc-work + li, li + .mc-work { border-top: 1px solid var(--mm-line); }
-.mc-day + .mc-work, .mc-day + .mc-row { border-top: 0; }
+.mc-day + .mc-work, .mc-day + .mc-row, .mc-work + .mc-day { border-top: 0; }
 .mc-work > .mc-open .mc-title { font-size: 15.5px; }
 .mc-versions { margin: 4px 0 0; padding: 0; list-style: none; }
 .mc-version { display: flex; align-items: center; gap: 8px; min-height: 48px; }
@@ -4421,12 +4422,12 @@ button.mc-gap:hover { border-color: var(--mm-ink); color: var(--mm-ink); }
   .mc-nets { gap: 2px; padding: 4px; }
   .mc-nets button { flex-direction: column; justify-content: center; gap: 4px; min-height: 76px; padding: 6px 2px; text-align: center; }
   .mc-nets button > span:last-of-type { width: 100%; }
-  .mc-nets b { font-size: 12.5px; } .mc-nets small { font-size: 12px; white-space: normal; }
+  .mc-nets b { font-size: 12.5px; } .mc-nets small { font-size: 12px; } .mc-nets .is-long { display: none; } .mc-nets .is-short { display: inline; }
   .mc-nets i { left: calc(50% + 10px); }
   .mc-feed { display: block; overflow: visible; }
   .mc-channel:not(.is-on) { display: none; }
-  .mc-accounts { display: flex; gap: 4px; margin: 0 0 14px; overflow-x: auto; scrollbar-width: none; }
-  .mc-accounts button { display: grid; flex: 1 0 62px; justify-items: center; gap: 4px; min-height: 62px; padding: 4px 2px; border: 0; background: none; color: var(--mm-ink); font: inherit; font-size: 12.5px; font-weight: 650; opacity: .62; cursor: pointer; }
+  .mc-accounts { display: flex; gap: 2px; margin: 0 0 14px; }
+  .mc-accounts button { display: grid; flex: 1 1 0; min-width: 0; justify-items: center; gap: 4px; min-height: 62px; padding: 4px 2px; border: 0; background: none; color: var(--mm-ink); font: inherit; font-size: 12.5px; font-weight: 650; opacity: .62; cursor: pointer; }
   .mc-accounts button[aria-pressed="true"] { opacity: 1; }
   .mc-accounts button[aria-pressed="true"] .mc-net { box-shadow: 0 0 0 2px var(--mm-background, #fff), 0 0 0 4px var(--mm-ink); }
   .mc-accounts button { position: relative; }
@@ -4434,6 +4435,12 @@ button.mc-gap:hover { border-color: var(--mm-ink); color: var(--mm-ink); }
   .mc-accounts .mc-net { width: 34px; height: 34px; border-radius: 10px; }
   #mc { padding-bottom: 64px; }
   #mc-toast { right: 16px; left: 16px; bottom: calc(var(--cc-tabbar, 66px) + 14px + env(safe-area-inset-bottom)); }
+}
+/* A tablet beside the sidebar: the sign stands above its name, so the words keep their whole width. */
+@media (min-width: 821px) and (max-width: 1000px) {
+  .mc-nets button { flex-direction: column; justify-content: center; gap: 4px; padding: 8px 4px; text-align: center; }
+  .mc-nets button > span:last-of-type { width: 100%; }
+  .mc-nets i { left: calc(50% + 10px); }
 }
 /* Seven columns need room: a narrower window gets the list of one day, as a phone does. */
 @media (max-width: 1180px) {
@@ -4560,7 +4567,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-train-now span { display: grid; place-items: center; padding: 0 2px 0 6px; border-left: 2px solid var(--mm-accent); color: var(--mm-accent); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; writing-mode: vertical-rl; transform: rotate(180deg); }
 .platform-archive-dialog.media-post-dialog { width: min(980px, calc(100vw - 32px)); max-height: min(92vh, 860px); }
 .media-post-dialog .media-post-close { margin-left: auto; }
-.media-post-dialog .platform-archive-head h3 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-post-dialog .platform-archive-head h3 { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* Mark 2026-11-05: the whole post and its picture at once, actions always reachable. */
 #media-post-dialog-list { flex: 1 1 auto; min-height: 0; margin: 0; padding: 14px; overflow: auto; overscroll-behavior: contain; }
 .media-post-dialog .media-post { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -4784,6 +4791,51 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   .media-count input { width: 32px; }
 }
 @media (prefers-reduced-motion: reduce) { .media-hours li { transition: none; } }
+/* «Новый пост» looks like «Сколько постов в день» (Max 2026-12-14: «как в восьмом … одна плашка, логичная, похожая») */
+.platform-archive-dialog.media-post-dialog.mc-dialog:has([data-mc-compose]) { width: min(480px, calc(100vw - 32px)); max-height: min(94vh, 960px); border-radius: 26px; background: var(--mc-card); }
+.media-post-dialog:has([data-mc-compose]) .platform-archive-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 22px 20px 18px 24px; border: 0; background: none; }
+.media-post-dialog:has([data-mc-compose]) .platform-archive-head > svg { display: none; }
+.media-post-dialog:has([data-mc-compose]) .platform-archive-head h3 { font-size: 22px; line-height: 1.2; letter-spacing: -.015em; }
+.media-post-dialog:has([data-mc-compose]) .platform-archive-head p:not([hidden]) { display: block; margin: 0; font-size: 14px; }
+.media-post-dialog:has([data-mc-compose]) .platform-archive-close { grid-area: 1 / 2 / 3; width: 44px; height: 44px; border-radius: 12px; }
+#media-post-dialog-list:has([data-mc-compose]) { padding: 0 20px; }
+.mc-form[data-mc-compose] .media-limits-actions { position: sticky; bottom: 0; margin-top: 0; padding: 4px 0 20px; background: var(--mc-card); }
+.mc-form[data-mc-compose] { gap: 12px; }
+.mc-form .media-limit h4, .mc-form .media-limit > label, .mc-form-text > label { font-size: 15px; font-weight: 700; }
+.mc-form .media-limit label { gap: 8px; }
+.mc-form .media-limit :is(input, textarea) { border-color: transparent; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--mm-control-line); }
+.mc-form .media-limit textarea { min-height: 132px; max-height: 320px; resize: none; field-sizing: content; }
+.mc-form .media-limit :is(input, textarea):focus-visible, .mc-to label:has(:focus-visible), .mc-files:has(:focus-visible) .mc-btn { outline: 2px solid var(--mm-accent); outline-offset: 1px; }
+.mc-to { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mc-form .mc-to label { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 58px; padding: 8px 10px; border-radius: 16px; background: var(--mc-card); box-shadow: inset 0 0 0 1px var(--mm-control-line); font-size: 15px; font-weight: 700; line-height: 1.25; cursor: pointer; }
+.mc-form .mc-to input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.mc-form .mc-to label:has(:checked) { background: var(--mc-pri); color: var(--mc-pri-ink); box-shadow: none; }
+.mc-to .mc-net { width: 34px; height: 34px; border-radius: 10px; }
+.mc-to label > span:last-child { min-width: 0; }
+.mc-to small { display: block; overflow: hidden; color: var(--mm-muted); font-size: 12.5px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.mc-to label:has(:checked) small { color: inherit; opacity: .8; }
+.mc-form #mc-result { grid-column: 1 / -1; margin: 0 4px; }
+.mc-form-text { position: relative; }
+.mc-form-text .mc-note { position: absolute; top: 1px; right: 2px; font-variant-numeric: tabular-nums; }
+.mc-form .mc-files { grid-template-columns: minmax(0, 1fr) auto; align-items: center; position: relative; cursor: pointer; }
+.mc-thumbs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: picture; }
+.mc-thumbs:empty { display: none; }
+.mc-thumbs li { position: relative; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 12px; background: color-mix(in srgb, var(--mm-ink) 8%, transparent); counter-increment: picture; }
+.mc-thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mc-thumbs li::after { content: counter(picture); position: absolute; top: 5px; left: 5px; display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 7px; background: rgb(20 18 14 / .78); color: #fff; font-size: 12px; font-weight: 700; }
+.mc-form .media-limit-note.is-bad { color: var(--mm-danger); }
+@media (max-width: 600px) {
+  .platform-archive-dialog.media-post-dialog.mc-dialog:has([data-mc-compose]) { width: 100vw; border-radius: 26px 26px 0 0; }
+  #media-post-dialog-list:has([data-mc-compose]) { padding: 0 14px; }
+  .mc-form[data-mc-compose] .media-limits-actions { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .mc-form .mc-to label { gap: 8px; padding: 8px; }
+  .mc-to .mc-net { width: 30px; height: 30px; border-radius: 9px; }
+}
+@media (max-width: 389px) { .mc-to small .project-logo { display: none; } }
+@media (max-width: 345px) {
+  .mc-form .mc-to label { gap: 6px; padding-inline: 6px; }
+  .mc-to .mc-net { width: 26px; height: 26px; border-radius: 8px; }
+}
 .media-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
 .media-slots li { position: relative; display: flex; align-items: center; justify-content: center; min-height: 52px; border: 1px solid var(--mm-line); border-radius: 12px; background: var(--mm-background); font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .media-slots li.is-new { border-style: dashed; border-color: var(--mm-accent); color: var(--mm-accent); }
@@ -7551,6 +7603,23 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
   body { --jd-right: 14px; --jd-bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 70px); }
   body:has(#section-platforms.active) { --jd-bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 130px); }
 }
+/* The smallest phones: every word keeps its place. It stands last, so nothing above takes the sizes back. */
+@media (max-width: 411px) {
+  /* Beside a button the name has no room: its sign stays, the name is there for a screen reader. */
+  .mc-row:has(.mc-open + .mc-btn) .project-logo + .mc-brand { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (max-width: 389px) {
+  .mc-nets b { font-size: 11.5px; letter-spacing: -.02em; } .mc-nets small { font-size: 11.5px; }
+  .mc-accounts button { font-size: 11.5px; } .media-channels { flex-wrap: wrap; }
+  .media-limit h4 small { font-size: 12px; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; white-space: normal; }
+  .mc-version .mc-what { display: grid; gap: 0; }
+}
+@media (max-width: 345px) {
+  .mc-row .mc-open { gap: 8px; } .mc-row .mc-pic { width: 38px; height: 38px; } .mc-row .mc-sub { gap: 4px; font-size: 11.5px; letter-spacing: -.03em; } .mc-row .mc-sub .mc-net { width: 17px; height: 17px; }
+  .media-limit h4 small { font-size: 11px; letter-spacing: -.045em; }
+  .mc-nets { gap: 0; padding: 3px; } .mc-nets button { padding-inline: 0; } .mc-nets b { font-size: 10.5px; letter-spacing: -.035em; } .mc-nets small { font-size: 10.5px; }
+  .media-hours { gap: 4px; } .media-hours li { font-size: 11.5px; letter-spacing: -.02em; }
+}
 </style>
 </head>
 <body>
@@ -9206,6 +9275,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <header class="platform-archive-head">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-media"/></svg>
         <h3 id="media-post-dialog-title">Пост</h3>
+        <p id="media-post-dialog-lede" hidden></p>
         <button class="platform-archive-close" id="media-post-dialog-close" type="button" aria-label="Закрыть">✕</button>
       </header>
       <ol class="media-posts-preview" id="media-post-dialog-list"></ol>
@@ -12264,7 +12334,8 @@ function ccSyncThemeButton() {
 // into the hidden #header-subtitle, so the sidebar has its own line.
 function ccRenderToday() {
   const today = new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-  document.getElementById('cc-today').textContent = today.charAt(0).toUpperCase() + today.slice(1);
+  // In the narrow sidebar the line breaks after the day of the week, not between the number and the month.
+  document.getElementById('cc-today').textContent = today.charAt(0).toUpperCase() + today.slice(1).replace(/(\d+) /, '$1\u00a0');
 }
 ccRenderToday();
 setInterval(ccRenderToday, 60 * 1000);
@@ -14864,7 +14935,8 @@ const projectLogo = name => {
 // With more words after it the sign speaks alone, the name stays for a screen reader.
 const mcBrand = (account, more = '') => {
   const logo = projectLogo(account);
-  return logo && more ? `${logo}<span class="cc-visually-hidden">${mediaEsc(account)} · </span>${more}` : `${logo}${mediaEsc(account)}${more ? ` · ${more}` : ''}`;
+  return logo && more ? `${logo}<span class="cc-visually-hidden">${mediaEsc(account)} · </span>${more}`
+    : `${logo}<span class="mc-brand">${mediaEsc(account)}</span>${more ? ` · ${more}` : ''}`;
 };
 const mcLanes = (net = '') => Object.keys(MC_LANES).filter(lane => !net || MC_LANES[lane].net === net);
 
@@ -17368,10 +17440,13 @@ function mediaThumbsReady(root) {
 
 let mediaDialogOpener = null;
 
-function mediaDialogShow(title, html, opener) {
+function mediaDialogShow(title, html, opener, lede = '') {
   const dialog = document.getElementById('media-post-dialog');
   const list = document.getElementById('media-post-dialog-list');
   document.getElementById('media-post-dialog-title').textContent = title;
+  const under = document.getElementById('media-post-dialog-lede');
+  under.textContent = lede;
+  under.hidden = !lede;
   list.innerHTML = html;
   mediaDialogOpener = opener || null;
   if (!dialog.open) {
@@ -17640,11 +17715,13 @@ async function mediaCommentCreate(event) {
 }
 
 // Max 2026-12-14: «зайти в настройки автопостинга и выделить, сколько в каком канале я могу новостей постить».
+// A queue that does not answer for a moment keeps the limit it had, or its number would block the others.
+const mediaLaneMost = {};
 const MEDIA_LIMITS = {
   telegram_posts_per_day: { input: 'media-telegram-per-day', most: () => Number(mediaSettings?.max_telegram_posts_per_day) || 0 },
   posts_per_day: { input: 'media-per-day', most: () => 10 },
   // Nobody picks these posts by the hour: an agent prepares that many a day and puts them into the plan.
-  ...Object.fromEntries(mcLanes().map(lane => [lane, { input: `media-per-day-${lane}`, least: 0, most: () => Number(mediaScheduleData[lane]?.max_per_day) || 0 }])),
+  ...Object.fromEntries(mcLanes().map(lane => [lane, { input: `media-per-day-${lane}`, least: 0, most: () => mediaLaneMost[lane] = Number(mediaScheduleData[lane]?.max_per_day) || mediaLaneMost[lane] || 0 }])),
 };
 const mediaLimitSaved = name => MC_LANES[name] ? mediaScheduleData[name]?.per_day : mediaSettings?.[name];
 const mediaLimitKnown = name => MC_LANES[name] ? mediaScheduleData[name]?.state === 'ready' && Number.isInteger(mediaScheduleData[name].per_day) : Boolean(mediaSettings?.[name]);
@@ -18510,6 +18587,10 @@ function mcBlind(unseen, net = mcOnly) {
 const mcReady = item => item.state === 'plan' && item.at && !mcLate(item) && !(item.sending && Date.parse(item.at) < Date.now() - 18e4);
 const mcAhead = item => mcReady(item) || (item.state === 'slot' && Date.parse(item.at) > Date.now());
 
+// Five networks in one row of a phone: each has one short line under its name, or its sign slides up.
+const mcTwoSizes = (long, short) => `<span class="is-long">${long}</span><span class="is-short">${short}</span>`;
+const mcShortDay = at => Date.parse(at) - Date.now() < 6 * 864e5 ? `${mediaParis(new Date(at), { weekday: 'short' })} ${mcClock(at)}` : mediaParis(new Date(at), { day: '2-digit', month: '2-digit' });
+
 function mcNetBar() {
   const unseen = mcUnseen();
   const bot = { '': 'сам', old: 'сам', off: 'выключен', late: 'опаздывает' }[mcTelegramBot()];
@@ -18518,12 +18599,12 @@ function mcNetBar() {
     const hot = own.filter(mcUrgent).length;
     const next = own.find(mcAhead);
     const day = next ? mediaDayName(next.at) : '';
-    const when = next ? `${day === 'Сегодня' ? '' : `${day.toLowerCase()} `}${mcClock(next.at)}`
+    const when = next ? day === 'Сегодня' ? mcClock(next.at) : mcTwoSizes(`${day.toLowerCase()} ${mcClock(next.at)}`, mcShortDay(next.at))
       : unseen.loading ? '…' : mcBlind(unseen, net) ? 'не видно' : net === 'telegram' ? bot : 'пусто';
     const said = next ? `следующий пост ${day.toLowerCase()} в ${mcClock(next.at)}` : when === 'сам' ? 'бот выпускает посты сам' : when === 'выключен' ? 'автопостинг выключен' : when === 'опаздывает' ? 'бот не выпустил пост вовремя' : when === 'пусто' ? 'в плане пусто' : 'план не загрузился';
     const planned = own.filter(item => item.state === 'plan').length;
     const all = unseen.loading ? '…' : !mcBlind(unseen, net) ? `в плане ${planned}` : planned ? `в плане ${planned}+` : 'не видно';
-    return `<button type="button" data-mc-net-only="${net}" data-mc-key="net" data-mc-act="${net}" aria-pressed="${net === mcOnly}" aria-label="${net ? MC_NETS[net][0] : 'Все соцсети'}: ${net ? said : all}${hot ? ', есть посты, которые ждут решения' : ''}">${net ? mcNet(net) : ''}${hot ? '<i></i>' : ''}<span><b>${net ? MC_NETS[net][0] : 'Все'}</b><small>${net ? when : all}</small></span></button>`;
+    return `<button type="button" data-mc-net-only="${net}" data-mc-key="net" data-mc-act="${net}" aria-pressed="${net === mcOnly}" aria-label="${net ? MC_NETS[net][0] : 'Все соцсети'}: ${net ? said : all}${hot ? ', есть посты, которые ждут решения' : ''}">${net ? mcNet(net) : ''}${hot ? '<i></i>' : ''}<span><b>${net ? MC_NETS[net][0] : 'Все'}</b><small>${!net ? mcTwoSizes(all, all.replace('в плане', 'план')) : when === 'опаздывает' ? mcTwoSizes(when, 'опоздал') : when}</small></span></button>`;
   }).join('');
 }
 
@@ -18720,7 +18801,7 @@ function mediaConsoleRender() {
 // ── «Лента»: every account as its readers see it ──
 function mcAccounts() {
   const own = item => item.preview != null && !item.connected ? `${item.net}|${item.account}`
-    : item.platform || (MC_LANES[item.net] ? mcLanes(item.net).find(lane => MC_LANES[lane].name === item.account) : '') || item.net;
+    : item.platform || (MC_LANES[item.net] ? mcLanes(item.net).find(lane => MC_LANES[lane].name === mcPlain(item.account).split(' · ')[0]) : '') || item.net;
   const accounts = mcLanes().filter(lane => MC_LANES[lane].stream === 'art' || ['ready', 'unavailable'].includes(mediaScheduleData[lane]?.state) || mcItems.some(item => own(item) === lane))
     .map(lane => ({ ...MC_LANES[lane], key: lane, platform: lane, handle: mediaScheduleData[lane]?.account }))
     .map(account => ({ ...account, profile: account.handle ? { instagram: 'https://www.instagram.com/', x: 'https://x.com/' }[account.net] + account.handle : '' }));
@@ -19121,23 +19202,57 @@ function mcWatch(left = 18) {
   }, 10000);
 }
 
-function mcCompose(opener, dueAt = '', platforms = mcLanes(mcOnly)) {
-  const ready = platforms.filter(platform => mediaScheduleData[platform]?.state === 'ready');
+function mcCompose(opener, dueAt = '', platforms = null) {
+  const open = lanes => lanes.filter(lane => mediaScheduleData[lane]?.state === 'ready');
+  // Nobody plans by hand for Telegram and LinkedIn: with such a filter the form offers the networks it has.
+  const chosen = open(platforms || mcLanes(mcOnly));
+  const ready = platforms || chosen.length ? chosen : open(mcLanes());
   if (!ready.length) return;
   mediaDialogShow('Новый пост', `<li class="mc-view"><form class="mc-form" data-mc-compose data-due="${mediaEsc(dueAt)}">
-    <label>Куда<select name="platform">${ready.map(platform => `<option value="${platform}">${MC_LANES[platform].name} · ${MC_NETS[MC_LANES[platform].net][0]}</option>`).join('')}</select></label>
-    <label>Название для себя<input name="title" maxlength="300" required></label>
-    <label>Текст поста<textarea name="text" required></textarea></label><p class="mc-note" data-mc-limit="2200"></p>
-    <label>Картинки по порядку<input type="file" name="images" accept="image/jpeg,image/png" multiple required></label>
-    <p class="mc-note">Instagram: от 2 до 10 картинок. X: от 1 до 4. Большие фото уменьшатся сами.</p>
-    <p class="mc-note" id="mc-result" role="status"></p>
-    <div class="mc-btns"><button class="mc-btn is-pri is-wide">${dueAt ? `Поставить на ${mediaDayName(dueAt).toLowerCase()}, ${mcClock(dueAt)}` : 'Поставить в план'}</button></div></form></li>`, opener);
+    <section class="media-limit"><h4 id="mc-to">Куда</h4>
+      <div class="mc-to" role="radiogroup" aria-labelledby="mc-to">${ready.map((platform, index) => {
+    const { net, name } = MC_LANES[platform];
+    return `<label><input type="radio" name="platform" value="${platform}" aria-label="${name} · ${MC_NETS[net][0]}"${index ? '' : ' checked'}>${mcNet(net)}<span>${MC_NETS[net][0]}<small>${mcBrand(name)}</small></span></label>`;
+  }).join('')}</div></section>
+    <section class="media-limit">
+      <label>Название для себя<input name="title" maxlength="300" required></label>
+      <div class="mc-form-text"><label>Текст поста<textarea name="text" required></textarea></label><p class="mc-note" data-mc-limit="2200"></p></div></section>
+    <section class="media-limit">
+      <label class="mc-files">Картинки по порядку<input class="cc-visually-hidden" type="file" name="images" accept="image/jpeg,image/png" multiple><span class="mc-btn">Выбрать картинки</span></label>
+      <ol class="mc-thumbs" aria-hidden="true"></ol>
+      <p class="media-limit-note" data-mc-files></p></section>
+    <div class="media-limits-actions"><p class="mc-note" id="mc-result" role="status"></p><button type="button" class="mc-btn" data-mc-cancel>Отмена</button><button class="mc-btn is-pri">${dueAt ? `Поставить на ${mediaDayName(dueAt).toLowerCase()}, ${mcClock(dueAt)}` : 'Поставить в план'}</button></div></form></li>`, opener, 'Встанет в план и выйдет сам');
   mcComposeLimit(document.querySelector('[data-mc-compose]'));
 }
 
+// How many pictures a network takes, and how big a file may be.
+const mcPictureRule = lane => MC_LANES[lane].net === 'x' ? [1, 4, 1024 * 1024] : [2, 10, 2 * 1024 * 1024];
+
 function mcComposeLimit(form) {
-  form.querySelector('[data-mc-limit]').dataset.mcLimit = MC_LANES[form.platform.value].net === 'x' ? mediaScheduleData[form.platform.value]?.max_text_length || 280 : 2200;
+  const { net } = MC_LANES[form.platform.value];
+  form.querySelector('[data-mc-limit]').dataset.mcLimit = net === 'x' ? mediaScheduleData[form.platform.value]?.max_text_length || 280 : 2200;
   mcCountText(form);
+  const [least, most] = mcPictureRule(form.platform.value);
+  const count = form.images.files.length;
+  const note = form.querySelector('[data-mc-files]');
+  const wrong = count > 0 && (count < least || count > most);
+  note.textContent = `${MC_NETS[net][0]} берёт от ${least} до ${most}.${wrong ? ` Сейчас ${count}.` : ' Большие фото уменьшатся сами.'}`;
+  note.classList.toggle('is-bad', wrong);
+}
+
+// The chosen pictures in the order they will be published.
+function mcThumbs(form) {
+  const files = [...form.images.files];
+  form.querySelector('.mc-files .mc-btn').textContent = files.length ? 'Выбрать другие' : 'Выбрать картинки';
+  form.querySelector('.mc-thumbs').replaceChildren(...files.slice(0, 10).map(file => {
+    const item = document.createElement('li');
+    const image = document.createElement('img');
+    image.alt = '';
+    image.onload = image.onerror = () => URL.revokeObjectURL(image.src);
+    image.src = URL.createObjectURL(file);
+    item.append(image);
+    return item;
+  }));
 }
 
 // A file that already fits goes as it is; a phone photo is scaled down to what the network shows.
@@ -19164,7 +19279,7 @@ async function mcSendNew(form) {
   const show = (text, bad) => { note.textContent = text; note.classList.toggle('is-bad', Boolean(bad)); };
   const platform = form.platform.value;
   const files = [...form.images.files];
-  const [least, most, size] = MC_LANES[platform].net === 'x' ? [1, 4, 1024 * 1024] : [2, 10, 2 * 1024 * 1024];
+  const [least, most, size] = mcPictureRule(platform);
   if (files.length < least || files.length > most) { show(`Для ${MC_NETS[MC_LANES[platform].net][0]} нужно картинок: от ${least} до ${most}.`, true); return; }
   form.dataset.requestKey ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   show('Готовлю картинки…');
@@ -19176,7 +19291,7 @@ async function mcSendNew(form) {
       ...(form.dataset.due ? { due_at: form.dataset.due } : {}) }).catch(error => {
       if (error.code !== 'slot_unavailable') throw error;
       form.dataset.due = '';
-      form.querySelector('button').textContent = 'Поставить на ближайшее свободное';
+      form.querySelector('.mc-btn.is-pri').textContent = 'Поставить на ближайшее свободное';
       throw new Error('Это время уже занято или прошло. Пост не поставлен: можно взять ближайшее свободное.');
     });
     if (row.reused) throw new Error(MC_ERRORS.duplicate_post);
@@ -19294,12 +19409,13 @@ function mediaConsoleInit() {
       else if (!other) note.textContent = mcUnseen().queues.some(lane => MC_LANES[lane].net !== mcPlatform) ? 'Очередь сейчас не отвечает. Попробуй чуть позже.' : 'Пост уже изменился. Закрой окно и открой его заново.';
       else { mcShowPost(other, mediaDialogOpener); document.querySelector('#media-post-dialog-list .mc-twins [aria-pressed="true"]')?.focus(); }
     } else if (event.target.closest('[data-mc-close]')) document.getElementById('mc-panel').replaceChildren();
+    else if (event.target.closest('[data-mc-cancel]')) { if (!event.target.closest('[aria-disabled]')) mediaDialogClose(); }
     else act(event);
   });
   dialog.addEventListener('input', event => {
     const form = event.target.closest('.mc-form');
     if (!form) return;
-    if (form.matches('[data-mc-compose]')) { delete form.dataset.requestKey; mcComposeLimit(form); } else mcCountText(form);
+    if (form.matches('[data-mc-compose]')) { delete form.dataset.requestKey; if (event.target === form.images) mcThumbs(form); mcComposeLimit(form); } else mcCountText(form);
   });
   dialog.addEventListener('submit', event => {
     const form = event.target.closest('[data-mc-form], [data-mc-compose]');

@@ -241,7 +241,7 @@ const [url, slide] = process.argv.slice(2);
   const plus = page.locator('.mc-week [data-mc-add]').last();
   const wanted = await plus.getAttribute('data-mc-add');
   await plus.click();
-  await dialog.getByLabel('Куда').selectOption('x');
+  await dialog.getByLabel('Art Euphoria · X').check();
   await dialog.getByLabel('Название для себя').fill('Новый пост из недели');
   await dialog.getByLabel('Текст поста').fill('Новый текст');
   await dialog.getByLabel('Картинки по порядку').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(slide, 'base64') });
@@ -464,7 +464,7 @@ const [url, slide] = process.argv.slice(2);
   });
   const compose = async title => {
     await page.locator('#mc-new').click();
-    await dialog.getByLabel('Куда').selectOption('instagram');
+    await dialog.getByLabel('Art Euphoria · Instagram').check();
     await dialog.getByLabel('Название для себя').fill(title);
     await dialog.getByLabel('Текст поста').fill(`${title}, текст`);
   };
@@ -1312,10 +1312,28 @@ const [url, shots] = process.argv.slice(2);
   assert.equal(await page.locator('#mc-calendar .mc-week .mc-free').last().getAttribute('title'), 'Свободно: Art Euphoria в Instagram и X, AI Singularity в Instagram и X');
   await shot('week-1440');
   await page.locator('#mc-new').click();
-  assert.deepEqual(await dialog.locator('select option').allInnerTexts(), ['Art Euphoria · Instagram', 'Art Euphoria · X', 'AI Singularity · Instagram', 'AI Singularity · X']);
-  await dialog.locator('select').selectOption('x-ai');
+  assert.deepEqual(await dialog.getByRole('radio').evaluateAll(all => all.map(one => one.ariaLabel)), ['Art Euphoria · Instagram', 'Art Euphoria · X', 'AI Singularity · Instagram', 'AI Singularity · X']);
+  assert.equal(await dialog.getByRole('radio', { checked: true }).getAttribute('aria-label'), 'Art Euphoria · Instagram');
+  assert.match(await dialog.locator('[data-mc-files]').innerText(), /^Instagram берёт от 2 до 10/);
+  const picture = { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
+  await dialog.getByLabel('Картинки по порядку').setInputFiles(Array(5).fill(picture));
+  assert.equal(await dialog.locator('.mc-thumbs img').count(), 5);
+  await dialog.getByLabel('AI Singularity · X').check();
   assert.match(await dialog.locator('[data-mc-limit]').innerText(), /\/ 280/);
+  assert.equal(await dialog.locator('[data-mc-files].is-bad').innerText(), 'X берёт от 1 до 4. Сейчас 5.');
+  await dialog.getByRole('button', { name: 'Отмена' }).click();
+  assert.equal(await dialog.isVisible(), false);
+  await page.locator('#mc-new').click();
   await page.keyboard.press('Escape');
+  // A network nobody plans by hand does not take the button away.
+  await page.locator('[data-mc-view="console"]').click();
+  for (const net of ['telegram', 'linkedin']) {
+    await page.locator(`[data-mc-net-only="${net}"]`).click();
+    await page.locator('#mc-new').click();
+    assert.equal(await dialog.getByRole('radio').count(), 4, net);
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('[data-mc-net-only=""]').click();
 
   // Stopping it speaks to the queue of that account.
   await page.locator('[data-mc-view="console"]').click();
@@ -1350,6 +1368,13 @@ const [url, shots] = process.argv.slice(2);
     await field.scrollIntoViewIfNeeded();
     await shot(`limits-${width}`);
     await page.keyboard.press('Escape');
+    // Every word of the network bar stays whole and in its line.
+    const bar = await page.locator('#mc-nets button').evaluateAll(nodes => nodes.map(node => ({
+      top: node.querySelector('.mc-net')?.getBoundingClientRect().top,
+      cut: [...node.querySelectorAll('b, small')].some(word => word.scrollWidth > word.clientWidth + 1 || word.getBoundingClientRect().right > node.getBoundingClientRect().right + 1),
+    })));
+    assert.equal(new Set(bar.map(({ top }) => top).filter(Boolean)).size, 1, `the signs left their line at ${width}`);
+    assert.deepEqual(bar.filter(({ cut }) => cut), [], `a word of the bar is cut at ${width}`);
   }
 
   // One project without access is named, the other is not blamed for it.

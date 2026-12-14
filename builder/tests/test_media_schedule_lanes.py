@@ -95,6 +95,18 @@ class MediaScheduleLanesTest(unittest.TestCase):
             path.write_text(path.read_text().replace(ACCOUNTS[lane], "somebody_else"))
             with self.assertRaisesRegex(ValueError, "unexpected_schedule_account"):
                 media_schedule_runtime.config(lane)
+        # Art Euphoria may rename its Instagram, but not into the account of the other project.
+        path = self.home / media_schedule_runtime.LANES["instagram"].config
+        path.write_text(path.read_text().replace(ACCOUNTS["instagram"], media_schedule.AI_INSTAGRAM_ACCOUNT))
+        with self.assertRaisesRegex(ValueError, "unexpected_schedule_account"):
+            media_schedule_runtime.config("instagram")
+
+    def test_the_first_project_does_not_take_over_the_posts_of_the_second(self):
+        for later, earlier in (("instagram", "instagram-ai"), ("x", "x-ai")):
+            first = self.request("POST", self.path(earlier), body=body(earlier))["json"]
+            second = self.request("POST", self.path(later), body=body(later))["json"]
+            self.assertNotIn("reused", second)
+            self.assertNotEqual(first["id"], second["id"])
 
     def test_the_owner_sets_how_many_posts_a_day_are_prepared(self):
         numbers = {lane: self.request(path=self.path(lane))["json"] for lane in ACCOUNTS}
@@ -109,7 +121,7 @@ class MediaScheduleLanesTest(unittest.TestCase):
         self.assertEqual(self.request("POST", self.path("x-ai"), owner=False, body={"per_day": 1})["status"], 401)
 
     def test_the_shared_key_is_read_where_it_lives_and_nowhere_else(self):
-        env = self.private("bot/.env", f'OTHER=1\nBUFFER_API_KEY="{KEY}"\n')
+        env = self.private("bot/.env", f'OTHER=1\nBUFFER_API_KEY=replaced\nBUFFER_API_KEY="{KEY}"\n')
         settings = {"organization_id": "org-ai-singularity", "channels": {"instagram": "channel-ig-ai", "x": "channel-x-ai"}}
         path = self.private(".agent-bridge/ai-buffer.json",
                             json.dumps({**settings, "key_from": {"file": "bot/.env", "name": "BUFFER_API_KEY"}}))
