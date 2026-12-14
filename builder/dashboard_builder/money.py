@@ -10,6 +10,7 @@ Command Center ничего не отменяет и не оплачивает: 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -83,27 +84,56 @@ def _totals(value: Any) -> dict:
     return {_cur(k): _num(v) for k, v in value.items() if _cur(k) and _num(v) is not None}
 
 
-def subscriptions(base: Path | None = None) -> dict:
+def _unrepresented_failures(failed: dict, finance_view: dict) -> list:
+    if not finance_view.get("updated_at"):
+        return list(failed.values())
+    covered = {
+        (row["id"], row["due"])
+        for key in ("due", "hidden")
+        for row in finance_view[key]
+        if row["kind"] == "failed" and row.get("id") and row["due"]
+    }
+    dates = {due for _, due in covered}
+    # Jarvis obligations.item uses _id("failed", full_service_name, due) for these rows.
+    # Match the existing payment ID before truncating a label for display.
+    return [
+        notice for service, notice in failed.items()
+        if not any(
+            (hashlib.sha1(f"failed|{service}|{due}".encode(), usedforsecurity=False).hexdigest()[:12], due) in covered
+            for due in dates
+        )
+    ]
+
+
+def subscriptions(base: Path | None = None, finance_view: dict | None = None) -> dict:
     raw = _read((base or _base()) / "subscriptions-mail.json")
-    services = []
+    services, failed = [], {}
     for s in _list(raw.get("services"), MAX_SERVICES):
         status = _pick(s.get("status"), STATUSES)
         if not status:
             continue
+        service = s.get("service")
+        label = _text(service, 40)
         services.append({
-            "service": _text(s.get("service"), 40), "status": status,
+            "service": label, "status": status,
             "cycle": _pick(s.get("cycle"), CYCLES),
             "amount": _num(s.get("amount")), "currency": _cur(s.get("currency")), "monthly": _num(s.get("monthly")),
             "last_paid": _day(s.get("last_paid")), "next_on": _day(s.get("next_on")),
             "price_changed": bool(s.get("price_changed")),
         })
+        if status == "failed" and isinstance(service, str) and label:
+            failed[service] = {"service": label, "kind": "failed", "date": None, "text": "Оплата не прошла"}
     alerts = []
     for a in _list(raw.get("alerts"), 20):
         kind = _pick(a.get("kind"), {"failed", "renewal", "price"})
         if kind:
-            alerts.append({"service": _text(a.get("service"), 40), "kind": kind, "date": _day(a.get("date")),
-                           "text": _text(a.get("text"), 60)})
+            service = a.get("service")
+            alert = {"service": _text(service, 40), "kind": kind, "date": _day(a.get("date")), "text": _text(a.get("text"), 60)}
+            alerts.append(alert)
+            if kind == "failed" and isinstance(service, str) and alert["service"]:
+                failed[service] = alert
     return {"updated_at": _text(raw.get("updated_at"), 32) or None, "services": services, "alerts": alerts[:20],
+            "failures": _unrepresented_failures(failed, finance_view or {}),
             "monthly_totals": _totals(raw.get("monthly_totals"))}
 
 
@@ -246,4 +276,5 @@ def mark(body: Any, base: Path | None = None) -> dict:
 
 
 def overview(base: Path | None = None) -> dict:
-    return {"state": "ready", "subscriptions": subscriptions(base), "spend": spend(base), "finance": finance(base)}
+    finances = finance(base)
+    return {"state": "ready", "subscriptions": subscriptions(base, finances), "spend": spend(base), "finance": finances}
