@@ -86,10 +86,11 @@ async function check(browser, width) {
         const body = route.request().postDataJSON();
         if (body.cancel_id) {
           schedule.queue[0].status = 'cancelled';
+          schedule.queue[0].actions = ['restore'];
           return json(200, schedule.queue[0]);
         }
         assert.match(body.idempotency_key, /^[a-f0-9]{32}$/);
-        schedule.queue.push({id: 'staged-one', title: body.title, status: 'queued', due_at: due});
+        schedule.queue.push({id: 'staged-one', title: body.title, text: body.caption, status: 'queued', due_at: due, actions: ['cancel', 'now', 'move', 'edit']});
         return json(200, schedule.queue[0]);
       }
       return json(404, {});
@@ -196,6 +197,7 @@ async function check(browser, width) {
     assert(await edit.isVisible(), 'A metric refresh closed the digest editor');
     await selectChannel('instagram');
     const calendar = panel.locator('#media-publish-schedule');
+    await panel.getByText('Расписание и настройки').click();
     await calendar.getByText('Слоты на неделю').click();
     assert.equal(await calendar.locator('.media-publish-week time:visible').count(), 21);
     assert.match(await calendar.innerText(), /Нужен доступ Buffer/);
@@ -206,9 +208,18 @@ async function check(browser, width) {
     await calendar.getByRole('button', {name: 'Запланировать публикацию'}).click();
     await calendar.getByText('Публикация добавлена в очередь.').waitFor();
     assert.equal(schedule.queue.length, 1);
-    await calendar.getByRole('button', {name: 'Убрать из очереди'}).click();
-    await calendar.getByText('Слот освобождён.').waitFor();
-    assert.equal(await calendar.locator('.media-publish-queue li').count(), 0);
+    // The queue uses the same card as every other channel: status, filter, day line, size.
+    await filter('planned').click();
+    const planned = visibleCards().filter({ hasText: 'Работа художника' });
+    assert.match(await planned.innerText(), /В плане/);
+    assert.equal(await list.locator('.media-publication-day:visible').count(), 1);
+    const plannedBox = await planned.boundingBox();
+    const plannedCover = await planned.locator('.media-car-art').boundingBox();
+    assert(Math.abs(plannedBox.x - geometry[0]) < 60 && Math.abs(plannedBox.width - geometry[3]) < 1
+      && Math.abs(plannedCover.width - geometry[5]) < 1, 'A planned Art post has its own layout');
+    await planned.getByRole('button', { name: /Отменить публикацию/ }).click();
+    await page.locator('#mc-toast').filter({ hasText: 'не выйдет' }).waitFor();
+    assert.equal(await visibleCards().count(), 0);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await filter('published').click();
     await visibleCards().first().getByRole('button').click();

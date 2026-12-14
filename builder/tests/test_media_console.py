@@ -43,6 +43,7 @@ class ConsoleServer:
         self.news = self.queue = self.factory = self.today = self.digests = True
         self.more_digests, self.channel = [], []
         self.post_status = 200
+        self.silent = False
         self.digest = None
         self.queued = []
         self.publications = [{
@@ -113,13 +114,14 @@ class ConsoleServer:
         if path == "/api/media/linkedin":
             post = {"id": LINKEDIN_ID, "title": "Новость для LinkedIn", "text": "Новость для LinkedIn целиком", "preview": {}}
             return 200, {"state": "ready", "news": [], "comments": None,
-                         "schedule": {"posts": [], "upcoming_slots": [], "budget": {}, "settings": {}, "slots": []},
+                         "schedule": {"posts": [], "upcoming_slots": [], "budget": {}, "settings": {}, "slots": ["09:00"] if self.silent else []},
                          "today": None if not self.today else {"drafts": [{**post, "next_slot": self.at(30)}] if self.linkedin == "draft" else [],
                                    "cancelled": [post] if self.linkedin == "cancelled" else [],
                                    "queued": self.queued, "channel": self.channel, "handoff_minutes": 15},
                          "digests": {"items": [item for item in (self.digest, *self.more_digests) if item]} if self.digests else None}
         if path == "/api/media/factory":
-            return 200, {"state": "ready", "platforms": [], "publications": self.publications,
+            old = [{**pub, "published_at": self.at(-50)} for pub in self.publications]
+            return 200, {"state": "ready", "platforms": [], "publications": old if self.silent else self.publications,
                          "editorial_previews": self.previews}
         if path == "/api/media/factory/schedule/image":
             found = media_schedule.image(self.configs[query["platform"]], query["id"], query["n"], db_path=self.db)
@@ -369,6 +371,13 @@ const [url, slide] = process.argv.slice(2);
   assert(!(await alert.innerText()).includes('LinkedIn и Telegram'));
   await set('digests=1');
 
+  // LinkedIn has times but nothing went out for more than a day: the page says so instead of looking normal.
+  assert(!(await alert.innerText().catch(() => '')).includes('ничего не выходило'));
+  await set('silent=1');
+  await alert.filter({ hasText: 'В LinkedIn ничего не выходило с' }).waitFor();
+  await set('silent=0');
+  await page.waitForFunction(() => !document.getElementById('mc-alert').textContent);
+
   // The list of published posts stops answering after a good load: the old list stays, marked as old.
   await set('ready=1&factory=0');
   await alert.filter({ hasText: 'Список вышедших постов не обновился' }).waitFor();
@@ -480,6 +489,260 @@ const [url, slide] = process.argv.slice(2);
 """
 
 
+LATE_ANSWERS = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url);
+  const view = name => page.locator(`[data-mc-view="${name}"]`).click();
+  const row = (name, text) => page.locator(`[data-mc-col="${name}"]`).locator('.mc-row, .mc-work, .mc-decide').filter({ hasText: text });
+  const dialog = page.locator('#media-post-dialog');
+  const toast = text => page.locator('#mc-toast').filter({ hasText: text }).waitFor();
+  // Holds one POST until the owner has done something else meanwhile.
+  const hold = async (pattern, answer) => {
+    let release, seen, used = false;
+    const held = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { seen = resolve; });
+    await page.route(pattern, async route => {
+      if (used || route.request().method() !== 'POST') return route.fallback();
+      used = true;
+      seen(route.request().postDataJSON());
+      await held;
+      return answer ? route.fulfill(answer) : route.continue();
+    });
+    return { started, release };
+  };
+
+  // A post the service is sending right now is not a failure yet.
+  await row('plan', 'Уходит сейчас').filter({ hasText: 'тправля' }).waitFor();
+  assert.equal(await row('decide', 'Уходит сейчас').count(), 0);
+
+  // Closing the form does not leave the old text in the window.
+  await row('plan', 'Первый').locator('[data-mc-act="open"]').first().click();
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Новый текст поста');
+  let wait = await hold('**/api/media/factory/schedule');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await wait.started;
+  await dialog.getByRole('button', { name: 'Отмена' }).click({ force: true });
+  wait.release();
+  await dialog.locator('#mc-result').filter({ hasText: 'Сохранил' }).waitFor();
+  assert((await dialog.innerText()).includes('Новый текст поста'));
+
+  // A second edit typed while the first one is being saved stays, and can be saved after it.
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Текст А');
+  wait = await hold('**/api/media/factory/schedule');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await wait.started;
+  await dialog.getByRole('button', { name: 'Отмена' }).click({ force: true });
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Текст Б');
+  wait.release();
+  await dialog.locator('#mc-result').filter({ hasText: 'ещё не сохранён' }).waitFor();
+  assert.equal(await dialog.getByLabel('Текст поста').inputValue(), 'Текст Б');
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await dialog.locator('#mc-result').filter({ hasText: 'время прежнее' }).waitFor();
+  assert((await dialog.innerText()).includes('Текст Б'));
+  await page.keyboard.press('Escape');
+
+  // A time taken meanwhile: the keyboard goes to the next free one of the same account, and the page does not jump.
+  await view('feed');
+  const gap = page.locator('[data-mc-add][data-mc-platforms="instagram"]:visible').first();
+  const gone = await gap.getAttribute('data-mc-add');
+  await gap.focus();
+  await page.evaluate(at => {
+    const box = document.activeElement.closest('#mc-feed-columns > *');
+    const redraw = document.createElement('div');
+    redraw.innerHTML = box.mcHtml;
+    redraw.querySelector(`[data-mc-add="${at}"]`).remove();
+    window.scrolls = [];
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (options) { window.scrolls.push(options?.preventScroll); focus.call(this, options); };
+    mcSet(box, redraw.innerHTML);
+    HTMLElement.prototype.focus = focus;
+  }, gone);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.mcPlatforms), 'instagram');
+  assert.notEqual(await page.evaluate(() => document.activeElement.dataset.mcAdd), gone);
+  assert.deepEqual(await page.evaluate(() => window.scrolls), [true]);
+
+  // Closing «new post» returns the keyboard to the plus, on the wide grid and on the narrow list.
+  await view('week');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const plus = page.locator('#mc-calendar [data-mc-add]:visible').last();
+    const time = await plus.getAttribute('data-mc-add');
+    await plus.focus();
+    await page.keyboard.press('Enter');
+    await dialog.getByLabel('Название для себя').waitFor();
+    await page.evaluate(() => { const box = document.getElementById('mc-calendar'); mcSet(box, `${box.mcHtml}<!-- changed -->`); });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(at => document.activeElement.dataset.mcAdd === at, time);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // An edit can be taken back, and its error is told when the card has been drawn again.
+  await view('channels');
+  await page.evaluate(() => mediaShowChannel('telegram'));
+  const card = page.locator('.media-digest[data-channel="telegram"]').filter({ hasText: 'Дайджест понедельника' });
+  const area = page.locator('.media-digest[data-channel="telegram"] [data-digest-text]').first();
+  const reset = page.locator('.media-digest[data-channel="telegram"] [data-digest-reset]').first();
+  await card.locator('summary').click();
+  await card.locator('[data-digest-edit]').click();
+  assert(!await reset.isVisible());
+  await area.fill('');
+  await reset.click();
+  assert.equal(await area.inputValue(), 'Дайджест понедельника');
+  assert(!await reset.isVisible());
+  assert.equal(await page.evaluate(() => mediaDigestEdits.size), 0);
+  await area.fill('Правка с ошибкой');
+  wait = await hold('**/api/media/linkedin/digest-text', { status: 503, json: { error: 'unavailable' } });
+  await card.locator('[data-digest-save]').click();
+  await wait.started;
+  await page.evaluate(() => mediaLoad());
+  wait.release();
+  await toast('Дайджест: Не получилось');
+  assert.equal(await area.inputValue(), 'Правка с ошибкой');
+  wait = await hold('**/api/media/linkedin/digest-text', { status: 200, json: {} });
+  await page.locator('.media-digest[data-channel="telegram"] [data-digest-save]').first().evaluate(button => button.click());
+  wait.release();
+  await page.waitForFunction(() => document.querySelector('.media-digest[data-channel="telegram"] [data-digest-reset]').hidden);
+
+  // A time added while the previous list is being saved is kept as unsaved.
+  await page.evaluate(() => { mediaSlots = ['09:00']; mediaRenderSlots(); });
+  wait = await hold('**/api/media/linkedin/schedule', { status: 200, json: {} });
+  await page.evaluate(() => document.getElementById('media-save-slots').click());
+  assert.deepEqual((await wait.started).slots, ['09:00']);
+  await page.evaluate(() => { mediaSlots = [...mediaSlots, '15:00']; mediaRenderSlots(); });
+  const loaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/media/linkedin');
+  wait.release();
+  await loaded;
+  await page.waitForFunction(() => !mediaLoading);
+  assert(await page.evaluate(() => mediaSlots.includes('15:00')));
+  assert.equal(await page.evaluate(() => document.getElementById('media-slots-status').textContent), 'Есть несохранённые изменения');
+
+  // After a refusal nothing on the page names a private post.
+  await view('console');
+  await row('plan', 'Первый').locator('[data-mc-act="open"]').first().click();
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  wait = await hold('**/api/media/factory/schedule', { status: 401, json: { error: 'owner_token_required' } });
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await wait.started;
+  wait.release();
+  await toast('Нужен вход владельца');
+  assert(!(await page.locator('#mc-toast').innerText()).includes('Первый'));
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
+CHANNEL_CARDS = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => localStorage.setItem('media-channel', 'instagram'));
+  await page.goto(url);
+  const set = query => page.evaluate(value => fetch(`/set?${value}`), query);
+  const view = name => page.locator(`[data-mc-view="${name}"]`).click();
+  const list = page.locator('#media-publication-list');
+  const card = text => list.locator('.media-card:visible').filter({ hasText: text });
+  const dialog = page.locator('#media-post-dialog');
+  await page.locator('[data-mc-col="plan"]').getByText('Карусель').first().waitFor();
+
+  // The list is drawn while «Пульт» is open. Its pictures load when the channel is opened.
+  await view('channels');
+  await card('Карусель').locator('.mc-pic img, .mc-pic[style*="blob:"]').first().waitFor();
+
+  // A post stopped long ago is in no list: its buttons would lead nowhere.
+  assert.equal(await card('Старый отменённый').count(), 0);
+
+  // A draft that is already in the queue is shown once.
+  await page.evaluate(() => mediaShowChannel('x'));
+  assert.equal(await card('Уже в очереди').count(), 1);
+  assert.equal(await card('Черновик без аккаунта').count(), 1);
+
+  // A change in another queue keeps the keyboard on its button and an open post open.
+  await page.evaluate(() => mediaShowChannel('telegram'));
+  await card('Пост канала').locator('summary').click();
+  await page.evaluate(() => mediaRenderPublicationFeed({ keepDigests: true }));
+  assert(await card('Пост канала').locator('details').evaluate(node => node.open));
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'SUMMARY');
+  await page.evaluate(() => mediaShowChannel('x'));
+  await card('Уже в очереди').locator('[data-mc-act="cancel"]').focus();
+  await page.evaluate(() => mediaRenderPublicationFeed({ keepDigests: true }));
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.mcAct), 'cancel');
+
+  // A queue that does not answer is not an empty plan.
+  const alert = page.locator('#media-queue-alert');
+  assert.equal(await alert.innerText(), '');
+  await set('queue=0');
+  await page.evaluate(() => { mediaScheduleData = {}; mediaRenderPublicationFeed(); });
+  await page.locator('[data-media-publication-filter="planned"]').click();
+  await page.locator('#media-publication-empty').filter({ hasText: 'пока нет' }).waitFor();
+  await page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+  await alert.filter({ hasText: 'не загрузился' }).waitFor();
+  await page.locator('#media-publication-empty').filter({ hasText: 'не видно' }).waitFor();
+  await page.locator('[data-media-stream="singularity"]').click();
+  assert.equal(await alert.innerText(), '');
+  await page.locator('[data-media-stream="all"]').click();
+  await page.locator('[data-media-publication-filter="all"]').click();
+  await set('queue=1');
+  await page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+  await page.waitForFunction(() => !document.getElementById('media-queue-alert').textContent);
+
+  // The bot knows about a post the collector has not seen yet, so LinkedIn is not silent.
+  await view('console');
+  await page.locator('#mc-alert').filter({ hasText: 'В LinkedIn ничего не выходило' }).waitFor();
+  await set('told=1');
+  await page.evaluate(() => mediaLoad());
+  await page.waitForFunction(() => !document.getElementById('mc-alert').textContent.includes('LinkedIn'));
+
+  // The first edit is saved, the list does not load again: the second edit stays in its field.
+  await page.locator('[data-mc-col="plan"], #mc-next').locator('[data-mc-act="open"]').filter({ hasText: 'Карусель' }).first().click();
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Текст А');
+  let release, seen;
+  const held = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { seen = resolve; });
+  await page.route('**/api/media/factory/schedule', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    seen();
+    await held;
+    return route.continue();
+  });
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await started;
+  await dialog.getByRole('button', { name: 'Отмена' }).click({ force: true });
+  await dialog.getByRole('button', { name: 'Поправить' }).click();
+  await dialog.getByLabel('Текст поста').fill('Текст Б');
+  await set('queue=0');
+  release();
+  await dialog.locator('#mc-result').filter({ hasText: 'ещё не сохранён' }).waitFor();
+  assert.equal(await dialog.getByLabel('Текст поста').inputValue(), 'Текст Б');
+  await set('queue=1');
+  await page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+  await dialog.getByRole('button', { name: 'Сохранить' }).click();
+  await dialog.locator('#mc-result').filter({ hasText: 'время прежнее' }).waitFor();
+  assert((await dialog.innerText()).includes('Текст Б'));
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
 class MediaConsoleTest(unittest.TestCase):
     def test_owner_runs_every_channel_from_one_screen(self):
@@ -564,6 +827,52 @@ class MediaConsoleTest(unittest.TestCase):
             script = Path(tmp) / "input.cjs"
             script.write_text(OWNER_INPUT, encoding="utf-8")
             result = subprocess.run([shutil.which("node"), str(script), server.url, server.slide],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_late_answers_keep_the_owners_place(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            server.add("instagram", "Первый", "Первый, старый текст", 3)
+            server.digest = {"id": "33333333-3333-4333-8333-333333333333", "editable": True,
+                             "telegram": {"state": "draft", "text": "Дайджест понедельника"}}
+            server.channel = [{"id": "66666666-6666-4666-8666-666666666666", "state": "reconcile_required",
+                               "text": "Уходит сейчас", "due_at": server.at(-.001)}]
+            script = Path(tmp) / "late.cjs"
+            script.write_text(LATE_ANSWERS, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_channel_cards_say_what_the_console_says(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            server.silent, server.told = True, False
+            server.add("instagram", "Карусель", "Текст карусели", 3)
+            old = server.add("instagram", "Старый отменённый", "Его время давно прошло", 2)
+            with sqlite3.connect(server.db) as conn:
+                past = (datetime.now(timezone.utc) - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
+                conn.execute("UPDATE media_schedule_queue SET status = 'cancelled', due_at = ? WHERE id = ?", (past, old["id"]))
+            conn.close()
+            stopped, = [row for row in media_schedule.overview(server.configs["instagram"], db_path=server.db)["queue"]
+                        if row["id"] == old["id"]]
+            self.assertIn("restore", stopped["actions"])
+            server.add("x", "Уже в очереди", "Уже в очереди, текст поста", 1)
+            server.previews.append({"platform": "x", "title": "Уже в очереди", "account": "@art_test", "text": "Уже в очереди, текст поста"})
+            server.channel = [{"id": "66666666-6666-4666-8666-666666666666", "state": "scheduled",
+                               "text": "Пост канала", "due_at": server.at(2)}]
+            get = server.get
+
+            def route(path, query):
+                server.queued = [{"id": "22222222-2222-4222-8222-222222222222", "title": "Сегодняшняя новость", "text": "Сегодняшняя новость",
+                                  "state": "sent", "due_at": server.at(-1)}] if server.told else []
+                return get(path, query)
+            server.get = route
+            script = Path(tmp) / "channels.cjs"
+            script.write_text(CHANNEL_CARDS, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url],
                                     capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
 
