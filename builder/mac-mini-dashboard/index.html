@@ -4799,8 +4799,9 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-post-dialog:has([data-mc-compose]) .platform-archive-head p:not([hidden]) { display: block; margin: 0; font-size: 14px; }
 .media-post-dialog:has([data-mc-compose]) .platform-archive-close { grid-area: 1 / 2 / 3; width: 44px; height: 44px; border-radius: 12px; }
 #media-post-dialog-list:has([data-mc-compose]) { padding: 0 20px; }
-.mc-form[data-mc-compose] .media-limits-actions { position: sticky; bottom: 0; margin-top: 0; padding: 4px 0 20px; background: var(--mc-card); }
-.mc-form[data-mc-compose] { gap: 12px; }
+.mc-form[data-mc-compose] .media-limits-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); position: sticky; bottom: 0; margin-top: 0; padding: 4px 0 20px; background: var(--mc-card); }
+.mc-form[data-mc-compose] .media-limits-actions .mc-btn { min-width: 0; padding: 4px 10px; line-height: 1.2; white-space: normal; text-wrap: balance; }
+.mc-form[data-mc-compose] { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .mc-form .media-limit h4, .mc-form .media-limit > label, .mc-form-text > label { font-size: 15px; font-weight: 700; }
 .mc-form .media-limit label { gap: 8px; }
 .mc-form .media-limit :is(input, textarea) { border-color: transparent; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--mm-control-line); }
@@ -17715,15 +17716,16 @@ async function mediaCommentCreate(event) {
 }
 
 // Max 2026-12-14: «зайти в настройки автопостинга и выделить, сколько в каком канале я могу новостей постить».
-// A queue that does not answer for a moment keeps the limit it had, or its number would block the others.
+// A queue that does not answer for a moment keeps the number and the limit it had: neither an error nor a change.
 const mediaLaneMost = {};
+const mediaLaneSaved = {};
 const MEDIA_LIMITS = {
   telegram_posts_per_day: { input: 'media-telegram-per-day', most: () => Number(mediaSettings?.max_telegram_posts_per_day) || 0 },
   posts_per_day: { input: 'media-per-day', most: () => 10 },
   // Nobody picks these posts by the hour: an agent prepares that many a day and puts them into the plan.
   ...Object.fromEntries(mcLanes().map(lane => [lane, { input: `media-per-day-${lane}`, least: 0, most: () => mediaLaneMost[lane] = Number(mediaScheduleData[lane]?.max_per_day) || mediaLaneMost[lane] || 0 }])),
 };
-const mediaLimitSaved = name => MC_LANES[name] ? mediaScheduleData[name]?.per_day : mediaSettings?.[name];
+const mediaLimitSaved = name => MC_LANES[name] ? mediaLaneSaved[name] = mediaScheduleData[name]?.per_day ?? mediaLaneSaved[name] : mediaSettings?.[name];
 const mediaLimitKnown = name => MC_LANES[name] ? mediaScheduleData[name]?.state === 'ready' && Number.isInteger(mediaScheduleData[name].per_day) : Boolean(mediaSettings?.[name]);
 
 function mediaLaneLimits() {
@@ -19283,12 +19285,13 @@ async function mcSendNew(form) {
   if (files.length < least || files.length > most) { show(`Для ${MC_NETS[MC_LANES[platform].net][0]} нужно картинок: от ${least} до ${most}.`, true); return; }
   form.dataset.requestKey ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   show('Готовлю картинки…');
-  const title = form.title.value;
-  // Typing during the upload gives the form a new request key, so the lock has its own.
+  // What stood in the form at the press goes out. Typing during the upload gives the form a new request key, so the lock has its own.
+  const { requestKey, due } = form.dataset;
+  const [title, caption] = [form.title.value, form.text.value];
+  const { net, name } = MC_LANES[platform];
   await mcRun(form.dataset.formKey ||= `new:${form.dataset.requestKey}`, [...form.querySelectorAll('button')], async () => {
     const images = await Promise.all(files.map(file => mcPicture(file, size))).catch(() => { throw new Error('Не удалось прочитать картинки. Нужны JPEG или PNG.'); });
-    const row = await mcPost(platform, { idempotency_key: form.dataset.requestKey, title, caption: form.text.value, images,
-      ...(form.dataset.due ? { due_at: form.dataset.due } : {}) }).catch(error => {
+    const row = await mcPost(platform, { idempotency_key: requestKey, title, caption, images, ...(due ? { due_at: due } : {}) }).catch(error => {
       if (error.code !== 'slot_unavailable') throw error;
       form.dataset.due = '';
       form.querySelector('.mc-btn.is-pri').textContent = 'Поставить на ближайшее свободное';
@@ -19296,7 +19299,7 @@ async function mcSendNew(form) {
     });
     if (row.reused) throw new Error(MC_ERRORS.duplicate_post);
     if (mcOnScreen(form)) mediaDialogClose();
-    return `В плане: ${mediaDayName(row.due_at).toLowerCase()}, ${mcClock(row.due_at)}. Выйдет само.`;
+    return `В плане, ${name} в ${MC_NETS[net][0]}: ${mediaDayName(row.due_at).toLowerCase()}, ${mcClock(row.due_at)}. Выйдет само.`;
   }, (text, bad) => { if (bad && mcOnScreen(form)) show(text, true); else mcToast(bad ? `«${title}» не в плане. ${text}` : text); });
 }
 

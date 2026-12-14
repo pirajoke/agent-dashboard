@@ -207,6 +207,12 @@ class MediaScheduleLanesTest(unittest.TestCase):
         self.assertEqual(release({server: (here / "dashboard-server-m4.py").read_text(),
                                   runtime: Path(media_schedule_runtime.__file__).read_text()}), dict.fromkeys(ACCOUNTS, True))
 
+    def test_both_links_of_one_instagram_post_are_one_post_in_every_project(self):
+        for platform in ("instagram", media_factory.AI_INSTAGRAM_PLATFORM):
+            keys = {media_factory._social_post_key(platform, f"https://www.instagram.com/{path}")
+                    for path in ("p/AbC/", "ai_singularitinst/p/AbC/")}
+            self.assertEqual(keys, {"AbC"}, platform)
+
 
 if __name__ == "__main__":
     unittest.main()

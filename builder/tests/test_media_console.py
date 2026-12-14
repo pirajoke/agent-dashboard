@@ -1291,6 +1291,14 @@ const [url, shots] = process.argv.slice(2);
   await page.locator('[data-mc-net-only="x"]').click();
   await plan.getByRole('button', { name: /Art: 1, AI: 2 в день/ }).click();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'media-per-day-x');
+  // A queue that stops answering while the window is open is not a change of its number.
+  assert.deepEqual(await page.evaluate(() => {
+    const was = mediaScheduleData['x-ai'];
+    mediaScheduleData['x-ai'] = { state: 'unavailable' };
+    const body = mediaSettingsBody();
+    mediaScheduleData['x-ai'] = was;
+    return body;
+  }), {});
   await page.keyboard.press('Escape');
   await page.locator('[data-mc-net-only=""]').click();
   await shot('console-1440');
@@ -1323,8 +1331,27 @@ const [url, shots] = process.argv.slice(2);
   assert.equal(await dialog.locator('[data-mc-files].is-bad').innerText(), 'X берёт от 1 до 4. Сейчас 5.');
   await dialog.getByRole('button', { name: 'Отмена' }).click();
   assert.equal(await dialog.isVisible(), false);
+  // What is typed or chosen while the pictures are read does not change the post that was sent, and the answer names its account.
+  const planned = [];
+  await page.route('**/schedule/x-ai', route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    planned.push(route.request().postDataJSON());
+    return route.fulfill({ json: { id: 901, due_at: '2030-01-02T18:00:00.000000+00:00' } });
+  });
   await page.locator('#mc-new').click();
-  await page.keyboard.press('Escape');
+  await dialog.getByLabel('AI Singularity · X').check();
+  await dialog.getByLabel('Название для себя').fill('Быстрый пост');
+  await dialog.getByLabel('Текст поста').fill('Текст в момент нажатия');
+  await dialog.getByLabel('Картинки по порядку').setInputFiles([picture]);
+  await page.evaluate(() => {
+    const form = document.querySelector('[data-mc-compose]');
+    form.requestSubmit();
+    form.text.value = 'Дописано позже';
+    form.text.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.getByText(/В плане, AI Singularity в X: .*19:00/).waitFor();
+  assert.deepEqual(planned.map(body => [body.caption, /^[0-9a-f]{32}$/.test(body.idempotency_key)]), [['Текст в момент нажатия', true]]);
+  await page.unroute('**/schedule/x-ai');
   // A network nobody plans by hand does not take the button away.
   await page.locator('[data-mc-view="console"]').click();
   for (const net of ['telegram', 'linkedin']) {
@@ -1334,6 +1361,21 @@ const [url, shots] = process.argv.slice(2);
     await page.keyboard.press('Escape');
   }
   await page.locator('[data-mc-net-only=""]').click();
+  // The form stays inside the phone with the longest words its button can say.
+  for (const width of [430, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(() => mcCompose(document.getElementById('mc-new'), '2030-09-29T21:00:00.000000+00:00'));
+    for (const words of ['', 'Поставить на ближайшее свободное']) {
+      if (words) await dialog.locator('.mc-btn.is-pri').evaluate((node, text) => { node.textContent = text; }, words);
+      const wide = await page.evaluate(() => [...document.querySelectorAll('#media-post-dialog-list, #media-post-dialog-list *')]
+        .filter(node => !node.closest('.cc-visually-hidden, svg') && (node.getBoundingClientRect().right > innerWidth + 1 || (node.matches('#media-post-dialog-list, .mc-btn, small') && node.scrollWidth > node.clientWidth + 1)))
+        .map(node => node.className || node.tagName));
+      assert.deepEqual(wide, [], `the form is wider than ${width}`);
+    }
+    await shot(`compose-${width}`);
+    await page.keyboard.press('Escape');
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // Stopping it speaks to the queue of that account.
   await page.locator('[data-mc-view="console"]').click();
