@@ -2996,7 +2996,8 @@
             camera.lookAt(lookTarget);
             camera.updateProjectionMatrix();
             smallStage = narrow || width < 1000;
-            labelsEl.classList.toggle('is-compact', smallStage);
+            labelsEl.classList.toggle('is-compact', width < 720);
+            labelsEl.classList.toggle('is-small', smallStage);
         }
 
         const projected = new THREE.Vector3();
@@ -3009,15 +3010,15 @@
         }
         // The shifts to try, the cheapest first. A name stays close to its figure; the sign of a room goes
         // further aside, to the boulevard, or down into its room.
-        function labelShifts(reach, up, down, aside) {
+        function labelShifts(reach, up, down, step, aside) {
             const shifts = [];
-            for (let dx = -reach; dx <= reach; dx += 6) {
-                for (let dy = -up; dy <= down; dy += 3) shifts.push({dx, dy, cost: Math.abs(dx) * aside + Math.abs(dy)});
+            for (let dx = -reach; dx <= reach; dx += 8) {
+                for (let dy = -up; dy <= down; dy += step) shifts.push({dx, dy, cost: Math.abs(dx) * aside + Math.abs(dy)});
             }
             return shifts.sort((a, b) => a.cost - b.cost);
         }
-        const NAME_SHIFTS = labelShifts(48, 24, 24, 0.8);
-        const SIGN_SHIFTS = labelShifts(96, 3, 30, 0.35);
+        const NAME_SHIFTS = labelShifts(48, 24, 24, 4, 0.8);
+        const SIGN_SHIFTS = labelShifts(96, 3, 30, 3, 0.35);
         function insideRoom(corners, x, y) {
             const sides = corners.map(([ax, ay], index) => {
                 const [bx, by] = corners[(index + 1) % corners.length];
@@ -3028,46 +3029,77 @@
         // Each place has a price: names that meet, a name on somebody else's figure, a sign in another room.
         // So a name in a crowd, or in a turned campus, takes the least bad place and never tells a lie for a free one.
         function tidyLabels(placed, width, height, people, rooms) {
-            const taken = placed.filter((item) => item.away).map(({x, top, w, h}) => ({x: x - w / 2, y: top, w, h}));
+            placed.forEach((item) => {
+                item.left = item.x - item.w / 2;
+                if (item.away) return;
+                // Whoever stays is seen whole.
+                item.left = Math.min(Math.max(item.left, 2), Math.max(2, width - item.w - 2));
+                item.top = Math.min(Math.max(item.top, 2), Math.max(2, height - item.h - 2));
+                item.home = {left: item.left, top: item.top};
+            });
             const order = placed.filter((item) => !item.away)
-                .map((item) => ({item, rank: labelRank(item.label)})).sort((a, b) => a.rank - b.rank);
-            order.forEach(({item}) => {
-                const {w, h, label} = item;
-                const left = Math.min(Math.max(item.x - w / 2, 2), Math.max(2, width - w - 2));
-                const top = Math.min(Math.max(item.top, 2), Math.max(2, height - h - 2));
-                const price = (x, y) => {
+                .map((item) => ({item, rank: labelRank(item.label)})).sort((a, b) => a.rank - b.rank)
+                .map(({item}) => item);
+            const settle = (item, others) => {
+                const {w, h, label, home} = item;
+                const shifts = label.roomId ? SIGN_SHIFTS : NAME_SHIFTS;
+                const near = others.filter((one) => one.left < home.left + w + 100 && one.left + one.w > home.left - 100
+                    && one.top < home.top + h + 34 && one.top + one.h > home.top - 34);
+                const strangers = label.roomId || !label.actor ? [] : people.filter((one) => one.actor !== label.actor
+                    && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 30);
+                const otherRooms = label.roomId ? rooms.filter((room) => room.id !== label.roomId) : [];
+                // Counting stops as soon as the place is worse than the best one so far.
+                const price = (x, y, limit) => {
                     let sum = 0;
-                    if (x < 2 || y < 2 || x + w > width - 2 || y + h > height - 2) sum += 400;
-                    taken.forEach((box) => {
-                        const across = Math.min(x + w, box.x + box.w) - Math.max(x, box.x) + 1;
-                        const along = Math.min(y + h, box.y + box.h) - Math.max(y, box.y) + 1;
-                        if (across <= 0 || along <= 0) return;
+                    for (const one of near) {
+                        const across = Math.min(x + w, one.left + one.w) - Math.max(x, one.left) + 1;
+                        const along = Math.min(y + h, one.top + one.h) - Math.max(y, one.top) + 1;
+                        if (across <= 0 || along <= 0) continue;
                         sum += 120 + across * along * 0.2;
                         // The middle of a name is where a finger goes: neither may take it from the other.
-                        if (Math.abs(x + w / 2 - box.x - box.w / 2) < Math.max(w, box.w) / 2 + 1
-                            && Math.abs(y + h / 2 - box.y - box.h / 2) < Math.max(h, box.h) / 2 + 1) sum += 400;
-                    });
-                    if (label.roomId) {
-                        [0.1, 0.5, 0.9].forEach((part) => {
-                            if (rooms.some((room) => room.id !== label.roomId && insideRoom(room.corners, x + w * part, y + h / 2))) sum += 500;
-                        });
-                    } else if (label.actor) {
-                        people.forEach((one) => {
-                            if (one.actor !== label.actor && one.x > x && one.x < x + w && one.y > y && one.y < y + h) sum += 250;
-                        });
+                        if (Math.abs(x + w / 2 - one.left - one.w / 2) < Math.max(w, one.w) / 2 + 1
+                            && Math.abs(y + h / 2 - one.top - one.h / 2) < Math.max(h, one.h) / 2 + 1) sum += 700;
+                        if (sum >= limit) return sum;
+                    }
+                    for (const one of strangers) {
+                        if (one.x > x && one.x < x + w && one.y > y && one.y < y + h) sum += 250;
+                    }
+                    if (sum >= limit) return sum;
+                    for (const room of otherRooms) {
+                        for (const part of [0.1, 0.5, 0.9]) {
+                            if (insideRoom(room.corners, x + w * part, y + h / 2)) sum += 500;
+                        }
                     }
                     return sum;
                 };
-                let best = null;
-                for (const {dx, dy, cost} of label.roomId ? SIGN_SHIFTS : NAME_SHIFTS) {
-                    if (best && cost >= best.total) break;
-                    const total = cost + price(left + dx, top + dy);
-                    if (!best || total < best.total) best = {total, dx, dy};
+                let best = {left: home.left, top: home.top, total: price(home.left, home.top, Infinity)};
+                for (const {dx, dy, cost} of shifts) {
+                    if (cost >= best.total) break;
+                    const x = home.left + dx;
+                    const y = home.top + dy;
+                    if (x < 2 || y < 2 || x + w > width - 2 || y + h > height - 2) continue;
+                    const total = cost + price(x, y, best.total - cost);
+                    if (total < best.total) best = {left: x, top: y, total};
                 }
-                item.x = left + best.dx + w / 2;
-                item.top = top + best.dy;
-                taken.push({x: left + best.dx, y: item.top, w, h});
+                const moved = best.left !== item.left || best.top !== item.top;
+                Object.assign(item, best);
+                return moved;
+            };
+            const taken = placed.filter((item) => item.away);
+            order.forEach((item) => {
+                settle(item, taken);
+                taken.push(item);
             });
+            // The first ones chose without knowing who comes next: whoever is in somebody's way looks once more.
+            for (let round = 0; round < 2; round += 1) {
+                const moved = order.filter((item) => {
+                    const others = placed.filter((one) => one !== item);
+                    const meets = others.some((one) => one.left < item.left + item.w + 1 && one.left + one.w + 1 > item.left
+                        && one.top < item.top + item.h + 1 && one.top + one.h + 1 > item.top);
+                    return meets && settle(item, others);
+                });
+                if (!moved.length) break;
+            }
         }
         function onStage(x, y, z, width, height) {
             projected.set(x, y, z).project(camera);
@@ -3078,7 +3110,7 @@
             const height = stage.clientHeight;
             const placed = [];
             // On a wide stage without sessions the names follow their people, as before.
-            const tidy = smallStage || campus.dataset.campusSessions === 'true';
+            const tidy = smallStage || actors.some((actor) => actor.session && !actor.suspended);
             labels.forEach((label) => {
                 if (!label.visible || (smallStage && label.spares)) {
                     label.el.hidden = true;
@@ -3122,7 +3154,10 @@
                 });
                 placed.forEach((item) => {
                     const own = people.find((one) => one.actor === item.label.actor);
-                    if (own && (own.x < 0 || own.x > width || own.y < 0 || own.y > height)) item.away = true;
+                    // A figure in sight keeps its name whole, even when its feet or its head are past the edge.
+                    if (own) item.away = own.x < 0 || own.x > width || own.y < 0 || own.y > height;
+                    // A bubble above the edge stays there: pulled down, it would lie on the names.
+                    if (item.label.spares && item.top < 0) item.away = true;
                 });
                 const rooms = Object.values(ROOMS).map((room) => ({
                     id: room.id,
@@ -3131,7 +3166,7 @@
                 }));
                 tidyLabels(placed, width, height, people, rooms);
                 placed.forEach((item) => {
-                    item.label.el.style.transform = `translate(${(item.x - item.w / 2).toFixed(1)}px, ${(item.top - item.lift).toFixed(1)}px)`;
+                    item.label.el.style.transform = `translate(${item.left.toFixed(1)}px, ${(item.top - item.lift).toFixed(1)}px)`;
                 });
             }
             if (focusAnchor) {

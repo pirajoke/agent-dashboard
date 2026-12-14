@@ -377,19 +377,19 @@ const all = [edge, sign, second, ask, gone];
 const square = (l, t, r, b) => [[l, t], [r, t], [r, b], [l, b]];
 const rooms = [{id: 'above', corners: square(50, 60, 170, 170)}, {id: 'below', corners: square(50, 175, 170, 280)}];
 tidyLabels(all, 390, 480, [{actor: asker, x: 110, y: 120}, {actor: worker, x: 112, y: 126}], rooms);
-const boxes = all.map(({x, top, w, h}) => ({l: x - w / 2, r: x + w / 2, t: top, b: top + h}));
+const boxes = all.map(({left, top, w, h}) => ({l: left, r: left + w, t: top, b: top + h}));
 let covered = 0;
 boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
     if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) covered += 1;
 }));
 console.log(JSON.stringify({
-    covered, ask: [ask.x, ask.top], gone: [gone.x, gone.top], edge: edge.x + edge.w / 2 <= 390,
-    foreign: insideRoom(rooms[0].corners, sign.x, sign.top + sign.h / 2),
+    covered, ask: [ask.left, ask.top], gone: [gone.left, gone.top], edge: edge.left + edge.w <= 390,
+    foreign: insideRoom(rooms[0].corners, sign.left + sign.w / 2, sign.top + sign.h / 2),
 }));
 """
         result = subprocess.run([node, "-e", check], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {"covered": 0, "ask": [110, 140], "gone": [200, 560], "edge": True, "foreign": False})
+        self.assertEqual(json.loads(result.stdout), {"covered": 0, "ask": [65, 140], "gone": [155, 560], "edge": True, "foreign": False})
 
 
 if __name__ == "__main__":
