@@ -3149,7 +3149,9 @@
                     item.top += item.lift;
                 });
                 const people = actors.filter((actor) => !actor.suspended && actor.person.group.visible).map((actor) => {
-                    const [x, y] = onStage(actor.position.x, 1.2, actor.position.z, width, height);
+                    // A chat paces around its place: counted by its steps, the names would jump with every one.
+                    const at = actor.spot || actor.position;
+                    const [x, y] = onStage(at.x, 1.2, at.z, width, height);
                     return {actor, x, y};
                 });
                 placed.forEach((item) => {
