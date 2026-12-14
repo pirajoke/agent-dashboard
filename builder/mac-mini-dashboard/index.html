@@ -4968,6 +4968,11 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-fold { align-self: flex-start; }
 .money-card > ol > li[hidden] { display: none !important; }
 .money-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.money-cols { align-items: start; }
+.money-col { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.money-col-main { grid-column: span 7; }
+.money-col-side { grid-column: span 5; }
+.money-col > .money-card { grid-column: auto; }
 .money-card { min-width: 0; padding: 16px 18px; border-radius: 18px; background: var(--g-card); border: 1px solid var(--g-line);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
 .money-hero { grid-column: span 5; display: flex; flex-direction: column; gap: 6px; }
@@ -5067,7 +5072,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-bar { height: 6px; border-radius: 999px; background: var(--g-soft); overflow: hidden; border: 1px solid var(--g-line); }
 .money-bar i { display: block; height: 100%; border-radius: 999px; background: var(--g-line-chart); }
 .money-bar i[data-over="1"] { background: var(--mm-danger); }
-@media (max-width: 900px) { .money-due, .money-budget { grid-column: span 12; } }
+@media (max-width: 900px) { .money-due, .money-budget, .money-col-main, .money-col-side { grid-column: span 12; } }
 .money-subs-list li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-subs-list li[data-status="canceled"], .money-subs-list li[data-status="stale"] { opacity: .55; }
 .money-sub-main { min-width: 0; }
@@ -9093,24 +9098,29 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         </article>
         <p class="money-agent" id="money-agent" hidden></p>
         <ul class="money-alerts" id="money-alerts"></ul>
-        <div class="money-grid">
-          <article class="money-card money-due" aria-labelledby="money-due-title">
-            <header class="money-card-head"><h3 id="money-due-title">К оплате</h3><span class="money-muted" id="money-due-note"></span></header>
-            <ol class="money-due-list" id="money-due"></ol>
-            <details class="money-hidden" id="money-hidden" hidden><summary id="money-hidden-sum"></summary><ol id="money-hidden-list"></ol></details>
-          </article>
-          <article class="money-card money-budget" aria-labelledby="money-budget-title">
-            <header class="money-card-head"><h3 id="money-budget-title">Бюджет месяца</h3><span class="money-muted" id="money-budget-note"></span></header>
-            <ol class="money-budget-list" id="money-budget"></ol>
-          </article>
-          <article class="money-card money-split" aria-labelledby="money-split-title">
-            <header class="money-card-head"><h3 id="money-split-title">На что ушло</h3><span class="money-muted" id="money-split-cur"></span></header>
-            <div class="money-donut-wrap"><svg class="money-donut" id="money-donut" viewBox="0 0 120 120" aria-hidden="true"></svg><ol class="money-legend" id="money-legend"></ol></div>
-          </article>
-          <article class="money-card money-subs" aria-labelledby="money-subs-title">
-            <header class="money-card-head"><h3 id="money-subs-title">Подписки</h3><span class="money-muted" id="money-subs-note"></span></header>
-            <ol class="money-subs-list" id="money-subs"></ol>
-          </article>
+        <!-- Max 2026-12-13 «сделай без пустых слотов»: two columns stacked tightly, no row gaps under short cards. -->
+        <div class="money-grid money-cols">
+          <div class="money-col money-col-main">
+            <article class="money-card money-due" aria-labelledby="money-due-title">
+              <header class="money-card-head"><h3 id="money-due-title">К оплате</h3><span class="money-muted" id="money-due-note"></span></header>
+              <ol class="money-due-list" id="money-due"></ol>
+              <details class="money-hidden" id="money-hidden" hidden><summary id="money-hidden-sum"></summary><ol id="money-hidden-list"></ol></details>
+            </article>
+            <article class="money-card money-split" aria-labelledby="money-split-title">
+              <header class="money-card-head"><h3 id="money-split-title">На что ушло</h3><span class="money-muted" id="money-split-cur"></span></header>
+              <div class="money-donut-wrap"><svg class="money-donut" id="money-donut" viewBox="0 0 120 120" aria-hidden="true"></svg><ol class="money-legend" id="money-legend"></ol></div>
+            </article>
+          </div>
+          <div class="money-col money-col-side">
+            <article class="money-card money-budget" aria-labelledby="money-budget-title">
+              <header class="money-card-head"><h3 id="money-budget-title">Бюджет месяца</h3><span class="money-muted" id="money-budget-note"></span></header>
+              <ol class="money-budget-list" id="money-budget"></ol>
+            </article>
+            <article class="money-card money-subs" aria-labelledby="money-subs-title">
+              <header class="money-card-head"><h3 id="money-subs-title">Подписки</h3><span class="money-muted" id="money-subs-note"></span></header>
+              <ol class="money-subs-list" id="money-subs"></ol>
+            </article>
+          </div>
         </div>
         <details class="money-card money-archive" id="money-archive">
           <summary>Архив · сводка и график</summary>
