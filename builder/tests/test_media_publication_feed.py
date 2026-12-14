@@ -223,7 +223,7 @@ async function check(browser, width) {
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await filter('published').click();
     await visibleCards().first().getByRole('button').click();
-    assert.equal(await dialog.getByRole('link', { name: /Открыть оригинал/ }).getAttribute('href'),
+    assert.equal(await dialog.getByRole('link', { name: 'Открыть в Instagram' }).getAttribute('href'),
       'https://www.instagram.com/p/TEST_carousel/');
     assert.deepEqual(errors, [], 'Unexpected browser error');
   } finally {
