@@ -285,6 +285,7 @@
     const SESSION_DONE_MS = 30 * 60 * 1000;
     const SESSION_KEEP_MS = 3 * 60 * 1000;
     const SESSIONS_PER_ROOM = 6;
+    const OFFICE_KNOWN = ['active', 'empty', 'inactive'];
     // Shorter than the refresh step, so one hung answer never holds the campus.
     const REQUEST_LIMIT_MS = 8 * 1000;
     let lastSessions = null;
@@ -303,17 +304,19 @@
         return {signal: own.signal, clear: () => window.clearTimeout(timer)};
     }
 
-    // {kind: 'ready' | 'stale' | 'lost' | 'guest', payload, at}. «stale» is the last answer, kept for a few
+    // {kind: 'ready' | 'stale' | 'lost' | 'guest' | 'signin', payload, at}. «stale» is the last answer, kept for a few
     // minutes and shown as old; «guest» is not the owner, so everything about the sessions goes at once.
     async function fetchCampusSessions(signal, generation) {
         const deadline = campusDeadline(signal);
         try {
             const response = await fetch('/api/live-sessions', {
-                cache: 'no-store', signal: deadline.signal, headers: campusOwnerHeaders(),
+                cache: 'no-store', redirect: 'manual', signal: deadline.signal, headers: campusOwnerHeaders(),
             });
-            if (response.status === 401 || response.status === 403) {
+            // Cloudflare Access answers an expired sign-in with a redirect to its login page, not with 401.
+            const expired = response.type === 'opaqueredirect';
+            if (expired || response.status === 401 || response.status === 403) {
                 if (generation === refreshGeneration) forgetCampusSessions();
-                return {kind: 'guest'};
+                return {kind: expired ? 'signin' : 'guest'};
             }
             const payload = response.ok ? await response.json() : null;
             if (payload?.state === 'ready' && Array.isArray(payload.sessions)) {
@@ -486,8 +489,10 @@
             ? `На ${heard.join(' и ')} никто не ${stale ? 'работал' : 'работает'}`
             : 'Не видно, кто работает';
         const events = payload?.state === 'active' && Array.isArray(payload.events) ? payload.events : [];
+        // No answer about the departments is not «no tasks»: the folders and the line on top say so.
+        const office = OFFICE_KNOWN.includes(payload?.state) ? 'known' : payload ? 'silent' : 'pending';
         // The counts above cover the sessions that did not fit too, so their state is part of the picture.
-        const signature = JSON.stringify([shown, figures.map(({session, status}) => [session.id, status]), lost, heard, stale, events]);
+        const signature = JSON.stringify([shown, figures.map(({session, status}) => [session.id, status]), lost, heard, stale, events, office]);
         if (campus.dataset.campusSessions === 'true' && signature === sessionSignature) return;
         const reopen = openSessionId;
         // A redraw must not take the keyboard away from an open card or from a figure.
@@ -506,6 +511,7 @@
         const tasks = events.filter((event) => (
             Object.prototype.hasOwnProperty.call(statusLabels, event?.status) && projectFolderForEvent(event)
         ));
+        if (office !== 'known') resetCampusProjectFolders('нет данных о задачах');
         tasks.forEach((event) => activateCampusProjectFolder(projectFolderForEvent(event), event));
         renderCampusTaskLanes(tasks);
         const busyRooms = new Set(shown.map(({session}) => session.department));
@@ -534,6 +540,7 @@
                 hidden ? `ещё ${hidden} не поместились, они в «Сессиях»` : '',
                 lost.length ? `${stale ? 'тогда не было связи с' : 'нет связи с'} ${lost.join(', ')}` : '',
                 machines.length ? '' : 'компьютеры ещё ничего не прислали',
+                office === 'silent' ? 'нет свежих данных о задачах отделов' : '',
             ].filter(Boolean).join(' · ');
         }
         if (countEl) countEl.hidden = true;
@@ -557,7 +564,9 @@
         }
         leaveSessionCampus();
         renderDepartmentCampus(payload);
-        if (sessions.kind === 'lost' && stateEl) {
+        if (sessions.kind === 'signin' && stateEl) {
+            stateEl.textContent = 'Вход истёк, обнови страницу';
+        } else if (sessions.kind === 'lost' && stateEl) {
             stateEl.textContent = `Нет связи с чатами Claude и Codex, не видно, кто работает · ${stateEl.textContent}`;
         }
     }
@@ -595,7 +604,7 @@
         notifyCampusContentHeight();
     }
 
-    function resetCampusProjectFolders() {
+    function resetCampusProjectFolders(text = 'нет активных задач') {
         projectFolderEls.forEach((folder) => {
             folder.classList.remove(
                 'is-live',
@@ -609,7 +618,7 @@
             folder.dataset.campusProjectStatus = 'idle';
             folder.setAttribute('aria-expanded', 'false');
             const status = folder.querySelector('[data-campus-project-folder-status]');
-            if (status) status.textContent = 'нет активных задач';
+            if (status) status.textContent = text;
             projectEventByFolder.delete(folder);
         });
     }
@@ -827,7 +836,7 @@
         projectDetailFields.agent_id.textContent = folder.dataset.campusProjectAgentLabel || '—';
         projectDetailFields.status.textContent = event
             ? (statusLabels[event.status] || '—')
-            : 'нет активных задач';
+            : (folder.querySelector('[data-campus-project-folder-status]')?.textContent || 'нет активных задач');
         projectDetailFields.work_summary.textContent = workSummary || '—';
         projectDetailFields.issue_url.removeAttribute('href');
         projectDetailFields.issue_url.textContent = '—';
@@ -1221,7 +1230,7 @@
         // The sessions are drawn as soon as they answer, over the last known tasks of the departments.
         const sessionsRequest = fetchCampusSessions(controller.signal, generation).then((sessions) => {
             if (current() && (sessions.payload || campus.dataset.campusSessions === 'true')) {
-                showCampus(lastOffice || {state: 'unavailable', events: []}, sessions);
+                showCampus(lastOffice, sessions);
             }
             return sessions;
         });
@@ -1229,9 +1238,11 @@
         try {
             const response = await fetch('/api/manager/departments', {
                 cache: 'no-store',
+                redirect: 'manual',
                 signal: deadline.signal,
                 headers: campusOwnerHeaders(),
             });
+            if (response.type === 'opaqueredirect' && current()) forgetCampusSessions();
             if (!response.ok) throw new Error('unavailable');
             const payload = await response.json();
             if (!current()) return;
@@ -1242,10 +1253,10 @@
             renderCampusArchive(payload?.archive);
         } catch (_error) {
             if (!current()) return;
-            lastOffice = null;
+            lastOffice = {state: 'unavailable', events: []};
             const sessions = await sessionsRequest;
             if (!current()) return;
-            showCampus({state: 'unavailable', events: []}, sessions);
+            showCampus(lastOffice, sessions);
         } finally {
             deadline.clear();
             if (generation === refreshGeneration) {
@@ -2553,8 +2564,9 @@
                 // Mark 2026-10-23: people at rest stroll a little inside their own room now and then.
                 // Their label still says they wait for tasks; only verified events send them elsewhere.
                 // Among live sessions nobody strolls for nothing: there walking means working.
-                if (actor.asks) actor.bubble.visible = true;
+                // An old picture asks for nothing: the question may be answered by now.
                 const stale = campus.dataset.campusSessionsStale === 'true';
+                if (actor.asks && !stale) actor.bubble.visible = true;
                 if (actor.session && stale) actor.steps = [];
                 if (actor.session && actor.status === 'running' && !stale && !actor.steps.length) pace(actor, time);
                 if (campus.dataset.campusSessions !== 'true' && actor.mode === 'idle' && !actor.meeting && actor !== coordinator && !actor.steps.length && actor.room === actor.homeRoom && actor.home && ROOMS[actor.homeRoom]) {
@@ -2750,7 +2762,7 @@
                     if (last) { placeActor(actor, last.to, last.facing ?? actor.facing);
                         if (last.room !== undefined) actor.room = last.room;
                     }
-                    actor.bubble.visible = Boolean(actor.asks);
+                    actor.bubble.visible = Boolean(actor.asks) && campus.dataset.campusSessionsStale !== 'true';
                     if (actor.mode === 'walk' || actor.mode === 'meet') actor.mode = 'arrived';
                     poseActor(actor, false, now / 1000);
                 });
