@@ -4592,7 +4592,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-post-dialog .media-post-image[style*="--picture"]::before { content: ''; position: absolute; inset: -40px; background: var(--picture) center / 100% 100%; filter: blur(26px) brightness(.85); }
 .media-post-dialog .media-post-image[style*="--picture"] img { position: relative; }
 /* A wide photo in the tall column: closer to a square, its edges melt into the blurred copy. */
-@media (min-width: 761px) { .media-post-dialog .media-post-image.is-wide img { aspect-ratio: 1; object-fit: cover; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent); mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent); } }
+@media (min-width: 761px) { .media-post-dialog .media-post-image.is-wide img { cursor: zoom-in; aspect-ratio: 1; object-fit: cover; -webkit-mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent); mask-image: linear-gradient(transparent, #000 16%, #000 84%, transparent); } }
 .media-post-dialog .media-post-image.is-loading { aspect-ratio: 1 / 1; }
 .media-factory-steady { margin: 4px 0 0; color: var(--mm-muted); font-size: 13px; line-height: 1.45; }
 .media-factory-manual > summary { cursor: pointer; color: var(--mm-muted); font-size: 13px; font-weight: 650; }
@@ -18116,9 +18116,10 @@ function mediaPostsReady(list) {
       img.alt = 'Картинка поста';
       img.decoding = 'async';
       // The window fills the height beside the text with the same picture, blurred (Max 2026-12-14).
-      img.onload = () => { figure.classList.remove('is-loading'); figure.classList.toggle('is-wide', img.naturalWidth > img.naturalHeight * 1.2); figure.style.setProperty('--picture', `url("${url}")`); };
+      img.onload = () => { figure.classList.remove('is-loading'); if (img.naturalWidth > img.naturalHeight * 1.2) figure.classList.add('is-wide'); figure.style.setProperty('--picture', `url("${url}")`); };
       // The closer look hides the sides of a wide photo; a click shows the whole of it.
       img.onclick = () => { if (img.naturalWidth > img.naturalHeight * 1.2) figure.classList.toggle('is-wide'); };
+      img.onmouseenter = () => { img.title = getComputedStyle(img).cursor === 'zoom-in' ? 'Показать целиком' : ''; };
       img.onerror = () => { figure.hidden = true; };
       img.src = url;
       figure.append(img);
