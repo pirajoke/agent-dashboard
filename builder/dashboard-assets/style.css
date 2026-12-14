@@ -5693,6 +5693,8 @@ button.campus-task-lane:focus-visible { outline: 2px solid #0a7f93; outline-offs
 .department-campus { position: relative; }
 .campus-session-detail.is-over-scene { position: absolute; z-index: 200001; top: calc(var(--campus-scene-top, 0px) + 14px); right: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(var(--campus-scene-height, 480px) - 28px); margin: 0; overflow: auto; box-shadow: 0 10px 30px rgba(60, 45, 20, 0.16); }
 .campus-session-detail dd { white-space: pre-line; overflow-wrap: anywhere; }
+.campus-session-detail header > div, .campus-3d-dept li { min-width: 0; overflow-wrap: anywhere; }
+.campus-session-detail header > button { flex: none; }
 .campus-session-detail header span, .campus-session-detail dt { color: #6c6a63; font-family: inherit; font-size: 0.72rem; }
 :root[data-theme="dark"] .campus-session-detail header span, :root[data-theme="dark"] .campus-session-detail dt { color: #a69d90; }
 .campus-agent.campus-session { max-width: 124px; }
