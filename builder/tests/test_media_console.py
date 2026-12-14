@@ -51,7 +51,7 @@ class ConsoleServer:
         self.publications = [{
             "id": 7, "platform": "linkedin", "status": "published", "title": "Вышедшая новость", "views": 120,
             "external_id": "linkedin:old", "url": "https://www.linkedin.com/feed/update/urn:li:share:7/",
-            "excerpt": "Вышедшая новость", "published_at": self.at(-3),
+            "excerpt": "Вышедшая новость", "published_at": self.at(-min(3, self.day_hours())),
         }]
         self.previews = [{"platform": "x", "title": "Черновик без аккаунта", "account": "@studio_test", "text": "Черновик без аккаунта"}]
         outer = self
@@ -86,6 +86,12 @@ class ConsoleServer:
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}/?tab=media"
+
+    @staticmethod
+    def day_hours():
+        """Hours since midnight in Paris: at night «three hours ago» is already yesterday."""
+        now = datetime.now(media_schedule.ZoneInfo("Europe/Paris"))
+        return now.hour + now.minute / 60 + now.second / 3600
 
     @staticmethod
     def at(hours):
@@ -1136,7 +1142,9 @@ const [url, nextAt] = process.argv.slice(2);
   await page.waitForFunction(() => [...document.querySelectorAll('.mc-week .mc-entry')].filter(node => node.innerText.includes('Долгая карусель')).length === 1);
   await page.waitForFunction(() => document.activeElement?.dataset.mcWith?.split(' ').length === 2);
   // What can be done differs, so the cards differ too.
-  for (const change of [{ sending: true }, { why: 'другая причина' }, { at: new Date(Date.now() - 6e5).toISOString() }]) {
+  const [hour, minute, second] = new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/Paris' }).split(':').map(Number);
+  const sinceMidnight = ((hour * 60 + minute) * 60 + second) * 1000; // ten minutes ago, but still today
+  for (const change of [{ sending: true }, { why: 'другая причина' }, { at: new Date(Date.now() - Math.min(6e5, sinceMidnight)).toISOString() }]) {
     const cards = await page.evaluate(change => {
       const item = mcItems.find(item => item.net === 'x' && item.title === 'Долгая карусель');
       const before = { ...item };
