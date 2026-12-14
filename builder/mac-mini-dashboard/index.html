@@ -18017,9 +18017,10 @@ function mediaPostsReady(list) {
       img.alt = 'Картинка поста';
       img.decoding = 'async';
       // The window fills the height beside the text with the same picture, blurred (Max 2026-12-14).
-      img.onload = () => { figure.classList.remove('is-loading'); if (img.naturalWidth > img.naturalHeight * 1.2) { figure.classList.add('is-wide'); img.title = 'Показать целиком'; } figure.style.setProperty('--picture', `url("${url}")`); };
+      img.onload = () => { figure.classList.remove('is-loading'); if (img.naturalWidth > img.naturalHeight * 1.2) figure.classList.add('is-wide'); figure.style.setProperty('--picture', `url("${url}")`); };
       // The closer look hides the sides of a wide photo; a click shows the whole of it.
-      img.onclick = () => { if (img.naturalWidth > img.naturalHeight * 1.2) img.title = figure.classList.toggle('is-wide') ? 'Показать целиком' : 'Показать крупно'; };
+      img.onclick = () => { if (img.naturalWidth > img.naturalHeight * 1.2) figure.classList.toggle('is-wide'); };
+      img.onmouseenter = () => { img.title = getComputedStyle(img).cursor === 'zoom-in' ? 'Показать целиком' : ''; };
       img.onerror = () => { figure.hidden = true; };
       img.src = url;
       figure.append(img);

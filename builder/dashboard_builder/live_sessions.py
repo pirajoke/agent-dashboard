@@ -27,12 +27,13 @@ NEED_LIMIT = 220
 # Words of a reply that ask Mark for something, besides a question mark.
 # Stems alone («разреш», «подтверд») would also catch reports such as «запускает разрешённые шаги».
 ASK_WORDS = ("подтверди", "подтвердишь", "твоё подтверждение", "твое подтверждение", "нужно подтверждение",
+             "нужно подтвердить", "осталось подтвердить", "прошу подтвердить", "можешь подтвердить",
              "разреши", "разрешишь", "твоё разрешение", "твое разрешение", "нужно разрешение",
              "нужно твоё", "нужно твое", "нужен твой", "нужна твоя", "нужно от тебя", "выбери", "решай",
              "ответь", "дай знать", "please approve", "your approval", "your permission", "please confirm",
-             "let me know", "please choose", "need your", "waiting for you")
-# Whole words only: «Проверка подтвердила…» reports, «подтверди» asks.
-ASK_RE = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, ASK_WORDS)) + r")(?:те)?(?!\w)")
+             "let me know", "please choose", "need your", "waiting for you", "waiting for your")
+# Whole words only: «Проверка подтвердила…» reports, «подтверди» asks. An underscore is Markdown, not a letter.
+ASK_RE = re.compile(r"(?<![^\W_])(?:" + "|".join(map(re.escape, ASK_WORDS)) + r")(?:те)?(?![^\W_])")
 # The start of an optional offer, which does not need an answer.
 OFFER_STARTS = ("если ", "если,", "хочешь,", "могу ", "могу,", "if you", "want me to", "would you like",
                 "shall i", "should you", "when you")
