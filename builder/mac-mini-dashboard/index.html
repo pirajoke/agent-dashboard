@@ -4300,6 +4300,8 @@ button.mc-tile:hover .mc-pic img { transform: scale(1.04); }
 .mc-tile.is-slot { border: 1.5px dashed var(--mm-control-line); }
 .mc-tile:has(> .mc-pic > .mc-net) .mc-pic { height: 66%; } .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic { height: 56%; }
 .mc-tile:has(> .mc-pic > .mc-net) .mc-pic .mc-net { width: 28px; opacity: 1; }
+.mc-next-more .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic { height: 50%; }
+.mc-next-more .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic .mc-net { width: 22px; height: 22px; border-radius: 7px; }
 .mc-tile:has(> .mc-pic > .mc-net) > .mc-net { display: none; }
 .mc-tile:has(> .mc-pic > .mc-net) > b { padding-top: 4px; background: none; }
 @container (max-width: 560px) {
@@ -17597,7 +17599,7 @@ function mediaSettingsRefresh() {
     }
   }
   const pending = Object.keys(mediaSettingsBody()).length > 0;
-  mediaSettingsIdle(!pending);
+  mediaSettingsIdle(!pending || mediaSettingsSaving);
   document.getElementById('media-settings-times').textContent = pending ? 'Сохранить и добавить время' : 'Добавить время';
   return ok;
 }
@@ -17617,6 +17619,8 @@ function mediaSettingsBody() {
 }
 
 function mediaSettingsOpen(net = '') {
+  // Its numbers are not known until the answer comes.
+  if (mediaSettingsSaving) { mcToast('Прошлое число ещё сохраняется. Открой через пару секунд.'); return; }
   const dialog = document.getElementById('media-settings-dialog');
   const status = document.getElementById('media-settings-status');
   mediaCountUrgent(Boolean(mediaSettings?.telegram_posts_per_day_set));
@@ -17647,7 +17651,17 @@ function mediaSettingsClose() {
   else dialog.removeAttribute('open');
 }
 
+// However the window closes, the page then shows what was saved.
+function mediaSettingsClosed() {
+  clearTimeout(mediaSettingsTimer);
+  if (!mediaSettingsStale) return;
+  mediaSettingsStale = false;
+  mediaLoad();
+}
+
 let mediaSettingsSaving = false;
+let mediaSettingsStale = false;
+let mediaSettingsTimer = 0;
 // The mere presence of aria-disabled greys a button of the console.
 function mediaSettingsIdle(idle) {
   const save = document.getElementById('media-settings-save');
@@ -17656,8 +17670,17 @@ function mediaSettingsIdle(idle) {
 }
 let mediaTelegramNumber = '';
 
-// True when the numbers are saved, or there was nothing to save.
+// A number changed while the one before it was being saved.
+function mediaSettingsLeft() {
+  if (!Object.keys(mediaSettingsBody()).length) return false;
+  mediaSettingsRefresh();
+  document.getElementById('media-settings-status').textContent = 'Прошлое число сохранено, новое ещё нет.';
+  return true;
+}
+
+// True when the numbers in the window are saved, or there was nothing to save.
 async function mediaSettingsSave() {
+  const dialog = document.getElementById('media-settings-dialog');
   const status = document.getElementById('media-settings-status');
   if (mediaSettingsSaving) return false;
   if (!mediaSettingsRefresh()) {
@@ -17674,10 +17697,10 @@ async function mediaSettingsSave() {
   try {
     const data = await mediaPost('settings', body);
     if (data.settings) mediaSettings = data.settings;
-    status.textContent = 'Сохранено.';
-    return true;
+    mediaSettingsStale = true;
   } catch (error) {
-    if (error.status === 401 || error.status === 403) { mediaSettingsClose(); mediaDenyOwner(); return false; }
+    if (error.status === 401 || error.status === 403) { mediaSettingsStale = false; mediaSettingsClose(); mediaDenyOwner(); return false; }
+    if (!dialog.open) mcToast('Число постов не сохранилось. Открой настройки и попробуй ещё раз.');
     status.className = 'mc-note is-bad';
     status.textContent = 'Не сохранилось. Попробуй ещё раз.';
     mediaSettingsIdle(false);
@@ -17685,6 +17708,10 @@ async function mediaSettingsSave() {
   } finally {
     mediaSettingsSaving = false;
   }
+  if (!dialog.open) { mediaSettingsClosed(); return false; }
+  if (mediaSettingsLeft()) return false;
+  status.textContent = 'Сохранено.';
+  return true;
 }
 
 async function mediaSettingsSubmit(event) {
@@ -17692,12 +17719,12 @@ async function mediaSettingsSubmit(event) {
   const changed = Object.keys(mediaSettingsBody()).length > 0;
   if (!await mediaSettingsSave()) return;
   if (!changed) { mediaSettingsClose(); return; }
-  setTimeout(() => { mediaSettingsClose(); mediaLoad(); }, 600);
+  clearTimeout(mediaSettingsTimer);
+  mediaSettingsTimer = setTimeout(() => { if (!mediaSettingsSaving && !mediaSettingsLeft()) mediaSettingsClose(); }, 600);
 }
 
 // More posts than times: the number is saved first, then the owner adds the times.
 async function mediaSettingsTimes() {
-  const changed = Object.keys(mediaSettingsBody()).length > 0;
   if (!await mediaSettingsSave()) return;
   mediaSettingsClose();
   document.querySelector('#mc-views [data-mc-view="channels"]').click();
@@ -17705,7 +17732,6 @@ async function mediaSettingsTimes() {
   document.getElementById('media-publication-tools').open = true;
   document.getElementById('media-slots-title').scrollIntoView({ block: 'center' });
   document.getElementById('media-add-time').focus({ preventScroll: true });
-  if (changed) mediaLoad();
 }
 
 function mediaInit() {
@@ -17721,6 +17747,7 @@ function mediaInit() {
   document.getElementById('mc-settings').addEventListener('click', () => mediaSettingsOpen());
   document.getElementById('media-settings-close').addEventListener('click', mediaSettingsClose);
   document.getElementById('media-settings-cancel').addEventListener('click', mediaSettingsClose);
+  document.getElementById('media-settings-dialog').addEventListener('close', mediaSettingsClosed);
   document.getElementById('media-settings-form').addEventListener('submit', mediaSettingsSubmit);
   for (const [name, { input }] of Object.entries(MEDIA_LIMITS)) {
     document.getElementById(input).addEventListener('input', () => {
@@ -17741,7 +17768,7 @@ function mediaInit() {
   document.getElementById('media-settings-dialog').addEventListener('click', event => {
     if (event.target.id === 'media-settings-dialog') mediaSettingsClose();
     const button = event.target.closest('[data-media-step]');
-    if (!button) return;
+    if (!button || button.getAttribute('aria-disabled') === 'true') return;
     const name = button.closest('[data-media-limit]').dataset.mediaLimit;
     const { input, most } = MEDIA_LIMITS[name];
     const field = document.getElementById(input);
@@ -18680,7 +18707,7 @@ function mcRenderWeek() {
   }).join('')}</div><ul class="mc-card mc-list">${times.map(time => {
     const open = add(free(chosen, time), `${name(chosen)} ${number(chosen)}, ${time}`);
     return cellItems(chosen, time).map(mcRow).join('') + (open ? `<li class="mc-row"><b class="mc-time">${time}</b>${open}</li>` : '');
-  }).join('') || `<li class="mc-empty">${mcBlind(unseen) ? 'Часть плана не загрузилась: есть ли здесь посты, сейчас не видно.' : news.length ? 'Готовых постов нет, только новости бота.' : 'На этот день пусто.'}</li>`}</ul></div>`;
+  }).join('') || `<li class="mc-empty">${unseen.loading ? 'Загружаю…' : mcBlind(unseen) ? 'Часть плана не загрузилась: есть ли здесь посты, сейчас не видно.' : news.length ? 'Готовых постов нет, только новости бота.' : 'На этот день пусто.'}</li>`}</ul></div>`;
   mcSet(document.getElementById('mc-calendar'), bot + grid + strip);
 }
 
