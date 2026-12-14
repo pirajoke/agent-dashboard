@@ -42,6 +42,7 @@ function setup(channel) {
     mediaLoading: false, mediaFactoryLoading: false, mediaFactorySeq: 0,
     mediaOwnerDenied: false, mediaFactoryData: null, mediaFactoryStale: false,
     mediaCars: [], mediaToday: [], mediaNews: [], mediaReview: [],
+    mediaDigestEdits: new Map(), mediaSlots: [], mediaSavedSlots: [],
     mediaSettings: null, mediaDigests: null, mediaComments: [], mediaChannelPosts: [],
     mmHeaders: () => ({}),
     fetch: url => requests[url].promise,

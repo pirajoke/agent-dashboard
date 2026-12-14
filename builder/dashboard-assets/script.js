@@ -343,6 +343,28 @@
             : {kind: 'lost'};
     }
 
+    // A redraw may take away the very figure, task or card that has the keyboard. Then it goes to the room
+    // (in 3D, where the flat rooms are out of sight, to «Обновить»), not back to the top of the page.
+    function keepCampusFocus(redraw) {
+        const held = document.activeElement;
+        const inside = Boolean(held) && held !== document.body && campus.contains(held);
+        const room = inside ? held.closest('.campus-zone') || lastTrigger?.closest?.('.campus-zone') : null;
+        const keyboard = inside && held.matches(':focus-visible');
+        redraw();
+        if (inside) rescueCampusFocus(room, keyboard);
+    }
+    // The page moves only for the keyboard, and only when the new place is off the screen.
+    function rescueCampusFocus(room, keyboard) {
+        const now = document.activeElement;
+        if (now && now !== document.body && now.isConnected && now.getClientRects().length) return;
+        const flatRoom = room && !room.hidden && !campus.classList.contains('is-3d-view') ? room : null;
+        if (flatRoom) flatRoom.tabIndex = -1;
+        const place = flatRoom || refreshEl;
+        if (!place) return;
+        const {top, bottom} = place.getBoundingClientRect();
+        place.focus({preventScroll: !keyboard || (bottom > 0 && top < window.innerHeight)});
+    }
+
     function forgetCampusSessions() {
         lastSessions = null;
         lastOffice = null;
@@ -849,6 +871,7 @@
             if (!response.ok) throw new Error(String(response.status));
             closeCampusDetails(false);
             refreshDepartmentCampus(true);
+            return true;
         } catch (error) {
             if (control) control.disabled = false;
             // A button that was off has lost the keyboard: give it back for another try.
@@ -861,9 +884,47 @@
             } else if (control) {
                 control.textContent = error.message === '401' ? 'Только владелец' : 'Не получилось';
             }
+            return false;
         }
     }
     // campus-archive-write:end
+
+    // The cards are redrawn while a request is on its way, so what is asked and what is refused is kept
+    // by project, not by button. A granted one stays off until the next list comes without it.
+    const archiveAsked = new Map();
+    const archiveRefused = new Map();
+    function drawArchiveButton(button, route, label) {
+        button.disabled = archiveAsked.has(route);
+        button.textContent = archiveRefused.get(route) || label;
+    }
+    async function archiveCampusProject(route, control) {
+        if (archiveAsked.has(route)) return false;
+        archiveRefused.delete(route);
+        archiveAsked.set(route, 'asked');
+        const done = await changeCampusArchive(route, true, control);
+        if (done) archiveAsked.set(route, 'granted');
+        else {
+            archiveAsked.delete(route);
+            archiveRefused.set(route, control.textContent);
+        }
+        return done;
+    }
+    // The card of a project or of an agent: one button for whoever is open now.
+    function archiveFromCard(control, closeCard) {
+        const route = control.dataset.campusArchiveRoute;
+        if (!route) return;
+        const room = lastTrigger?.closest?.('.campus-zone');
+        const keyboard = control.matches(':focus-visible');
+        archiveCampusProject(route, control).then((done) => {
+            if (control.dataset.campusArchiveRoute !== route) {
+                drawArchiveButton(control, control.dataset.campusArchiveRoute, 'Убрать в архив');
+                return;
+            }
+            if (!done) return;
+            closeCard(false);
+            rescueCampusFocus(room, keyboard);
+        });
+    }
 
     function openCampusDetails(button, event) {
         if (!detailEl) return;
@@ -886,9 +947,9 @@
         const routeId = button.dataset.campusRouteId || '';
         if (detailArchiveRowEl && detailArchiveEl) {
             detailArchiveRowEl.hidden = !routeId || routeId === 'main-manager';
-            detailArchiveEl.disabled = false;
-            detailArchiveEl.textContent = 'Убрать в архив';
             detailArchiveEl.dataset.campusArchiveRoute = routeId;
+            archiveRefused.delete(routeId);
+            drawArchiveButton(detailArchiveEl, routeId, 'Убрать в архив');
         }
         detailEl.hidden = false;
         notifyCampusContentHeight();
@@ -946,9 +1007,9 @@
         });
         if (projectArchiveRowEl && projectArchiveEl) {
             projectArchiveRowEl.hidden = !folder.dataset.campusProjectRoute;
-            projectArchiveEl.disabled = false;
-            projectArchiveEl.textContent = 'Убрать в архив';
             projectArchiveEl.dataset.campusArchiveRoute = folder.dataset.campusProjectRoute || '';
+            if (moveFocus) archiveRefused.delete(projectArchiveEl.dataset.campusArchiveRoute);
+            drawArchiveButton(projectArchiveEl, projectArchiveEl.dataset.campusArchiveRoute, 'Убрать в архив');
         }
         projectDetailEl.hidden = false;
         if (moveFocus) projectDetailCloseEl?.focus();
@@ -1358,12 +1419,12 @@
             if (!current() || signedOut) return {kind: 'signin'};
             lastKind = answer.kind;
             if (answer.kind === 'guest' || answer.kind === 'signin') {
-                forgetCampusSessions();
+                keepCampusFocus(forgetCampusSessions);
                 return answer;
             }
             const sessions = campusSessionsAfter(answer);
             lastKind = sessions.kind;
-            if (sessions.payload || campus.dataset.campusSessions === 'true') showCampus(lastOffice, sessions);
+            if (sessions.payload || campus.dataset.campusSessions === 'true') keepCampusFocus(() => showCampus(lastOffice, sessions));
             return sessions;
         });
         const drawOffice = async (payload) => {
@@ -1374,19 +1435,20 @@
                 new Promise((resolve) => { window.setTimeout(resolve, lastKind || live ? 0 : SESSION_GRACE_MS); }),
             ]);
             if (!current()) return;
+            archiveAsked.forEach((state, route) => { if (state === 'granted') archiveAsked.delete(route); });
             if (known) {
-                showCampus(payload, known);
+                keepCampusFocus(() => showCampus(payload, known));
                 return;
             }
             // The sessions hang: the departments are drawn now, under the sessions already on screen or plainly.
-            if (live && shownSessions) renderSessionCampus(payload, shownSessions);
+            if (live && shownSessions) keepCampusFocus(() => renderSessionCampus(payload, shownSessions));
             else {
-                renderDepartmentCampus(payload);
+                keepCampusFocus(() => renderDepartmentCampus(payload));
                 noteCampusSessions(lastKind);
             }
             const sessions = await sessionsRequest;
             if (!current() || sessions.payload) return;
-            if (live) showCampus(payload, sessions);
+            if (live) keepCampusFocus(() => showCampus(payload, sessions));
             else noteCampusSessions(sessions.kind);
         };
         const deadline = campusDeadline(controller.signal);
@@ -1399,7 +1461,7 @@
             });
             if (response.type === 'opaqueredirect' && current()) {
                 signedOut = true;
-                forgetCampusSessions();
+                keepCampusFocus(forgetCampusSessions);
             }
             if (!response.ok) throw new Error('unavailable');
             const payload = await response.json();
@@ -1443,16 +1505,12 @@
     ));
     campus.querySelector('[data-campus-archive-close]')
         ?.addEventListener('click', () => closeCampusArchive(true));
-    detailArchiveEl?.addEventListener('click', () => {
-        const route = detailArchiveEl.dataset.campusArchiveRoute;
-        if (route) changeCampusArchive(route, true, detailArchiveEl);
-    });
-    projectArchiveEl?.addEventListener('click', () => {
-        const route = projectArchiveEl.dataset.campusArchiveRoute;
-        if (route) changeCampusArchive(route, true, projectArchiveEl);
-    });
-    // The 3D department card's «В архив» calls this.
-    campus.campusArchive = (route, control) => changeCampusArchive(route, true, control);
+    detailArchiveEl?.addEventListener('click', () => archiveFromCard(detailArchiveEl, closeCampusDetails));
+    projectArchiveEl?.addEventListener('click', () => archiveFromCard(projectArchiveEl, closeCampusProjectDetails));
+    // The 3D department card's «В архив» uses these.
+    campus.campusArchive = archiveCampusProject;
+    campus.drawArchiveButton = drawArchiveButton;
+    campus.forgetArchiveRefusals = () => archiveRefused.clear();
     campus.querySelectorAll('[data-campus-project-folder]').forEach((folder) => {
         folder.addEventListener('click', () => openCampusProjectDetails(folder));
         folder.addEventListener('keydown', (event) => {
@@ -2079,10 +2137,13 @@
             button.dataset.campusDeptAction = `archive:${route}`;
             button.className = 'campus-3d-dept-archive';
             button.textContent = 'В архив';
+            campus.drawArchiveButton?.(button, route, 'В архив');
             button.addEventListener('click', (event) => {
-                // While the answer is on its way the button is off and loses the keyboard; the next list gives it back.
+                // A button that is off loses the keyboard; the next list gives it back.
                 deptFocus = event.detail === 0 ? button.dataset.campusDeptAction : null;
-                campus.campusArchive?.(route, button);
+                campus.campusArchive?.(route, button).then((done) => {
+                    if (!done && !button.isConnected) renderDeptCard();
+                });
             });
             return button;
         }
@@ -2168,14 +2229,21 @@
             const focused = deptCard.contains(document.activeElement)
                 ? document.activeElement.dataset.campusDeptAction || 'close'
                 : document.activeElement === document.body ? deptFocus : null;
+            const find = () => Array.from(deptCard.querySelectorAll('button')).find((button) => button.dataset.campusDeptAction === focused);
+            const before = focused && find()?.getBoundingClientRect().top;
             deptCard.replaceChildren(...parts);
             deptCard.hidden = false;
             if (!focused) return;
-            const same = Array.from(deptCard.querySelectorAll('button')).find((button) => button.dataset.campusDeptAction === focused);
-            if (!same) deptFocus = null;
-            // The same line stays where it is; «Закрыть» may be above a scrolled list, so the card goes up to it.
-            if (same) same.focus({preventScroll: true});
-            else close.focus();
+            const same = find();
+            if (!same) {
+                deptFocus = null;
+                close.focus();
+                return;
+            }
+            // The line with the keyboard stays where it was on the screen, whatever came or went above it.
+            if (typeof before === 'number') deptCard.scrollTop += same.getBoundingClientRect().top - before;
+            same.focus({preventScroll: true});
+            if (document.activeElement === same) deptFocus = null;
         }
         labels.filter((label) => label.el.classList.contains('is-department')).forEach((label) => {
             label.el.dataset.clickable = 'true';
@@ -2183,6 +2251,7 @@
             label.el.tabIndex = 0;
             const open = () => {
                 const id = label.roomId;
+                campus.forgetArchiveRefusals?.();
                 deptOpen = deptOpen?.id === id ? null : {id, title: label.el.querySelector('strong')?.textContent || id};
                 renderDeptCard();
             };

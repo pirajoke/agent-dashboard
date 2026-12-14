@@ -322,6 +322,8 @@ PUBLIC_FILE_PATHS = {
     "/dashboard-assets/favicon-32.png",
     # Dot-matrix font for the «Трекшн» story (Mark 2026-11-05, «как Nothing OS»).
     "/dashboard-assets/doto-latin.woff2",
+    # The painting behind «Пульт» (Hokusai, public domain).
+    "/dashboard-assets/hokusai-great-wave.webp",
     "/favicon.ico",
     "/live-feed.json",
     "/scripts/live-feed.json",
@@ -3238,15 +3240,38 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if schedule is None:
                 self._json_response(409, {"error": "schedule_unconfigured"})
                 return
-            if set(body) == {"cancel_id"}:
-                result = media_schedule.cancel(schedule, body["cancel_id"])
-            else:
-                result = media_schedule.enqueue(schedule, body)
-            self._json_response(200, result)
+            self._json_response(200, media_schedule_runtime.act(platform, schedule, body))
         except media_schedule.ScheduleError as error:
             self._json_response(error.status, {"error": error.message})
         except (OSError, ValueError, sqlite3.Error):
             self._json_response(503, {"error": "schedule_unavailable"})
+
+    def _handle_media_schedule_image(self, query: dict):
+        # A slide of a planned post, so the owner sees the post before it goes out.
+        if not self._decision_owner_authorized():
+            self._json_response(401, {"error": "owner_token_required"})
+            return
+        platform = query.get("platform", [""])[0]
+        try:
+            schedule = media_schedule_runtime.config(platform) if platform in ("instagram", "x") else None
+            found = schedule and media_schedule.image(schedule, query.get("id", [""])[0], query.get("n", [""])[0])
+        except media_schedule.ScheduleError as error:
+            self._json_response(error.status, {"error": error.message})
+            return
+        except (OSError, ValueError, sqlite3.Error):
+            self._json_response(503, {"error": "schedule_unavailable"})
+            return
+        if not found:
+            self._json_response(404, {"error": "image_not_found"})
+            return
+        data, mime = found
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", len(data))
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _handle_media_factory_post(self, path: str):
         body = self._platform_owner_body(64 * 1024)
@@ -3926,6 +3951,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/media/factory/schedule/x':
             self._handle_media_schedule(platform="x")
+            return
+        if parsed.path == '/api/media/factory/schedule/image':
+            self._handle_media_schedule_image(parse_qs(parsed.query))
             return
         if parsed.path == '/api/media/factory':
             if not self._decision_owner_authorized():
