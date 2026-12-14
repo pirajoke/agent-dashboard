@@ -237,9 +237,9 @@ class DepartmentCampusVisualIntegrationTests(unittest.TestCase):
             allowed,
             ["mac-mini", "air", "pro", "machines", "agents", "architecture", "platforms", "media", "documents", "context", "work", "tasks", "growth", "weekly", "rules", "money", "telephony", "decisions"],
         )
-        # Агенты opens on «Сессии» since 2026-10-25; the campus is one tap away.
+        # Агенты opens on «День» since 2026-12-14; the campus is one tap away.
         self.assertIn(
-            'aria-controls="agents-sessions" aria-pressed="true"',
+            'aria-controls="agents-day" aria-pressed="true"',
             self.dashboard_html,
         )
         self.assertIn(
