@@ -3071,7 +3071,7 @@
                 const shifts = label.roomId ? SIGN_SHIFTS : NAME_SHIFTS;
                 const near = label.roomId ? others : others.filter((one) => one.left < home.left + w + 100 && one.left + one.w > home.left - 100
                     && one.top < home.top + h + 34 && one.top + one.h > home.top - 34);
-                const strangers = label.roomId || !label.actor ? [] : people.filter((one) => one.actor !== label.actor
+                const strangers = label.roomId ? people : !label.actor ? [] : people.filter((one) => one.actor !== label.actor
                     && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 34);
                 const otherRooms = label.roomId ? rooms.filter((room) => room.id !== label.roomId) : [];
                 // Counting stops as soon as the place is worse than the best one so far.
@@ -3090,7 +3090,7 @@
                     for (const one of strangers) {
                         if (one.x > x && one.x < x + w && one.y > y && one.y < y + h) {
                             // A name on somebody in another room is worse: it moves the chat to another department.
-                            sum += (one.room === homeOf(label.actor) ? 250 : 500) * (one.share || 1);
+                            sum += (label.roomId ? 100 : one.room === homeOf(label.actor) ? 250 : 500) * (one.share || 1);
                         }
                     }
                     if (sum >= limit) return sum;
