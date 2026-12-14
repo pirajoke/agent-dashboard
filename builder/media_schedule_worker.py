@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Process owner-approved Instagram and Art X queues on the Mac mini."""
+"""Process the owner-approved Instagram and X queues of every project on the Mac mini."""
 
 from __future__ import annotations
 
@@ -36,7 +36,11 @@ def release_has_worker(state_dir: Path | None = None, repo: Path | None = None, 
         if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
             return False
         command = ["git", "-C", str(repo)]
-        if platform == "x":
+        if platform.endswith("-ai"):
+            # A release from before these lanes would send, but could not show or stop the posts.
+            command.extend(["grep", "-qF", f'"{platform}": Lane(', sha, "--",
+                            "builder/dashboard_builder/media_schedule_runtime.py"])
+        elif platform == "x":
             # Earlier deployed releases already had an Instagram-only worker.
             command.extend(["grep", "-qF", "/api/media/factory/schedule/x", sha, "--",
                             "builder/dashboard-server-m4.py"])
@@ -59,8 +63,11 @@ def _load_blocked_topic(path: Path):
 
 
 def _process_schedule(platform: str, schedule: dict) -> int:
-    token_name = ART_X_TOKEN_NAME if platform == "x" else TOKEN_NAMES["instagram"]
-    token = os.environ.get(token_name, "").strip()
+    lane = media_schedule_runtime.LANES[platform]
+    is_x = lane.network == "x"
+    # Only Art Euphoria ever had a direct way; its token must not send for another project.
+    token_name = {"instagram": TOKEN_NAMES["instagram"], "x": ART_X_TOKEN_NAME}.get(platform)
+    token = os.environ.get(token_name, "").strip() if token_name else ""
     filter_path = Path.home() / "ai-singularity-news-bot" / "app" / "services" / "topic_guard.py"
     db = media_factory.default_db_path()
     buffer = media_schedule_runtime.buffer_settings(platform)
@@ -80,12 +87,10 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     request = api_request(platform, token) if buffer is None else None
 
     def record(row: dict) -> dict:
-        if platform == "x":
-            row = {**row, "platform": media_factory.ART_X_PLATFORM}
-        return media_factory.create_publication(row, db_path=db)
+        return media_factory.create_publication({**row, "platform": lane.publication}, db_path=db)
 
     def publish(manifest: dict) -> dict:
-        text = manifest["text"] if platform == "x" else manifest["caption"]
+        text = manifest["text"] if is_x else manifest["caption"]
 
         def topic_guard() -> None:
             if blocked_topic(manifest["title"], text):
@@ -116,7 +121,7 @@ def _process_schedule(platform: str, schedule: dict) -> int:
         topic_guard()
 
         def request_in_slot(method: str, path: str, body: dict | None) -> dict:
-            guarded = path in ("/2/media/upload", "/2/tweets") if platform == "x" else path.endswith("/media_publish")
+            guarded = path in ("/2/media/upload", "/2/tweets") if is_x else path.endswith("/media_publish")
             if method == "POST" and guarded:
                 if datetime.now(timezone.utc) > deadline:
                     raise media_direct_publish.PublishError("slot_expired")
@@ -142,7 +147,7 @@ def _process_schedule(platform: str, schedule: dict) -> int:
 def _run_schedule(platform: str) -> int:
     try:
         schedule = media_schedule_runtime.config(platform)
-        if schedule is None or (platform == "x" and not release_has_worker(platform="x")):
+        if schedule is None or (platform != "instagram" and not release_has_worker(platform=platform)):
             return 0
         return _process_schedule(platform, schedule)
     except Exception:
@@ -154,8 +159,9 @@ def main() -> int:
     os.umask(0o077)
     if not release_has_worker():
         return 0
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        return max(workers.map(_run_schedule, ("instagram", "x")))
+    lanes = tuple(media_schedule_runtime.LANES)
+    with ThreadPoolExecutor(max_workers=len(lanes)) as workers:
+        return max(workers.map(_run_schedule, lanes))
 
 
 if __name__ == "__main__":

@@ -39,6 +39,9 @@ SENT_REASONS = ("reconciliation_required", "delivery_failed")
 RESTORE_FOR = timedelta(days=7)
 JOB_ID = re.compile(r"media-scheduled-[a-f0-9]{32}")
 X_DEFAULT_TEXT_LIMIT = 280
+# Accounts of another project than Art Euphoria, as they are written in the queue.
+AI_INSTAGRAM_ACCOUNT, AI_X_ACCOUNT = "ai_singularitinst", "ai_singularitx"
+OWN_PROJECT = (AI_INSTAGRAM_ACCOUNT, f"x:{AI_X_ACCOUNT}")
 COMPACT_ABOVE = 128 * 1024
 
 
@@ -258,18 +261,22 @@ def _edition(payload: str) -> str:
     return _payload_digest(" ".join(_text(json.loads(payload)).split()))
 
 
-def _same_post(conn, platform: str, edition: str, payload: str, job_id: str = ""):
+def _same_post(conn, config: dict, edition: str, payload: str, job_id: str = ""):
     """Another row with this text that is waiting, published or possibly published.
 
-    The whole network is searched, because a renamed account keeps its posts. A post that Buffer
+    The whole network is searched, because a renamed account keeps its posts. Another project is not
+    a renamed account: its posts are neither repeated here nor taken over. A post that Buffer
     took but could not deliver counts too: it can still be retried there.
     """
-    return conn.execute("""
-        SELECT * FROM media_schedule_queue WHERE (substr(account, 1, 2) = 'x:') = ? AND (edition = ? OR payload = ?)
+    account = _queue_account(config)
+    return conn.execute(f"""
+        SELECT * FROM media_schedule_queue WHERE (substr(account, 1, 2) = 'x:') = ?
+            AND {"account = ?" if account in OWN_PROJECT else "account NOT IN (?, ?)"} AND (edition = ? OR payload = ?)
             AND (status IN ('queued', 'sending', 'published')
                  OR reason IN ('reconciliation_required', 'delivery_failed')) AND id <> ?
         ORDER BY due_at DESC LIMIT 1
-    """, (platform == "x", edition, _payload_digest(payload), job_id)).fetchone()
+    """, (config.get("platform") == "x", *((account,) if account in OWN_PROJECT else OWN_PROJECT),
+          edition, _payload_digest(payload), job_id)).fetchone()
 
 
 def _cover(images: list) -> bytes | None:
@@ -323,7 +330,7 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
             return _public_row(row, now)
         # A reloaded form has a new key. The same text is never queued beside an edition that is
         # waiting, published or possibly published. A draft refused before that can be corrected.
-        row = _same_post(conn, platform, edition, payload)
+        row = _same_post(conn, config, edition, payload)
         if row is not None and row["status"] == "queued" and row["account"] != account:
             # Nobody sends for the old handle any more, so the draft moves to the new one.
             conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (row["id"],))
@@ -408,7 +415,7 @@ def restore(config: dict, job_id: str, *, db_path=None, now: datetime | None = N
         if row["status"] == "queued":
             return _public_row(row, now)
         saved = conn.execute("SELECT edition, payload FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
-        if _same_post(conn, config.get("platform", "instagram"), saved["edition"], saved["payload"], row["id"]):
+        if _same_post(conn, config, saved["edition"], saved["payload"], row["id"]):
             raise ScheduleError("duplicate_post", 409)
         free = list(_free_slots(conn, config, account, now))
         if not free:
@@ -457,7 +464,7 @@ def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None
         text, edition = _text(json.loads(payload)), _edition(payload)
         if platform == "x":
             _check_x_length(config, text)
-        if _same_post(conn, platform, edition, payload, row["id"]):
+        if _same_post(conn, config, edition, payload, row["id"]):
             raise ScheduleError("duplicate_post", 409)
         # The delivery journal belongs to one exact text. Nothing was sent under the old id, so
         # the new wording gets its own, and a page that still shows the old one cannot act on it.

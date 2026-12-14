@@ -33,12 +33,14 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 DEFAULT_TELEGRAM_URL = "https://t.me/s/technoosingularity"
 ART_X_PLATFORM = "x_art"
+AI_INSTAGRAM_PLATFORM = "instagram_ai"
 PLATFORMS = (
     ("telegram", "Telegram", "@technoosingularity", "просмотры", 1),
     ("linkedin", "LinkedIn", "GRACHEV AI STUDIO", "показы", 2),
     ("x", "X", "@technoosingularity", "просмотры", 3),
     ("instagram", "Instagram", "", "просмотры", 4),
     (ART_X_PLATFORM, "X · Art Euphoria", "@arteuphoriaclub", "просмотры", 5),
+    (AI_INSTAGRAM_PLATFORM, "Instagram · AI Singularity", "@ai_singularitinst", "просмотры", 6),
 )
 MAX_POST_TEXT = 4096  # a whole Telegram post: the owner reads it in «Медиа»
 _COLLECT_LOCK = threading.Lock()
