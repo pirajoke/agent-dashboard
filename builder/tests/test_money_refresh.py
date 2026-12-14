@@ -328,6 +328,8 @@ async function check(browser, width) {
     later.spend.as_of = '2025-02-02';
     later.spend.year = { RUB: -2450 };
     later.spend.month = {};
+    later.spend.today = { RUB: -1234567.89 };
+    later.spend.week = { RUB: -1234567.89 };
     later.spend.recent.push(operation('2025-02-02', '17:02', 'purchase', 2, 'EUR', 'Fixture February'));
     for (const d of ['02', '03', '04']) later.spend.recent.push(operation(`2025-01-${d}`, '12:00', 'purchase', 1, 'EUR', `Fixture January ${d}`));
     later.spend.recent.push(operation('2025-01-05', '12:00', 'income', 40, 'EUR', 'Fixture Income Only'));
@@ -336,6 +338,17 @@ async function check(browser, width) {
     assert.equal(await period('year').getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await periodTotal.locator('.money-muted').allTextContents(), ['Возвраты сверх расходов']);
     assert.match(await periodTotal.locator('b').textContent(), /^\+2\s450 ₽$/);
+    const archiveAmounts = archive.locator('#money-today b, #money-week b');
+    assert.deepEqual((await archiveAmounts.allTextContents()).map(text => text.replace(/\s+/g, ' ')),
+      ['+1 234 567,89 ₽', '+1 234 567,89 ₽']);
+    const amountsFit = await archiveAmounts.evaluateAll(amounts => amounts.map(amount => {
+      const card = amount.closest('.money-chip').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(amount);
+      const text = range.getBoundingClientRect();
+      return text.left >= card.left && text.right <= card.right + 0.5;
+    }));
+    assert.deepEqual(amountsFit, [true, true], `Archive amounts at ${width}px`);
     assert.equal(await dayGroups.count(), 6);
     assert.deepEqual(await dayGroups.filter({ hasText: 'Fixture Income Only' }).locator('.money-ops-day-totals .money-muted').allTextContents(), ['Поступления']);
     const historyFold = body.locator('[data-money-fold="money-spend-ops"]');
