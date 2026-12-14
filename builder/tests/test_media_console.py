@@ -615,6 +615,8 @@ const [url] = process.argv.slice(2);
     return [Math.round(card.height - box.height) <= 2, getComputedStyle(figure, '::before').backgroundImage.startsWith('url("data:'), Math.round(img.width - img.height), img.right <= box.right + 1];
   });
   assert.deepEqual(photo, [true, true, 0, true]);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 900 });
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // An edit can be taken back, and its error is told when the card has been drawn again.
