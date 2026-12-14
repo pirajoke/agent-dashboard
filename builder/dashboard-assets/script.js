@@ -1045,23 +1045,31 @@
         return button;
     }
 
-    // Among live sessions a task has no figure to press, so every task line opens its own card.
+    // Among live sessions a task has no figure to press, so every task line opens its own card. A task that
+    // several projects share is still one line: it names them all and opens the one that matters most now.
+    const TASK_PRECEDENCE = ['waiting', 'failed', 'testing', 'active', 'queued', 'done'];
     function renderCampusTaskButtons(events) {
-        taskLanesEl.replaceChildren(...events.map((event) => {
+        const tasks = new Map();
+        events.forEach((event) => {
+            if (!tasks.has(event.task_id) && tasks.size >= 3) return;
+            tasks.set(event.task_id, [...(tasks.get(event.task_id) || []), event]);
+        });
+        taskLanesEl.replaceChildren(...Array.from(tasks, ([taskId, steps]) => {
+            steps.sort((a, b) => TASK_PRECEDENCE.indexOf(a.status) - TASK_PRECEDENCE.indexOf(b.status));
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'campus-task-lane';
             button.setAttribute('aria-controls', 'campus-agent-details');
             button.setAttribute('aria-expanded', 'false');
             const name = document.createElement('strong');
-            name.textContent = event.task_id;
+            name.textContent = taskId;
             const state = document.createElement('small');
-            state.textContent = `${event.project} · ${statusLabels[event.status]}`;
+            state.textContent = steps.map((step) => `${step.project} · ${statusLabels[step.status]}`).join(', ');
             button.append(name, state);
-            button.addEventListener('click', () => openCampusDetails(button, event));
+            button.addEventListener('click', () => openCampusDetails(button, steps[0]));
             return button;
         }));
-        if (taskPanelEl) taskPanelEl.hidden = events.length === 0;
+        if (taskPanelEl) taskPanelEl.hidden = tasks.size === 0;
     }
 
     function renderCampusTaskLanes(events, asButtons = false) {
@@ -1471,6 +1479,7 @@
         }
     });
     window.addEventListener('resize', notifyCampusContentHeight);
+    window.addEventListener('resize', placeCampusSession);
     if (!document.hidden) {
         refreshDepartmentCampus();
         startCampusRefresh();
