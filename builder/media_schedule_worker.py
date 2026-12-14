@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Process owner-approved Instagram and Art X queues on the Mac mini."""
+"""Process the owner-approved Instagram and X queues of every project on the Mac mini."""
 
 from __future__ import annotations
 
@@ -15,7 +15,9 @@ import sys
 from threading import Lock
 import time
 
-from dashboard_builder import media_direct_publish, media_factory, media_schedule, media_schedule_runtime
+from dashboard_builder import (
+    media_buffer, media_direct_publish, media_factory, media_schedule, media_schedule_runtime,
+)
 from media_direct_publish import TOKEN_NAMES, api_request
 
 
@@ -34,11 +36,14 @@ def release_has_worker(state_dir: Path | None = None, repo: Path | None = None, 
         if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
             return False
         command = ["git", "-C", str(repo)]
-        if platform == "x":
-            # Earlier deployed releases already had an Instagram-only worker.
-            command.extend(["grep", "-qF", "/api/media/factory/schedule/x", sha, "--",
-                            "builder/dashboard-server-m4.py"])
+        if platform != "instagram":
+            # A release from before this lane would send, but could not show or stop its posts.
+            # X of Art Euphoria is older than the lanes: there its route stood in the server by name.
+            before = ["-e", "/api/media/factory/schedule/x"] if platform == "x" else []
+            command.extend(["grep", "-qF", "-e", f'"{platform}": Lane(', *before, sha, "--",
+                            "builder/dashboard_builder/media_schedule_runtime.py", "builder/dashboard-server-m4.py"])
         else:
+            # Earlier deployed releases already had an Instagram-only worker.
             command.extend(["cat-file", "-e", f"{sha}:builder/media_schedule_worker.py"])
         result = subprocess.run(command, capture_output=True, timeout=5)
         return result.returncode == 0
@@ -57,11 +62,15 @@ def _load_blocked_topic(path: Path):
 
 
 def _process_schedule(platform: str, schedule: dict) -> int:
-    token_name = ART_X_TOKEN_NAME if platform == "x" else TOKEN_NAMES["instagram"]
-    token = os.environ.get(token_name, "").strip()
+    lane = media_schedule_runtime.LANES[platform]
+    is_x = lane.network == "x"
+    # Only Art Euphoria ever had a direct way; its token must not send for another project.
+    token_name = {"instagram": TOKEN_NAMES["instagram"], "x": ART_X_TOKEN_NAME}.get(platform)
+    token = os.environ.get(token_name, "").strip() if token_name else ""
     filter_path = Path.home() / "ai-singularity-news-bot" / "app" / "services" / "topic_guard.py"
     db = media_factory.default_db_path()
-    if not token:
+    buffer = media_schedule_runtime.buffer_settings(platform)
+    if buffer is None and not token:
         media_schedule_runtime.record_health(platform=platform, provider_configured=False,
                                              editorial_filter=filter_path.is_file())
         media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False)
@@ -70,25 +79,48 @@ def _process_schedule(platform: str, schedule: dict) -> int:
         blocked_topic = _load_blocked_topic(filter_path)
     except (OSError, KeyError, SyntaxError, TypeError, ValueError):
         media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=False)
-        media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False)
+        media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False,
+                                    unavailable_reason="editorial_filter_unavailable")
         return 1
     media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=True)
-    request = api_request(platform, token)
+    request = api_request(platform, token) if buffer is None else None
 
     def record(row: dict) -> dict:
-        if platform == "x":
-            row = {**row, "platform": media_factory.ART_X_PLATFORM}
-        return media_factory.create_publication(row, db_path=db)
+        return media_factory.create_publication({**row, "platform": lane.publication}, db_path=db)
 
     def publish(manifest: dict) -> dict:
-        text = manifest["text"] if platform == "x" else manifest["caption"]
-        if blocked_topic(manifest["title"], text):
-            raise media_direct_publish.PublishError("editorial_topic_blocked")
+        text = manifest["text"] if is_x else manifest["caption"]
+
+        def topic_guard() -> None:
+            if blocked_topic(manifest["title"], text):
+                raise media_direct_publish.Rejected("editorial_topic_blocked")
+
         journal = db.parent / "direct-publisher" / f'{manifest["id"]}.json'
         deadline = media_direct_publish.parse_timestamp(manifest["publish_at"]) + media_schedule.GRACE
 
+        def buffer_guard() -> None:
+            # Runs right before the one send. A later look for the link must not refuse a post that is already out.
+            topic_guard()
+            if datetime.now(timezone.utc) > deadline:
+                raise media_direct_publish.NotSent("slot_expired")
+            if not release_has_worker(platform=platform) or media_schedule_runtime.config(platform) != schedule:
+                raise media_direct_publish.NotSent("schedule_inactive")
+
+        if buffer is not None:
+            try:
+                return media_buffer.publish(manifest, journal, buffer, media_buffer.Client(buffer["api_key"]),
+                                            record, guard=buffer_guard)
+            except media_direct_publish.PublishError as error:
+                # Reason codes are fixed strings without post text or credentials.
+                if str(error) != "awaiting_confirmation":
+                    print(f"{platform}_buffer_{error}", file=sys.stderr)
+                raise
+
+        # The direct path is called once for a planned post and never repeats a send.
+        topic_guard()
+
         def request_in_slot(method: str, path: str, body: dict | None) -> dict:
-            guarded = path in ("/2/media/upload", "/2/tweets") if platform == "x" else path.endswith("/media_publish")
+            guarded = path in ("/2/media/upload", "/2/tweets") if is_x else path.endswith("/media_publish")
             if method == "POST" and guarded:
                 if datetime.now(timezone.utc) > deadline:
                     raise media_direct_publish.PublishError("slot_expired")
@@ -106,14 +138,15 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                 time.sleep(5)
         raise AssertionError("unreachable carousel retry state")
 
-    media_schedule.dispatch_due(schedule, publish, db_path=db, provider_configured=True)
+    media_schedule.dispatch_due(schedule, publish, db_path=db, provider_configured=True,
+                                resumable=buffer is not None)
     return 0
 
 
 def _run_schedule(platform: str) -> int:
     try:
         schedule = media_schedule_runtime.config(platform)
-        if schedule is None or (platform == "x" and not release_has_worker(platform="x")):
+        if schedule is None or (platform != "instagram" and not release_has_worker(platform=platform)):
             return 0
         return _process_schedule(platform, schedule)
     except Exception:
@@ -125,8 +158,9 @@ def main() -> int:
     os.umask(0o077)
     if not release_has_worker():
         return 0
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        return max(workers.map(_run_schedule, ("instagram", "x")))
+    lanes = tuple(media_schedule_runtime.LANES)
+    with ThreadPoolExecutor(max_workers=len(lanes)) as workers:
+        return max(workers.map(_run_schedule, lanes))
 
 
 if __name__ == "__main__":

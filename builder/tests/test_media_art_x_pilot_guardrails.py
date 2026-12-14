@@ -1,6 +1,6 @@
 """Exercise the Art X guardrails through the live scheduler entry points."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -117,6 +117,20 @@ class ArtXPilotGuardrailsTest(unittest.TestCase):
                     ).fetchone()
                 finally:
                     connection.close()
+                if expected_status == "cancelled":
+                    # A stopped post keeps its draft for a week so the owner can put it back.
+                    self.assertIn(self.body["images"][0], stored)
+                    media_schedule.dispatch_due(
+                        schedule, Mock(), db_path=self.db, provider_configured=True,
+                        now=due + media_schedule.RESTORE_FOR + timedelta(minutes=1),
+                    )
+                    connection = sqlite3.connect(self.db)
+                    try:
+                        stored, = connection.execute(
+                            "SELECT payload FROM media_schedule_queue WHERE id = ?", (queued["id"],)
+                        ).fetchone()
+                    finally:
+                        connection.close()
                 self.assertNotIn(self.body["images"][0], stored or "")
 
     def test_x_worker_runs_while_instagram_is_busy_and_survives_its_failure(self):
@@ -139,5 +153,6 @@ class ArtXPilotGuardrailsTest(unittest.TestCase):
                 patch.object(media_schedule_worker, "_process_schedule", side_effect=process) as run:
             result = media_schedule_worker.main()
         self.assertTrue(x_started.is_set())
-        self.assertCountEqual([call.args[0] for call in run.call_args_list], ["instagram", "x"])
+        self.assertCountEqual([call.args[0] for call in run.call_args_list],
+                              ["instagram", "x", "instagram-ai", "x-ai"])
         self.assertEqual(result, 1)

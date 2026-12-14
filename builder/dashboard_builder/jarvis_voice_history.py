@@ -1,0 +1,190 @@
+"""🗂 История голосовых разговоров с Jarvis и их копия в corp-crm (Макс 2026-12-13: «где сохраняется разговор наш?»,
+«хочу видеть список наших разговоров в менюшке», «разговоры закидывай в corp crm»).
+
+До этого текст разговора жил только в открытой вкладке: закрыл панель — пропал. Теперь страница /voice
+присылает сюда реплики (раз в несколько секунд и в конце), а этот модуль:
+- хранит разговор в `~/.agent-bridge/jarvis-voice/conversations/<id>.json` (папка 0700, файлы 0600, только Mac mini);
+- отдаёт список и один разговор владельцу (меню «История» в панели Jarvis);
+- когда разговор закончен, пишет запись в corp-crm: `~/HQ/corp-crm/raw/jarvis-voice/<дата>--<ЧЧММ>--jarvis-voice.md`,
+  тем же видом, что записи звонков (`raw/calls`), чтобы разбор CRM видел её рядом с Orange Audio и Granola.
+  Файл одного разговора перезаписывается только им самим (тот же id); чужие файлы не трогаются.
+
+В GitHub, Obsidian и другие сервисы ничего не уходит: corp-crm — локальная папка Mac mini.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(os.environ.get("JARVIS_VOICE_HISTORY_DIR", Path.home() / ".agent-bridge/jarvis-voice/conversations"))
+CRM_DIR = Path(os.environ.get("JARVIS_VOICE_CRM_DIR", Path.home() / "HQ/corp-crm/raw/jarvis-voice"))
+MAX_TURNS = 3000          # stored per talk (≈ several hours of speech)
+MAX_BATCH = 400           # turns per request: the page sends only what is new
+MAX_TEXT = 4000
+MAX_BODY = MAX_BATCH * (MAX_TEXT * 2 + 200)
+STALE_S = 600             # a talk silent this long is over (tab closed mid-talk): it goes to the CRM too
+LIST_LIMIT = 60
+WHO = {"you": "Макс", "voice": "Jarvis (голос)", "jarvis": "Jarvis"}
+_ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
+_lock = threading.Lock()
+
+
+def _clean(text) -> str:
+    return " ".join(str(text or "").split())[:MAX_TEXT]
+
+
+def _turns(raw) -> list[dict]:
+    if not isinstance(raw, list):
+        raise ValueError("invalid_turns")
+    out = []
+    for item in raw[:MAX_BATCH]:
+        if not isinstance(item, dict) or item.get("who") not in WHO:
+            continue
+        text = _clean(item.get("text"))
+        if not text:
+            continue
+        try:
+            at = float(item.get("at") or 0)
+        except (TypeError, ValueError):
+            at = 0.0
+        out.append({"who": item["who"], "text": text, "at": round(at, 3)})
+    return out
+
+
+def _title(turns: list[dict]) -> str:
+    first = next((t["text"] for t in turns if t["who"] == "you"), "") or (turns[0]["text"] if turns else "")
+    first = first.strip(" .,!?")
+    return (first[:70] + "…") if len(first) > 70 else (first or "Разговор с Jarvis")
+
+
+def _path(conv_id: str) -> Path:
+    if not isinstance(conv_id, str) or not _ID.match(conv_id):
+        raise ValueError("invalid_id")
+    return ROOT / f"{conv_id}.json"
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: str = "other",
+         now: float | None = None) -> dict:
+    """Сохранить реплики разговора, начиная с номера `start` (страница шлёт только новое).
+
+    start = сколько реплик сервер уже знает. Меньше — реплики с этого места заменяются; больше — 409, страница
+    пришлёт всё заново. Законченный разговор (ended) с репликами Макса пишется в corp-crm.
+    """
+    path = _path(conv_id)
+    clean = _turns(turns)
+    try:
+        start = int(start or 0)
+    except (TypeError, ValueError):
+        raise ValueError("invalid_start") from None
+    now = now if now is not None else time.time()
+    with _lock:
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = {}
+        have = old.get("turns") or []
+        if start < 0 or start > len(have):
+            return {"ok": False, "error": "resend_all", "have": len(have)}
+        merged = have[:start] + clean
+        truncated = len(merged) > MAX_TURNS
+        merged = merged[:MAX_TURNS]
+        if not merged and not old:
+            return {"ok": True, "saved": False, "have": 0}
+        started = old.get("started") or (merged[0]["at"] / 1000 if merged and merged[0]["at"] else now)
+        data = {"id": conv_id, "started": round(float(started), 3), "updated": round(now, 3),
+                "ended": bool(ended or old.get("ended")), "device": device or old.get("device") or "other",
+                "title": _title(merged), "turns": merged, "crm": old.get("crm")}
+        if data["ended"]:
+            data["crm"] = _write_crm(data) or data.get("crm")
+        _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
+    return {"ok": True, "saved": True, "have": len(merged), "crm": data.get("crm"), "truncated": truncated}
+
+
+def _write_crm(data: dict) -> str | None:
+    """Запись разговора в corp-crm/raw/jarvis-voice. None, если corp-crm на этом Mac нет."""
+    crm_root = CRM_DIR.parent.parent
+    if not crm_root.is_dir() or not any(t["who"] == "you" for t in data["turns"]):
+        return None
+    lt = time.localtime(data["started"])
+    name = time.strftime("%Y-%m-%d--%H%M", lt) + f"--jarvis-voice-{data['id'][-6:]}.md"
+    minutes = max(1, round((data["updated"] - data["started"]) / 60))
+    head = ["---", "source: jarvis-voice", "app: Command Center · Jarvis голосом",
+            f"recorded_at: {time.strftime('%Y-%m-%dT%H:%M:%S%z', lt)}", f"duration_min: {minutes}",
+            f"conversation_id: {data['id']}", f"device: {data.get('device') or 'other'}",
+            "participants: [Макс, Jarvis]", "---", "",
+            f"# Jarvis голосом · {time.strftime('%d.%m.%Y %H:%M', lt)}", "",
+            f"Тема (первая фраза Макса): {data['title']}", "", "## Расшифровка", ""]
+    lines = []
+    for turn in data["turns"]:
+        stamp = time.strftime("%H:%M", time.localtime(turn["at"] / 1000)) if turn.get("at") else ""
+        lines.append(f"**{WHO[turn['who']]}**{(' ' + stamp) if stamp else ''}: {turn['text']}")
+        lines.append("")
+    target = CRM_DIR / name
+    try:
+        CRM_DIR.mkdir(parents=True, exist_ok=True)
+        _write_private(target, "\n".join(head + lines).rstrip() + "\n")
+    except OSError:
+        return None
+    return f"corp-crm/raw/jarvis-voice/{name}"
+
+
+def _close_stale(now: float) -> None:
+    """Разговор, оборванный закрытием вкладки, считается законченным через STALE_S и тоже уходит в CRM."""
+    for path in ROOT.glob("*.json"):
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if d.get("ended") or now - float(d.get("updated") or 0) < STALE_S:
+            continue
+        with _lock:
+            d["ended"] = True
+            d["crm"] = _write_crm(d) or d.get("crm")
+            _write_private(path, json.dumps(d, ensure_ascii=False, indent=1))
+
+
+def listing(limit: int = LIST_LIMIT, now: float | None = None) -> dict:
+    try:
+        _close_stale(now if now is not None else time.time())
+    except OSError:
+        pass
+    items = []
+    try:
+        files = sorted(ROOT.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
+    except OSError:
+        files = []
+    for path in files:
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        turns = d.get("turns") or []
+        last = next((t["text"] for t in reversed(turns) if t.get("who") != "you"), "")
+        items.append({"id": d.get("id"), "title": d.get("title") or "Разговор с Jarvis",
+                      "started": d.get("started"), "updated": d.get("updated"), "ended": bool(d.get("ended")),
+                      "turns": len(turns), "preview": last[:140], "in_crm": bool(d.get("crm"))})
+    return {"items": items, "crm_dir": "corp-crm/raw/jarvis-voice"}
+
+
+def get(conv_id: str) -> dict | None:
+    try:
+        return json.loads(_path(conv_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None

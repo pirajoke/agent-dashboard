@@ -4,6 +4,9 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import re
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
@@ -15,7 +18,8 @@ BUILDER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BUILDER))
 
 import live_sessions_collector as collector  # noqa: E402
-from dashboard_builder.live_sessions import ask_of, projection  # noqa: E402
+from dashboard_builder.department_campus import DEPARTMENT_ZONES  # noqa: E402
+from dashboard_builder.live_sessions import DEPARTMENT_RULES, ask_of, department_of, projection  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("dashboard_live_sessions_test", BUILDER / "dashboard-server-m4.py")
 SERVER = importlib.util.module_from_spec(spec)
@@ -223,6 +227,14 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(result["sessions"][0]["machine"], "Mac mini")
         self.assertEqual({m["label"]: m["fresh"] for m in result["machines"]}, {"Mac mini": True, "MacBook Pro": False})
 
+    def test_a_mac_with_an_unreadable_file_is_silent_not_idle(self):
+        self.write("mac-mini", 1, [])
+        for text in ("{not json", "[]", '{"sessions": null}'):
+            (self.dir / "macbook-pro.json").write_text(text, encoding="utf-8")
+            result = projection(self.dir, NOW)
+            self.assertEqual({m["label"]: m["fresh"] for m in result["machines"]},
+                             {"Mac mini": True, "MacBook Pro": False}, text)
+
     def test_only_a_question_or_permission_waits_for_mark(self):
         # Mark 2026-10-26: a scheduled check that reported its result and a turn that only laid out a
         # plan wanted nothing from him, yet showed «Ждёт тебя».
@@ -250,6 +262,58 @@ class ProjectionTests(unittest.TestCase):
 
     def test_missing_folder_is_empty(self):
         self.assertEqual(projection(self.dir / "nope", NOW)["sessions"], [])
+
+
+class CampusRoomTests(unittest.TestCase):
+    """Max 2026-12-13: the campus figures are the open sessions, each in the room of its work."""
+
+    def test_the_name_of_a_session_says_more_than_its_folder(self):
+        for title, project, room in (
+                ("OFFRYS PROD", "obsidian-vault", "development"), ("MEDIA CORP", "agent-dashboard", "design"),
+                ("Brainstorm: 10 пультов публикаций", "без проекта", "design"), ("HQ FIXING", "t3-d0c041ea", "hq"),
+                ("НАГРУЗКА НА МАК", "без проекта", "infrastructure"), ("Бюджет месяца", None, "finance"),
+                ("Без имени", "financial-os", "finance"), ("Новый клиент", "", "sales"),
+                ("Документы для семьи", None, "internal"),
+                ("Immediate fix in invoicing", "finance", "finance"), ("Медиана ответов", "offrys", "development"), (None, None, "development")):
+            with self.subTest(title=title):
+                self.assertEqual(department_of(title, project), room)
+
+    def test_every_rule_leads_to_a_room_that_exists(self):
+        self.assertLessEqual({room for room, _ in DEPARTMENT_RULES}, set(DEPARTMENT_ZONES))
+
+    def test_who_gets_a_figure(self):
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
+        script = (BUILDER / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
+        start = script.index("    function campusSessionFigures(payload, openKey = null) {")
+        function = script[start:script.index("    function closeCampusSession(", start)]
+        constants = "\n".join(re.findall(r"^    const (?:SESSION_TOOLS|SESSION_DONE_MS|SESSIONS_PER_ROOM) = .*$", script, re.M))
+        code = constants + function + """
+        const now = new Date().toISOString();
+        const make = (id, fields) => ({id, tool: 'claude', department: 'development', last_at: now, quiet: false, ...fields});
+        const result = campusSessionFigures({sessions: [
+            make('work', {state: 'working'}), make('long', {state: 'approve'}), make('ask', {state: 'approve', tool: 'codex'}),
+            make('need', {state: 'waiting', need: '?'}), make('old-need', {state: 'waiting', quiet: true}),
+            make('done', {state: 'done', quiet: true}), make('old', {state: 'done', last_at: '2020-01-01T00:00:00Z'}),
+            make('stopped', {state: 'stopped'}), make('stranger', {state: 'working', tool: 'other'}), null,
+        ]});
+        const eight = {sessions: [...Array(8)].map((_, i) => make('c' + i, {state: i === 7 ? 'waiting' : 'working'}))};
+        const crowd = campusSessionFigures(eight);
+        const read = campusSessionFigures(eight, crowd.figures.find(f => f.session.id === 'c6').key);
+        console.log(JSON.stringify({shown: Object.fromEntries(result.shown.map(f => [f.session.id, f.status])),
+            crowd: [crowd.shown.length, crowd.hidden, crowd.shown[0].session.id],
+            read: [read.hidden, read.shown.map(f => f.session.id)]}));
+        """
+        done = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = json.loads(done.stdout)
+        # A long Claude step is only maybe a question, so it never says «Нужен твой ответ».
+        self.assertEqual(result["shown"], {"ask": "waiting", "need": "waiting", "old-need": "waiting", "work": "running",
+                                           "long": "uncertain", "done": "idle"})
+        # A crowded room keeps whoever needs an answer and says how many did not fit.
+        self.assertEqual(result["crowd"], [6, 2, "c7"])
+        # The chat Max is reading keeps its place; the one waiting for him keeps it too.
+        self.assertEqual(result["read"], [2, ["c7", "c0", "c1", "c2", "c3", "c6"]])
 
 
 class EndpointTests(unittest.TestCase):

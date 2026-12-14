@@ -30,6 +30,7 @@ from dashboard_builder import media_personal
 from dashboard_builder import media_schedule, media_schedule_runtime
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
+from dashboard_builder import iterations as iterations_view
 from dashboard_builder import assistant as cc_assistant
 from dashboard_builder import telephony as telephony_view
 from dashboard_builder.manager_events import project_manager_event
@@ -64,7 +65,7 @@ from dashboard_builder.genealogy import GenealogyUnavailable, load_genealogy
 from dashboard_builder import rules_library
 from dashboard_builder import weekly_reports
 from dashboard_builder import local_owner
-from dashboard_builder import jarvis_voice, jarvis_voice_usage
+from dashboard_builder import jarvis_voice, jarvis_voice_history, jarvis_voice_usage
 from dashboard_builder.jarvis_dock import SCRIPT as JARVIS_DOCK_JS
 from dashboard_builder.jarvis_voice_page import PAGE as JARVIS_VOICE_PAGE, CSP as JARVIS_VOICE_CSP
 from dashboard_builder.repair_log import MAX_BODY_BYTES as REPAIR_LOG_MAX_BYTES, change_entries as change_repair_log, load_entries as load_repair_log
@@ -115,6 +116,8 @@ REPAIR_LOG_FILE = HOME / ".agent-bridge" / "machine-repairs.json"
 MACHINE_COMMAND_LOG = HOME / ".agent-bridge" / "machine-commands.jsonl"
 # «Генеалогия»: Mark's family research, owner-only (dashboard_builder/genealogy.py).
 GENEALOGY_FILE = HOME / ".agent-bridge" / "genealogy.json"
+MEDIA_SCHEDULE_ROUTES = {"/api/media/factory/schedule" + ("" if lane == "instagram" else f"/{lane}"): lane
+                         for lane in media_schedule_runtime.LANES}
 MEDIA_LINKEDIN_ACTIONS = {
     "/api/media/linkedin/schedule": lambda body: media_linkedin.save_schedule(body),
     "/api/media/linkedin/settings": lambda body: media_linkedin.save_settings(body),
@@ -175,6 +178,7 @@ INFRA_CHANGES_DIR = HOME / ".agent-bridge" / "infra-changes"
 MAC_CARE_DIR = HOME / ".agent-bridge" / "mac-care"
 FRAME_HEALTH_FILE = HOME / ".agent-bridge" / "frame-health.json"
 ENV_ROUTING_FILE = HOME / ".agent-bridge" / "env-routing.json"  # hq env_router.py, «Где сейчас работа»
+OFFRYS_CI_ADMISSION_FILE = HOME / "mac-jobs" / "offrys-ci-admission.json"
 JARVIS_PIPELINE_SCRIPT = SCRIPTS_DIR / "jarvis-agent-pipeline"
 JARVIS_PIPELINE_REPORT_DIR = HOME / "Library" / "Logs" / "jarvis-agent-pipeline"
 JARVIS_PIPELINE_LOG_FILE = HOME / "Library" / "Logs" / "dashboard-jarvis-pipeline-run.log"
@@ -321,6 +325,8 @@ PUBLIC_FILE_PATHS = {
     "/dashboard-assets/favicon-32.png",
     # Dot-matrix font for the «Трекшн» story (Mark 2026-11-05, «как Nothing OS»).
     "/dashboard-assets/doto-latin.woff2",
+    # The painting behind «Пульт» (Hokusai, public domain).
+    "/dashboard-assets/hokusai-great-wave.webp",
     "/favicon.ico",
     "/live-feed.json",
     "/scripts/live-feed.json",
@@ -2251,6 +2257,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except ValueError as error:
                 self._json_response(400, {'error': str(error)})
             return
+        if parsed.path == '/api/jarvis-voice/history':
+            # The talk's turns (every few seconds and at the end) → history in the panel menu + a corp-crm record.
+            body = self._platform_owner_body(jarvis_voice_history.MAX_BODY)
+            if body is None:
+                return
+            try:
+                saved = jarvis_voice_history.save(
+                    body.get('id'), body.get('turns'), start=body.get('from') or 0, ended=bool(body.get('ended')),
+                    device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', '')))
+                self._json_response(200 if saved.get('ok') else 409, saved)
+            except ValueError as error:
+                self._json_response(400, {'error': str(error)})
+            except OSError:
+                self._json_response(503, {'error': 'history_unwritable'})
+            return
         if parsed.path == '/api/jarvis-voice/reset':
             if self._platform_owner_body(256) is None:
                 return
@@ -2322,6 +2343,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except OSError:
                 self._json_response(503, {'error': 'telephony_unavailable'})
             return
+        if parsed.path == '/api/iterations':
+            # Max 2026-12-13 «используй итерации»: отметить, поправить, добавить пункт итерации. Owner only;
+            # пишет один приватный файл ~/.agent-bridge/iterations.json.
+            body = self._platform_owner_body(iterations_view.MAX_BODY_BYTES)
+            if body is None:
+                return
+            try:
+                self._json_response(200, iterations_view.change(body))
+            except LookupError as error:
+                self._json_response(404, {'error': 'iteration_not_found', 'reason': str(error)})
+            except ValueError as error:
+                self._json_response(400, {'error': 'invalid_iteration_change', 'reason': str(error)})
+            except OSError:
+                self._json_response(503, {'error': 'iterations_unavailable'})
+            return
         if parsed.path == '/api/today/sport':
             # Отметка «тренировка была» за день. Owner only; пишет один файл today-sport.json.
             body = self._platform_owner_body(today_view.MAX_BODY_BYTES)
@@ -2377,11 +2413,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == "/api/media/factory/channel-directory":
             self._handle_media_channel_directory(write=True)
             return
-        if parsed.path == "/api/media/factory/schedule":
-            self._handle_media_schedule(write=True)
-            return
-        if parsed.path == "/api/media/factory/schedule/x":
-            self._handle_media_schedule(write=True, platform="x")
+        if parsed.path in MEDIA_SCHEDULE_ROUTES:
+            self._handle_media_schedule(write=True, platform=MEDIA_SCHEDULE_ROUTES[parsed.path])
             return
         if parsed.path in ("/api/media/factory/collect", "/api/media/factory/snapshot", "/api/media/factory/publication"):
             self._handle_media_factory_post(parsed.path)
@@ -3189,8 +3222,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def _handle_media_schedule(self, *, write=False, platform="instagram"):
         if write:
-            # X accepts up to four 1 MiB images as base64 alongside the caption.
-            body = self._platform_owner_body(6 * 1024 * 1024 if platform == "x" else 96 * 1024)
+            # X takes up to four 1 MiB images as base64, Instagram up to ten 2 MiB slides.
+            body = self._platform_owner_body((6 if media_schedule_runtime.LANES[platform].network == "x" else 28) * 1024 * 1024)
             if body is None:
                 return
             if not isinstance(body, dict):
@@ -3207,15 +3240,38 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if schedule is None:
                 self._json_response(409, {"error": "schedule_unconfigured"})
                 return
-            if set(body) == {"cancel_id"}:
-                result = media_schedule.cancel(schedule, body["cancel_id"])
-            else:
-                result = media_schedule.enqueue(schedule, body)
-            self._json_response(200, result)
+            self._json_response(200, media_schedule_runtime.act(platform, schedule, body))
         except media_schedule.ScheduleError as error:
             self._json_response(error.status, {"error": error.message})
         except (OSError, ValueError, sqlite3.Error):
             self._json_response(503, {"error": "schedule_unavailable"})
+
+    def _handle_media_schedule_image(self, query: dict):
+        # A slide of a planned post, so the owner sees the post before it goes out.
+        if not self._decision_owner_authorized():
+            self._json_response(401, {"error": "owner_token_required"})
+            return
+        platform = query.get("platform", [""])[0]
+        try:
+            schedule = media_schedule_runtime.config(platform) if platform in media_schedule_runtime.LANES else None
+            found = schedule and media_schedule.image(schedule, query.get("id", [""])[0], query.get("n", [""])[0])
+        except media_schedule.ScheduleError as error:
+            self._json_response(error.status, {"error": error.message})
+            return
+        except (OSError, ValueError, sqlite3.Error):
+            self._json_response(503, {"error": "schedule_unavailable"})
+            return
+        if not found:
+            self._json_response(404, {"error": "image_not_found"})
+            return
+        data, mime = found
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", len(data))
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _handle_media_factory_post(self, path: str):
         body = self._platform_owner_body(64 * 1024)
@@ -3704,6 +3760,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return
             self._json_response(200, jarvis_voice_usage.summary(brain_loader=jarvis_voice.brain_usage_cached))
             return
+        if parsed.path == '/api/jarvis-voice/history':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            conv_id = parse_qs(parsed.query).get('id', [''])[0]
+            if conv_id:
+                conv = jarvis_voice_history.get(conv_id)
+                self._json_response(200 if conv else 404, conv or {'error': 'unknown_conversation'})
+            else:
+                self._json_response(200, jarvis_voice_history.listing())
+            return
         if parsed.path == '/api/jarvis-voice/status':
             if not self._decision_owner_authorized():
                 self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
@@ -3841,6 +3908,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             job = CC_ASSISTANT.get(parse_qs(parsed.query).get('id', [''])[0])
             self._json_response(200 if job else 404, job or {'error': 'unknown_question'})
             return
+        if parsed.path == '/api/iterations':
+            # «Итерации» плана жизни: неделя, месяц, год, 5 лет, видение. Owner only.
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            self._json_response(200, iterations_view.overview())
+            return
         if parsed.path == '/api/today':
             # Max 2026-12-06: «Сегодня» — погода, главные дела, уровни Тело · Дела · Общение из данных Jarvis.
             # Owner only; читает файлы Jarvis и ничего в них не меняет.
@@ -3872,11 +3946,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/api/media/factory/channel-directory':
             self._handle_media_channel_directory()
             return
-        if parsed.path == '/api/media/factory/schedule':
-            self._handle_media_schedule()
+        if parsed.path in MEDIA_SCHEDULE_ROUTES:
+            self._handle_media_schedule(platform=MEDIA_SCHEDULE_ROUTES[parsed.path])
             return
-        if parsed.path == '/api/media/factory/schedule/x':
-            self._handle_media_schedule(platform="x")
+        if parsed.path == '/api/media/factory/schedule/image':
+            self._handle_media_schedule_image(parse_qs(parsed.query))
             return
         if parsed.path == '/api/media/factory':
             if not self._decision_owner_authorized():
@@ -4136,7 +4210,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/env/routing':
             # Counts for everyone; task titles and links only for the owner.
-            self._json_response(200, env_routing_projection(ENV_ROUTING_FILE, owner=self._dashboard_run_authorized()))
+            self._json_response(200, env_routing_projection(
+                ENV_ROUTING_FILE, owner=self._dashboard_run_authorized(), offrys_ci_path=OFFRYS_CI_ADMISSION_FILE))
             return
         if parsed.path == '/api/frame/health':
             # Owner only, like machine care: service names and bead counts are not for the public page.

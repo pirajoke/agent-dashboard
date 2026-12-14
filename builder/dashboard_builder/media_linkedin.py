@@ -160,12 +160,25 @@ def save_schedule(body: dict, *, home: Path | None = None) -> tuple[int, dict]:
 
 
 def save_settings(body: dict, *, home: Path | None = None) -> tuple[int, dict]:
-    """«Настройки Медиа»: how many LinkedIn posts the bot may put out per day."""
-    value = body.get("posts_per_day")
-    low, high = POSTS_PER_DAY_RANGE
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+    """«Сколько постов в день»: what the bot may put out in LinkedIn and in Telegram.
+
+    Only the numbers in the body are changed. ``telegram_posts_per_day: null`` takes that limit away;
+    its upper end depends on the bot's own hours, so the bot checks it.
+    """
+    saved = {}
+    for name, (low, high) in (("posts_per_day", POSTS_PER_DAY_RANGE), ("telegram_posts_per_day", (1, 24))):
+        if name not in body:
+            continue
+        value = body[name]
+        if value is None and name == "telegram_posts_per_day":
+            saved[name] = None
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(f"invalid_{name}")
+        saved[name] = value
+    if not saved:
         raise ValueError("invalid_posts_per_day")
-    return call("PUT", "/media-control/settings", {"posts_per_day": value}, home=home)
+    return call("PUT", "/media-control/settings", saved, home=home)
 
 
 def preview(body: dict, *, home: Path | None = None) -> tuple[int, dict]:
