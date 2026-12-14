@@ -357,7 +357,7 @@ class PageTests(unittest.TestCase):
 class CampusLabelTest(unittest.TestCase):
     """On a small stage names meet: they step aside, but a room keeps its own sign."""
 
-    def test_names_do_not_cover_each_other_and_signs_never_climb(self):
+    def test_names_do_not_cover_each_other_and_signs_stay_out_of_other_rooms(self):
         node = shutil.which("node")
         if not node:
             self.skipTest("node is not installed")
@@ -365,23 +365,31 @@ class CampusLabelTest(unittest.TestCase):
         start = script.index("        // Who stays and who steps aside when names meet.")
         code = script[start:script.index("        function placeLabels() {", start)]
         check = code + """
-const label = (names, roomId) => ({roomId, el: {classList: {contains: (name) => names.includes(name)}}});
-const ask = {label: label(['is-session', 'is-waiting']), x: 110, top: 140, w: 90, h: 16};
-const second = {label: label(['is-session']), x: 112, top: 146, w: 90, h: 16};
-const sign = {label: label(['is-department'], 'infrastructure'), x: 150, top: 135, w: 92, h: 17};
-const edge = {label: label(['is-department'], 'design'), x: 370, top: 300, w: 90, h: 17};
-const all = [edge, sign, second, ask];
-tidyLabels(all, 390, 480);
+const label = (names, more) => ({...more, el: {classList: {contains: (name) => names.includes(name)}}});
+const asker = {}, worker = {};
+const ask = {label: label(['is-session', 'is-waiting'], {actor: asker}), x: 110, top: 140, w: 90, h: 16};
+const second = {label: label(['is-session'], {actor: worker}), x: 112, top: 146, w: 90, h: 16};
+const sign = {label: label(['is-department'], {roomId: 'below'}), x: 150, top: 135, w: 60, h: 17};
+const edge = {label: label(['is-department'], {roomId: 'right'}), x: 370, top: 300, w: 90, h: 17};
+// Its figure has left the stage: the name leaves too.
+const gone = {label: label(['is-session'], {actor: {}}), x: 200, top: 560, w: 90, h: 16, away: true};
+const all = [edge, sign, second, ask, gone];
+const square = (l, t, r, b) => [[l, t], [r, t], [r, b], [l, b]];
+const rooms = [{id: 'above', corners: square(50, 60, 170, 170)}, {id: 'below', corners: square(50, 175, 170, 280)}];
+tidyLabels(all, 390, 480, [{actor: asker, x: 110, y: 120}, {actor: worker, x: 112, y: 126}], rooms);
 const boxes = all.map(({x, top, w, h}) => ({l: x - w / 2, r: x + w / 2, t: top, b: top + h}));
 let covered = 0;
 boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
     if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) covered += 1;
 }));
-console.log(JSON.stringify({covered, ask: [ask.x, ask.top], climbed: sign.top < 132, edge: edge.x + edge.w / 2 <= 390}));
+console.log(JSON.stringify({
+    covered, ask: [ask.x, ask.top], gone: [gone.x, gone.top], edge: edge.x + edge.w / 2 <= 390,
+    foreign: insideRoom(rooms[0].corners, sign.x, sign.top + sign.h / 2),
+}));
 """
         result = subprocess.run([node, "-e", check], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {"covered": 0, "ask": [110, 140], "climbed": False, "edge": True})
+        self.assertEqual(json.loads(result.stdout), {"covered": 0, "ask": [110, 140], "gone": [200, 560], "edge": True, "foreign": False})
 
 
 if __name__ == "__main__":

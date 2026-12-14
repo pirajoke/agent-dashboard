@@ -2425,6 +2425,8 @@
                 copy: (out) => out.copy(actor.spot || actor.position).setY(actor.spot ? 2.45 : 3.1),
             }, null);
             actor.bubble.visible = false;
+            actor.label.actor = actor;
+            actor.bubble.actor = actor;
             actor.label.el.addEventListener('click', () => {
                 if (actor.button?.isConnected) actor.button.click();
             });
@@ -3005,36 +3007,71 @@
             const rank = order.findIndex((name) => el.classList.contains(name));
             return rank < 0 ? order.length : rank;
         }
-        // The shifts to try, the nearest first. The sign of a room never climbs: above it is another room, and
-        // the people there would get the wrong sign. It goes aside, to the boulevard, or down into its own room.
-        function labelShifts(price) {
+        // The shifts to try, the cheapest first. A name stays close to its figure; the sign of a room goes
+        // further aside, to the boulevard, or down into its room.
+        function labelShifts(reach, up, down, aside) {
             const shifts = [];
-            for (let dx = -96; dx <= 96; dx += 6) {
-                for (let dy = -48; dy <= 48; dy += 3) shifts.push({dx, dy, cost: price(Math.abs(dx), dy)});
+            for (let dx = -reach; dx <= reach; dx += 6) {
+                for (let dy = -up; dy <= down; dy += 3) shifts.push({dx, dy, cost: Math.abs(dx) * aside + Math.abs(dy)});
             }
-            return shifts.filter(({cost}) => cost < Infinity).sort((a, b) => a.cost - b.cost);
+            return shifts.sort((a, b) => a.cost - b.cost);
         }
-        const NAME_SHIFTS = labelShifts((dx, dy) => dx * 0.8 + Math.abs(dy));
-        const SIGN_SHIFTS = labelShifts((dx, dy) => (dy < -3 || dy > 30 ? Infinity : dx * 0.35 + Math.abs(dy)));
-        function tidyLabels(placed, width, height) {
-            const taken = [];
-            const order = placed.map((item) => ({item, rank: labelRank(item.label)})).sort((a, b) => a.rank - b.rank);
+        const NAME_SHIFTS = labelShifts(48, 24, 24, 0.8);
+        const SIGN_SHIFTS = labelShifts(96, 3, 30, 0.35);
+        function insideRoom(corners, x, y) {
+            const sides = corners.map(([ax, ay], index) => {
+                const [bx, by] = corners[(index + 1) % corners.length];
+                return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+            });
+            return sides.every((side) => side > 0) || sides.every((side) => side < 0);
+        }
+        // Each place has a price: names that meet, a name on somebody else's figure, a sign in another room.
+        // So a name in a crowd, or in a turned campus, takes the least bad place and never tells a lie for a free one.
+        function tidyLabels(placed, width, height, people, rooms) {
+            const taken = placed.filter((item) => item.away).map(({x, top, w, h}) => ({x: x - w / 2, y: top, w, h}));
+            const order = placed.filter((item) => !item.away)
+                .map((item) => ({item, rank: labelRank(item.label)})).sort((a, b) => a.rank - b.rank);
             order.forEach(({item}) => {
-                const {w, h} = item;
+                const {w, h, label} = item;
                 const left = Math.min(Math.max(item.x - w / 2, 2), Math.max(2, width - w - 2));
                 const top = Math.min(Math.max(item.top, 2), Math.max(2, height - h - 2));
-                const free = ({dx, dy}) => {
-                    const x = left + dx;
-                    const y = top + dy;
-                    return x >= 2 && y >= 2 && x + w <= width - 2 && y + h <= height - 2
-                        && !taken.some((box) => x < box.x + box.w + 1 && x + w + 1 > box.x && y < box.y + box.h + 1 && y + h + 1 > box.y);
+                const price = (x, y) => {
+                    let sum = 0;
+                    if (x < 2 || y < 2 || x + w > width - 2 || y + h > height - 2) sum += 400;
+                    taken.forEach((box) => {
+                        const across = Math.min(x + w, box.x + box.w) - Math.max(x, box.x) + 1;
+                        const along = Math.min(y + h, box.y + box.h) - Math.max(y, box.y) + 1;
+                        if (across <= 0 || along <= 0) return;
+                        sum += 120 + across * along * 0.2;
+                        // The middle of a name is where a finger goes: neither may take it from the other.
+                        if (Math.abs(x + w / 2 - box.x - box.w / 2) < Math.max(w, box.w) / 2 + 1
+                            && Math.abs(y + h / 2 - box.y - box.h / 2) < Math.max(h, box.h) / 2 + 1) sum += 400;
+                    });
+                    if (label.roomId) {
+                        [0.1, 0.5, 0.9].forEach((part) => {
+                            if (rooms.some((room) => room.id !== label.roomId && insideRoom(room.corners, x + w * part, y + h / 2))) sum += 500;
+                        });
+                    } else if (label.actor) {
+                        people.forEach((one) => {
+                            if (one.actor !== label.actor && one.x > x && one.x < x + w && one.y > y && one.y < y + h) sum += 250;
+                        });
+                    }
+                    return sum;
                 };
-                const shifts = item.label.roomId ? SIGN_SHIFTS : NAME_SHIFTS;
-                const {dx, dy} = shifts.find(free) || shifts[0];
-                item.x = left + dx + w / 2;
-                item.top = top + dy;
-                taken.push({x: left + dx, y: top + dy, w, h});
+                let best = null;
+                for (const {dx, dy, cost} of label.roomId ? SIGN_SHIFTS : NAME_SHIFTS) {
+                    if (best && cost >= best.total) break;
+                    const total = cost + price(left + dx, top + dy);
+                    if (!best || total < best.total) best = {total, dx, dy};
+                }
+                item.x = left + best.dx + w / 2;
+                item.top = top + best.dy;
+                taken.push({x: left + best.dx, y: item.top, w, h});
             });
+        }
+        function onStage(x, y, z, width, height) {
+            projected.set(x, y, z).project(camera);
+            return [(projected.x * 0.5 + 0.5) * width, (-projected.y * 0.5 + 0.5) * height];
         }
         function placeLabels() {
             const width = stage.clientWidth;
@@ -3061,9 +3098,11 @@
                 // On a phone the name of a session goes under its feet: above it is the name of the room.
                 const session = label.el.classList.contains('is-session');
                 const under = session && (narrowStage || label.front);
-                label.el.style.zIndex = String(Math.round((1 - projected.z) * 100000));
+                // The name of a chat opens it, so nothing else may lie on top of it.
+                label.el.style.zIndex = String(Math.round((1 - projected.z) * 100000) + (tidy && session ? 100000 : 0));
                 if (tidy) {
-                    placed.push({label, x, y, under});
+                    // Whoever is off the stage takes the name along: pulled back in, it would name somebody else.
+                    placed.push({label, x, y, under, away: x < 0 || x > width || y < 0 || y > height});
                     return;
                 }
                 label.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${under ? '4px' : '-100%'})`;
@@ -3077,7 +3116,20 @@
                     item.top = item.under ? item.y + 4 + (narrowStage ? (item.label.row || 0) * 17 : 0) : item.y - item.h;
                     item.top += item.lift;
                 });
-                tidyLabels(placed, width, height);
+                const people = actors.filter((actor) => !actor.suspended && actor.person.group.visible).map((actor) => {
+                    const [x, y] = onStage(actor.position.x, 1.2, actor.position.z, width, height);
+                    return {actor, x, y};
+                });
+                placed.forEach((item) => {
+                    const own = people.find((one) => one.actor === item.label.actor);
+                    if (own && (own.x < 0 || own.x > width || own.y < 0 || own.y > height)) item.away = true;
+                });
+                const rooms = Object.values(ROOMS).map((room) => ({
+                    id: room.id,
+                    corners: [[-1, room.farZ], [1, room.farZ], [1, room.nearZ], [-1, room.nearZ]]
+                        .map(([side, z]) => onStage(room.x + side * room.w / 2, 0, z, width, height)),
+                }));
+                tidyLabels(placed, width, height, people, rooms);
                 placed.forEach((item) => {
                     item.label.el.style.transform = `translate(${(item.x - item.w / 2).toFixed(1)}px, ${(item.top - item.lift).toFixed(1)}px)`;
                 });
