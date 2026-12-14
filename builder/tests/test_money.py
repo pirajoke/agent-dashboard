@@ -39,6 +39,7 @@ class OverviewTests(unittest.TestCase):
         }))
         (self.base / "spend-sms.json").write_text(json.dumps({
             "access": "ok", "today": {"RUB": 1450}, "week": {"RUB": 1450}, "month": {"RUB": 1450},
+            "as_of": "2026-12-03", "year": {"RUB": 18123.123, "eur": -5.5, "ZZZ": 1e400, "<b>": 1},
             "top_month": [{"merchant": "PYATEROCHKA", "currency": "RUB", "amount": 450}],
             "recent": [{"date": "2026-12-03", "time": "14:35", "kind": "purchase", "amount": 450, "currency": "RUB",
                         "merchant": "PYATEROCHKA", "card": "1234", "bank": "Сбербанк", "balance": 9000, "source": "evil"}],
@@ -60,6 +61,8 @@ class OverviewTests(unittest.TestCase):
         self.assertNotIn("balance", op)
         self.assertEqual((op["merchant"], op["amount"], op["bank"]), ("PYATEROCHKA", 450.0, "Сбербанк"))
         self.assertEqual(data["spend"]["access"], "ok")
+        self.assertEqual(data["spend"]["as_of"], "2026-12-03")
+        self.assertEqual(data["spend"]["year"], {"RUB": 18123.12, "EUR": -5.5})
         self.assertEqual(op["source"], "sms")  # неизвестный источник — «sms»
         self.assertEqual(data["spend"]["daily"], {"RUB": [["2026-12-02", 0.0], ["2026-12-03", 450.0]]})
         self.assertEqual(data["spend"]["month_split"], {"RUB": [{"label": "PYATEROCHKA", "amount": 450.0}]})
@@ -77,6 +80,8 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(data["subscriptions"]["alerts"], [])
         self.assertEqual(data["spend"]["access"], "never")
         self.assertEqual((data["spend"]["today"], data["spend"]["month"]), ({}, {}))
+        self.assertIsNone(data["spend"]["as_of"])
+        self.assertIsNone(data["spend"]["year"])
         json.dumps(data, allow_nan=False)  # ответ — валидный JSON для браузера
 
     def test_recent_capped_uses_source_length_before_sanitizing(self):
@@ -217,10 +222,10 @@ class PageTests(unittest.TestCase):
     def test_no_money_actions_on_page(self):
         section = PAGE.split('id="section-money"', 1)[1].split("</section>", 1)[0]
         self.assertNotIn("<form", section)
-        # Кнопки только переключают период графика; действий с деньгами нет
+        # Статические кнопки только переключают период.
         buttons = re.findall(r"<button[^>]*>", section)
         self.assertTrue(buttons)
-        self.assertTrue(all("data-days=" in b for b in buttons), buttons)
+        self.assertTrue(all("data-days=" in b or "data-money-period=" in b for b in buttons), buttons)
 
 
 if __name__ == "__main__":

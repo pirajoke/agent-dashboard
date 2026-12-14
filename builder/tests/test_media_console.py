@@ -51,7 +51,7 @@ class ConsoleServer:
         self.publications = [{
             "id": 7, "platform": "linkedin", "status": "published", "title": "Вышедшая новость", "views": 120,
             "external_id": "linkedin:old", "url": "https://www.linkedin.com/feed/update/urn:li:share:7/",
-            "excerpt": "Вышедшая новость", "published_at": self.at(-3),
+            "excerpt": "Вышедшая новость", "published_at": self.at(-min(3, self.day_hours())),
         }]
         self.previews = [{"platform": "x", "title": "Черновик без аккаунта", "account": "@studio_test", "text": "Черновик без аккаунта"}]
         outer = self
@@ -86,6 +86,12 @@ class ConsoleServer:
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}/?tab=media"
+
+    @staticmethod
+    def day_hours():
+        """Hours since midnight in Paris: at night «three hours ago» is already yesterday."""
+        now = datetime.now(media_schedule.ZoneInfo("Europe/Paris"))
+        return now.hour + now.minute / 60 + now.second / 3600
 
     @staticmethod
     def at(hours):
@@ -602,6 +608,17 @@ const [url] = process.argv.slice(2);
 
   // A wide photo leaves no empty bands: the whole height beside the text belongs to the picture.
   await page.setViewportSize({ width: 1440, height: 900 });
+  // The post reads like a page, and «Изменить» still gets the very same text back.
+  const look = await page.evaluate(() => {
+    const raw = '📱 Заголовок <b>x</b>\n\nАбзац с - дефисом.\n\n💬 "Цитата"\n— Автор\n\n📦 Что внутри\n→ раз\n→ два https://example.com/a?b=1.\n→ (https://example.com/b_(c)), да\n\nSource: Сайт\n\n#Один #Два\n';
+    mediaDialogShow('Вид', `<li class="media-post"><pre class="media-post-text">${mediaEsc(raw)}</pre></li>`);
+    const text = document.querySelector('#media-post-dialog .media-post-text');
+    const once = text.innerHTML; mediaPostPaint(text);
+    const picked = getSelection(); picked.selectAllChildren(text); const copy = picked.toString().trim() === raw.trim(); picked.removeAllRanges();
+    return { same: text.textContent === raw, copy, again: text.innerHTML === once, tags: text.querySelectorAll('b').length, links: [...text.querySelectorAll('a')].map(a => a.href),
+      kinds: [...text.querySelectorAll('.pt')].map(row => row.className.replace('pt is-', '')).filter(kind => kind !== 'gap') };
+  });
+  assert.deepEqual(look, { same: true, again: true, tags: 0, copy: true, links: ['https://example.com/a?b=1', 'https://example.com/b_(c)'], kinds: ['head', 'para', 'quote', 'quote is-who', 'sub', 'item', 'item', 'item', 'from', 'tags'] });
   await page.evaluate(() => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 300, height: 200 });
     canvas.getContext('2d').fillRect(0, 0, 300, 200);
@@ -1125,7 +1142,9 @@ const [url, nextAt] = process.argv.slice(2);
   await page.waitForFunction(() => [...document.querySelectorAll('.mc-week .mc-entry')].filter(node => node.innerText.includes('Долгая карусель')).length === 1);
   await page.waitForFunction(() => document.activeElement?.dataset.mcWith?.split(' ').length === 2);
   // What can be done differs, so the cards differ too.
-  for (const change of [{ sending: true }, { why: 'другая причина' }, { at: new Date(Date.now() - 6e5).toISOString() }]) {
+  const [hour, minute, second] = new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/Paris' }).split(':').map(Number);
+  const sinceMidnight = ((hour * 60 + minute) * 60 + second) * 1000; // ten minutes ago, but still today
+  for (const change of [{ sending: true }, { why: 'другая причина' }, { at: new Date(Date.now() - Math.min(6e5, sinceMidnight)).toISOString() }]) {
     const cards = await page.evaluate(change => {
       const item = mcItems.find(item => item.net === 'x' && item.title === 'Долгая карусель');
       const before = { ...item };
