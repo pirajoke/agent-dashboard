@@ -5697,6 +5697,55 @@ button.campus-task-lane:focus-visible { outline: 2px solid #0a7f93; outline-offs
 :root[data-theme="dark"] .campus-session-detail header span, :root[data-theme="dark"] .campus-session-detail dt { color: #a69d90; }
 .campus-agent.campus-session { max-width: 124px; }
 .campus-session strong { font-size: 0.62rem; }
+/* On a wide map the rooms do not grow, so up to six sessions share the space between the sign and the folders. */
+@media (min-width: 901px) {
+    .department-campus:not(.is-department-focus) .campus-zone-agents:has(.campus-session) {
+        position: absolute;
+        inset: 2.6rem 0.4rem calc(var(--campus-project-rail-height) + 0.65rem);
+        min-height: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: minmax(0, 52px);
+        align-content: center;
+        gap: 0.2rem 0.3rem;
+        container-type: size;
+    }
+    .department-campus:not(.is-department-focus) .campus-zone-agents:has(.campus-session:only-child) { grid-template-columns: minmax(0, 190px); }
+    .department-campus:not(.is-department-focus) .campus-session {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        min-height: 0;
+        padding: 0.05rem 0.3rem;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-content: center;
+        justify-items: start;
+        gap: 0.05rem 0.3rem;
+        overflow: hidden;
+        text-align: left;
+    }
+    .department-campus:not(.is-department-focus) .campus-session .campus-agent-sprite { grid-row: 1 / 3; align-self: center; margin: -5px -3px; transform: scale(0.75); }
+    .department-campus:not(.is-department-focus) .campus-session strong { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .department-campus:not(.is-department-focus) .campus-session .campus-agent-status { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* In a narrow room the state matters more than the tool, which the colour and the label still tell. */
+    @container (max-width: 300px) {
+        .department-campus:not(.is-department-focus) .campus-session:not(:only-child) .campus-session-tool { display: none; }
+    }
+    @container (max-width: 215px) {
+        .department-campus:not(.is-department-focus) .campus-session .campus-agent-status { font-size: 0.5rem; }
+    }
+    @container (max-height: 150px) {
+        .department-campus:not(.is-department-focus) .campus-session:nth-child(n + 5) strong,
+        .department-campus:not(.is-department-focus) .campus-session:has(~ .campus-session:nth-child(5)) strong { -webkit-line-clamp: 1; word-break: break-all; }
+    }
+}
+.campus-zone:has(.campus-session) .campus-static-manager { visibility: hidden; }
+/* One department alone may grow: the sessions stay above the folders, whatever their number. */
+.is-department-focus .campus-map:has(.campus-session) { height: auto; }
+.is-department-focus .campus-map .campus-zone:has(.campus-session) { height: auto; min-height: 450px; padding-bottom: calc(var(--campus-project-rail-height) + 24px); }
+.is-department-focus .campus-map .campus-zone-agents:has(.campus-session) { height: auto; min-height: 260px; }
+.is-department-focus .campus-session strong { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .campus-session .campus-agent-status { color: #57554f; font-size: 0.56rem; }
 :root[data-theme="dark"] .campus-session.is-claude strong { color: #f0a188; }
 :root[data-theme="dark"] .campus-session.is-codex strong { color: #9dbdf7; }

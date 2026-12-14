@@ -485,7 +485,10 @@
         name.textContent = title;
         const state = document.createElement('span');
         state.className = 'campus-agent-status';
-        state.textContent = `${SESSION_TOOLS[session.tool]} · ${text}`;
+        const tool = document.createElement('span');
+        tool.className = 'campus-session-tool';
+        tool.textContent = `${SESSION_TOOLS[session.tool]} · `;
+        state.append(tool, text);
         button.append(sprite, name, state);
         button.addEventListener('click', () => openCampusSession(button, figure));
         return button;
