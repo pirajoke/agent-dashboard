@@ -4534,6 +4534,11 @@ tr:last-child td { border-bottom: none; }
     box-shadow: none;
 }
 
+.campus-zone:focus-visible {
+    outline: 3px solid #e6a23c;
+    outline-offset: -3px;
+}
+
 .campus-zone-hq { grid-area: hq; }
 .campus-zone-sales { grid-area: sales; }
 .campus-zone-development { grid-area: development; }
