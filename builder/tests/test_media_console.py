@@ -174,7 +174,7 @@ const [url, slide] = process.argv.slice(2);
   assert.match(await row('decide', 'Запрещённая тема').innerText(), /Фильтр тем остановил пост/);
   assert.match(await row('drafts', 'Черновик без аккаунта').innerText(), /аккаунт не подключён/);
   assert.equal(await column('decide').locator('.mc-n').innerText(), '1');
-  assert.match(await page.locator('#mc-next').innerText(), /выйдет само/);
+  assert.match(await page.locator('#mc-next').innerText(), /Выйдет через|, через/);
   assert(!await page.locator('#media-body').isVisible(), 'the old screen waits behind «Каналы»');
 
   // Stop from the list: it stays visible, crossed out, and returns to its own time.
@@ -288,7 +288,7 @@ const [url, slide] = process.argv.slice(2);
   const alert = page.locator('#mc-alert');
 
   // One material for two networks is one card; the next-post card stops both versions, each returns on its own.
-  await page.locator('#mc-next').filter({ hasText: 'Instagram и X' }).waitFor();
+  await page.locator('#mc-next').filter({ has: page.locator('.mc-signs .is-instagram + .is-x') }).first().waitFor();
   await page.locator('#mc-next').getByRole('button', { name: 'Остановить' }).click();
   await toast('Instagram и X');
   const card = row('plan', 'Тройка');
@@ -768,7 +768,10 @@ const [url, nextAt] = process.argv.slice(2);
   assert.match(await net('x').getAttribute('aria-label'), /X: следующий пост .* ждут решения/);
   // The bot's time is not a ready post: the big card shows the post and names what comes before it.
   assert((await next.innerText()).includes('Ночной дозор'));
-  assert((await next.innerText()).includes(`в ${clock}, бот сам выпустит новость в Telegram`));
+  assert((await next.innerText()).includes(`в ${clock}: новость в Telegram`));
+  // The picture carries the signs of the networks, the words do not repeat them.
+  assert.deepEqual(await next.locator('.mc-next-cover .mc-signs .mc-net').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')).sort()), await page.evaluate(() => mcNextGroup().map(item => MC_NETS[item.net][0]).sort()));
+  assert(!/само|AI STUDIO|Art Euphoria\./.test(await next.innerText()));
   assert.match(await next.locator('[data-mc-until]').innerText(), /через/);
   // Its own picture, then squares: what the other channels send after it, one material once.
   await next.locator('.mc-next-cover img').waitFor();
@@ -1029,7 +1032,8 @@ const [url, nextAt] = process.argv.slice(2);
   assert((await story.innerText()).includes('может смениться'));
   assert.equal(await page.evaluate(() => window.hacked), undefined);
   assert((await next.innerText()).includes('Новость <img src=x onerror=window.hacked=1>'));
-  assert((await next.innerText()).includes('Появится важнее'));
+  assert((await next.innerText()).includes('может смениться'));
+  assert.equal(await next.locator('.mc-next-cover .mc-signs .is-telegram').count(), 1);
   await next.locator('.mc-next-cover img').waitFor();
   assert.equal(await next.getByRole('button', { name: /Остановить|Сейчас/ }).count(), 0);
   await story.locator('button.mc-open').click();
@@ -1071,6 +1075,11 @@ const [url, nextAt] = process.argv.slice(2);
   await dialog.locator('[data-mc-act="now"]').click();
   assert.equal(await dialog.locator('input[name="also"]').count(), 1);
   await dialog.locator('[data-mc-close]').click();
+  // While the answer is on its way the window stays with this version: its result must not land under another one.
+  await page.evaluate(() => mcRunning.add(document.querySelector('[data-mc-view-key]').dataset.mcViewKey));
+  await dialog.locator('[data-mc-twin][aria-pressed="false"]').click();
+  assert.match(await dialog.locator('#mc-result').innerText(), /Подожди/);
+  await page.evaluate(() => mcRunning.clear());
   await dialog.locator('[data-mc-act="cancel"]').click();
   const told = page.locator('#mc-toast').filter({ hasText: 'не выйдет в X.' });
   await told.waitFor();
@@ -1113,6 +1122,28 @@ const [url, nextAt] = process.argv.slice(2);
     assert.deepEqual(wide, [], String(width));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
   }
+  // Turning a tablet changes the layout: the pictures of the other one were skipped while it was hidden.
+  const drawn = layout => page.waitForFunction(layout => {
+    const pictures = [...document.querySelectorAll(`${layout} .mc-pic[data-mc-img]:not(.is-none)`)].filter(node => node.offsetParent);
+    return pictures.length && pictures.every(node => node.querySelector('img'));
+  }, layout);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const imageDay = await page.evaluate(() => [...document.querySelectorAll('.mc-week .mc-date')].findIndex(node => node.textContent.includes('Долгая карусель')));
+  await page.locator(`[data-mc-day="${imageDay}"]`).click();
+  await reload('stories=1');
+  await page.waitForFunction(() => mediaNextStories.length === 4 && mediaScheduleData.x?.state === 'ready');
+  await page.evaluate(() => { document.getElementById('mc-calendar').mcHtml = ''; mcRenderWeek(); });
+  await drawn('.mc-dayview');
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await drawn('.mc-week');
+  // A refresh with the same plan looks for the pictures that were skipped.
+  await page.evaluate(() => {
+    const picture = document.querySelector('.mc-week .mc-pic[data-mc-img]:not(.is-none)');
+    delete picture.dataset.loaded; picture.replaceChildren(); mcRenderWeek();
+  });
+  await drawn('.mc-week');
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await drawn('.mc-dayview');
   // The list of a day keeps the focus too, though the hidden columns hold the same post.
   await page.setViewportSize({ width: 390, height: 844 });
   const day = await page.evaluate(() => [...document.querySelectorAll('.mc-week .mc-date')].findIndex(node => node.textContent.includes('Долгая карусель')));
