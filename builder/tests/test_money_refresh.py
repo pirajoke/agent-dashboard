@@ -1,0 +1,142 @@
+"""Exercise the owner Money tab with synthetic responses in a browser."""
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_media_publication_feed import has_playwright
+
+
+PAGE = Path(__file__).resolve().parents[1] / "mac-mini-dashboard" / "index.html"
+SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { setTimeout: delay } = require('node:timers/promises');
+const { chromium } = require('playwright');
+
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const day = '2025-01-08';
+const sample = merchant => ({
+  state: 'ready',
+  spend: {
+    month: { EUR: 9 },
+    daily: { EUR: [[day, 9]], USD: [[day, 3]] },
+    recent: [{ date: day, amount: 9, currency: 'EUR', kind: 'purchase', merchant }],
+  },
+});
+
+async function until(check, message) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await check()) return;
+    await delay(20);
+  }
+  assert.fail(message);
+}
+
+async function check(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hidden', { get: () => Boolean(window.testHidden) });
+  });
+  const pending = [];
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== 'dashboard.test') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.pathname === '/api/money') { pending.push(route); return; }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  const body = page.locator('#money-body');
+  const ops = page.locator('#money-spend-ops');
+  const render = merchant => until(async () => (await ops.textContent()).includes(merchant), `Missing ${merchant}`);
+  const calls = expected => until(() => pending.length >= expected, `Expected ${expected} requests`).then(() => assert.equal(pending.length, expected));
+  const show = section => page.evaluate(section => showSection(section), section);
+  const visible = value => page.evaluate(value => {
+    window.testHidden = !value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, value);
+  const rotate = () => page.clock.fastForward(10001);
+
+  try {
+    const initialTime = new Date('2025-01-08T12:00:00Z');
+    await page.clock.install({ time: initialTime });
+    await page.clock.pauseAt(new Date(initialTime.valueOf() + 1000));
+    await page.goto('http://dashboard.test/?tab=money');
+    await page.clock.runFor(1);
+    await calls(1);
+    assert.equal(await body.isVisible(), false);
+    await pending[0].fulfill({ json: sample('Fixture One') });
+    await render('Fixture One');
+    assert.equal(await body.isVisible(), true);
+
+    const week = page.locator('#money-range [data-days="7"]');
+    const usd = page.locator('#money-cur [data-cur="USD"]');
+    await week.evaluate(button => button.click());
+    await usd.evaluate(button => { button.focus(); button.click(); });
+    await rotate();
+    await calls(2);
+    assert.equal(await body.isVisible(), true);
+    await pending[1].fulfill({ json: sample('Fixture Two') });
+    await render('Fixture Two');
+    assert.equal(await week.getAttribute('aria-pressed'), 'true');
+    assert.equal(await usd.getAttribute('aria-pressed'), 'true');
+    assert.equal(await usd.evaluate(button => button === document.activeElement), true);
+
+    await rotate();
+    await calls(3);
+    await visible(false);
+    assert.equal(await ops.textContent(), '');
+    await rotate();
+    assert.equal(pending.length, 3);
+    await visible(true);
+    await calls(4);
+    await pending[2].fulfill({ json: sample('Obsolete Response') }).catch(() => {});
+    await pending[3].fulfill({ status: 401, json: { state: 'owner_required' } });
+    await until(async () => (await page.locator('#money-state').textContent()).includes('только для владельца'), 'Missing denial');
+    assert.equal(await body.isVisible(), false);
+    assert.equal(await ops.textContent(), '');
+    assert.equal(await page.evaluate(() => moneyData), null);
+
+    await rotate();
+    await calls(5);
+    await pending[4].fulfill({ json: sample('Fixture Recovery') });
+    await render('Fixture Recovery');
+    await show('telephony');
+    await rotate();
+    assert.equal(pending.length, 5);
+    assert.equal(await ops.textContent(), '');
+    await show('money');
+    await calls(6);
+    await pending[5].fulfill({ status: 500, json: {} });
+    await until(async () => (await page.locator('#money-state').textContent()).includes('не загрузились'), 'Missing error');
+    assert.equal(await body.isVisible(), false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1440, 390]) await check(browser, width);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+
+
+@unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Money")
+class MoneyRefreshTest(unittest.TestCase):
+    def test_owner_panel_refreshes_only_while_visible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "money-refresh.cjs"
+            script.write_text(SCRIPT, encoding="utf-8")
+            result = subprocess.run(
+                ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=60
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)

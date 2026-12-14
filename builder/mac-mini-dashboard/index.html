@@ -4884,6 +4884,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-period { margin: 0; color: var(--g-muted); font-size: 13px; white-space: nowrap; }
 .money-state { margin: 0; }
 .money-body { display: grid; gap: 12px; }
+.money-body[hidden] { display: none; }
 .money-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
 .money-card { grid-column: span 12; min-width: 0; padding: 16px 18px; border-radius: 18px; background: var(--g-card); border: 1px solid var(--g-line);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
@@ -13109,7 +13110,7 @@ function showSection(name) {
   if (name === 'work') setTimeout(openMainManager, 0);
   if (name === 'growth') setTimeout(loadGrowth, 0);
   if (name === 'weekly') setTimeout(weeklyLoad, 0);
-  if (name === 'money') setTimeout(moneyLoad, 0);
+  window.dispatchEvent(new Event('cc-money-section-change'));
   if (name === 'telephony') setTimeout(telLoad, 0);
   if (name === 'rules') { setTimeout(rulesLoad, 0); setTimeout(claudeModeLoad, 0); setTimeout(ruVpnLoad, 0); }
   if (name === 'architecture') setTimeout(archLoad, 0);
@@ -15972,7 +15973,11 @@ let moneyData = null, moneyDays = 31, moneyCur = null;
 function moneyChart() {
   const box = document.getElementById('money-chart');
   const series = ((moneyData?.spend?.daily || {})[moneyCur] || []).slice(-moneyDays);
-  if (!series.length) { box.innerHTML = '<p class="money-muted">Трат за этот период нет.</p>'; return; }
+  if (!series.length) {
+    box.innerHTML = '<p class="money-muted">Трат за этот период нет.</p>';
+    box.setAttribute('aria-label', 'График трат по дням');
+    return;
+  }
   // Ширина — настоящая ширина блока: подписи не сжимаются на телефоне
   const W = Math.max(280, Math.round(box.clientWidth || 640)), H = 170, L = 52, R = 8, T = 10, B = 24;
   const max = Math.max(...series.map(p => p[1]), 1);
@@ -16018,7 +16023,8 @@ function moneyRender(data) {
   const now = new Date();
   document.getElementById('money-period').textContent = `${MONEY_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
   const curs = moneyCurrencies(spend.month);
-  if (!moneyCur || !curs.includes(moneyCur)) moneyCur = curs[0] || Object.keys(spend.daily || {})[0] || 'RUB';
+  const chartCurs = Object.keys(spend.daily || {}).sort((a, b) => curs.indexOf(a) - curs.indexOf(b));
+  if (!curs.includes(moneyCur) && !chartCurs.includes(moneyCur)) moneyCur = curs[0] || chartCurs[0] || 'RUB';
   // Главная сумма: в главной валюте; остальные валюты строкой ниже — рубли и евро не складываются.
   const month = spend.month || {};
   document.getElementById('money-hero-amount').textContent = moneyFmt(month[moneyCur] ?? 0, moneyCur, 0);
@@ -16037,8 +16043,12 @@ function moneyRender(data) {
   const acc = document.getElementById('money-access');
   acc.textContent = access; acc.hidden = !access;
   const curBox = document.getElementById('money-cur');
-  const chartCurs = Object.keys(spend.daily || {}).sort((a, b) => curs.indexOf(a) - curs.indexOf(b));
-  curBox.innerHTML = chartCurs.length > 1 ? chartCurs.map(c => `<button type="button" data-cur="${mediaEsc(c)}" aria-pressed="${c === moneyCur}">${mediaEsc(MONEY_SYM[c] || c)}</button>`).join('') : '';
+  const currencyButtons = chartCurs.length > 1 ? chartCurs.map(c => `<button type="button" data-cur="${mediaEsc(c)}" aria-pressed="${c === moneyCur}">${mediaEsc(MONEY_SYM[c] || c)}</button>`).join('') : '';
+  if (curBox.innerHTML !== currencyButtons) {
+    const focusedCurrency = curBox.contains(document.activeElement) ? document.activeElement.dataset.cur : null;
+    curBox.innerHTML = currencyButtons;
+    if (focusedCurrency) Array.from(curBox.children).find(button => button.dataset.cur === focusedCurrency)?.focus({ preventScroll: true });
+  }
   moneyChart();
   moneyDonut();
   moneyRenderFinance(data.finance);
@@ -16094,8 +16104,8 @@ async function moneyMark(id, status, button) {
     const response = await fetch(`${MONEY_API}/mark`, { method: 'POST', cache: 'no-store',
       headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    moneyLoading = false;  // свежая отметка важнее идущей загрузки: перечитать сразу (ревью #270)
-    await moneyLoad();
+    await moneyLoad(true);
+    if (button) button.disabled = false;
   } catch (_) {
     if (button) { button.disabled = false; button.textContent = 'не вышло, ещё раз'; }
   }
@@ -16160,34 +16170,85 @@ window.addEventListener('resize', () => {
   clearTimeout(moneyResize);
   moneyResize = setTimeout(() => { if (moneyData && document.getElementById('section-money')?.classList.contains('active')) moneyChart(); }, 150);
 });
-let moneyLoading = false;
-async function moneyLoad() {
+const MONEY_REFRESH_MS = 10000;
+const MONEY_LOADING = 'Загружаю подписки и траты…';
+let moneyRequest = null, moneyPollTimer = 0, moneyPageHidden = false;
+
+function moneyClear(message) {
+  moneyData = null;
+  document.getElementById('money-body').hidden = true;
+  for (const id of ['period', 'agent', 'alerts', 'hero-amount', 'hero-extra', 'hero-compare', 'today', 'week', 'access', 'cur',
+    'chart', 'due-note', 'due', 'hidden-sum', 'hidden-list', 'budget-note', 'budget', 'ops-note', 'spend-ops', 'split-cur',
+    'donut', 'legend', 'subs-note', 'subs']) {
+    document.getElementById(`money-${id}`).textContent = '';
+  }
+  document.getElementById('money-chart').setAttribute('aria-label', 'График трат по дням');
   const state = document.getElementById('money-state');
-  const body = document.getElementById('money-body');
-  if (!MONEY_API || !state || moneyLoading) return;
-  moneyLoading = true;
+  if (state.textContent !== message) state.textContent = message;
+  state.hidden = false;
+}
+
+function moneyVisible() {
+  return MONEY_API && !moneyPageHidden && !document.hidden && document.getElementById('section-money')?.classList.contains('active');
+}
+
+function moneySyncPolling() {
+  if (moneyVisible()) {
+    if (!moneyPollTimer) void moneyLoad();
+    return;
+  }
+  clearTimeout(moneyPollTimer);
+  moneyPollTimer = 0;
+  moneyRequest?.abort();
+  if (moneyData) moneyClear(MONEY_LOADING);
+}
+
+async function moneyLoad(afterMark = false) {
+  if (!moneyVisible()) return;
+  if (moneyRequest) {
+    if (afterMark) moneyRequest.abort(); // Discard any read started before the saved mark.
+    return;
+  }
+  clearTimeout(moneyPollTimer);
+  moneyPollTimer = 0;
+  const request = new AbortController();
+  moneyRequest = request;
+  const deadline = setTimeout(() => request.abort(new DOMException('Money request timed out', 'TimeoutError')), MONEY_REFRESH_MS);
+  const isCurrent = () => !request.signal.aborted && moneyVisible();
   try {
-    const response = await fetch(MONEY_API, { headers: mmHeaders(), cache: 'no-store' });
-    const data = await response.json().catch(() => ({}));
-    if (response.status === 401) {
-      body.hidden = true;
-      state.hidden = false;
-      state.textContent = 'Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.';
+    const response = await fetch(MONEY_API, { headers: mmHeaders(), cache: 'no-store', signal: request.signal });
+    if (!isCurrent()) return;
+    if (response.status === 401 || response.status === 403) {
+      moneyClear('Эта вкладка только для владельца. Войди как владелец, чтобы увидеть подписки и траты.');
       return;
     }
-    if (!response.ok || data.state !== 'ready') throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!isCurrent()) return;
+    if (data?.state !== 'ready') throw new Error('Invalid Money response');
+    if (JSON.stringify(data) !== JSON.stringify(moneyData)) moneyRender(data);
+    document.getElementById('money-body').hidden = false;
+    const state = document.getElementById('money-state');
     state.textContent = '';
     state.hidden = true;
-    body.hidden = false;
-    moneyRender(data);
   } catch (_) {
-    body.hidden = true;
-    state.hidden = false;
-    state.textContent = 'Данные о деньгах сейчас не загрузились. Ничего не показываю, чтобы не гадать.';
+    if (moneyVisible() && request.signal.reason?.name !== 'AbortError') {
+      moneyClear('Данные о деньгах сейчас не загрузились. Ничего не показываю, чтобы не гадать.');
+    }
   } finally {
-    moneyLoading = false;
+    clearTimeout(deadline);
+    moneyRequest = null;
+    if (moneyVisible()) {
+      if (request.signal.reason?.name === 'AbortError') void moneyLoad();
+      else moneyPollTimer = setTimeout(moneyLoad, MONEY_REFRESH_MS);
+    }
   }
 }
+window.addEventListener('cc-money-section-change', moneySyncPolling);
+document.addEventListener('visibilitychange', moneySyncPolling);
+window.addEventListener('pagehide', () => { moneyPageHidden = true; moneySyncPolling(); });
+window.addEventListener('pageshow', () => { moneyPageHidden = false; moneySyncPolling(); });
+setTimeout(moneySyncPolling, 0); // The initial section can be selected before this block runs.
 
 const MEDIA_PERSONAL_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/media/personal`;
 function mediaPersonalDay(value) {
