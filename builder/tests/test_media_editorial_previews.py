@@ -63,7 +63,7 @@ DELIVERY_STUBS = r"""
   MEDIA_CARS: { queued: ['В очереди', 'is-info'] },
   MEDIA_CHANNELS: ['linkedin', 'telegram', 'x', 'personal'],
   mediaFilterPublications() {}, mediaConsoleRender() {}, mediaConsoleClear() {}, mediaConsoleCover: () => '',
-  mediaQueuePublicationRows: () => [], mediaArtCover: () => '', mediaScheduleData: {}, mcStart: text => text,
+  mediaQueuePublicationRows: () => [], mediaArtCover: () => '', mediaScheduleData: {}, MC_LANES: {}, mcLanes: () => [], mediaPubPlace: pub => [pub.platform, 'singularity'], mcStart: text => text,
   MEDIA_DIGEST_LIMITS: { telegram: 10000, linkedin: 3000, x: 280 },
   mediaDigestCount: (channel, text) => text.length, mediaDigestDay: () => 'Сегодня',
   URL,

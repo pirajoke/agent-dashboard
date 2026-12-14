@@ -153,5 +153,6 @@ class ArtXPilotGuardrailsTest(unittest.TestCase):
                 patch.object(media_schedule_worker, "_process_schedule", side_effect=process) as run:
             result = media_schedule_worker.main()
         self.assertTrue(x_started.is_set())
-        self.assertCountEqual([call.args[0] for call in run.call_args_list], ["instagram", "x"])
+        self.assertCountEqual([call.args[0] for call in run.call_args_list],
+                              ["instagram", "x", "instagram-ai", "x-ai"])
         self.assertEqual(result, 1)

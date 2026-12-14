@@ -116,6 +116,8 @@ REPAIR_LOG_FILE = HOME / ".agent-bridge" / "machine-repairs.json"
 MACHINE_COMMAND_LOG = HOME / ".agent-bridge" / "machine-commands.jsonl"
 # «Генеалогия»: Mark's family research, owner-only (dashboard_builder/genealogy.py).
 GENEALOGY_FILE = HOME / ".agent-bridge" / "genealogy.json"
+MEDIA_SCHEDULE_ROUTES = {"/api/media/factory/schedule" + ("" if lane == "instagram" else f"/{lane}"): lane
+                         for lane in media_schedule_runtime.LANES}
 MEDIA_LINKEDIN_ACTIONS = {
     "/api/media/linkedin/schedule": lambda body: media_linkedin.save_schedule(body),
     "/api/media/linkedin/settings": lambda body: media_linkedin.save_settings(body),
@@ -2411,11 +2413,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == "/api/media/factory/channel-directory":
             self._handle_media_channel_directory(write=True)
             return
-        if parsed.path == "/api/media/factory/schedule":
-            self._handle_media_schedule(write=True)
-            return
-        if parsed.path == "/api/media/factory/schedule/x":
-            self._handle_media_schedule(write=True, platform="x")
+        if parsed.path in MEDIA_SCHEDULE_ROUTES:
+            self._handle_media_schedule(write=True, platform=MEDIA_SCHEDULE_ROUTES[parsed.path])
             return
         if parsed.path in ("/api/media/factory/collect", "/api/media/factory/snapshot", "/api/media/factory/publication"):
             self._handle_media_factory_post(parsed.path)
@@ -3224,7 +3223,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def _handle_media_schedule(self, *, write=False, platform="instagram"):
         if write:
             # X takes up to four 1 MiB images as base64, Instagram up to ten 2 MiB slides.
-            body = self._platform_owner_body((6 if platform == "x" else 28) * 1024 * 1024)
+            body = self._platform_owner_body((6 if media_schedule_runtime.LANES[platform].network == "x" else 28) * 1024 * 1024)
             if body is None:
                 return
             if not isinstance(body, dict):
@@ -3254,7 +3253,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         platform = query.get("platform", [""])[0]
         try:
-            schedule = media_schedule_runtime.config(platform) if platform in ("instagram", "x") else None
+            schedule = media_schedule_runtime.config(platform) if platform in media_schedule_runtime.LANES else None
             found = schedule and media_schedule.image(schedule, query.get("id", [""])[0], query.get("n", [""])[0])
         except media_schedule.ScheduleError as error:
             self._json_response(error.status, {"error": error.message})
@@ -3947,11 +3946,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/api/media/factory/channel-directory':
             self._handle_media_channel_directory()
             return
-        if parsed.path == '/api/media/factory/schedule':
-            self._handle_media_schedule()
-            return
-        if parsed.path == '/api/media/factory/schedule/x':
-            self._handle_media_schedule(platform="x")
+        if parsed.path in MEDIA_SCHEDULE_ROUTES:
+            self._handle_media_schedule(platform=MEDIA_SCHEDULE_ROUTES[parsed.path])
             return
         if parsed.path == '/api/media/factory/schedule/image':
             self._handle_media_schedule_image(parse_qs(parsed.query))
