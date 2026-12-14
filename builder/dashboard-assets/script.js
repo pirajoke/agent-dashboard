@@ -304,30 +304,31 @@
         return {signal: own.signal, clear: () => window.clearTimeout(timer)};
     }
 
-    // {kind: 'ready' | 'stale' | 'lost' | 'guest' | 'signin', payload, at}. «stale» is the last answer, kept for a few
-    // minutes and shown as old; «guest» is not the owner, so everything about the sessions goes at once.
-    async function fetchCampusSessions(signal, generation) {
+    // The bare answer: {kind: 'ready', payload} | 'failed' | 'guest' | 'signin'. What it does to the screen is
+    // decided in one place, refreshDepartmentCampus.
+    async function fetchCampusSessions(signal) {
         const deadline = campusDeadline(signal);
         try {
             const response = await fetch('/api/live-sessions', {
                 cache: 'no-store', redirect: 'manual', signal: deadline.signal, headers: campusOwnerHeaders(),
             });
             // Cloudflare Access answers an expired sign-in with a redirect to its login page, not with 401.
-            const expired = response.type === 'opaqueredirect';
-            if (expired || response.status === 401 || response.status === 403) {
-                if (generation === refreshGeneration) forgetCampusSessions();
-                return {kind: expired ? 'signin' : 'guest'};
-            }
+            if (response.type === 'opaqueredirect') return {kind: 'signin'};
+            if (response.status === 401 || response.status === 403) return {kind: 'guest'};
             const payload = response.ok ? await response.json() : null;
-            if (payload?.state === 'ready' && Array.isArray(payload.sessions)) {
-                if (generation === refreshGeneration) lastSessions = {at: Date.now(), payload};
-                return {kind: 'ready', payload};
-            }
+            if (payload?.state === 'ready' && Array.isArray(payload.sessions)) return {kind: 'ready', payload};
         } catch (_error) {
-            // Told apart below: an old picture or none.
+            // No answer, or not JSON.
         } finally {
             deadline.clear();
         }
+        return {kind: 'failed'};
+    }
+
+    // A failed answer becomes «stale», the last picture shown as old for a few minutes, and then «lost».
+    function campusSessionsAfter(answer) {
+        if (answer.kind === 'ready') lastSessions = {at: Date.now(), payload: answer.payload};
+        if (answer.kind !== 'failed') return answer;
         return lastSessions && Date.now() - lastSessions.at < SESSION_KEEP_MS
             ? {kind: 'stale', ...lastSessions}
             : {kind: 'lost'};
@@ -348,9 +349,14 @@
         const rank = {waiting: 0, running: 1, uncertain: 2, idle: 3};
         const rooms = {};
         const figures = [];
+        const seen = new Set();
         let hidden = 0;
         payload.sessions.forEach((session) => {
             if (!session || typeof session.id !== 'string' || !SESSION_TOOLS[session.tool]) return;
+            // The same chat can be open on both Macs, so the id alone is not enough.
+            const key = [session.machine, session.tool, session.id].join(':');
+            if (seen.has(key)) return;
+            seen.add(key);
             let status = null;
             let text = '';
             if (session.state === 'working') [status, text] = ['running', 'работает'];
@@ -360,9 +366,9 @@
             } else if (session.state === 'done' && Date.now() - Date.parse(session.last_at) < SESSION_DONE_MS) {
                 [status, text] = ['idle', 'закончил'];
             }
-            if (status) figures.push({session, status, text});
+            if (status) figures.push({key, session, status, text});
         });
-        figures.sort((a, b) => rank[a.status] - rank[b.status] || a.session.id.localeCompare(b.session.id));
+        figures.sort((a, b) => rank[a.status] - rank[b.status] || a.key.localeCompare(b.key));
         const shown = figures.filter(({session}) => {
             rooms[session.department] = (rooms[session.department] || 0) + 1;
             if (rooms[session.department] <= SESSIONS_PER_ROOM) return true;
@@ -409,15 +415,15 @@
         campus.querySelectorAll('[data-campus-session]').forEach((other) => other.setAttribute('aria-expanded', String(other === button)));
         const {session, text} = figure;
         lastTrigger = button;
-        openSessionId = session.id;
+        openSessionId = figure.key;
         sessionDetailEl.querySelector('[data-campus-session-who]').textContent = [
             SESSION_TOOLS[session.tool], session.app, session.machine,
         ].filter(Boolean).join(' · ');
         sessionDetailEl.querySelector('[data-campus-session-title]').textContent = session.title || 'Без названия';
         const last = new Date(session.last_at);
-        const stale = campus.dataset.campusSessionsStale === 'true' && lastSessions;
+        const stale = campus.dataset.campusSessionsStale === 'true';
         const rows = [
-            [stale ? `Было в ${campusClock(lastSessions.at)}` : 'Сейчас', text],
+            [stale ? ['Было', lastSessions && `в ${campusClock(lastSessions.at)}`].filter(Boolean).join(' ') : 'Сейчас', text],
             ['Что нужно от тебя', figure.status === 'waiting' ? session.need : null],
             ['Проект', session.project],
             ['Последний ответ', session.reply],
@@ -457,8 +463,8 @@
         button.type = 'button';
         button.className = `campus-agent campus-session is-${status} is-${session.tool}`;
         Object.assign(button.dataset, {
-            campusLiveAgent: '', campusSession: session.id, campusAgentId: session.tool.toUpperCase(),
-            campusDepartmentId: session.department, campusTaskId: session.id, campusRouteId: `session:${session.id}`,
+            campusLiveAgent: '', campusSession: figure.key, campusAgentId: session.tool.toUpperCase(),
+            campusDepartmentId: session.department, campusTaskId: figure.key, campusRouteId: `session:${figure.key}`,
             campusStatus: status, campusProject: title, campusDestination: 'department', campusMoving: 'false',
         });
         button.setAttribute('aria-label', `${title}, ${SESSION_TOOLS[session.tool]}, ${session.machine}, ${text}`);
@@ -492,7 +498,7 @@
         // No answer about the departments is not «no tasks»: the folders and the line on top say so.
         const office = OFFICE_KNOWN.includes(payload?.state) ? 'known' : payload ? 'silent' : 'pending';
         // The counts above cover the sessions that did not fit too, so their state is part of the picture.
-        const signature = JSON.stringify([shown, figures.map(({session, status}) => [session.id, status]), lost, heard, stale, events, office]);
+        const signature = JSON.stringify([shown, figures.map(({key, status}) => [key, status]), lost, heard, stale, events, office]);
         if (campus.dataset.campusSessions === 'true' && signature === sessionSignature) return;
         const reopen = openSessionId;
         // A redraw must not take the keyboard away from an open card or from a figure.
@@ -503,8 +509,8 @@
         campus.dataset.campusSessions = 'true';
         // Old news stands still: walking means «works now».
         campus.dataset.campusSessionsStale = String(stale);
-        campus.dataset.campusNativeRoster = JSON.stringify(shown.map(({session}) => ({
-            routeId: `session:${session.id}`, project: session.title || 'Без названия',
+        campus.dataset.campusNativeRoster = JSON.stringify(shown.map(({key, session}) => ({
+            routeId: `session:${key}`, project: session.title || 'Без названия',
         })));
         // A task of MAIN MANAGER still lights its project folder and stays in «Задачи в пути»; the figures
         // are the sessions themselves.
@@ -524,8 +530,8 @@
             if (!room) return;
             const button = createSessionFigure(figure);
             room.append(button);
-            if (figure.session.id === reopen) openCampusSession(button, figure, false);
-            if (figure.session.id === focusedSession) button.focus({preventScroll: true});
+            if (figure.key === reopen) openCampusSession(button, figure, false);
+            if (figure.key === focusedSession) button.focus({preventScroll: true});
         });
         if (focusedControl && openSessionId && !focusedControl.hidden) focusedControl.focus({preventScroll: true});
         const count = (status) => figures.filter((figure) => figure.status === status).length;
@@ -535,7 +541,7 @@
         ].filter(([number]) => number).map(([number, label]) => `${label}: ${number}`);
         if (stateEl) {
             stateEl.textContent = [
-                stale ? `Нет связи с Mac mini, так было в ${campusClock(sessions.at)}` : '',
+                stale ? `Нет свежих данных о чатах, так было в ${campusClock(sessions.at)}` : '',
                 parts.join(' · ') || nobody,
                 hidden ? `ещё ${hidden} не поместились, они в «Сессиях»` : '',
                 lost.length ? `${stale ? 'тогда не было связи с' : 'нет связи с'} ${lost.join(', ')}` : '',
@@ -567,7 +573,7 @@
         if (sessions.kind === 'signin' && stateEl) {
             stateEl.textContent = 'Вход истёк, обнови страницу';
         } else if (sessions.kind === 'lost' && stateEl) {
-            stateEl.textContent = `Нет связи с чатами Claude и Codex, не видно, кто работает · ${stateEl.textContent}`;
+            stateEl.textContent = `Нет данных о чатах Claude и Codex, не видно, кто работает · ${stateEl.textContent}`;
         }
     }
 
@@ -1227,11 +1233,18 @@
             setCampusState('loading', 0, 0, 0);
         }
         const current = () => generation === refreshGeneration && !document.hidden;
+        // Either answer may say that the sign-in is over. From then on this round shows no session at all,
+        // even one that has already come.
+        let signedOut = false;
         // The sessions are drawn as soon as they answer, over the last known tasks of the departments.
-        const sessionsRequest = fetchCampusSessions(controller.signal, generation).then((sessions) => {
-            if (current() && (sessions.payload || campus.dataset.campusSessions === 'true')) {
-                showCampus(lastOffice, sessions);
+        const sessionsRequest = fetchCampusSessions(controller.signal).then((answer) => {
+            if (!current() || signedOut) return {kind: 'signin'};
+            if (answer.kind === 'guest' || answer.kind === 'signin') {
+                forgetCampusSessions();
+                return answer;
             }
+            const sessions = campusSessionsAfter(answer);
+            if (sessions.payload || campus.dataset.campusSessions === 'true') showCampus(lastOffice, sessions);
             return sessions;
         });
         const deadline = campusDeadline(controller.signal);
@@ -1242,7 +1255,10 @@
                 signal: deadline.signal,
                 headers: campusOwnerHeaders(),
             });
-            if (response.type === 'opaqueredirect' && current()) forgetCampusSessions();
+            if (response.type === 'opaqueredirect' && current()) {
+                signedOut = true;
+                forgetCampusSessions();
+            }
             if (!response.ok) throw new Error('unavailable');
             const payload = await response.json();
             if (!current()) return;
@@ -1254,7 +1270,7 @@
         } catch (_error) {
             if (!current()) return;
             lastOffice = {state: 'unavailable', events: []};
-            const sessions = await sessionsRequest;
+            const sessions = signedOut ? {kind: 'signin'} : await sessionsRequest;
             if (!current()) return;
             showCampus(lastOffice, sessions);
         } finally {
