@@ -31,7 +31,7 @@ CHECK_PATIENCE = timedelta(days=1)
 MAX_QUEUED = 90
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
-               "has_draft, cover IS NOT NULL AS has_cover")
+               "substr(payload, 1, 1) = '{' AS has_draft, cover IS NOT NULL AS has_cover")
 # The post reached the provider, or may have: it never goes back into the plan from here.
 SENT_REASONS = ("reconciliation_required", "delivery_failed")
 # A stopped or refused draft keeps its slides this long, so the owner can still bring it back.
@@ -130,7 +130,6 @@ COLUMNS = {
     "edition": "TEXT",  # what a row publishes
     "text": "TEXT",
     "image_count": "INTEGER",
-    "has_draft": "INTEGER",  # 1 while the payload still holds the slides; it can be 28 MB, so it is not read for this
     "cover": "BLOB",  # a small first picture that outlives the draft
 }
 
@@ -139,17 +138,23 @@ def _add_columns(conn) -> None:
     def missing() -> set:
         return set(COLUMNS) - {row[1] for row in conn.execute("PRAGMA table_info(media_schedule_queue)")}
 
-    if not missing():
+    if missing():
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for column in sorted(missing()):
+                conn.execute(f"ALTER TABLE media_schedule_queue ADD COLUMN {column} {COLUMNS[column]}")
+    # A release before these columns, or a rollback to one, leaves rows without them.
+    conn.execute("CREATE INDEX IF NOT EXISTS media_schedule_unread ON media_schedule_queue (id) WHERE text IS NULL")
+    unread = "SELECT id, payload FROM media_schedule_queue WHERE text IS NULL"
+    if conn.execute(unread + " LIMIT 1").fetchone() is None:
         return
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        for column in sorted(missing()):
-            conn.execute(f"ALTER TABLE media_schedule_queue ADD COLUMN {column} {COLUMNS[column]}")
-        for row in conn.execute(
-                "SELECT id, payload FROM media_schedule_queue WHERE substr(payload, 1, 1) = '{'").fetchall():
-            draft = json.loads(row["payload"])
-            conn.execute("UPDATE media_schedule_queue SET edition = ?, text = ?, image_count = ?, has_draft = 1 WHERE id = ?",
-                         (_edition(row["payload"]), _text(draft), len(draft["images"]), row["id"]))
+        for row in conn.execute(unread).fetchall():
+            draft = json.loads(row["payload"]) if row["payload"].startswith("{") else None
+            conn.execute("UPDATE media_schedule_queue SET edition = COALESCE(?, edition), text = ?, image_count = ? "
+                         "WHERE id = ?", (_edition(row["payload"]) if draft else None, _text(draft) if draft else "",
+                                          len(draft["images"]) if draft else 0, row["id"]))
 
 
 @contextmanager
@@ -290,15 +295,17 @@ def _compact_finished(conn, account: str, now: datetime) -> None:
         WHERE account = ? AND status IN ('published', 'blocked', 'missed', 'cancelled')
             AND COALESCE(reason, '') <> 'reconciliation_required'
             AND (status = 'published' OR reason = 'delivery_failed' OR due_at < ?)
-            AND has_draft = 1 AND (substr(account, 1, 2) = 'x:' OR length(payload) > ?)
+            AND substr(payload, 1, 1) = '{' AND (substr(account, 1, 2) = 'x:' OR length(payload) > ?)
     """, (account, _stamp(now - RESTORE_FOR), COMPACT_ABOVE)).fetchall():
-        conn.execute("UPDATE media_schedule_queue SET payload = ?, has_draft = 0 WHERE id = ?",
+        conn.execute("UPDATE media_schedule_queue SET payload = ? WHERE id = ?",
                      (_payload_digest(row["payload"]), row["id"]))
 
 
 def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = None) -> dict:
+    """Plan a new post in the owner's slot, or in the next free one when `due_at` is absent."""
     platform = config.get("platform", "instagram")
-    key, title, payload = _draft(body, platform)
+    wanted = body.get("due_at")
+    key, title, payload = _draft({name: value for name, value in body.items() if name != "due_at"}, platform)
     edition = _edition(payload)
     now = _utc(now)
     account = _queue_account(config)
@@ -334,14 +341,17 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         ).fetchone()[0]
         if count >= MAX_QUEUED:
             raise ScheduleError("queue_full", 409)
-        due_at = next(_free_slots(conn, config, account, now), None)
-        if due_at is None:
+        free = list(_free_slots(conn, config, account, now))
+        if "due_at" in body and wanted not in free:
+            raise ScheduleError("slot_unavailable", 409)
+        if not free:
             raise ScheduleError("no_free_slot", 409)
+        due_at = wanted if "due_at" in body else free[0]
         job_id = f"media-scheduled-{uuid4().hex}"
         conn.execute("""
             INSERT INTO media_schedule_queue
-                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover, has_draft)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, 1)
+                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
         """, (job_id, account, key, payload, edition, title, due_at,
               _text(json.loads(payload)), len(body["images"]), cover))
         return _public_row(_row(conn, job_id), now)
@@ -620,11 +630,14 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             return []
 
     # Commit the claim before the network call. Ambiguous delivery must be reconciled by an operator.
-    manifest = {**json.loads(row["payload"]), "id": row["id"], "platform": config.get("platform", "instagram"),
+    draft = json.loads(row["payload"]) if row["payload"].startswith("{") else None
+    manifest = {**(draft or {}), "id": row["id"], "platform": config.get("platform", "instagram"),
                 "account": config["account"], "publish_at": row["due_at"]}
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
     receipt, not_sent, lease_until = None, False, None
     try:
+        if draft is None:
+            raise ScheduleError("draft_unavailable")
         if is_x and row["status"] == "queued":
             # Only before the first send: a claimed post may already be out under an older limit.
             _check_x_length(config, manifest["text"])

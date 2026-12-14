@@ -213,11 +213,59 @@ class QueueActionsTest(unittest.TestCase):
         db = self.options["db_path"]
         row = self.add()
         with sqlite3.connect(db) as conn:
-            for column in ("text", "image_count", "has_draft", "cover"):
+            conn.execute("DROP INDEX media_schedule_unread")
+            for column in ("text", "image_count", "cover"):
                 conn.execute(f"ALTER TABLE media_schedule_queue DROP COLUMN {column}")
         saved = self.rows()[row["id"]]
         self.assertEqual((saved["text"], saved["image_count"], saved["actions"]),
                          ("Van Eyck signed the wall", 2, ["cancel", "now", "move", "edit"]))
+
+    def test_rows_written_by_the_release_before_stay_readable_after_a_rollback(self):
+        big = base64.b64encode(PNG + b"\0" * media_schedule.COMPACT_ABOVE).decode()
+        row = media_schedule.enqueue(CONFIG, {"idempotency_key": "big-slides", "title": "Mirror", "caption": "Big",
+                                              "images": [big, big]}, **self.options)
+        self.act(cancel_id=row["id"])
+        new_id = "media-scheduled-" + "a" * 32
+        draft = json.dumps({"title": "Old", "caption": "Planned by the old release", "images": [SLIDE, SLIDE]})
+        with sqlite3.connect(self.options["db_path"]) as conn:
+            # What the old release does: drops a stopped draft at once and knows nothing of the new columns.
+            conn.execute("UPDATE media_schedule_queue SET payload = 'sha256:' || hex(randomblob(32)) WHERE id = ?",
+                         (row["id"],))
+            conn.execute("INSERT INTO media_schedule_queue (id, account, request_key, payload, title, due_at, status) "
+                         "VALUES (?, 'art_test', 'old-release', ?, 'Old', ?, 'queued')", (new_id, draft, row["due_at"]))
+        rows = self.rows()
+        self.assertEqual((rows[row["id"]]["has_draft"], rows[row["id"]]["actions"]), (False, []))
+        self.refuse("job_already_claimed", restore_id=row["id"])
+        self.refuse("job_already_claimed", edit_id=row["id"], title="Mirror", text="New")
+        self.assertEqual((rows[new_id]["text"], rows[new_id]["image_count"]), ("Planned by the old release", 2))
+        self.refuse("duplicate_post", edit_id=self.add("Other")["id"], title="Copy", text="Planned by the old release")
+        publish = Mock(return_value=RECEIPT)
+        self.assertEqual(self.dispatch(publish, datetime.fromisoformat(row["due_at"]))[0]["status"], "published")
+
+    def test_planned_row_without_its_slides_is_refused_and_does_not_stop_the_queue(self):
+        row, after = self.add("one"), self.add("two")
+        with sqlite3.connect(self.options["db_path"]) as conn:
+            conn.execute("UPDATE media_schedule_queue SET payload = 'sha256:0' WHERE id = ?", (row["id"],))
+        publish = Mock(return_value=RECEIPT)
+        refused, = self.dispatch(publish, datetime.fromisoformat(row["due_at"]))
+        self.assertEqual((refused["status"], refused["reason"], refused["actions"]),
+                         ("blocked", "draft_unavailable", ["cancel"]))
+        publish.assert_not_called()
+        self.assertEqual(self.dispatch(publish, datetime.fromisoformat(after["due_at"]))[0]["status"], "published")
+
+    def test_new_post_is_planned_in_the_chosen_slot_or_not_at_all(self):
+        first = self.add("first")
+        body = {"idempotency_key": "chosen-slot", "title": "Mirror", "caption": "Later", "images": [SLIDE, SLIDE]}
+        for wrong in (first["due_at"], "2026-12-14T03:21:00+00:00", None, 5):
+            with self.subTest(due_at=wrong):
+                self.refuse("slot_unavailable", **body, due_at=wrong)
+        self.assertEqual(list(self.rows()), [first["id"]])
+        free = [slot["due_at"] for slot in media_schedule.overview(CONFIG, **self.options)["slots"]
+                if slot["status"] == "free"]
+        saved = self.act(**body, due_at=free[3])
+        self.assertEqual((saved["status"], saved["due_at"]), ("queued", free[3]))
+        # A repeated request after a lost reply finds the same post instead of a taken slot.
+        self.assertEqual(self.act(**body, due_at=free[3])["id"], saved["id"])
 
 
 class QueueActionRoutesTest(unittest.TestCase):
