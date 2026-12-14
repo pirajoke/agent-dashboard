@@ -6486,7 +6486,9 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .ag-bar > span { display: none; padding: 0 12px; }
 @container (min-width: 96px) { .ag-bar > span { display: block; } }
 @container (min-width: 62px) { .ag-bar.is-wait > span { display: block; } }
-.ag-bar.is-done { background: color-mix(in srgb, var(--tone) 24%, var(--mm-surface)); color: var(--mm-ink); }
+.ag-bar.is-done { background: color-mix(in srgb, var(--tone) 38%, var(--mm-surface)); color: var(--mm-ink); }
+:root[data-theme="dark"] .ag-bar:not(.is-wait) { background: color-mix(in srgb, var(--tone) 80%, #fff); }
+:root[data-theme="dark"] .ag-bar.is-done { background: color-mix(in srgb, var(--tone) 40%, #7d766c); color: #fff; }
 .ag-bar.is-wait { z-index: 3; border: 2px solid #e0a03c; background: #fff3dc; color: #7a4700; }
 @media (max-width: 1180px) { .ag { grid-template: "hero" "side" "done" / minmax(0, 1fr); } .ag-chart { --who: 270px; } .ag-sums { grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 820px) {
@@ -10212,7 +10214,8 @@ function liveGroups(sessions) {
   const working = sessions.filter(s => s.state === 'working');
   const done = sessions.filter(s => s.state === 'done' && Date.parse(s.last_at) >= midnight);
   const known = new Set([...waiting, ...working, ...done]);
-  return { waiting: [...waiting.filter(s => !liveUnsure(s)), ...waiting.filter(liveUnsure)], working, done, rest: sessions.filter(s => !known.has(s)) };
+  // A question older than two hours is folded under «Затихли», but it is still a question.
+  return { waiting: [...waiting.filter(s => !liveUnsure(s)), ...waiting.filter(liveUnsure)], working, done, old: sessions.filter(s => s.quiet && s.state === 'waiting').length, rest: sessions.filter(s => !known.has(s)) };
 }
 
 // When the present stretch of work began.
@@ -10245,7 +10248,7 @@ function liveHeading(title, count, tone = '') {
 }
 
 function liveHero(groups) {
-  const { waiting, working, done } = groups;
+  const { waiting, working, done, old } = groups;
   const session = waiting[0];
   const lead = session || working[0] || done[0];
   const hero = mmEl('section', 'mc-glass mc-next ag-hero');
@@ -10254,14 +10257,14 @@ function liveHero(groups) {
   const label = mmEl('small');
   const dot = mmEl('i', 'ag-dot');
   dot.dataset.tone = session ? 'wait' : working.length ? 'work' : 'off';
-  label.append(dot, !session ? 'Тебя никто не ждёт' : liveUnsure(session) ? 'Похоже, ждёт тебя' : 'Ждёт тебя');
+  label.append(dot, !session ? (old ? 'Новых вопросов нет' : 'Тебя никто не ждёт') : liveUnsure(session) ? 'Похоже, ждёт тебя' : 'Ждёт тебя');
   const big = mmEl('span', 'mc-next-time');
   const parts = session ? liveSpanParts(Date.now() - Date.parse(session.last_at))
     : working.length ? [[working.length, liveWord(working.length, 'работает', 'работают')]] : [[done.length, 'готово']];
   parts.forEach(([value, unit]) => big.append(String(value), mmEl('small', '', unit)));
   head.append(label, big);
   const text = mmEl('div', 'mc-next-text');
-  text.append(mmEl('h3', '', session ? session.title || 'Без названия' : working.length ? 'Ответ от тебя не нужен' : 'Сейчас никто не работает'));
+  text.append(mmEl('h3', '', session ? session.title || 'Без названия' : old ? `Давно без ответа: ${old}. Открой «Затихли» ниже` : working.length ? 'Ответ от тебя не нужен' : 'Сейчас никто не работает'));
   const need = session ? liveNeed(session) : '';
   if (need) text.appendChild(mmEl('p', 'ag-need', need));
   inside.append(head, text);
@@ -10400,7 +10403,7 @@ function liveDay(sessions) {
   const longest = sure.length && now - Math.min(...sure.map(s => Date.parse(s.last_at)));
   const finished = rows.reduce((all, row) => all + (groups.done.includes(row.session) ? row.total : 0), 0);
   const wait = sum(sure.length, liveWord(sure.length, 'ждёт тебя', 'ждут тебя'),
-    [longest ? `${sure.length > 1 ? 'дольше всех ' : ''}${liveSpanText(longest)}` : '', maybe ? `${sure.length ? 'ещё' : 'может быть,'} ${maybe}${sure.length ? ' под вопросом' : ''}` : ''].filter(Boolean).join(' · '));
+    [longest ? `${sure.length > 1 ? 'дольше всех ' : ''}${liveSpanText(longest)}` : '', maybe ? `${sure.length ? 'ещё' : 'может быть,'} ${maybe}${sure.length ? ' под вопросом' : ''}` : '', !sure.length && groups.old ? `давно без ответа ${groups.old}` : ''].filter(Boolean).join(' · '));
   if (groups.waiting.length) {
     const open = mmEl('button', 'mc-btn is-pri', 'Открыть');
     open.type = 'button';
@@ -17966,6 +17969,8 @@ function mediaPostsReady(list) {
       img.decoding = 'async';
       // The window fills the height beside the text with the same picture, blurred (Max 2026-12-14).
       img.onload = () => { figure.classList.remove('is-loading'); figure.classList.toggle('is-wide', img.naturalWidth > img.naturalHeight * 1.2); figure.style.setProperty('--picture', `url("${url}")`); };
+      // The closer look hides the sides of a wide photo; a click shows the whole of it.
+      img.onclick = () => { if (img.naturalWidth > img.naturalHeight * 1.2) figure.classList.toggle('is-wide'); };
       img.onerror = () => { figure.hidden = true; };
       img.src = url;
       figure.append(img);

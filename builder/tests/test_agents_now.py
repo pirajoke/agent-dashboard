@@ -76,7 +76,8 @@ class SpanTests(unittest.TestCase):
 
     def test_a_rewritten_log_and_a_broken_state_start_over(self):
         self.add(9, 12)
-        for known in ({"offset": 10**9, "spans": [[at(1), at(2)]]}, {"offset": "1", "spans": []}, [], {"offset": 5}):
+        for known in ({"offset": 10**9, "spans": [[at(1), at(2)]]}, {"offset": "1", "spans": []}, [], {"offset": 5},
+                      {"offset": 0, "spans": [1]}, {"offset": 0, "spans": [None, ["a"], [None, 7]]}):
             self.assertEqual(self.spans(known)["spans"], [[at(9), at(9)], [at(12), at(12)]], known)
 
     def test_quoted_times_of_a_tool_result_do_not_count(self):
@@ -238,6 +239,12 @@ const { chromium } = require('playwright');
   }
   await pill.click();
   assert.equal(await hero.locator('h3').innerText(), 'Ревью пульта #336');
+  // Nobody asked lately, but an old question is never called «никто не ждёт».
+  await put('old');
+  await open();
+  assert.match(await hero.innerText(), /Новых вопросов нет[\s\S]*Давно без ответа: 1\. Открой «Затихли» ниже/);
+  await open('');
+  assert.match((await page.locator('.ag-sums > div').first().innerText()).replace(/\s+/g, ' '), /^0 ждут тебя давно без ответа 1$/);
   for (const mode of ['maybe', 'calm', 'denied', 'down']) { await today(mode); assert.equal(await pill.isHidden(), true, mode); }
 
   // Short finished checks do not crowd the day.
@@ -278,6 +285,7 @@ class PageTests(unittest.TestCase):
         answers = {
             "all": (200, {"state": "ready", "sessions": SESSIONS, "machines": machines}),
             "calm": (200, {"state": "ready", "sessions": [s for s in SESSIONS if s["state"] in {"working", "done"}], "machines": machines}),
+            "old": (200, {"state": "ready", "sessions": [SESSIONS[2], SESSIONS[-1]], "machines": machines}),
             "maybe": (200, {"state": "ready", "sessions": SESSIONS[:1], "machines": machines}),
             "short": (200, {"state": "ready", "machines": machines, "sessions": [SESSIONS[2], *[
                 session(f"short-{n}", "done", f"Ревью {n}", 11 + n / 10, [(11 + n / 10 - .03, 11 + n / 10)]) for n in range(4)], *[

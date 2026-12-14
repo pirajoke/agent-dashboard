@@ -434,7 +434,7 @@ def work_spans(path: Path, since: datetime, known: object) -> dict[str, Any]:
     size = _size(path)
     if not isinstance(offset, int) or not isinstance(spans, list) or not 0 <= offset <= size:
         offset, spans = 0, []  # a new log, or one that was rewritten shorter
-    parsed = [(parse_ts(start), parse_ts(end)) for start, end in spans]
+    parsed = [(parse_ts(span[0]), parse_ts(span[1])) for span in spans if isinstance(span, list) and len(span) == 2]
     floor = since.astimezone(timezone.utc)
     moments = []
     try:

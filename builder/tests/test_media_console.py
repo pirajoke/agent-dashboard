@@ -615,6 +615,8 @@ const [url] = process.argv.slice(2);
     return [Math.round(card.height - box.height) <= 2, getComputedStyle(figure, '::before').backgroundImage.startsWith('url("data:'), Math.round(img.width - img.height), img.right <= box.right + 1];
   });
   assert.deepEqual(photo, [true, true, 0, true]);
+  await page.locator('.media-post-image img').click();
+  assert.equal(await page.evaluate(() => { const box = document.querySelector('.media-post-image img').getBoundingClientRect(); return Math.round(box.width / box.height * 10); }), 15);
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 900 });
   await page.setViewportSize({ width: 1440, height: 900 });
