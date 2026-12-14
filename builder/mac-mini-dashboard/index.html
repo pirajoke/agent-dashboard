@@ -3693,8 +3693,6 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .cc-machine-archive.is-drop-zone .platform-archive-open.is-drop-target { transform: none; }
 }
-.cc-tabs b,
-.cc-main .cc-machine-nav .pill-badge,
 
 /* Sections in the shared look. */
 .cc-main .platforms-header { display: flex; grid-template-columns: none; margin-bottom: 14px; padding: 0; overflow: visible; background: none; border: 0; border-radius: 0; }
@@ -6695,7 +6693,8 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 #section-rules .rules-cards[hidden] { display: none; }
 #section-rules .cm-grid .cm-card { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 4px 14px; padding: 14px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 #section-rules .cm-card:not([hidden]) ~ .cm-card:not([hidden]), .rules-cards > .rules-folder + .rules-folder { border-top: 1px solid var(--mm-line) !important; }
-#section-rules .cm-card .rules-ico { grid-row: 1 / span 2; align-self: start; } #section-rules .cm-log { display: none; }
+#section-rules .cm-card .rules-ico { grid-row: 1 / span 2; align-self: start; }
+#section-rules .cm-card[data-mode="bypass"] .cm-line { color: var(--mm-warning); }
 #section-rules .cm-title { font-size: 16px; font-weight: 700; } #section-rules .cm-line { color: var(--mm-muted); }
 .rules-cards > .rules-folder { border: 0; border-radius: 0; background: none; box-shadow: none; }
 .rules-cards > .rules-folder > summary { gap: 14px; padding: 12px 0; } .rules-cards > .rules-folder > summary b { font-size: 16px; font-weight: 700; }
@@ -6729,10 +6728,6 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .cm-switch:disabled { opacity: .55; cursor: progress; }
 .cm-switch:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 .cm-card[data-busy="true"] .cm-toggle span { color: var(--mm-accent); }
-.cm-log { grid-column: 1 / -1; font-size: 12px; color: var(--mm-muted); }
-.cm-log summary { cursor: pointer; width: fit-content; }
-.cm-log ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
-.cm-log li time { font-variant-numeric: tabular-nums; margin-right: 6px; }
 @media (max-width: 560px) { .cm-card { grid-template-columns: 1fr; } }
 .cc-sync-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 6px 16px; border: 1px solid var(--mm-accent); border-radius: 999px;
   background: var(--mm-accent); color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; white-space: nowrap; }
@@ -8967,7 +8962,6 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <label class="cm-toggle"><span id="claude-mode-label">Bypass</span>
         <button type="button" class="cm-switch" id="claude-mode-switch" role="switch" aria-checked="false" aria-labelledby="claude-mode-label" disabled></button>
       </label>
-      <details class="cm-log"><summary>Журнал переключений</summary><ol id="claude-mode-log"></ol></details>
     </div>
     <!-- Mark 2026-12-04: «закинь его в команд центр» — Moscow route for .ru/.su/.рф sites. Owner only. -->
     <div class="cm-card" id="ru-vpn" data-mode="unknown" hidden>
@@ -8980,7 +8974,6 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <label class="cm-toggle"><span id="ru-vpn-label">VPN</span>
         <button type="button" class="cm-switch" id="ru-vpn-switch" role="switch" aria-checked="false" aria-labelledby="ru-vpn-label" disabled></button>
       </label>
-      <details class="cm-log"><summary>Журнал переключений</summary><ol id="ru-vpn-log"></ol></details>
     </div>
     <!-- Max 2026-12-13 «сделай как на мак про»: one look of the site on every device. Owner only. -->
     <div class="cm-card" id="ui-sync" hidden>
@@ -9828,7 +9821,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       </details>
       <div id="decision-list"></div>
       <!-- Mark 2026-12-07 «тут канбан доску сделай из того что происходит, вся история»: sessions + PRs. -->
-      <p class="wb-state" id="work-board-state" role="status" aria-live="polite">Собираю доску…</p>
+      <p class="wb-state" id="work-board-state" role="status" aria-live="polite">Собираю историю…</p>
       <div id="work-board" hidden></div>
       <div class="decision-activity" id="decision-activity"></div>
     </section>
@@ -10214,8 +10207,9 @@ var LIVE_LOGOS = [[/offrys|job.?radar/i, 'Offrys', '#4a2fc0'], [/singularity|new
   [/health|здоров/i, 'health', '#8a2f4c'], [/sushi/i, 'sushi', '#8a3a2f']];
 var LIVE_TOOL_SIGNS = { claude: '<path d="M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3L6.3 17.7"/>', codex: '<path d="M7 8l4 4-4 4M13 16h5"/>', pr: '<circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="18" r="2.2"/><path d="M7 8.2v7.6M17 15.8V10a4 4 0 0 0-4-4h-2"/>' };
 
+// The title names the project better than a session's folder; a change on GitHub belongs to its repository.
 function liveLogoOf(session) {
-  for (const text of [session.title, session.project]) {
+  for (const text of session.kind === 'pr' ? [session.project] : [session.title, session.project]) {
     const found = LIVE_LOGOS.find(([pattern]) => pattern.test(text || ''));
     if (found) return found;
   }
@@ -10773,6 +10767,7 @@ function saveOwnerDecisionToken() {
   if (safeStorageSet(JARVIS_RUN_TOKEN_KEY, token)) {
     input.value = '';
     refreshOwnerDecisions(true);
+    workBoardLoad(true);
   } else {
     document.getElementById('decision-notice').textContent = 'Браузер не разрешил сохранить токен.';
   }
@@ -10915,7 +10910,7 @@ function renderOwnerDecision(decision, index) {
       } catch (error) {
         document.getElementById('decision-notice').textContent = error.message === 'owner_required'
           ? 'Нужен действующий токен владельца. Ответ пока не записан.'
-          : 'Не удалось подтвердить запись. Обнови решения перед повторной попыткой.';
+          : 'Не удалось подтвердить запись. Обнови страницу и попробуй ещё раз.';
         draft.reviewed = false;
         review.hidden = true;
       } finally {
@@ -10958,8 +10953,8 @@ function renderOwnerDecisions(payload) {
   liveMoreRender(decisions.length);
   const messages = {
     owner_required: 'Решения доступны владельцу. Открой «Доступ владельца» и введи токен.',
-    unavailable: 'Не удалось получить решения. Попробуй обновить.',
-    stale: 'Свежих данных пока нет. Обнови решения позже.',
+    unavailable: 'Не удалось получить решения. Попробую ещё раз сам.',
+    stale: 'Свежих данных пока нет.',
   };
   state.textContent = decisions.length ? '' : (messages[payload.state] || 'Сейчас твоих решений не требуется.');
   // Mark 2026-12-07: the kanban below shows what happens; an old «нет свежих данных» only hid it.
@@ -11010,8 +11005,11 @@ function workBoardDay(iso) {
 }
 
 // Max 2026-12-15 «минимализм, упрости»: a day is one line per project; what was done there opens on a click.
-// Checks of somebody's work are not a result of their own.
-const WORK_CHECK_RE = /^(?:пере)?(?:ревью|проверка)(?![\p{L}])|\b(?:review|QA)\b/iu;
+// A session that only checked somebody's work is not a result of its own; a merged change always is.
+const WORK_CHECK_RE = /^(?:(?:codex|claude)\s*[—–-]?\s*)?(?:(?:пере)?(?:ревью|проверка)(?!\p{L})|(?:review|QA)\b)/iu;
+const workBoardCards = (payload, id) => (payload?.state === 'ready' && payload.columns?.find(column => column.id === id)?.cards) || [];
+// One list for the line on «День» and for the page: whatever stopped, and the changes still open.
+const workBoardLeft = payload => [...workBoardCards(payload, 'stuck'), ...workBoardCards(payload, 'work').filter(card => card.kind === 'pr')];
 function workBoardProject(card) {
   return liveLogoOf(card)?.[1] || 'Другое';
 }
@@ -11041,8 +11039,7 @@ function workBoardGroup(key, title, cards, opened, logo) {
 let liveMoreAsked = 0;
 function liveMoreRender(asked = liveMoreAsked) {
   liveMoreAsked = asked;
-  const count = id => (workBoardLast?.state === 'ready' && workBoardLast.columns?.find(column => column.id === id)?.cards.length) || 0;
-  const stuck = count('stuck');
+  const left = workBoardLeft(workBoardLast).length;
   const row = (icon, title, small) => {
     const node = mmEl('button', 'ag-row');
     const text = mmEl('span', 'ag-text');
@@ -11056,8 +11053,8 @@ function liveMoreRender(asked = liveMoreAsked) {
     return node;
   };
   const card = mmEl('div', 'ag-chart ag-list');
-  if (asked) card.appendChild(row('🗳️', `${asked}\u00a0${liveWord(asked, 'решение ждёт тебя', 'решений ждут тебя')}`, 'Выбрать ответ'));
-  card.appendChild(row('📚', 'История', stuck ? `Что сделано, что застряло: ${stuck}` : 'Что уже сделано'));
+  if (asked) card.appendChild(row('🗳️', `${asked}\u00a0${{ one: 'решение ждёт', few: 'решения ждут' }[new Intl.PluralRules('ru').select(asked)] || 'решений ждут'} тебя`, 'Выбрать ответ'));
+  card.appendChild(row('📚', 'История', left ? `Что сделано, что не закончено: ${left}` : 'Что уже сделано'));
   const host = document.getElementById('live-more');
   if (host.innerHTML === card.outerHTML) return;
   const held = host.contains(document.activeElement);
@@ -11073,12 +11070,11 @@ function workBoardRender(payload) {
   if (!payload || payload.state !== 'ready') {
     board.hidden = true;
     state.hidden = false;
-    state.textContent = payload?.state === 'owner_required' ? 'Доска видна только тебе, когда ты вошёл на сайт.' : 'Mac mini сейчас не отвечает. Попробую ещё раз через минуту.';
+    state.textContent = payload?.state === 'owner_required' ? 'История видна только тебе, когда ты вошёл на сайт.' : 'Mac mini сейчас не отвечает. Попробую ещё раз через минуту.';
     return;
   }
-  const cards = id => (payload.columns || []).find(column => column.id === id)?.cards || [];
-  const done = cards('done').filter(card => !WORK_CHECK_RE.test(card.title || ''));
-  const left = [...cards('stuck'), ...cards('work')].filter(card => card.kind === 'pr');
+  const done = workBoardCards(payload, 'done').filter(card => card.kind === 'pr' || !WORK_CHECK_RE.test(card.title || ''));
+  const left = workBoardLeft(payload);
   const gaps = [];
   if (!payload.sources?.github?.ok) gaps.push('изменения с GitHub сейчас не подтянулись');
   const lost = (payload.sources?.sessions?.machines || []).filter(machine => !machine.fresh).map(machine => machine.label);
@@ -11088,13 +11084,15 @@ function workBoardRender(payload) {
   state.textContent = total ? `Не всё видно: ${gaps.join('; ')}.` : 'Пока ничего не сделано.';
   board.hidden = !total;
   const opened = new Set([...board.querySelectorAll('details[open]')].map(node => node.dataset.part));
-  const held = board.contains(document.activeElement) ? document.activeElement.closest('[data-part]')?.dataset.part : null;
+  const parts = fold => [...fold.querySelectorAll('summary, a')];
+  const heldFold = board.contains(document.activeElement) ? document.activeElement.closest('[data-part]') : null;
+  const held = heldFold && [heldFold.dataset.part, parts(heldFold).indexOf(document.activeElement)];
   const groups = (name, list) => {
     const projects = new Map();
     list.forEach(card => { const project = workBoardProject(card); projects.set(project, [...(projects.get(project) || []), card]); });
     return [...projects]
       .sort((a, b) => (a[0] === 'Другое') - (b[0] === 'Другое') || b[1].length - a[1].length)
-      .map(([project, items]) => workBoardGroup(`${name}·${project}`, WORK_PROJECT_NAMES[project] || project, items, opened, liveLogo({ title: items[0].title, project: items[0].project, tool: 'pr' })));
+      .map(([project, items]) => workBoardGroup(`${name}·${project}`, WORK_PROJECT_NAMES[project] || project, items, opened, liveLogo({ ...items[0], tool: 'pr' })));
   };
   const days = new Map();
   done.forEach(card => { const day = workBoardDay(card.at); days.set(day, [...(days.get(day) || []), card]); });
@@ -11111,7 +11109,8 @@ function workBoardRender(payload) {
     board.appendChild(more);
   }
   if (left.length) board.append(...part(['Не закончено', left]));
-  if (held) [...board.querySelectorAll('[data-part]')].find(node => node.dataset.part === held)?.querySelector('summary').focus({ preventScroll: true });
+  const again = held && [...board.querySelectorAll('[data-part]')].find(node => node.dataset.part === held[0]);
+  if (again) (parts(again)[held[1]] || parts(again)[0]).focus({ preventScroll: true });
 }
 
 async function workBoardLoad(force = false) {
@@ -13573,6 +13572,7 @@ function renderGroupSubnav(group, section) {
   const bar = document.getElementById('cc-group-subnav');
   if (!bar) return;
   const active = ccTabOf(group, section);
+  const held = bar.contains(document.activeElement);
   bar.replaceChildren(...group.tabs.map(([route, label]) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -13586,6 +13586,9 @@ function renderGroupSubnav(group, section) {
   back.hidden = section === active;
   back.lastElementChild.textContent = group.tabs.find(([route]) => route === active)[1];
   back.onclick = () => { showSection(active); document.querySelector('#cc-group-subnav [aria-pressed="true"]').focus(); };
+  // The keyboard goes where the page went: to the tab pressed, or to the way back from a page inside.
+  if (held) bar.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+  else if (!back.hidden && document.activeElement !== document.body && !document.activeElement.getClientRects().length) back.focus({ preventScroll: true });
 }
 
 function showSection(name) {
@@ -24429,20 +24432,6 @@ function renderClaudeMode(data) {
   }
   sub.textContent = parts.join(' · ');
   sub.classList.toggle('is-warn', Boolean(data.agent && data.agent !== 'ok'));
-  const log = document.getElementById('claude-mode-log');
-  log.replaceChildren(...(data.recent || []).map((entry) => {
-    const item = document.createElement('li');
-    const time = document.createElement('time');
-    time.dateTime = entry.at || '';
-    time.textContent = claudeModeTime(entry.at);
-    item.append(time, claudeModeEventText(entry));
-    return item;
-  }));
-  if (!(data.recent || []).length) {
-    const item = document.createElement('li');
-    item.textContent = 'Пока ни одного переключения.';
-    log.append(item);
-  }
 }
 
 async function claudeModeLoad() {
@@ -24550,20 +24539,6 @@ function renderRuVpn(data) {
   }
   sub.textContent = parts.join(' · ');
   sub.classList.toggle('is-warn', Boolean((data.agent && data.agent !== 'ok') || (data.state === 'on' && !exit.ok)));
-  const log = document.getElementById('ru-vpn-log');
-  log.replaceChildren(...(data.recent || []).map((entry) => {
-    const item = document.createElement('li');
-    const time = document.createElement('time');
-    time.dateTime = entry.at || '';
-    time.textContent = claudeModeTime(entry.at);
-    item.append(time, ruVpnEventText(entry));
-    return item;
-  }));
-  if (!(data.recent || []).length) {
-    const item = document.createElement('li');
-    item.textContent = 'Пока ни одного переключения.';
-    log.append(item);
-  }
 }
 
 async function ruVpnLoad() {

@@ -283,9 +283,9 @@ def card(title, project, hours, kind="pr", url="https://github.com/pirajoke/offr
 BOARD = {"state": "ready", "sources": {"github": {"ok": True}, "sessions": {"machines": [{"label": "MacBook Pro", "fresh": True}]}}, "columns": [
     {"id": "wait", "title": "Ждёт тебя", "cards": [card("HQ FIXING", "t3-1", 14, "session", None, need="Разрешить команду: cd ~/x && git push")]},
     {"id": "work", "title": "В работе", "cards": [card("MEDIA CORP", "corp-media", 14, "session", None), card("Новый экран", "offrys", 13)]},
-    {"id": "stuck", "title": "Застряло", "cards": [card("Старая правка", "agent-dashboard", -300)]},
+    {"id": "stuck", "title": "Застряло", "cards": [card("Старая правка", "agent-dashboard", -300), card("Offrys: правка стоит", "askyourgit", -50, "session", None)]},
     {"id": "done", "title": "Готово", "cards": [card("Экран входа", "offrys", 12), card("Ревью #677 на 8ed85d1", "HQ", 11, "session", None), card("<b>Письма</b>", "offrys", 10, url=None),
-                                              card("Свой скрипт", "askyourgit", 9), card("Тихий план", "jarvis", -2), *[card(f"День {n}", "offrys", -24 * n) for n in range(2, 6)]]}]}
+                                              card("Свой скрипт", "askyourgit", 9), card("Codex — ревью PR 12", "offrys", 8, "session", None), card("Code review screen of Offrys", "jarvis", -2), *[card(f"День {n}", "offrys", -24 * n) for n in range(2, 6)]]}]}
 
 SYSTEM = r"""
 const assert = require('node:assert/strict');
@@ -309,15 +309,22 @@ const { chromium } = require('playwright');
   assert.equal(await page.locator('#agents-day').isVisible() && await back.isHidden(), true);
   const more = page.locator('#live-more .ag-row');
   await page.waitForFunction(() => workBoardLast);
-  assert.deepEqual([await more.count(), await words(more)], [1, '📚 История Что сделано, что застряло: 1 ›']);
+  assert.deepEqual([await more.count(), await words(more)], [1, '📚 История Что сделано, что не закончено: 3 ›']);
   await more.click();
   assert.deepEqual([await pressed(), await words(back)], ['Агенты', '‹ Агенты']);
 
   // One line for a project a day: no commands, no checks, no folders; what is not finished stands last.
   const board = page.locator('#work-board');
   assert.deepEqual(await board.locator('h3').allInnerTexts(), ['Сегодня', 'Вчера', 'Суббота, 12 декабря', 'Не закончено']);
-  assert.deepEqual(await Promise.all((await board.locator('.ag-list').all()).map(words)), ['Offrys 2 Другое 1', 'Jarvis 1', 'Offrys 1', 'Командный центр и штаб 1 Offrys 1']);
-  assert.doesNotMatch(await page.locator('#section-decisions').evaluate(node => node.textContent), /Разрешить команду|git push|MEDIA CORP|8ed85d1|t3-1/);
+  assert.deepEqual(await Promise.all((await board.locator('.ag-list').all()).map(words)), ['Offrys 2 Другое 1', 'Jarvis 1', 'Offrys 1', 'Offrys 2 Командный центр и штаб 1']);
+  assert.doesNotMatch(await page.locator('#section-decisions').evaluate(node => node.textContent), /Разрешить команду|git push|MEDIA CORP|8ed85d1|PR 12|t3-1/);
+  assert.match(await board.locator('.ag-list').nth(1).evaluate(node => node.textContent), /Code review screen of Offrys/);
+  const opens = page.locator('#live-more b');
+  for (const [count, text] of [[1, '1 решение ждёт тебя'], [3, '3 решения ждут тебя'], [5, '5 решений ждут тебя']]) {
+    await page.evaluate(n => liveMoreRender(n), count);
+    assert.equal((await opens.first().textContent()).replace(/\s/g, ' '), text);
+  }
+  await page.evaluate(() => liveMoreRender(0));
   const first = board.locator('details').first();
   await first.locator('summary').click();
   assert.deepEqual(await first.locator('li').allInnerTexts(), ['Экран входа', '<b>Письма</b>']);
@@ -325,6 +332,9 @@ const { chromium } = require('playwright');
   // Drawn again every minute: what is open stays open, and the keyboard keeps its place.
   await page.evaluate(() => workBoardLoad(true));
   assert.equal(await first.evaluate(node => node.open && node.contains(document.activeElement)), true);
+  await first.locator('a').focus();
+  await page.evaluate(() => workBoardLoad(true));
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Экран входа');
   await board.getByRole('button', { name: 'Показать раньше' }).click();
   assert.equal(await board.locator('h3').count(), 7);
   await back.click();
@@ -333,8 +343,10 @@ const { chromium } = require('playwright');
   // SIM cards open from «Техника», the two reference pages from «Настройки»; old links still work.
   for (const [tab, name, section] of [['Техника', 'SIM-карты', 'telephony'], ['Настройки', /Архитектура/, 'architecture'], ['Настройки', /Кто за чем следит/, 'watchers']]) {
     await tabs.filter({ hasText: tab }).click();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), tab);
     await page.locator('.section.active').getByRole('button', { name }).click();
     assert.deepEqual([await page.locator(`#section-${section}`).isVisible(), await pressed(), await words(back)], [true, tab, `‹ ${tab}`]);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'cc-group-back');
   }
   // The menu opens the tab he was on, not the page inside it.
   await page.locator('.cc-main-nav [data-group="overview"]').click();
