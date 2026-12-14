@@ -40,6 +40,7 @@ PLATFORMS = (
     ("instagram", "Instagram", "", "просмотры", 4),
     (ART_X_PLATFORM, "X · Art Euphoria", "@arteuphoriaclub", "просмотры", 5),
 )
+MAX_POST_TEXT = 4096  # a whole Telegram post: the owner reads it in «Медиа»
 _COLLECT_LOCK = threading.Lock()
 _CAROUSEL_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _CAROUSEL_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -551,7 +552,7 @@ def parse_telegram_html(page_html: str) -> dict:
         clean = _strip_tags(raw_text)
         lines = clean.splitlines()
         title = (lines[0] if lines else ext)[:240]
-        excerpt = " ".join(lines[1:])[:360] if len(lines) > 1 else ""
+        excerpt = "\n".join(lines[1:])[:MAX_POST_TEXT] if len(lines) > 1 else ""
         has_media = bool(re.search(r"tgme_widget_message_(?:photo|video|document)", block))
         fmt = "ссылка" if links else ("медиа" if has_media else "пост")
         images = _TelegramPostImages()
@@ -1134,7 +1135,7 @@ def collect(
                                 "published_at": item.get("due_at") or item.get("sent_at"),
                                 "source_kind": "news-bot",
                                 "status": pub_status,
-                                "excerpt": str(item.get("text") or "")[:320] or None,
+                                "excerpt": str(item.get("text") or "")[:MAX_POST_TEXT] or None,
                             },
                         )
                         if created:
@@ -1163,7 +1164,7 @@ def collect(
                                 "published_at": ch_item.get("due_at"),
                                 "source_kind": "news-bot",
                                 "status": ch_status,
-                                "excerpt": str(ch_item.get("text") or "")[:320] or None,
+                                "excerpt": str(ch_item.get("text") or "")[:MAX_POST_TEXT] or None,
                             },
                         )
                         if created:

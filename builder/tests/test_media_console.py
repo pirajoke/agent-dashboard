@@ -743,6 +743,124 @@ const [url] = process.argv.slice(2);
 """
 
 
+NETWORKS = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url, nextAt] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(url);
+  const col = name => page.locator(`[data-mc-col="${name}"]`);
+  const net = name => page.locator(`[data-mc-net-only="${name}"]`);
+  const next = page.locator('#mc-next');
+  const dialog = page.locator('#media-post-dialog');
+  await col('plan').getByText('Ночной дозор').first().waitFor();
+
+  // One look says what goes out where.
+  assert.equal(await net('').getAttribute('aria-pressed'), 'true');
+  const clock = await page.evaluate(at => mcClock(at), nextAt);
+  assert((await net('telegram').innerText()).includes(clock));
+  assert.match(await net('x').getAttribute('aria-label'), /X: следующий пост .* ждут решения/);
+  // The bot's time is not a ready post: the big card shows the post and names what comes before it.
+  assert((await next.innerText()).includes('Ночной дозор'));
+  assert((await next.innerText()).includes(`в ${clock}, бот сам выпустит новость в Telegram`));
+
+  // One network: its plan, its results, its decisions.
+  await net('x').click();
+  assert.equal(await net('x').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.mcNetOnly), 'x');
+  assert((await col('plan').innerText()).includes('Выйдет в X'));
+  assert.equal(await col('plan').getByText('Новость для LinkedIn').count(), 0);
+  assert.equal(await col('plan').locator('.mc-version').count(), 0);
+  assert((await col('decide').innerText()).includes('Запрещённая тема'));
+  assert(!(await col('out').innerText()).includes('Вышедшая новость'));
+  // «Stop» on the big card stops the post in this network only.
+  await next.getByRole('button', { name: /Остановить/ }).click();
+  await page.locator('#mc-toast').filter({ hasText: 'не выйдет: X.' }).waitFor();
+
+  await net('instagram').click();
+  assert((await next.innerText()).includes('Ночной дозор'));
+  assert.equal(await col('decide').isVisible(), false);
+  // The same choice holds in the week.
+  await page.locator('[data-mc-view="week"]').click();
+  await page.locator('#mc-calendar .mc-entry').first().waitFor();
+  assert.equal(await page.locator('#mc-calendar .mc-entry:not(:has(.mc-net.is-instagram))').count(), 0);
+  await page.locator('[data-mc-view="console"]').click();
+
+  await net('linkedin').click();
+  assert((await next.innerText()).includes('Новость для LinkedIn'));
+  await net('telegram').click();
+  assert((await next.innerText()).includes('Бот подберёт свежую новость'));
+  assert.equal(await col('plan').locator('.mc-row.is-slot').count(), 2);
+
+  // The opened post: a whole text, a link, its numbers. No raw score.
+  await col('out').getByText('Пост в канале').click();
+  const text = await dialog.innerText();
+  assert(text.includes('Первая строка.\nВторая строка <i>как есть</i>'), text);
+  assert.match(text, /41\s*\n?просмотр/);
+  assert(text.includes('1,5×') && text.includes('больше обычного') && text.includes('+6'));
+  assert.equal(await dialog.getByRole('link', { name: 'Открыть в Telegram' }).getAttribute('href'), 'https://t.me/technoosingularity/5');
+  await dialog.getByText('Как росли просмотры').waitFor();
+  assert((await dialog.locator('.mc-growth').innerText()).includes('+13'));
+  await page.keyboard.press('Escape');
+
+  // How many a day: the number, the hours it means, and only the changed number is sent.
+  const bodies = [];
+  await page.route('**/api/media/linkedin/settings', route => { bodies.push(route.request().postDataJSON()); return route.fulfill({ status: 200, json: {} }); });
+  await col('plan').getByRole('button', { name: /До 6 постов в день/ }).click();
+  const limit = page.locator('#media-telegram-per-day');
+  assert.equal(await limit.inputValue(), '6');
+  assert((await page.locator('#media-telegram-hours').innerText()).includes('Срочные новости сейчас идут сверх этого'));
+  await page.getByRole('button', { name: 'Telegram: на один пост меньше' }).click();
+  await limit.fill('3');
+  assert.equal(await page.locator('#media-telegram-hours').innerText(), 'Выйдут в 09:00, 15:00, 20:00.');
+  await limit.fill('9');
+  await page.locator('#media-settings-save').click();
+  assert.match(await page.locator('#media-settings-status').innerText(), /Проверь числа/);
+  assert.equal(bodies.length, 0);
+  await limit.fill('3');
+  await page.locator('#media-settings-save').click();
+  await page.waitForFunction(() => !document.getElementById('media-settings-dialog').open);
+  assert.deepEqual(bodies, [{ telegram_posts_per_day: 3 }]);
+
+  // Saved before: the limit can be taken away again.
+  const reload = async query => { await page.evaluate(value => fetch(`/set?${value}`), query); await page.waitForFunction(() => !mediaLoading); await page.evaluate(() => mediaLoad()); };
+  await reload('limit=3');
+  await page.waitForFunction(() => mediaSettings?.telegram_posts_per_day_set);
+  await page.locator('#mc-settings').click();
+  await page.locator('#media-telegram-free').click();
+  assert.equal(await limit.inputValue(), '6');
+  await page.locator('#media-settings-save').click();
+  await page.waitForFunction(() => !document.getElementById('media-settings-dialog').open);
+  assert.deepEqual(bodies[1], { telegram_posts_per_day: null });
+
+  // A bot that does not know the Telegram number yet: the LinkedIn one still works.
+  await reload('limit=-1');
+  await page.waitForFunction(() => mediaSettings && !mediaSettings.telegram_posts_per_day);
+  assert.equal(await page.locator('[data-media-limit="telegram_posts_per_day"]').count(), 1);
+  await page.locator('#mc-settings').click();
+  assert(!await limit.isVisible());
+  assert(await page.locator('#media-per-day').isVisible());
+  await page.keyboard.press('Escape');
+  assert((await net('telegram').innerText()).includes('сам'));
+
+  // On a phone the five tiles fit.
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const name of ['', 'telegram', 'linkedin', 'instagram', 'x']) {
+    const box = await net(name).boundingBox();
+    assert(box.x >= 0 && box.x + box.width <= 390 && box.height >= 44);
+  }
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
 class MediaConsoleTest(unittest.TestCase):
     def test_owner_runs_every_channel_from_one_screen(self):
@@ -873,6 +991,46 @@ class MediaConsoleTest(unittest.TestCase):
             script = Path(tmp) / "channels.cjs"
             script.write_text(CHANNEL_CARDS, encoding="utf-8")
             result = subprocess.run([shutil.which("node"), str(script), server.url],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_owner_sees_one_network_and_sets_its_number(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            for platform in ("instagram", "x"):
+                server.add(platform, "Ночной дозор", "Текст про дозор", 2)
+            banned = server.add("x", "Запрещённая тема", "Текст, который не прошёл фильтр", 1)
+            server.block(banned["id"], "editorial_topic_blocked")
+            server.publications.append({
+                "id": 9, "platform": "telegram", "metric_label": "просмотры", "status": "published", "title": "Пост в канале",
+                "excerpt": "Первая строка.\nВторая строка <i>как есть</i>", "external_id": "technoosingularity/5",
+                "url": "https://t.me/technoosingularity/5", "published_at": server.at(-1),
+                "views": 41, "delta": 6, "ratio": 1.46, "log2Score": .54, "bar": .3})
+            server.limit = 0
+            hours = ["09:00", "13:00", "15:00", "17:00", "20:00", "22:00"]
+            # Before the first free time of the test calendar, whatever the clock says now.
+            first = min(row["due_at"] for row in media_schedule.overview(server.configs["instagram"], db_path=server.db)["queue"])
+            next_at = datetime.now(timezone.utc) + (datetime.fromisoformat(first) - datetime.now(timezone.utc)) / 2
+            clock = next_at.astimezone(media_schedule.ZoneInfo("Europe/Paris")).strftime("%H:%M")
+            get = server.get
+
+            def route(path, query):
+                if path == "/api/media/factory/item":
+                    return 200, {"publication": server.publications[-1], "materials": [], "related": [], "snapshots": [
+                        {"captured_at": server.at(-.9), "views": 22, "delta": None}, {"captured_at": server.at(-.5), "views": 35, "delta": 13},
+                        {"captured_at": server.at(-.1), "views": 41, "delta": 6}]}
+                answer = get(path, query)
+                if path == "/api/media/linkedin":
+                    answer[1]["schedule"]["settings"] = {
+                        "posts_per_day": 5, "slots": 3, "telegram_posts_per_day": server.limit or 6, "telegram_posts_per_day_set": server.limit > 0,
+                        "max_telegram_posts_per_day": 6, "telegram_hours": ["00:00", clock, "23:59"], "telegram_next_at": next_at.isoformat(),
+                        "telegram_hours_by_count": {str(n): [hours[i * 6 // n] for i in range(n)] for n in range(1, 7)}} if server.limit >= 0 else {"posts_per_day": 5, "slots": 3}
+                return answer
+            server.get = route
+            script = Path(tmp) / "networks.cjs"
+            script.write_text(NETWORKS, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url, next_at.isoformat()],
                                     capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
 

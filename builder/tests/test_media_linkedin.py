@@ -294,6 +294,17 @@ class SettingsTests(unittest.TestCase):
             media_linkedin.save_settings({"posts_per_day": 3})
             call.assert_called_with("PUT", "/media-control/settings", {"posts_per_day": 3}, home=None)
 
+    def test_only_the_changed_numbers_are_sent(self):
+        with patch.object(media_linkedin, "call", return_value=(200, {})) as call:
+            for bad in ({"telegram_posts_per_day": 0}, {"telegram_posts_per_day": 25}, {"telegram_posts_per_day": True},
+                        {"telegram_posts_per_day": "3"}, {"posts_per_day": None}, {"posts_per_day": 3, "telegram_posts_per_day": 0}):
+                with self.assertRaises(ValueError):
+                    media_linkedin.save_settings(bad)
+            call.assert_not_called()
+            for good in ({"telegram_posts_per_day": 3}, {"telegram_posts_per_day": None}, {"posts_per_day": 4, "telegram_posts_per_day": 2}):
+                media_linkedin.save_settings({**good, "extra": "dropped"})
+                call.assert_called_with("PUT", "/media-control/settings", good, home=None)
+
     def test_settings_route_requires_owner(self):
         make = ServerTests.handler.__get__(ServerTests())
         handler, response = make(owner=False, method="POST", path="/api/media/linkedin/settings",
