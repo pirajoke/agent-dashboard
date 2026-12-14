@@ -287,6 +287,7 @@
     const SESSION_DONE_MS = 30 * 60 * 1000;
     const SESSION_KEEP_MS = 3 * 60 * 1000;
     const SESSIONS_PER_ROOM = 6;
+    const SESSION_PAST = {'работает': 'работал', 'ждёт тебя': 'ждал тебя'};
     const OFFICE_KNOWN = ['active', 'empty', 'inactive'];
     // Shorter than the refresh step, so one hung answer never holds the campus.
     const REQUEST_LIMIT_MS = 8 * 1000;
@@ -489,12 +490,15 @@
         const sessionsPayload = sessions.payload;
         const stale = sessions.kind === 'stale';
         const {figures, shown, hidden} = campusSessionFigures(sessionsPayload);
+        if (stale) figures.forEach((figure) => { figure.text = SESSION_PAST[figure.text] || figure.text; });
+        const omitted = Number(payload?.omitted_task_count) || 0;
+        const manager = (Array.isArray(payload?.agents) ? payload.agents : []).find((agent) => agent?.route_id === 'main-manager');
         const machines = Array.isArray(sessionsPayload.machines) ? sessionsPayload.machines : [];
         const lost = machines.filter((machine) => !machine.fresh).map((machine) => machine.label);
         const heard = machines.filter((machine) => machine.fresh).map((machine) => machine.label);
-        // «Nobody works» is said only about the Macs that answered, by name: a silent one may be missing here.
+        // Only the sessions of the Macs that answered, by name: a silent one may be missing here.
         const nobody = heard.length
-            ? `На ${heard.join(' и ')} никто не ${stale ? 'работал' : 'работает'}`
+            ? `На ${heard.join(' и ')} ${stale ? 'не было' : 'нет'} работающих чатов`
             : 'Не видно, кто работает';
         const events = payload?.state === 'active' && Array.isArray(payload.events) ? payload.events : [];
         // The project agents have no figure here, so «В архив» moves from the figure to the project itself.
@@ -502,7 +506,7 @@
         // No answer about the departments is not «no tasks»: the folders and the line on top say so.
         const office = OFFICE_KNOWN.includes(payload?.state) ? 'known' : payload ? 'silent' : 'pending';
         // The counts above cover the sessions that did not fit too, so their state is part of the picture.
-        const signature = JSON.stringify([shown, figures.map(({key, status}) => [key, status]), lost, heard, stale, events, office, [...routes]]);
+        const signature = JSON.stringify([shown, figures.map(({key, status}) => [key, status]), lost, heard, stale, events, office, [...routes], omitted, manager && nativeAgentStatus(manager)]);
         if (campus.dataset.campusSessions === 'true' && signature === sessionSignature) return;
         const reopen = openSessionId;
         // A redraw must not take the keyboard away from an open card or from a figure.
@@ -527,12 +531,14 @@
             if (route) folder.dataset.campusProjectRoute = route;
         });
         tasks.forEach((event) => activateCampusProjectFolder(projectFolderForEvent(event), event));
-        renderCampusTaskLanes(tasks);
+        renderCampusTaskLanes(tasks, true);
         const busyRooms = new Set(shown.map(({session}) => session.department));
         rosterEls.forEach((resident) => {
             resident.hidden = busyRooms.has(resident.dataset.campusResidentDepartment);
         });
-        if (managerStatusEl) managerStatusEl.textContent = busyRooms.has('hq') ? 'смотрит за чатами' : 'ожидает задач';
+        captionCampusResidents('нет открытых чатов');
+        // The coordinator says what MAIN MANAGER confirmed, the same as without the sessions.
+        setManagerPresence(manager ? nativeAgentEvent(manager) : tasks.find((event) => event.agent_id === 'COORDINATOR') || null);
         shown.forEach((figure) => {
             const room = campus.querySelector(`[data-department-id="${CSS.escape(String(figure.session.department))}"] [data-campus-zone-agents]`);
             if (!room) return;
@@ -555,6 +561,7 @@
                 lost.length ? `${stale ? 'тогда не было связи с' : 'нет связи с'} ${lost.join(', ')}` : '',
                 machines.length ? '' : 'компьютеры ещё ничего не прислали',
                 office === 'silent' ? 'нет свежих данных о задачах отделов' : '',
+                omitted > 0 ? `скрыто задач: ${omitted}` : '',
             ].filter(Boolean).join(' · ');
         }
         if (countEl) countEl.hidden = true;
@@ -568,7 +575,16 @@
         delete campus.dataset.campusSessionsStale;
         delete campus.dataset.campusNativeRoster;
         sessionSignature = null;
+        captionCampusResidents('ожидает задач');
         closeCampusSession(false);
+    }
+
+    // Among live sessions a resident stands for an empty room, not for a project without tasks.
+    function captionCampusResidents(text) {
+        rosterEls.forEach((resident) => {
+            const line = resident.querySelector('.campus-resident-caption > span')?.lastChild;
+            if (line) line.textContent = text;
+        });
     }
 
     function showCampus(payload, sessions) {
@@ -1003,8 +1019,31 @@
         return button;
     }
 
-    function renderCampusTaskLanes(events) {
+    // Among live sessions a task has no figure to press, so every task line opens its own card.
+    function renderCampusTaskButtons(events) {
+        taskLanesEl.replaceChildren(...events.map((event) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'campus-task-lane';
+            button.setAttribute('aria-controls', 'campus-agent-details');
+            button.setAttribute('aria-expanded', 'false');
+            const name = document.createElement('strong');
+            name.textContent = event.task_id;
+            const state = document.createElement('small');
+            state.textContent = `${event.project} · ${statusLabels[event.status]}`;
+            button.append(name, state);
+            button.addEventListener('click', () => openCampusDetails(button, event));
+            return button;
+        }));
+        if (taskPanelEl) taskPanelEl.hidden = events.length === 0;
+    }
+
+    function renderCampusTaskLanes(events, asButtons = false) {
         if (!taskLanesEl) return;
+        if (asButtons) {
+            renderCampusTaskButtons(events);
+            return;
+        }
         const taskIds = [];
         events.forEach((event) => {
             if (taskIds.length < 3 && !taskIds.includes(event.task_id)) {
@@ -2575,7 +2614,7 @@
                 const managerStatus = actor === coordinator
                     ? campus.querySelector('[data-campus-manager-status]')?.textContent
                     : null;
-                setLabelText(actor.label, actor.name, sessionsDeclared ? 'без задач' : `· ${(managerStatus || 'ожидает задач').trim()}`);
+                setLabelText(actor.label, actor.name, sessionsDeclared && !managerStatus ? 'нет открытых чатов' : `· ${(managerStatus || 'ожидает задач').trim()}`);
                 if (emptyRoom) placeActor(actor, actor.home, actor.homeFacing);
                 actor.label.el.classList.remove('is-live');
                 delete actor.label.el.dataset.clickable;
