@@ -4292,14 +4292,16 @@ button.mc-tile:hover .mc-pic img { transform: scale(1.04); }
 .mc-next-cover .mc-tile { height: 100%; border-radius: 18px; }
 .mc-next-cover .mc-tile > b { font-size: 15px; } .mc-next-cover .mc-tile > b small { font-size: 13px; }
 .mc-next-more .mc-tile { aspect-ratio: 1; }
-.mc-tile .mc-pic { width: 100%; height: 100%; border-radius: 0; background: none; }
+.mc-tile .mc-pic { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 0; background: none; }
 .mc-tile .mc-pic img { object-position: top; transition: transform .25s; }
 .mc-tile > .mc-net { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; border-radius: 7px; }
 .mc-tile > b { position: absolute; inset: auto 0 0; padding: 20px 4px 6px; background: linear-gradient(transparent, rgb(8 16 30 / .78) 45%, rgb(8 16 30 / .9)); font-size: 13px; line-height: 1.1; text-align: center; font-variant-numeric: tabular-nums; }
 .mc-tile > b small { display: block; font-size: 11.5px; font-weight: 500; }
 .mc-tile.is-slot { border: 1.5px dashed var(--mm-control-line); }
-.mc-tile:has(> .mc-pic > .mc-net) .mc-pic { height: 72%; }
+.mc-tile:has(> .mc-pic > .mc-net) .mc-pic { height: 66%; } .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic { height: 56%; }
 .mc-tile:has(> .mc-pic > .mc-net) .mc-pic .mc-net { width: 28px; opacity: 1; }
+.mc-next-more .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic { height: 50%; }
+.mc-next-more .mc-tile:has(> .mc-pic > .mc-net):has(> b > small) .mc-pic .mc-net { width: 22px; height: 22px; border-radius: 7px; }
 .mc-tile:has(> .mc-pic > .mc-net) > .mc-net { display: none; }
 .mc-tile:has(> .mc-pic > .mc-net) > b { padding-top: 4px; background: none; }
 @container (max-width: 560px) {
@@ -4723,8 +4725,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-limit h4 small { display: block; overflow: hidden; color: var(--mm-muted); font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .media-count { display: flex; flex: none; align-items: center; padding: 3px; border-radius: 16px; background: var(--mc-card); box-shadow: inset 0 0 0 1px var(--mm-control-line); }
 .media-count button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 13px; background: none; color: var(--mm-ink); cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
-.media-count button:hover:not(:disabled) { background: color-mix(in srgb, var(--mm-ink) 8%, transparent); }
-.media-count button:disabled { opacity: .28; cursor: default; }
+.media-count button:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--mm-ink) 8%, transparent); }
+.media-count button[aria-disabled="true"] { opacity: .28; cursor: default; }
 .media-count input { width: 38px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--mm-ink); font: inherit; font-size: 24px; font-weight: 750; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
 .media-count input::-webkit-outer-spin-button, .media-count input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 #media-settings-dialog :is(button, input):focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 1px; }
@@ -4739,7 +4741,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-limit-link[hidden] { display: none; }
 .media-limits-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; margin-top: 4px; }
 .media-limits-actions .mc-btn { min-height: 50px; border-radius: 16px; font-size: 15.5px; }
-.media-limits-actions .mc-btn:disabled { opacity: .45; cursor: default; }
+.media-limits-actions .mc-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 @media (max-width: 600px) {
   #media-settings-dialog { width: 100vw; border-radius: 26px 26px 0 0; }
   .media-limits-form { padding: 16px 14px calc(18px + env(safe-area-inset-bottom)); }
@@ -16276,6 +16278,7 @@ function mediaDenyOwner(guard) {
   }
   const post = document.getElementById('media-post-dialog-list');
   if (post) post.innerHTML = '';
+  document.getElementById('media-post-dialog-title').textContent = 'Пост';
   document.getElementById('media-body').hidden = true;
   mediaSetState('Эта вкладка доступна владельцу.', 'empty');
 }
@@ -17577,8 +17580,9 @@ function mediaSettingsRefresh() {
     const good = value >= 1 && value <= most();
     ok &&= good;
     document.getElementById(input).setAttribute('aria-invalid', String(!good));
-    box.querySelector('[data-media-step="-1"]').disabled = !(value > 1) && !Number.isNaN(value);
-    box.querySelector('[data-media-step="1"]').disabled = !(value < most()) && !Number.isNaN(value);
+    // aria-disabled, not disabled: a disabled button would drop the keyboard focus. Beyond its limit a step changes nothing.
+    box.querySelector('[data-media-step="-1"]').setAttribute('aria-disabled', String(!(value > 1) && !Number.isNaN(value)));
+    box.querySelector('[data-media-step="1"]').setAttribute('aria-disabled', String(!(value < most()) && !Number.isNaN(value)));
     // Every time the bot has, and the ones that stay with this number.
     const all = telegram ? mediaSettings.telegram_hours_by_count?.[most()] || [] : [...mediaSavedSlots].sort();
     const on = !good ? [] : telegram ? mediaSettings.telegram_hours_by_count?.[value] || [] : all.slice(0, value);
@@ -17589,12 +17593,14 @@ function mediaSettingsRefresh() {
       note.textContent = !good ? `Можно от 1 до ${most()}.` : mediaUrgentCounted() ? 'Больше этого числа не выйдет. Дайджест дня идёт отдельно.'
         : 'Срочные новости выходят сверх этих постов.';
     } else {
-      const few = good && all.length > 0 && value > all.length;
-      note.textContent = !good ? `Можно от 1 до ${most()}.` : few ? `Времени в расписании только ${all.length}, больше постов не выйдет.` : 'Посты, которые ты отправишь сам, тоже считаются.';
+      const few = good && value > all.length;
+      note.textContent = !good ? `Можно от 1 до ${most()}.` : few ? (all.length ? `Времени в расписании только ${all.length}, больше постов не выйдет.` : 'Времени в расписании нет, сами посты не выйдут.') : 'Посты, которые ты отправишь сам, тоже считаются.';
       document.getElementById('media-settings-times').hidden = !few;
     }
   }
-  document.getElementById('media-settings-save').disabled = !Object.keys(mediaSettingsBody()).length;
+  const pending = Object.keys(mediaSettingsBody()).length > 0;
+  mediaSettingsIdle(!pending || mediaSettingsSaving);
+  document.getElementById('media-settings-times').textContent = pending ? 'Сохранить и добавить время' : 'Добавить время';
   return ok;
 }
 
@@ -17613,9 +17619,12 @@ function mediaSettingsBody() {
 }
 
 function mediaSettingsOpen(net = '') {
+  // Its numbers are not known until the answer comes.
+  if (mediaSettingsSaving) { mcToast('Прошлое число ещё сохраняется. Открой через пару секунд.'); return; }
   const dialog = document.getElementById('media-settings-dialog');
   const status = document.getElementById('media-settings-status');
   mediaCountUrgent(Boolean(mediaSettings?.telegram_posts_per_day_set));
+  mediaTelegramNumber = '';
   for (const [name, { input, most }] of Object.entries(MEDIA_LIMITS)) {
     const known = Boolean(mediaSettings?.[name]);
     const field = document.getElementById(input);
@@ -17642,33 +17651,87 @@ function mediaSettingsClose() {
   else dialog.removeAttribute('open');
 }
 
-async function mediaSettingsSave(event) {
-  event.preventDefault();
-  const status = document.getElementById('media-settings-status');
+// However the window closes, the page then shows what was saved.
+function mediaSettingsClosed() {
+  clearTimeout(mediaSettingsTimer);
+  if (!mediaSettingsStale) return;
+  mediaSettingsStale = false;
+  mediaLoad();
+}
+
+let mediaSettingsSaving = false;
+let mediaSettingsStale = false;
+let mediaSettingsTimer = 0;
+// The mere presence of aria-disabled greys a button of the console.
+function mediaSettingsIdle(idle) {
   const save = document.getElementById('media-settings-save');
+  if (idle) save.setAttribute('aria-disabled', 'true');
+  else save.removeAttribute('aria-disabled');
+}
+let mediaTelegramNumber = '';
+
+// A number changed while the one before it was being saved.
+function mediaSettingsLeft() {
+  if (!Object.keys(mediaSettingsBody()).length) return false;
+  mediaSettingsRefresh();
+  document.getElementById('media-settings-status').textContent = 'Прошлое число сохранено, новое ещё нет.';
+  return true;
+}
+
+// True when the numbers in the window are saved, or there was nothing to save.
+async function mediaSettingsSave() {
+  const dialog = document.getElementById('media-settings-dialog');
+  const status = document.getElementById('media-settings-status');
+  if (mediaSettingsSaving) return false;
   if (!mediaSettingsRefresh()) {
     status.className = 'mc-note is-bad';
     status.textContent = 'Проверь числа: они должны быть в своих пределах.';
-    return;
+    return false;
   }
   const body = mediaSettingsBody();
-  if (!Object.keys(body).length) { mediaSettingsClose(); return; }
-  save.disabled = true;
+  if (!Object.keys(body).length) return true;
+  mediaSettingsSaving = true;
+  mediaSettingsIdle(true);
   status.className = 'mc-note';
   status.textContent = 'Сохраняю…';
   try {
     const data = await mediaPost('settings', body);
     if (data.settings) mediaSettings = data.settings;
-    status.textContent = 'Сохранено.';
-    setTimeout(() => { mediaSettingsClose(); mediaLoad(); }, 600);
+    mediaSettingsStale = true;
   } catch (error) {
+    if (error.status === 401 || error.status === 403) { mediaSettingsStale = false; mediaSettingsClose(); mediaDenyOwner(); return false; }
+    if (!dialog.open) mcToast('Число постов не сохранилось. Открой настройки и попробуй ещё раз.');
     status.className = 'mc-note is-bad';
-    status.textContent = error.status === 401 || error.status === 403
-      ? 'Сохранять может только владелец.'
-      : 'Не сохранилось. Попробуй ещё раз.';
+    status.textContent = 'Не сохранилось. Попробуй ещё раз.';
+    mediaSettingsIdle(false);
+    return false;
   } finally {
-    save.disabled = false;
+    mediaSettingsSaving = false;
   }
+  if (!dialog.open) { mediaSettingsClosed(); return false; }
+  if (mediaSettingsLeft()) return false;
+  status.textContent = 'Сохранено.';
+  return true;
+}
+
+async function mediaSettingsSubmit(event) {
+  event.preventDefault();
+  const changed = Object.keys(mediaSettingsBody()).length > 0;
+  if (!await mediaSettingsSave()) return;
+  if (!changed) { mediaSettingsClose(); return; }
+  clearTimeout(mediaSettingsTimer);
+  mediaSettingsTimer = setTimeout(() => { if (!mediaSettingsSaving && !mediaSettingsLeft()) mediaSettingsClose(); }, 600);
+}
+
+// More posts than times: the number is saved first, then the owner adds the times.
+async function mediaSettingsTimes() {
+  if (!await mediaSettingsSave()) return;
+  mediaSettingsClose();
+  document.querySelector('#mc-views [data-mc-view="channels"]').click();
+  mediaShowChannel('linkedin');
+  document.getElementById('media-publication-tools').open = true;
+  document.getElementById('media-slots-title').scrollIntoView({ block: 'center' });
+  document.getElementById('media-add-time').focus({ preventScroll: true });
 }
 
 function mediaInit() {
@@ -17684,30 +17747,28 @@ function mediaInit() {
   document.getElementById('mc-settings').addEventListener('click', () => mediaSettingsOpen());
   document.getElementById('media-settings-close').addEventListener('click', mediaSettingsClose);
   document.getElementById('media-settings-cancel').addEventListener('click', mediaSettingsClose);
-  document.getElementById('media-settings-form').addEventListener('submit', mediaSettingsSave);
+  document.getElementById('media-settings-dialog').addEventListener('close', mediaSettingsClosed);
+  document.getElementById('media-settings-form').addEventListener('submit', mediaSettingsSubmit);
   for (const [name, { input }] of Object.entries(MEDIA_LIMITS)) {
     document.getElementById(input).addEventListener('input', () => {
       if (name === 'telegram_posts_per_day') mediaCountUrgent(true);
       mediaSettingsRefresh();
     });
   }
-  document.getElementById('media-settings-times').addEventListener('click', () => {
-    mediaSettingsClose();
-    document.querySelector('#mc-views [data-mc-view="channels"]').click();
-    mediaShowChannel('linkedin');
-    document.getElementById('media-publication-tools').open = true;
-    document.getElementById('media-slots-title').scrollIntoView({ block: 'center' });
-  });
+  document.getElementById('media-settings-times').addEventListener('click', mediaSettingsTimes);
   mediaUrgent().addEventListener('click', () => {
     const on = !mediaUrgentCounted();
+    const field = document.getElementById('media-telegram-per-day');
     mediaCountUrgent(on);
-    if (!on) document.getElementById('media-telegram-per-day').value = MEDIA_LIMITS.telegram_posts_per_day.most();
+    // Off means every time of the bot; on again brings back the number that stood here.
+    if (!on) mediaTelegramNumber = field.value;
+    field.value = on ? mediaTelegramNumber || field.value : MEDIA_LIMITS.telegram_posts_per_day.most();
     mediaSettingsRefresh();
   });
   document.getElementById('media-settings-dialog').addEventListener('click', event => {
     if (event.target.id === 'media-settings-dialog') mediaSettingsClose();
     const button = event.target.closest('[data-media-step]');
-    if (!button) return;
+    if (!button || button.getAttribute('aria-disabled') === 'true') return;
     const name = button.closest('[data-media-limit]').dataset.mediaLimit;
     const { input, most } = MEDIA_LIMITS[name];
     const field = document.getElementById(input);
@@ -18347,15 +18408,15 @@ function mcNextGroup() {
 const mcNetNames = items => items.map(item => MC_NETS[item.net][0]).join(' и ');
 
 // Max 2026-12-14: «здесь картинку ставить, а также несколько постов от разных каналов… квадратики постов».
-// What follows the next post: first one of every other channel, then whatever is nearest.
+// What follows the next post: first one of every other channel, then the nearest ready posts, then the bot's own times.
 function mcFollowing(group) {
   const from = Date.parse(group[0].at);
   const rest = mcItems.filter(item => mcShown(item) && !group.includes(item) && mcAhead(item) && Date.parse(item.at) >= from);
   const work = item => item.state === 'slot' ? item.key : `${item.account}|${item.title.toLowerCase()}`;
   const picked = [];
-  for (const spread of [true, false]) {
-    for (const item of rest) {
-      if (picked.length < 3 && ![...group, ...picked].some(other => work(other) === work(item)) && !(spread && picked.some(other => other.net === item.net))) picked.push(item);
+  for (const [spread, list] of [[true, rest], [false, rest.filter(item => item.state !== 'slot')], [false, rest]]) {
+    for (const item of list) {
+      if (picked.length < 3 && ![...group, ...picked].some(other => work(other) === work(item)) && !(spread && [...group, ...picked].some(other => other.net === item.net))) picked.push(item);
     }
   }
   return picked.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -18364,7 +18425,7 @@ function mcFollowing(group) {
 function mcTile(item) {
   const day = mediaDayName(item.at).toLowerCase();
   const said = `${MC_NETS[item.net][0]}, ${item.state === 'out' ? 'вышло ' : ''}${day} в ${mcClock(item.at)}: ${item.title}`;
-  const body = `${mcPic(item)}${!mcOnly && (item.img || item.image) ? mcNet(item.net) : ''}<b>${item.state === 'out' ? '<small>вышло</small>' : day === 'сегодня' ? '' : `<small>${day}</small>`}${mcClock(item.at)}</b>`;
+  const body = `${mcPic(item)}${!mcOnly && (item.img || item.image) ? mcNet(item.net) : ''}<b>${item.state === 'out' ? `<small>вышло${day === 'сегодня' ? '' : ` ${day}`}</small>` : day === 'сегодня' ? '' : `<small>${day}</small>`}${mcClock(item.at)}</b>`;
   return item.state === 'slot' ? `<span class="mc-tile is-slot" role="img" aria-label="${mediaEsc(said)}">${body}</span>`
     : `<button type="button" class="mc-tile" data-mc-act="open" data-mc-key="${mediaEsc(item.key)}" aria-haspopup="dialog" aria-label="${mediaEsc(said)}" title="${mediaEsc(item.title)}">${body}</button>`;
 }
@@ -18404,7 +18465,7 @@ function mcNextCard() {
   const slides = next.row?.has_draft && next.row.image_count > 2 ? Array.from({ length: Math.min(next.row.image_count, 8) - 1 }, (_, index) => index + 1).map(index =>
     `<button type="button" data-mc-act="open" data-mc-key="${mediaEsc(next.key)}" data-mc-at="${index}" aria-label="Слайд ${index + 1}"><span class="mc-pic" data-mc-net="${next.net}" data-mc-img="${mediaEsc(`queue|${next.platform}|${next.row.id}|${index + 1}`)}"></span></button>`).join('') : '';
   return mcNextBox(`<small>${before ? 'Следующий готовый пост' : 'Следующая публикация'}${day === 'Сегодня' ? '' : `, ${day.toLowerCase()}`}</small><div class="mc-next-time">${mcClock(next.at)}</div><h3>${mediaEsc(next.title)}</h3>`,
-    `<p class="mc-mut">${mediaEsc(next.account)}. ${mcNetNames(group)}, ${next.sending ? 'отправляется…' : `выйдет само <span data-mc-until="${mediaEsc(next.at)}">${mediaUntil(next.at)}</span>`}</p>
+    `<p class="mc-mut">${mediaEsc(next.account)}. ${mcNetNames(group)}, ${next.sending ? 'отправляется…' : `выйдет само <span data-mc-until="${mediaEsc(next.at)}"></span>`}</p>
     ${before ? `<p class="mc-mut">До него, ${mediaDayName(before.at).toLowerCase()} в ${mcClock(before.at)}, бот сам выпустит новость в ${MC_NETS[before.net][0]}.</p>` : ''}`,
     `${can('cancel') ? mcButton('stop-next', next, 'Остановить', { icon: 'stop', kind: 'is-stop' }) : ''}
       ${can('now') ? mcButton('now', next, 'Сейчас', { icon: 'send', kind: 'is-pri' }) : mcButton('open', next, 'Посмотреть', { kind: 'is-pri' })}`,
@@ -18457,7 +18518,7 @@ function mcSet(element, html) {
   element.innerHTML = html;
   if (active?.mcKey) {
     const same = [...element.querySelectorAll('[data-mc-key]')].filter(node => node.dataset.mcKey === active.mcKey);
-    (same.find(node => node.dataset.mcAct === active.mcAct) || same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus({ preventScroll: true });
+    (same.find(node => node.dataset.mcAct === active.mcAct && node.dataset.mcAt === active.mcAt) || same.find(node => node.dataset.mcAct === active.mcAct) || same.find(node => node.dataset.mcAct !== 'open') || same[0])?.focus({ preventScroll: true });
   } else if (active?.mcAdd) {
     mcFocusAdd(active, true);
   }
@@ -18636,8 +18697,9 @@ function mcRenderWeek() {
   const chosen = days[mcDay] || days[0];
   // News has no card in the week: the bot picks it at its time. Without these times a day of news looks empty.
   const perDay = Number(mediaSettings?.telegram_posts_per_day);
-  const news = [['telegram', mcTelegramBot() === 'off' ? [] : mediaSettings?.telegram_hours_by_count?.[perDay] || []],
-    ['linkedin', [...mediaSavedSlots].sort().slice(0, mediaSettings?.posts_per_day || 10)]].filter(([net, hours]) => (!mcOnly || net === mcOnly) && hours.length);
+  const unseen = mcUnseen();
+  const news = [['telegram', ['off', 'late'].includes(mcTelegramBot()) || unseen.news ? [] : mediaSettings?.telegram_hours_by_count?.[perDay] || []],
+    ['linkedin', !mediaSettings || unseen.news ? [] : [...mediaSavedSlots].sort().slice(0, mediaSettings.posts_per_day || 10)]].filter(([net, hours]) => (!mcOnly || net === mcOnly) && hours.length);
   const bot = news.length ? `<p class="mc-card mc-week-news">${mcIcon('repeat')}<span>Новости бот подбирает сам, каждый день. ${news.map(([net, hours]) => `<b>${MC_NETS[net][0]}</b>: ${hours.map(mediaEsc).join(', ')}`).join('. ')}.</span></p>` : '';
   const strip = `<div class="mc-dayview"><div class="mc-days" role="group" aria-label="День">${days.map((date, index) => {
     const count = dated.filter(item => key(Date.parse(item.at)) === key(date) && item.state !== 'stopped').length;
@@ -18645,7 +18707,7 @@ function mcRenderWeek() {
   }).join('')}</div><ul class="mc-card mc-list">${times.map(time => {
     const open = add(free(chosen, time), `${name(chosen)} ${number(chosen)}, ${time}`);
     return cellItems(chosen, time).map(mcRow).join('') + (open ? `<li class="mc-row"><b class="mc-time">${time}</b>${open}</li>` : '');
-  }).join('') || `<li class="mc-empty">${news.length ? 'Готовых постов нет, только новости бота.' : 'На этот день пусто.'}</li>`}</ul></div>`;
+  }).join('') || `<li class="mc-empty">${unseen.loading ? 'Загружаю…' : mcBlind(unseen) ? 'Часть плана не загрузилась: есть ли здесь посты, сейчас не видно.' : news.length ? 'Готовых постов нет, только новости бота.' : 'На этот день пусто.'}</li>`}</ul></div>`;
   mcSet(document.getElementById('mc-calendar'), bot + grid + strip);
 }
 
