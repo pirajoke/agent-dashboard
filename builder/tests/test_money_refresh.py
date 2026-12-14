@@ -29,6 +29,17 @@ const sample = merchant => ({
     hidden: [{ id: 'fixture-hidden', title: 'Fixture hidden bill', mark: 'ignored' }],
   },
 });
+const operation = (date, time, kind, amount, currency, merchant) => ({ date, time, kind, amount, currency, merchant });
+const grouped = [
+  operation(day, '12:03', 'purchase', 0.1, 'EUR', 'Fixture Coffee'),
+  ...Array.from({ length: 23 }, (_, index) => operation('2024-12-31', '', 'purchase', 1, 'EUR', `Fixture Older ${index + 1}`)),
+  operation(day, '9:05', 'refund', 0.05, 'EUR', 'Fixture Refund'),
+  operation('2025-01-07', '18:22', 'transfer', 7, 'EUR', 'Fixture Transfer'),
+  operation(day, '13:04', 'income', 15, 'EUR', 'Fixture Income'),
+  operation('2025-02-31', '', 'purchase', 2, '', 'Fixture Unknown Date'),
+  operation(day, '12:04', 'purchase', 0.2, 'EUR', 'Fixture Shop'),
+  operation(day, '18:35', 'cash', 9, 'USD', 'Fixture Cash'),
+];
 
 async function until(check, message) {
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -172,6 +183,33 @@ async function check(browser, width) {
     assert.equal(await hidden.isVisible(), false);
     assert.equal(await hidden.locator('#money-hidden-list').textContent(), '');
     assert.equal(await hidden.locator('#money-hidden-sum').textContent(), '');
+
+    await rotate();
+    await calls(14);
+    const history = sample('Fixture History');
+    history.spend.recent = grouped;
+    history.spend.recent_capped = true;
+    await pending[13].fulfill({ json: history });
+    await render('Fixture Older 23');
+    const dayGroups = ops.locator(':scope > .money-ops-day');
+    assert.deepEqual(await dayGroups.locator('h4').allTextContents(),
+      ['Сегодня, 8 января', 'Вчера, 7 января', '31 декабря 2024 г.', 'Дата не указана']);
+    assert.equal(await dayGroups.locator('.money-day-ops > li').count(), 30);
+    assert.deepEqual(await dayGroups.first().locator('.money-op-main b').allTextContents(),
+      ['Fixture Cash', 'Fixture Income', 'Fixture Shop', 'Fixture Coffee', 'Fixture Refund']);
+    assert.deepEqual(await dayGroups.first().locator('.money-ops-day-total b').allTextContents(), ['9 $', '0,25 €']);
+    assert.equal(await dayGroups.nth(1).locator('.money-ops-day-total b').textContent(), '7 €');
+    assert.equal(await dayGroups.last().locator('.money-ops-day-total b').textContent(), '2 без валюты');
+    assert.equal(await dayGroups.nth(2).locator('.money-ops-day-note').isVisible(), true);
+    assert.equal(await dayGroups.locator('.money-ops-day-note').count(), 1);
+    assert.equal(await page.locator('#money-ops-note').textContent(), '30 последних');
+
+    await rotate();
+    await calls(15);
+    await pending[14].fulfill({ json: sample('Fixture Uncapped') });
+    await render('Fixture Uncapped');
+    assert.equal(await dayGroups.count(), 1);
+    assert.equal(await dayGroups.locator('.money-ops-day-note').count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     assert.deepEqual(errors, []);
   } finally {
@@ -182,7 +220,7 @@ async function check(browser, width) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [1440, 390]) await check(browser, width);
+    for (const width of [1440, 390, 320]) await check(browser, width);
   } finally {
     await browser.close();
   }

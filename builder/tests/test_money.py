@@ -79,6 +79,16 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual((data["spend"]["today"], data["spend"]["month"]), ({}, {}))
         json.dumps(data, allow_nan=False)  # ответ — валидный JSON для браузера
 
+    def test_recent_capped_uses_source_length_before_sanitizing(self):
+        path = self.base / "spend-sms.json"
+        valid = {"kind": "purchase", "amount": 2.5, "currency": "EUR"}
+        path.write_text(json.dumps({"recent": [valid] * (money.MAX_RECENT - 1)}))
+        self.assertFalse(money.spend(self.base)["recent_capped"])
+        path.write_text(json.dumps({"recent": [valid] * (money.MAX_RECENT - 1) + [{"kind": "bad"}]}))
+        spend = money.spend(self.base)
+        self.assertTrue(spend["recent_capped"])
+        self.assertEqual(len(spend["recent"]), money.MAX_RECENT - 1)
+
     def test_finance_agent_sanitized(self):
         (self.base / "finance-agent.json").write_text(json.dumps({
             "updated_at": "2026-12-05T14:00:00+01:00",
