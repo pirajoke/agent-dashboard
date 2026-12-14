@@ -34,6 +34,7 @@ ASK_WORDS = ("подтверди", "подтвердишь", "твоё подт�
 # The start of an optional offer, which does not need an answer.
 OFFER_STARTS = ("если ", "если,", "хочешь,", "могу ", "могу,", "if you", "want me to", "would you like",
                 "shall i", "should you", "when you")
+MAX_SPANS = 60
 LINK_RE = re.compile(r"^(?:https://claude\.ai/code/session_[A-Za-z0-9_-]+|codex://threads/[A-Za-z0-9_.-]+)$")
 FIELDS = ("id", "tool", "app", "title", "project", "branch", "started_at", "last_at", "reply", "resume")
 SENTENCE_RE = re.compile(r"(?<=[.!?…])\s+")
@@ -62,6 +63,16 @@ def _parse(value: object) -> datetime | None:
     except ValueError:
         return None
     return moment if moment.tzinfo else None
+
+
+def spans_of(value: object) -> list[list[str]]:
+    """The stretches of today a session worked in, as the page may draw them."""
+    spans = []
+    for pair in value if isinstance(value, list) else []:
+        start, end = (_parse(pair[0]), _parse(pair[1])) if isinstance(pair, list) and len(pair) == 2 else (None, None)
+        if start and end and start <= end:
+            spans.append([pair[0], pair[1]])
+    return spans[-MAX_SPANS:]
 
 
 def ask_of(text: object) -> str | None:
@@ -123,6 +134,7 @@ def projection(directory: Path, now: datetime | None = None) -> dict[str, Any]:
                 continue
             session = {key: raw.get(key) for key in FIELDS}
             session["machine"] = machine_label(machine)
+            session["spans"] = spans_of(raw.get("spans"))
             session["department"] = department_of(session["title"], session["project"])
             state, need = raw["state"], None
             if state == "approve":
