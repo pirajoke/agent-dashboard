@@ -3990,34 +3990,40 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .weekly-send:hover { background: var(--mm-surface); }
 .weekly-actions button:disabled { opacity: .55; cursor: progress; }
 .weekly-feed { display: grid; gap: 14px; }
-.weekly-week { padding: 16px 18px; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 14px; }
-.weekly-week > summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; cursor: pointer; list-style: none; }
+/* Max 2026-12-08: same cards as «Сегодня» (28 px corners, soft surface, chip in the header). */
+.weekly-week { padding: 20px 22px; color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 28px; box-shadow: var(--mm-shadow-soft); -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+.weekly-week > summary { display: grid; gap: 8px; cursor: pointer; list-style: none; border-radius: 12px; }
 .weekly-week > summary::-webkit-details-marker { display: none; }
-.weekly-week > summary h3 { margin: 0; font-size: 17px; }
-.weekly-week > summary small { color: var(--mm-muted); font-size: 12.5px; }
+.weekly-week > summary:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 4px; }
+.weekly-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.weekly-week > summary h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.weekly-week:not([open]) .weekly-gist { color: var(--mm-muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .weekly-week[open] > summary { margin-bottom: 12px; }
-.weekly-numbers { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 14px; color: var(--mm-muted); font-size: 13.5px; }
-.weekly-numbers b { color: var(--mm-ink); font-weight: 650; }
-.weekly-dirs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; margin-bottom: 12px; }
-.weekly-dir { padding: 12px 14px; background: var(--mm-background); border-radius: 10px; }
+.weekly-gist { margin: 0; font-size: 15.5px; line-height: 1.45; }
+.weekly-empty { margin: 0; color: var(--mm-muted); font-size: 14px; }
+.weekly-highlights { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.weekly-highlights li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; font-size: 14px; line-height: 1.4; background: var(--mm-surface-hover); border-radius: 16px; }
+.weekly-emoji { flex: none; width: 1.4em; text-align: center; }
+.weekly-highlights b { font-weight: 650; }
+.weekly-fold { margin-top: 6px; }
+.weekly-fold > summary { display: inline-flex; align-items: center; min-height: 32px; margin-top: 4px; padding: 4px 12px; color: var(--mm-muted); font-size: 13px; font-weight: 600; border: 1px solid var(--mm-control-line); border-radius: 999px; cursor: pointer; list-style: none; }
+.weekly-fold > summary::-webkit-details-marker { display: none; }
+.weekly-fold > summary::after { content: '\00a0›'; }
+.weekly-fold[open] > summary::after { content: '\00a0‹'; }
+.weekly-fold > summary:hover { color: var(--mm-ink); background: var(--mm-surface-hover); }
+.weekly-fold > summary:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.weekly-fold[open] > summary { margin-bottom: 6px; }
+.weekly-rest { margin: 12px 0 0; color: var(--mm-muted); font-size: 13.5px; line-height: 1.45; }
+.weekly-by-dir { margin-top: 14px; }
+.weekly-dirs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; align-items: start; }
+.weekly-dir { padding: 14px 16px; background: var(--mm-surface-hover); border-radius: 20px; }
 .weekly-dir h4 { margin: 0 0 2px; font-size: 15px; }
 .weekly-dir .weekly-projects { margin: 0 0 8px; color: var(--mm-muted); font-size: 12px; }
 .weekly-dir h5 { margin: 10px 0 4px; color: var(--mm-muted); font-size: 11.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
 .weekly-dir h5.is-waiting { color: var(--mm-warning); }
-.weekly-dir ul, .weekly-more ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.45; }
-.weekly-dir li + li, .weekly-more li + li { margin-top: 3px; }
-.weekly-more { margin-top: 10px; font-size: 13.5px; }
-.weekly-more summary { color: var(--mm-muted); cursor: pointer; }
-.weekly-more ul { margin-top: 6px; }
-.weekly-more .weekly-note { color: var(--mm-muted); }
-.weekly-gist { margin: 0 0 12px; font-size: 15.5px; line-height: 1.45; }
-.weekly-highlights { display: grid; gap: 2px; margin: 0 0 12px; padding: 10px 14px; list-style: none; background: var(--mm-background); border-left: 3px solid var(--mm-accent, #c9773d); border-radius: 0 10px 10px 0; }
-.weekly-highlights li { display: flex; gap: 10px; padding: 5px 0; font-size: 14px; line-height: 1.45; }
-.weekly-highlights li + li { border-top: 1px solid var(--mm-line); }
-.weekly-emoji { flex: none; width: 1.4em; text-align: center; }
-.weekly-highlights b { font-weight: 650; }
-.weekly-rest { margin: 0 0 6px; color: var(--mm-muted); font-size: 13.5px; line-height: 1.45; }
-.weekly-sub { margin: 16px 0 8px; font-size: 14px; }
+.weekly-dir ul, .weekly-week > .weekly-fold ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.45; }
+.weekly-dir li + li, .weekly-week > .weekly-fold li + li { margin-top: 3px; }
+.weekly-dir .weekly-fold > summary { min-height: 26px; padding: 2px 10px; font-size: 12px; }
 .weekly-text { margin: 0; white-space: pre-wrap; font: inherit; font-size: 13.5px; line-height: 1.5; }
 .weekly-inbox { margin: 16px 0 0; color: var(--mm-muted); font-size: 12.5px; }
 .weekly-inbox code { font-size: 12px; }
@@ -4959,6 +4965,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-state { margin: 0; }
 .money-body { display: grid; gap: 12px; }
 .money-body[hidden] { display: none; }
+.money-fold { align-self: flex-start; }
+.money-card > ol > li[hidden] { display: none !important; }
 .money-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
 .money-card { min-width: 0; padding: 16px 18px; border-radius: 18px; background: var(--g-card); border: 1px solid var(--g-line);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
@@ -5256,6 +5264,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   button.media-car-open:hover { transform: none; }
 }
 .growth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 12px; }
+.growth-grid.is-folded > .growth-card:nth-of-type(n+5) { display: none; }
+.growth-grid > .growth-more { grid-column: 1 / -1; justify-self: start; margin-top: 0; }
 /* Mark 2026-10-26: compact cards like Платформы; the whole card opens a window with the steps. */
 .growth-card { --growth-tint: var(--mm-selection); display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; align-items: start; width: 100%; min-width: 0; padding: 14px 16px 14px 14px;
   color: var(--mm-ink); font: inherit; text-align: left; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 14px; box-shadow: var(--shadow); cursor: pointer; transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
@@ -8999,11 +9009,11 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <header class="cc-page-head">
       <div>
         <h2 class="cc-page-title" id="weekly-title">Итоги недели</h2>
-        <p class="cc-page-lede">Каждый понедельник в 09:00 сводка собирается сама и приходит в Telegram. Здесь лента всех недель.</p>
+        <p class="cc-page-lede">Сводка собирается сама по понедельникам в 09:00 и приходит в Telegram.</p>
       </div>
       <div class="weekly-actions" id="weekly-actions" hidden>
         <button class="platform-archive-open" id="weekly-build" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-weekly"/></svg><span>Собрать сводку сейчас</span></button>
-        <button class="weekly-send" id="weekly-send" type="button">Собрать и отправить в Telegram</button>
+        <button class="weekly-send" id="weekly-send" type="button">И отправить в Telegram</button>
       </div>
     </header>
     <p class="mm-notice" id="weekly-state" role="status" aria-live="polite">Загружаю итоги недели…</p>
@@ -16647,6 +16657,32 @@ function moneyRender(data) {
       s.next_on ? `следующее ${moneyDay(s.next_on, true)}` : ''].filter(Boolean).join(' · ') || '—')}</span></div>`
     + `<span class="money-pill" data-status="${mediaEsc(s.status)}">${mediaEsc(MONEY_STATUS[s.status] || s.status)}</span></li>`).join('')
     : '<li><span class="money-muted">Подписок пока не нашёл.</span></li>';
+  moneyFoldAll();
+}
+// Max 2026-12-08 «ограничить объём карточек тем, что можно скрыть и развернуть»: each list shows its first rows
+// and the rest behind «Ещё N»; an opened list stays open on re-render.
+const MONEY_FOLDS = { 'money-due': 4, 'money-budget': 5, 'money-spend-ops': 4, 'money-subs': 4 };
+const moneyOpen = new Set();
+function moneyFoldAll() {
+  // Live refresh re-renders the lists; keep focus on the fold button the owner was on.
+  const focused = document.activeElement?.dataset?.moneyFold || null;
+  Object.entries(MONEY_FOLDS).forEach(([id, shown]) => {
+    const list = document.getElementById(id);
+    if (!list) return;
+    list.parentElement.querySelector(`button[data-money-fold="${id}"]`)?.remove();
+    const rows = [...list.children];
+    const open = moneyOpen.has(id);
+    rows.forEach((row, index) => { row.hidden = !open && index >= shown; });
+    if (rows.length <= shown) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'td-fold money-fold';
+    button.dataset.moneyFold = id;
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = open ? 'Свернуть' : `Ещё ${rows.length - shown}`;
+    list.after(button);
+    if (focused === id) button.focus({ preventScroll: true });
+  });
 }
 document.addEventListener('click', event => {
   const period = event.target.closest('#money-periods button[data-money-period]');
@@ -24867,34 +24903,48 @@ function weeklyList(items) {
   return `<ul>${items.map(item => `<li>${mmEsc(item)}</li>`).join('')}</ul>`;
 }
 
+// Max 2026-12-08 «такой же минималистичный стиль для остальных вкладок… ограничить объём карточек»: a week is one
+// card like on «Сегодня»; three highlights and the rest behind «Ещё N»; directions folded; no repeated «Ждёт тебя».
+const WEEKLY_SHOWN = 3;
+function weeklyFold(items, render, label) {
+  if (items.length <= WEEKLY_SHOWN) return render(items);
+  return render(items.slice(0, WEEKLY_SHOWN))
+    + `<details class="weekly-fold"><summary>${mmEsc(label(items.length - WEEKLY_SHOWN))}</summary>${render(items.slice(WEEKLY_SHOWN))}</details>`;
+}
+
 function weeklyCard(week, open) {
   const built = week.built_at ? new Date(week.built_at) : null;
-  const when = built && !isNaN(built) ? `собрано ${built.toLocaleString('ru-RU', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}` : '';
+  const when = built && !isNaN(built) ? built.toLocaleString('ru-RU', {day: 'numeric', month: 'short'}) : '';
   const n = week.numbers || null;
+  const story = n ? week.story || null : null;
   // Max 2026-12-08 «не говори тех языком», «про часы убери»: no hours, no PR counts, no Claude Code / Codex split.
   let body = '';
   if (!n) {
     body = `<pre class="weekly-text">${mmEsc((week.text || '').split('\n').slice(1).join('\n').trim())}</pre>`;
   } else {
-    const story = week.story || null;
-    const items = story && (story.items || []).length
-      ? `<ul class="weekly-highlights">${story.items.map(item => `<li><span class="weekly-emoji" aria-hidden="true">${mmEsc(item.emoji || '🔹')}</span><span><b>${mmEsc(item.name)}</b> ${mmEsc(item.text)}</span></li>`).join('')}</ul>` : '';
+    const rows = list => `<ul class="weekly-highlights">${list.map(item => `<li><span class="weekly-emoji" aria-hidden="true">${mmEsc(item.emoji || '🔹')}</span><span><b>${mmEsc(item.name)}</b> ${mmEsc(item.text)}</span></li>`).join('')}</ul>`;
+    const items = story && (story.items || []).length ? weeklyFold(story.items, rows, rest => `Ещё ${rest}`) : '';
     const rest = story && (story.rest || []).length
-      ? `<p class="weekly-rest"><span aria-hidden="true">➕</span> Ещё работали: ${mmEsc(story.rest.slice(0, 8).join(', '))}${story.rest.length > 8 ? ` и ещё ${story.rest.length - 8}` : ''}</p>` : '';
-    const top = story
-      ? `<p class="weekly-gist">${mmEsc(story.gist || '')}</p>${items}${rest}`
-      : '<p class="weekly-numbers">Итог этой недели ещё не собран.</p>';
-    const dirs = (week.directions || []).map(dir => {
+      ? `<p class="weekly-rest">Ещё работали: ${mmEsc(story.rest.slice(0, 8).join(', '))}${story.rest.length > 8 ? ` и ещё ${story.rest.length - 8}` : ''}</p>` : '';
+    const top = story ? items + rest : '<p class="weekly-empty">Итог этой недели ещё не собран.</p>';
+    const dirList = week.directions || [];
+    const inDirs = new Set(dirList.flatMap(dir => dir.waiting || []).map(text => String(text).trim().toLowerCase()));
+    const ownWaiting = (week.waiting || []).filter(text => !inDirs.has(String(text).trim().toLowerCase()));
+    const dirs = dirList.map(dir => {
       const others = (dir.projects || []).filter(p => p.toLowerCase() !== String(dir.name).toLowerCase());
-      const part = (label, list, cls = '') => list && list.length ? `<h5 class="${cls}">${label}</h5>${weeklyList(list)}` : '';
+      const part = (label, list, cls = '') => list && list.length
+        ? `<h5 class="${cls}">${label}</h5>${weeklyFold(list, weeklyList, more => `Ещё ${more}`)}` : '';
       return `<article class="weekly-dir"><h4>${mmEsc(dir.name)}</h4>${others.length ? `<p class="weekly-projects">${mmEsc(others.join(', '))}</p>` : ''}`
         + part('Сделано', dir.done) + part('Ждёт тебя', dir.waiting, 'is-waiting') + part('Дальше', dir.next) + '</article>';
     }).join('');
     body = top
-      + (dirs ? `<h4 class="weekly-sub">По направлениям</h4><div class="weekly-dirs">${dirs}</div>` : (story ? '' : '<p class="weekly-numbers">Заметок от проектов за эту неделю нет.</p>'))
-      + ((week.waiting || []).length ? `<details class="weekly-more"><summary>Ждёт тебя (${week.waiting.length})</summary>${weeklyList(week.waiting)}</details>` : '');
+      + (dirs ? `<details class="weekly-fold weekly-by-dir"><summary>По направлениям · ${dirList.length}</summary><div class="weekly-dirs">${dirs}</div></details>`
+        : (story ? '' : '<p class="weekly-empty">Заметок от проектов за эту неделю нет.</p>'))
+      // Owner to-dos come from a different source than the directions' «Ждёт тебя»; only exact repeats are dropped.
+      + (ownWaiting.length ? `<details class="weekly-fold"><summary>Ждёт тебя · ${ownWaiting.length}</summary>${weeklyList(ownWaiting)}</details>` : '');
   }
-  return `<details class="weekly-week"${open ? ' open' : ''}><summary><h3>${mmEsc(week.title || week.week)}</h3><small>${mmEsc(when)}</small></summary>${body}</details>`;
+  const gist = story && story.gist ? `<p class="weekly-gist">${mmEsc(story.gist)}</p>` : '';
+  return `<details class="weekly-week"${open ? ' open' : ''}><summary><span class="weekly-head"><h3>${mmEsc(week.title || week.week)}</h3>${when ? `<span class="td-chip">${mmEsc(when)}</span>` : ''}</span>${gist}</summary>${body}</details>`;
 }
 
 function weeklyRender(data) {
@@ -24915,9 +24965,9 @@ function weeklyRender(data) {
   state.className = 'mm-notice';
   state.textContent = data.message || 'Пока ни одной недели. Нажми «Собрать сводку сейчас».';
   feed.innerHTML = weeks.map((week, index) => weeklyCard(week, index === 0)).join('');
-  const dirs = (data.inboxes || []).map(dir => `<code>${mmEsc(dir)}</code>`).join(' и ');
-  inbox.hidden = !dirs;
-  inbox.innerHTML = dirs ? `Проекты кладут свои итоги заметкой в ${dirs}: разделы «Сделано», «Ждёт тебя», «Дальше», в шапке <code>project:</code> и <code>direction:</code>.` : '';
+  // Max 2026-12-08: no folder paths or front-matter keys on the page; the format lives in the repo docs.
+  inbox.hidden = true;
+  inbox.replaceChildren();
 }
 
 async function weeklyLoad() {
@@ -25380,6 +25430,15 @@ function initTractionStory() {
 }
 initTractionStory();
 
+const GROWTH_SHOWN = 4;
+let growthGridOpen = false;
+document.getElementById('growth-grid').addEventListener('click', event => {
+  if (!event.target.closest('#growth-more') || !growthData) return;
+  growthGridOpen = !growthGridOpen;
+  renderGrowth(growthData);
+  document.getElementById('growth-more')?.focus();
+});
+
 function renderGrowth(data) {
   growthData = data;
   renderTraction(data);
@@ -25439,7 +25498,12 @@ function renderGrowth(data) {
   }
   // Mark 2026-12-07: «в пример бери platforms» — the same card as Платформы: picture tile, small status line,
   // name, one line of «зачем», a thin bar for steps. The whole card opens the steps window.
-  grid.innerHTML = areas.map((area, index) => {
+  // Max 2026-12-08 «ограничить объём карточек»: goals in progress first, finished ones last; one row (4) is shown,
+  // the rest behind «Ещё N». Colours stay tied to the note's order.
+  const rank = area => !area.progress.total ? 1 : area.progress.done === area.progress.total ? 2 : 0;
+  const ordered = areas.map((area, index) => ({area, index})).sort((a, b) => rank(a.area) - rank(b.area) || a.index - b.index);
+  grid.classList.toggle('is-folded', !growthGridOpen && ordered.length > GROWTH_SHOWN);
+  grid.innerHTML = ordered.map(({area, index}) => {
     const picture = growthPicture(area);
     const {done, total} = area.progress;
     const tag = !total ? 'Шагов пока нет' : done === total ? 'Готово' : `${done} из ${total} шагов`;
@@ -25453,7 +25517,8 @@ function renderGrowth(data) {
         ${total ? `<span class="growth-bar" aria-hidden="true"><span style="--p:${growthPercent(area)};background:${color}"></span></span>` : ''}
       </span>
     </button>`;
-  }).join('');
+  }).join('') + (ordered.length > GROWTH_SHOWN
+    ? `<button type="button" class="td-fold growth-more" id="growth-more" aria-expanded="${growthGridOpen}">${growthGridOpen ? 'Свернуть' : `Ещё ${ordered.length - GROWTH_SHOWN}`}</button>` : '');
   // An edit re-renders the open window too, so ticks and new steps show at once.
   if (growthOpenArea) renderGrowthWindow();
 }
