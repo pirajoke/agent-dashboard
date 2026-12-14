@@ -285,7 +285,7 @@ class CampusRoomTests(unittest.TestCase):
         if not shutil.which("node"):
             self.skipTest("node is not installed")
         script = (BUILDER / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
-        start = script.index("    function campusSessionFigures(payload) {")
+        start = script.index("    function campusSessionFigures(payload, openKey = null) {")
         function = script[start:script.index("    function closeCampusSession(", start)]
         constants = "\n".join(re.findall(r"^    const (?:SESSION_TOOLS|SESSION_DONE_MS|SESSIONS_PER_ROOM) = .*$", script, re.M))
         code = constants + function + """
@@ -297,9 +297,12 @@ class CampusRoomTests(unittest.TestCase):
             make('done', {state: 'done', quiet: true}), make('old', {state: 'done', last_at: '2020-01-01T00:00:00Z'}),
             make('stopped', {state: 'stopped'}), make('stranger', {state: 'working', tool: 'other'}), null,
         ]});
-        const crowd = campusSessionFigures({sessions: [...Array(8)].map((_, i) => make('c' + i, {state: i === 7 ? 'waiting' : 'working'}))});
+        const eight = {sessions: [...Array(8)].map((_, i) => make('c' + i, {state: i === 7 ? 'waiting' : 'working'}))};
+        const crowd = campusSessionFigures(eight);
+        const read = campusSessionFigures(eight, crowd.figures.find(f => f.session.id === 'c6').key);
         console.log(JSON.stringify({shown: Object.fromEntries(result.shown.map(f => [f.session.id, f.status])),
-            crowd: [crowd.shown.length, crowd.hidden, crowd.shown[0].session.id]}));
+            crowd: [crowd.shown.length, crowd.hidden, crowd.shown[0].session.id],
+            read: [read.hidden, read.shown.map(f => f.session.id)]}));
         """
         done = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -309,6 +312,8 @@ class CampusRoomTests(unittest.TestCase):
                                            "long": "uncertain", "done": "idle"})
         # A crowded room keeps whoever needs an answer and says how many did not fit.
         self.assertEqual(result["crowd"], [6, 2, "c7"])
+        # The chat Max is reading keeps its place; the one waiting for him keeps it too.
+        self.assertEqual(result["read"], [2, ["c7", "c0", "c1", "c2", "c3", "c6"]])
 
 
 class EndpointTests(unittest.TestCase):
