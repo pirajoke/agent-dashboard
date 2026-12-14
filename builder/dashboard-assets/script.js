@@ -291,6 +291,10 @@
     const OFFICE_KNOWN = ['active', 'empty', 'inactive'];
     // Shorter than the refresh step, so one hung answer never holds the campus.
     const REQUEST_LIMIT_MS = 8 * 1000;
+    // On the first load the departments wait this long for the sessions, so the owner sees no switch of views.
+    const SESSION_GRACE_MS = 1200;
+    let lastKind = null;
+    let shownSessions = null;
     let lastSessions = null;
     let lastOffice = null;
     let sessionSignature = null;
@@ -506,6 +510,7 @@
         // No answer about the departments is not «no tasks»: the folders and the line on top say so.
         const office = OFFICE_KNOWN.includes(payload?.state) ? 'known' : payload ? 'silent' : 'pending';
         // The counts above cover the sessions that did not fit too, so their state is part of the picture.
+        shownSessions = sessions;
         const signature = JSON.stringify([shown, figures.map(({key, status}) => [key, status]), lost, heard, stale, events, office, [...routes], omitted, manager && nativeAgentStatus(manager)]);
         if (campus.dataset.campusSessions === 'true' && signature === sessionSignature) return;
         const reopen = openSessionId;
@@ -536,9 +541,17 @@
         rosterEls.forEach((resident) => {
             resident.hidden = busyRooms.has(resident.dataset.campusResidentDepartment);
         });
-        captionCampusResidents('нет открытых чатов');
-        // The coordinator says what MAIN MANAGER confirmed, the same as without the sessions.
-        setManagerPresence(manager ? nativeAgentEvent(manager) : tasks.find((event) => event.agent_id === 'COORDINATOR') || null);
+        captionCampusResidents(
+            !heard.length ? 'нет данных о чатах'
+                : lost.length ? 'активных чатов не видно'
+                    : stale ? 'не было активных чатов' : 'нет активных чатов',
+        );
+        // The coordinator says what MAIN MANAGER confirmed, and «нет подтверждения» when nothing fresh came.
+        setManagerPresence(
+            manager ? nativeAgentEvent(manager)
+                : tasks.find((event) => event.agent_id === 'COORDINATOR')
+                    || (office !== 'known' || Array.isArray(payload?.agents) ? {status: 'unavailable'} : null),
+        );
         shown.forEach((figure) => {
             const room = campus.querySelector(`[data-department-id="${CSS.escape(String(figure.session.department))}"] [data-campus-zone-agents]`);
             if (!room) return;
@@ -575,15 +588,18 @@
         delete campus.dataset.campusSessionsStale;
         delete campus.dataset.campusNativeRoster;
         sessionSignature = null;
-        captionCampusResidents('ожидает задач');
+        shownSessions = null;
+        captionCampusResidents(null);
         closeCampusSession(false);
     }
 
     // Among live sessions a resident stands for an empty room, not for a project without tasks.
     function captionCampusResidents(text) {
+        if (text) campus.dataset.campusRoomCaption = text;
+        else delete campus.dataset.campusRoomCaption;
         rosterEls.forEach((resident) => {
             const line = resident.querySelector('.campus-resident-caption > span')?.lastChild;
-            if (line) line.textContent = text;
+            if (line) line.textContent = text || 'ожидает задач';
         });
     }
 
@@ -594,11 +610,15 @@
         }
         leaveSessionCampus();
         renderDepartmentCampus(payload);
-        if (sessions.kind === 'signin' && stateEl) {
-            stateEl.textContent = 'Вход истёк, обнови страницу';
-        } else if (sessions.kind === 'lost' && stateEl) {
-            stateEl.textContent = `Нет данных о чатах Claude и Codex, не видно, кто работает · ${stateEl.textContent}`;
-        }
+        noteCampusSessions(sessions.kind);
+    }
+
+    // The plain campus says on top why the sessions are missing.
+    function noteCampusSessions(kind) {
+        if (!stateEl) return;
+        const lost = 'Нет данных о чатах Claude и Codex, не видно, кто работает';
+        if (kind === 'signin') stateEl.textContent = 'Вход истёк, обнови страницу';
+        else if (kind === 'lost' && !stateEl.textContent.startsWith(lost)) stateEl.textContent = `${lost} · ${stateEl.textContent}`;
     }
 
     const journeySignatures = new Set();
@@ -619,7 +639,7 @@
     function closeCampusDetails(returnFocus) {
         if (!detailEl) return;
         detailEl.hidden = true;
-        campus.querySelectorAll('[data-campus-agent-trigger]').forEach((button) => {
+        campus.querySelectorAll('[data-campus-agent-trigger], button.campus-task-lane').forEach((button) => {
             button.setAttribute('aria-expanded', 'false');
         });
         if (returnFocus && lastTrigger?.isConnected) lastTrigger.focus();
@@ -1302,14 +1322,39 @@
         // The sessions are drawn as soon as they answer, over the last known tasks of the departments.
         const sessionsRequest = fetchCampusSessions(controller.signal).then((answer) => {
             if (!current() || signedOut) return {kind: 'signin'};
+            lastKind = answer.kind;
             if (answer.kind === 'guest' || answer.kind === 'signin') {
                 forgetCampusSessions();
                 return answer;
             }
             const sessions = campusSessionsAfter(answer);
+            lastKind = sessions.kind;
             if (sessions.payload || campus.dataset.campusSessions === 'true') showCampus(lastOffice, sessions);
             return sessions;
         });
+        const drawOffice = async (payload) => {
+            lastOffice = payload;
+            const live = campus.dataset.campusSessions === 'true';
+            const known = signedOut ? {kind: 'signin'} : await Promise.race([
+                sessionsRequest,
+                new Promise((resolve) => { window.setTimeout(resolve, lastKind || live ? 0 : SESSION_GRACE_MS); }),
+            ]);
+            if (!current()) return;
+            if (known) {
+                showCampus(payload, known);
+                return;
+            }
+            // The sessions hang: the departments are drawn now, under the sessions already on screen or plainly.
+            if (live && shownSessions) renderSessionCampus(payload, shownSessions);
+            else {
+                renderDepartmentCampus(payload);
+                noteCampusSessions(lastKind);
+            }
+            const sessions = await sessionsRequest;
+            if (!current() || sessions.payload) return;
+            if (live) showCampus(payload, sessions);
+            else noteCampusSessions(sessions.kind);
+        };
         const deadline = campusDeadline(controller.signal);
         try {
             const response = await fetch('/api/manager/departments', {
@@ -1325,17 +1370,11 @@
             if (!response.ok) throw new Error('unavailable');
             const payload = await response.json();
             if (!current()) return;
-            lastOffice = payload;
-            const sessions = await sessionsRequest;
-            if (!current()) return;
-            showCampus(payload, sessions);
             renderCampusArchive(payload?.archive);
+            await drawOffice(payload);
         } catch (_error) {
             if (!current()) return;
-            lastOffice = {state: 'unavailable', events: []};
-            const sessions = signedOut ? {kind: 'signin'} : await sessionsRequest;
-            if (!current()) return;
-            showCampus(lastOffice, sessions);
+            await drawOffice({state: 'unavailable', events: []});
         } finally {
             deadline.clear();
             if (generation === refreshGeneration) {
@@ -2614,7 +2653,7 @@
                 const managerStatus = actor === coordinator
                     ? campus.querySelector('[data-campus-manager-status]')?.textContent
                     : null;
-                setLabelText(actor.label, actor.name, sessionsDeclared && !managerStatus ? 'нет открытых чатов' : `· ${(managerStatus || 'ожидает задач').trim()}`);
+                setLabelText(actor.label, actor.name, sessionsDeclared && !managerStatus ? (campus.dataset.campusRoomCaption || 'нет данных о чатах') : `· ${(managerStatus || 'ожидает задач').trim()}`);
                 if (emptyRoom) placeActor(actor, actor.home, actor.homeFacing);
                 actor.label.el.classList.remove('is-live');
                 delete actor.label.el.dataset.clickable;
