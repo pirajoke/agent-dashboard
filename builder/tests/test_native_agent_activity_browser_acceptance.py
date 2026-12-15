@@ -322,6 +322,7 @@ function run(status) {{
     const liveActors = new Map([['route:route-one', actor]]);
     const folderViews = [];
     const labels = [];
+    const labelsEl = {{classList: {{toggle() {{}}}}}};
     const pickRoots = [];
     const scene = {{remove() {{}}}};
     const coordinator = null;
@@ -334,6 +335,7 @@ function run(status) {{
     let primarySize = null;
     function destinationFor() {{ return {{key: 'desk', point: {{}}, room: 'development', facing: 0}}; }}
     function residentInfo() {{ return null; }}
+    function removeActor() {{ throw new Error('existing route actor must stay'); }}
     function createActor() {{ throw new Error('existing route actor should be reused'); }}
     function placeActor(target, _point, _facing) {{ target.steps = []; }}
     function startJourney() {{ throw new Error('non-moving fixture must not walk'); }}

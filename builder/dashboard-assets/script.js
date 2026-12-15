@@ -3633,7 +3633,7 @@
                 projected.project(camera);
                 // A sign far past the edge may still name a room in sight: its room decides below.
                 const offscreen = projected.z > 1
-                    || (!(tidy && label.roomId) && (Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2));
+                    || (!(tidy && (label.roomId || label.actor?.session)) && (Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2));
                 // Only what changed is written: a write before the sizes are read would lay the page out twice.
                 if (label.el.hidden !== offscreen) label.el.hidden = offscreen;
                 if (offscreen || !tidy) label.kept = null;
@@ -3687,10 +3687,12 @@
                     const room = item.label.roomId && rooms.find((one) => one.id === item.label.roomId);
                     if (room) item.away = !room.corners.some(seen) && !seen([item.x, item.y]);
                     // A figure in sight keeps its name whole, even when its feet or its head are past the edge.
-                    // In sight is where it really is, not the place it paces around.
+                    // While a chat arrives, either the figure or its reserved desk can be on screen.
                     const actor = item.label.actor;
                     if (actor && people.some((one) => one.actor === actor)) {
-                        item.away = !seen(onStage(actor.position.x, 1.2, actor.position.z, width, height));
+                        const visible = seen(onStage(actor.position.x, 1.2, actor.position.z, width, height));
+                        const deskVisible = actor.session && actor.spot && seen(onStage(actor.spot.x, 1.2, actor.spot.z, width, height));
+                        item.away = !visible && !deskVisible;
                     }
                     // A bubble above the edge stays there: pulled down, it would lie on the names.
                     if (item.label.spares && item.top < 0) item.away = true;
@@ -3733,13 +3735,13 @@
             const visibleActors = actors.filter((actor) => !actor.suspended);
             if (reducedMotion.matches) {
                 visibleActors.forEach((actor) => {
-                    if (actor.cheer) stopCheering(actor);
-                    const last = actor.steps.filter((step) => step.to).pop();
+                    const last = actor.steps.findLast((step) => step.to);
                     if (last) {
                         placeActor(actor, last.to, last.facing ?? actor.facing);
                         actor.travelling = false;
                         if (last.room !== undefined) actor.room = last.room;
                     }
+                    if (actor.cheer) stopCheering(actor);
                     actor.bubble.visible = Boolean(actor.asks);
                     if (actor.mode === 'walk' || actor.mode === 'meet') actor.mode = 'arrived';
                     poseActor(actor, false, now / 1000);
