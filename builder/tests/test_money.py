@@ -165,7 +165,7 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(len(fx["rates"]), money.MAX_FX_DATES)  # последние 400 дат
         self.assertEqual(max(fx["rates"]), "2026-12-15")
         self.assertNotIn("2026-12-14", fx["rates"])
-        self.assertEqual(fx["rates"]["2025-12-28"], {"EUR": 98.123457, "USD": 90.5})
+        self.assertEqual(fx["rates"]["2025-12-28"], {"EUR": 98.123456789, "USD": 90.5})  # курс без округления
         today = fx["rates"]["2026-12-15"]
         self.assertEqual(len(today), money.MAX_FX_CURRENCIES)
         self.assertEqual(list(today)[:3], ["EUR", "USD", "JPY"])
@@ -181,6 +181,15 @@ class OverviewTests(unittest.TestCase):
         fx = money.spend(self.base)["fx"]
         self.assertEqual(fx, {"source": "ЦБ РФ", "updated_at": None, "rates": {"2026-12-15": {"EUR": 99.0}}})
         json.dumps(spend, allow_nan=False)
+
+    def test_fx_limit_keeps_eur_and_usd(self):
+        row = {c: 1.5 for c in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH")}
+        row.update({"USD": 92, "EUR": 98})  # девятой и десятой — после восьми других
+        (self.base / "spend-sms.json").write_text(json.dumps({"fx": {"rates": {"2026-12-15": row}}}))
+        today = money.spend(self.base)["fx"]["rates"]["2026-12-15"]
+        self.assertEqual(len(today), money.MAX_FX_CURRENCIES)
+        self.assertEqual(list(today)[:2], ["EUR", "USD"])
+        self.assertEqual((today["EUR"], today["USD"]), (98.0, 92.0))
 
     def test_period_ops_cap(self):
         path = self.base / "spend-sms.json"

@@ -857,6 +857,22 @@ async function check(browser, width) {
     await open();
     assert.equal(await switcher.isVisible(), false);
     assert.equal(await fits(), true, `No-fx layout at ${width}px`);
+    // Одна покупка — одна сумма в итоге периода, шапке дня и подсказке строки (курс без округления, половина копейки вверх)
+    for (const [amount, currency, rate, expected] of [[1, 'EUR', 98.125, '≈ 98,13 ₽'], [1000000, 'VND', 0.00345678, '≈ 3 456,78 ₽']]) {
+      const one = [op(day, '12:00', 'purchase', amount, currency, 'Fixture One Buy')];
+      payload = sample();
+      Object.assign(payload.spend, { today: { [currency]: amount }, week: { [currency]: amount }, month: { [currency]: amount },
+        year: { [currency]: amount }, recent: one, period_ops: one, internal_totals: {},
+        fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { [currency]: rate } } },
+        totals_fx: { RUB: { today: Number(expected.replace(/[^0-9,]/g, '').replace(',', '.')), week: null, month: Number(expected.replace(/[^0-9,]/g, '').replace(',', '.')), year: null } },
+        internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture One Buy'), 'One-buy list did not render');
+      assert.deepEqual(clean(await total.locator('b').allTextContents()), [expected], `period ${currency}`);
+      assert.deepEqual(await headAmounts(day), [expected], `day head ${currency}`);
+      assert.equal(await text(row('Fixture One Buy').locator('.money-amt-fx')), expected, `row hint ${currency}`);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

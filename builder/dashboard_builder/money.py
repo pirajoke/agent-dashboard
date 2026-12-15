@@ -38,6 +38,7 @@ FRESH_STATES = {"ok", "stale", "no_access", "never", "off"}
 FX_TARGETS = ("RUB", "EUR", "USD")  # переключатель «Как есть · ₽ · € · $» (Макс 15.12: «конвертить по запросу в валюту одну»)
 MAX_FX_DATES = 400  # год с запасом: курсы с period_start по as_of
 MAX_FX_CURRENCIES = 8
+FX_FIRST = {"EUR": 0, "USD": 1}  # при лимите валют на дату эти остаются всегда
 
 
 def _base() -> Path:
@@ -270,7 +271,8 @@ def _rate(value: Any) -> float | None:
         number = float(value)
     except OverflowError:
         return None
-    return round(number, 6) if math.isfinite(number) and number > 0 else None
+    # Без округления: Jarvis считает итоги по тому же курсу, иначе итог и шапка дня разойдутся (ревью #357)
+    return number if math.isfinite(number) and number > 0 else None
 
 
 def _fx(value: Any) -> dict | None:
@@ -286,7 +288,8 @@ def _fx(value: Any) -> dict | None:
         if not isinstance(row, dict):
             continue
         clean = {}
-        for key, rate in row.items():
+        # EUR и USD — первыми: это валюты переключателя, лимит не должен их отбросить (ревью #357)
+        for key, rate in sorted(row.items(), key=lambda item: FX_FIRST.get(_cur(item[0]), len(FX_FIRST))):
             cur = _cur(key)
             if cur.isascii() and cur and cur != "RUB" and cur not in clean and _rate(rate) is not None:
                 clean[cur] = _rate(rate)
