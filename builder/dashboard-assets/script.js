@@ -2123,8 +2123,13 @@
                         || event.clientY < clip.top || event.clientY > clip.bottom) return false;
                     range.selectNodeContents(part);
                     // The mark drawn before the title (✋) is no text to a range, but it stands at the start of its first line.
-                    const lines = [...range.getClientRects()];
+                    // Nor is the ellipsis of a cut title: when the text runs past its box, its last shown line goes to the edge.
+                    const lines = [...range.getClientRects()].filter((line) => line.top < clip.bottom - 1 && line.bottom > clip.top + 1);
                     if (lines.length) lines[0] = {left: clip.left, right: lines[0].right, top: lines[0].top, bottom: lines[0].bottom};
+                    if (lines.length && (part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1)) {
+                        const last = lines[lines.length - 1];
+                        lines[lines.length - 1] = {left: last.left, right: clip.right, top: last.top, bottom: last.bottom};
+                    }
                     return lines.some((line) => event.clientX >= line.left - 1
                         && event.clientX <= line.right + 1 && event.clientY >= line.top - 1 && event.clientY <= line.bottom + 1);
                 });
@@ -3234,7 +3239,7 @@
                 const fits = (x, y) => x >= 2 && y >= 2 && x + w <= width - 2 && y + h <= height - 2;
                 // A place is plainly wrong when it covers another name, takes its middle, or stands on somebody
                 // of another department: no slack for that.
-                const hides = (x, y, list = near) => list.some((one) => {
+                const hides = (x, y) => near.some((one) => {
                     const across = Math.min(x + w, one.left + one.w) - Math.max(x, one.left) + 1;
                     const along = Math.min(y + h, one.top + one.h) - Math.max(y, one.top) + 1;
                     return across > 0 && along > 0 && (across * along / Math.min(w * h, one.w * one.h) > 0.5
@@ -3250,13 +3255,12 @@
                             && under(one, [...near, here]) > 0.4;
                     });
                 };
-                // Whoever stood still was there first: it does not move for a name that came over it,
-                // and only half hidden is bad enough to move it.
-                // For whoever stood still only the names drawn over it count: what lies under it hides nothing.
+                // Whoever stood still was there first: it does not move for a name that came over it, nor for a
+                // middle that came near its own; only more than half hidden by what is drawn over it moves it.
                 const over = () => near.filter((one) => +one.depth > +item.depth);
-                const serious = (x, y) => (from === 'stay' ? hides(x, y, over()) : hides(x, y))
-                    || (from === 'stay' ? under({left: x, top: y, w, h}, over()) > 0.5 : under({left: x, top: y, w, h}, near) > 0.4)
-                    || (from !== 'stay' && buries(x, y))
+                const serious = (x, y) => (from === 'stay'
+                    ? under({left: x, top: y, w, h}, over()) > 0.5
+                    : hides(x, y) || under({left: x, top: y, w, h}, near) > 0.4 || buries(x, y))
                     || (!sign && strangers.some((one) => one.core && one.room !== homeOf(label.actor)
                         && one.x > x - 2 && one.x < x + w + 2 && one.y > y - 2 && one.y < y + h + 2));
                 let best;
