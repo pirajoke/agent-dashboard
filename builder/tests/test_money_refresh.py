@@ -99,7 +99,8 @@ async function check(browser, width) {
   const archive = page.locator('#money-archive');
   const attention = page.locator('#money-attention');
   const archiveSummary = archive.locator(':scope > summary');
-  const archiveIds = ['planned', 'budget', 'legend', 'subs', 'agent', 'archive-alerts'];
+  // 15.12: бюджет, кольцо, подписки, график и источники вынесены из архива в карточки пульта
+  const cardIds = ['planned', 'budget', 'legend', 'subs', 'agent', 'archive-alerts'];
   const periodTotal = page.locator('#money-period-total');
   const period = key => page.locator(`#money-periods [data-money-period="${key}"]`);
   const selectPeriod = key => period(key).evaluate(button => { button.focus(); button.click(); });
@@ -124,10 +125,25 @@ async function check(browser, width) {
     await pending[0].fulfill({ json: sample('Fixture One') });
     await render('Fixture One');
     assert.equal(await body.isVisible(), true);
-    assert.equal(await body.locator(':scope > :first-child').getAttribute('aria-labelledby'), 'money-ops-title');
-    for (const card of [ops.locator('..'), attention, archive]) {
-      assert.equal(await card.evaluate(node => node.clientWidth === node.parentElement.clientWidth - 2), true);
-    }
+    // Пульт: сверху hero с суммой периода; на широком экране справа колонка, на узком — одна колонка во всю ширину
+    assert.equal(await body.locator('.money-card').first().getAttribute('aria-labelledby'), 'money-hero-title');
+    assert.equal(await page.locator('.money-hero #money-period-total').count(), 1);
+    const layout = await page.evaluate(() => {
+      const box = document.getElementById('money-body').getBoundingClientRect();
+      const cards = [...document.querySelectorAll('#money-body .money-card')].filter(card => card.getClientRects().length)
+        .map(card => card.getBoundingClientRect());
+      const hero = document.querySelector('.money-hero').getBoundingClientRect();
+      const split = document.querySelector('.money-split').getBoundingClientRect();
+      return {
+        inside: cards.every(r => r.left >= box.left - 0.5 && r.right <= box.right + 0.5),
+        full: cards.every(r => Math.abs(r.width - box.width) < 1),
+        beside: hero.right < split.left && Math.abs(hero.top - split.top) < 1,
+        heroFirst: cards.every(r => r.top >= hero.top - 0.5),
+      };
+    });
+    assert.equal(layout.inside, true, `Cards inside at ${width}px`);
+    assert.equal(layout.heroFirst, true, `Hero on top at ${width}px`);
+    assert.equal(width > 1180 ? layout.beside : layout.full, true, `Console layout at ${width}px`);
     const buttonsFit = await page.locator('#money-due [data-status="due"] .money-due-acts').evaluate(actions => {
       const bounds = actions.getBoundingClientRect();
       const amount = actions.closest('li').querySelector('.money-due-right').getBoundingClientRect();
@@ -144,14 +160,15 @@ async function check(browser, width) {
     assert.deepEqual(await attention.locator('#money-alerts b').allTextContents(), ['Fixture failed backup']);
     assert.equal(await attention.locator('#money-due [data-id="fixture-failed"][data-money-mark="paid"]').isVisible(), true);
     assert.equal(await archive.evaluate(details => details.open), false);
-    for (const id of archiveIds) assert.equal(await archive.locator(`#money-${id}`).isVisible(), false);
-    assert.equal(await page.locator('#money-chart').isVisible(), false);
+    for (const id of ['budget', 'legend', 'subs', 'agent']) assert.equal(await page.locator(`#money-${id}`).isVisible(), true, id);
+    assert.equal(await page.locator('#money-chart').isVisible(), true);
+    assert.equal(await archive.locator('#money-hero-compare').isVisible(), false);
     assert.equal(await period('month').getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await totals(), ['150,25 €', '6 $']);
     await archiveSummary.evaluate(summary => summary.click());
     assert.equal(await archive.locator('#money-hero-compare b').textContent(), '-25% · EUR');
-    assert.equal(await archive.locator('#money-budget').isVisible(), true);
-    assert.equal(await archive.locator('#money-budget .money-budget-row').evaluate(row => {
+    assert.equal(await page.locator('#money-budget').isVisible(), true);
+    assert.equal(await page.locator('#money-budget .money-budget-row').evaluate(row => {
       const bounds = row.closest('article').getBoundingClientRect();
       return [...row.querySelectorAll('span')].every(label => {
         const range = document.createRange();
@@ -160,15 +177,15 @@ async function check(browser, width) {
         return text.left >= bounds.left - 0.5 && text.right <= bounds.right + 0.5;
       });
     }), true, `Budget text at ${width}px`);
-    assert.equal(await archive.locator('#money-subs').isVisible(), true);
-    assert.deepEqual(await archive.locator('#money-archive-alerts b').allTextContents(), ['Fixture renewal', 'Fixture price change']);
-    const plannedFold = archive.locator('[data-money-fold="money-planned"]');
+    assert.equal(await page.locator('#money-subs').isVisible(), true);
+    assert.deepEqual(await page.locator('#money-archive-alerts b').allTextContents(), ['Fixture renewal', 'Fixture price change']);
+    const plannedFold = page.locator('[data-money-fold="money-planned"]');
     assert.equal(await plannedFold.getAttribute('aria-expanded'), 'false');
-    assert.equal(await archive.locator('#money-planned > li:visible').count(), 4);
+    assert.equal(await page.locator('#money-planned > li:visible').count(), 4);
     await plannedFold.evaluate(button => button.click());
     assert.equal(await plannedFold.getAttribute('aria-expanded'), 'true');
-    assert.equal(await archive.locator('#money-planned > li:visible').count(), 5);
-    await until(() => page.locator('#money-chart svg').count(), 'Archive chart did not render');
+    assert.equal(await page.locator('#money-planned > li:visible').count(), 5);
+    await until(() => page.locator('#money-chart svg').count(), 'Hero chart did not render');
     assert.equal(await page.locator('#money-chart').evaluate(chart =>
       chart.firstElementChild.viewBox.baseVal.width === Math.max(280, chart.clientWidth)), true);
 
@@ -204,7 +221,7 @@ async function check(browser, width) {
     await until(async () => (await page.locator('#money-state').textContent()).includes('только для владельца'), 'Missing denial');
     assert.equal(await body.isVisible(), false);
     assert.equal(await ops.textContent(), '');
-    for (const id of archiveIds) assert.equal(await archive.locator(`#money-${id}`).textContent(), '');
+    for (const id of cardIds) assert.equal(await page.locator(`#money-${id}`).textContent(), '');
     assert.equal(await body.locator('[data-money-fold]').count(), 0);
     assert.equal(await page.evaluate(() => moneyData), null);
 
