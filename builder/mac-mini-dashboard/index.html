@@ -3685,9 +3685,10 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .cc-machine-list li.cc-machine-empty { justify-content: flex-start; color: var(--mm-muted); font-weight: 500; background: none; border-style: dashed; }
 .cc-machine-list button:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 760px) {
-  .cc-machine-bar { flex-wrap: nowrap; }
+  .cc-machine-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .cc-machine-bar > .platform-archive-open { justify-self: start; }
   .cc-main .cc-machine-bar .nav-pills.cc-machine-nav { flex: 1 1 auto; min-width: 0; }
-  .cc-machine-bar .platform-archive-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .cc-machine-archive .platform-archive-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .cc-machine-bar .platform-archive-open { min-height: 48px; padding: 6px 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -11006,7 +11007,7 @@ function workBoardDay(iso) {
 
 // Max 2026-12-15 «минимализм, упрости»: a day is one line per project; what was done there opens on a click.
 // A session that only checked somebody's work is not a result of its own; a merged change always is.
-const WORK_CHECK_RE = /^(?:(?:codex|claude)\s*[—–-]?\s*)?(?:(?:пере)?(?:ревью|проверка)(?!\p{L})|(?:review|QA)\b)/iu;
+const WORK_CHECK_RE = /^(?:(?:codex|claude(?: code)?)\s*[—–-]?\s*)?(?:независим\p{L}+ )?(?:(?:пере)?(?:ревью|проверка)(?!\p{L})|(?:review|QA)\b)/iu;
 const workBoardCards = (payload, id) => (payload?.state === 'ready' && payload.columns?.find(column => column.id === id)?.cards) || [];
 // One list for the line on «День» and for the page: whatever stopped, and the changes still open.
 const workBoardLeft = payload => [...workBoardCards(payload, 'stuck'), ...workBoardCards(payload, 'work').filter(card => card.kind === 'pr')];
@@ -11084,9 +11085,8 @@ function workBoardRender(payload) {
   state.textContent = total ? `Не всё видно: ${gaps.join('; ')}.` : 'Пока ничего не сделано.';
   board.hidden = !total;
   const opened = new Set([...board.querySelectorAll('details[open]')].map(node => node.dataset.part));
-  const parts = fold => [...fold.querySelectorAll('summary, a')];
-  const heldFold = board.contains(document.activeElement) ? document.activeElement.closest('[data-part]') : null;
-  const held = heldFold && [heldFold.dataset.part, parts(heldFold).indexOf(document.activeElement)];
+  const focused = board.contains(document.activeElement) ? document.activeElement : null;
+  const held = focused?.closest('[data-part]')?.dataset.part;
   const groups = (name, list) => {
     const projects = new Map();
     list.forEach(card => { const project = workBoardProject(card); projects.set(project, [...(projects.get(project) || []), card]); });
@@ -11105,12 +11105,17 @@ function workBoardRender(payload) {
   if (days.size > workBoardDays) {
     const more = mmEl('button', 'mc-btn ag-more', 'Показать раньше');
     more.type = 'button';
+    more.dataset.part = 'more';
     more.addEventListener('click', () => { workBoardDays += 7; workBoardRender(workBoardLast); });
     board.appendChild(more);
   }
   if (left.length) board.append(...part(['Не закончено', left]));
-  const again = held && [...board.querySelectorAll('[data-part]')].find(node => node.dataset.part === held[0]);
-  if (again) (parts(again)[held[1]] || parts(again)[0]).focus({ preventScroll: true });
+  if (!held) return;
+  // The keyboard returns to the same link, else to its row; after the last «Показать раньше» to the last row.
+  const rows = [...board.querySelectorAll('[data-part]')];
+  const again = rows.find(node => node.dataset.part === held) || rows[rows.length - 1];
+  const link = focused.href && [...again?.querySelectorAll('a') || []].find(node => node.href === focused.href);
+  (link || again?.querySelector('summary') || again)?.focus({ preventScroll: true });
 }
 
 async function workBoardLoad(force = false) {
@@ -13573,6 +13578,8 @@ function renderGroupSubnav(group, section) {
   if (!bar) return;
   const active = ccTabOf(group, section);
   const held = bar.contains(document.activeElement);
+  const before = bar.dataset.section;
+  bar.dataset.section = section;
   bar.replaceChildren(...group.tabs.map(([route, label]) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -13586,6 +13593,7 @@ function renderGroupSubnav(group, section) {
   back.hidden = section === active;
   back.lastElementChild.textContent = group.tabs.find(([route]) => route === active)[1];
   back.onclick = () => { showSection(active); document.querySelector('#cc-group-subnav [aria-pressed="true"]').focus(); };
+  if (!back.hidden && before && before !== section) window.scrollTo({ top: 0, behavior: 'instant' });
   // The keyboard goes where the page went: to the tab pressed, or to the way back from a page inside.
   if (held) bar.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
   else if (!back.hidden && document.activeElement !== document.body && !document.activeElement.getClientRects().length) back.focus({ preventScroll: true });

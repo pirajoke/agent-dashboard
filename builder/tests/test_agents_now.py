@@ -285,7 +285,7 @@ BOARD = {"state": "ready", "sources": {"github": {"ok": True}, "sessions": {"mac
     {"id": "work", "title": "В работе", "cards": [card("MEDIA CORP", "corp-media", 14, "session", None), card("Новый экран", "offrys", 13)]},
     {"id": "stuck", "title": "Застряло", "cards": [card("Старая правка", "agent-dashboard", -300), card("Offrys: правка стоит", "askyourgit", -50, "session", None)]},
     {"id": "done", "title": "Готово", "cards": [card("Экран входа", "offrys", 12), card("Ревью #677 на 8ed85d1", "HQ", 11, "session", None), card("<b>Письма</b>", "offrys", 10, url=None),
-                                              card("Свой скрипт", "askyourgit", 9), card("Codex — ревью PR 12", "offrys", 8, "session", None), card("Code review screen of Offrys", "jarvis", -2), *[card(f"День {n}", "offrys", -24 * n) for n in range(2, 6)]]}]}
+                                              card("Свой скрипт", "askyourgit", 9), card("Codex — ревью PR 12", "offrys", 8, "session", None), card("Независимое ревью PR 12", "offrys", 7, "session", None), card("Claude Code — проверка PR 12", "offrys", 7, "session", None), card("Code review screen of Offrys", "jarvis", -2), *[card(f"День {n}", "offrys", -24 * n) for n in range(2, 6)]]}]}
 
 SYSTEM = r"""
 const assert = require('node:assert/strict');
@@ -335,7 +335,12 @@ const { chromium } = require('playwright');
   await first.locator('a').focus();
   await page.evaluate(() => workBoardLoad(true));
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Экран входа');
-  await board.getByRole('button', { name: 'Показать раньше' }).click();
+  const earlier = board.getByRole('button', { name: 'Показать раньше' });
+  await earlier.focus();
+  await page.evaluate(() => workBoardLoad(true));
+  assert.equal(await earlier.evaluate(node => node === document.activeElement), true);
+  await earlier.click();
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'SUMMARY');
   assert.equal(await board.locator('h3').count(), 7);
   await back.click();
   assert.equal(await page.locator('#agents-day').isVisible() && await back.isHidden(), true);
@@ -356,6 +361,14 @@ const { chromium } = require('playwright');
     await page.goto(`${url}?${link}`);
     assert.equal(await back.isVisible(), true, link);
   }
+  // On a phone a page inside opens from its top, and the SIM button leaves the switch of the computers its width.
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.evaluate(() => { showSection('rules'); document.body.style.paddingBottom = '2000px'; scrollTo(0, 600); showSection('watchers'); });
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.evaluate(() => { document.body.style.paddingBottom = ''; showSection('machines'); });
+  const box = place => page.locator(place).boundingBox();
+  const [nav, archive, sim] = [await box('.cc-machine-nav'), await box('#machine-archive-open'), await box('.cc-machine-bar > .platform-archive-open')];
+  assert.equal(nav.width + archive.width > 320 && sim.y >= nav.y + nav.height, true);
   for (const width of [1480, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const section of ['agents', 'decisions', 'rules', 'watchers']) {
