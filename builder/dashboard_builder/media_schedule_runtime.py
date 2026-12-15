@@ -180,11 +180,26 @@ def act(platform: str, schedule: dict, body: dict) -> dict:
     return media_schedule.act(schedule, body)
 
 
-def record_health(*, provider_configured: bool, editorial_filter: bool, platform: str = "instagram") -> None:
-    path = media_factory.default_db_path().with_name(LANES[platform].health)
-    payload = {"checked_at": datetime.now(timezone.utc).isoformat(),
-               "provider_configured": provider_configured, "editorial_filter": editorial_filter}
-    _write(path, payload)
+def record_health(*, provider_configured: bool, editorial_filter: bool, platform: str = "instagram",
+                  outcome: str | None = None) -> None:
+    name = LANES[platform].health
+    path = media_factory.default_db_path().with_name(name)
+    try:
+        # Keep the refusal streak across idle ticks, worker restarts and stale heartbeats.
+        previous = _read(name) or {}
+    except (OSError, ValueError):
+        previous = {}
+    refusals = previous.get("consecutive_refusals")
+    refusals = refusals if type(refusals) is int and 0 <= refusals <= 2 else 0
+    last_success = previous.get("last_success_at")
+    checked_at = datetime.now(timezone.utc).isoformat()
+    if outcome == "published":
+        refusals, last_success = 0, checked_at
+    elif outcome == "provider_refused":
+        refusals = min(refusals + 1, 2)
+    _write(path, {"checked_at": checked_at, "provider_configured": provider_configured and refusals < 2,
+                  "editorial_filter": editorial_filter, "consecutive_refusals": refusals,
+                  "last_success_at": last_success, "last_error": "provider_refused" if refusals else None})
 
 
 def _write(path: Path, payload: dict) -> None:

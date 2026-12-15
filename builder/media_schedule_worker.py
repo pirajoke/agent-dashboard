@@ -69,18 +69,19 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     token = os.environ.get(token_name, "").strip() if token_name else ""
     filter_path = Path.home() / "ai-singularity-news-bot" / "app" / "services" / "topic_guard.py"
     db = media_factory.default_db_path()
+    per_day = media_schedule_runtime.per_day(platform, media_schedule_runtime._slots_a_day(schedule))
     buffer = media_schedule_runtime.buffer_settings(platform)
     if buffer is None and not token:
         media_schedule_runtime.record_health(platform=platform, provider_configured=False,
                                              editorial_filter=filter_path.is_file())
-        media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False)
+        media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False, per_day=per_day)
         return 0
     try:
         blocked_topic = _load_blocked_topic(filter_path)
     except (OSError, KeyError, SyntaxError, TypeError, ValueError):
         media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=False)
         media_schedule.dispatch_due(schedule, None, db_path=db, provider_configured=False,
-                                    unavailable_reason="editorial_filter_unavailable")
+                                    unavailable_reason="editorial_filter_unavailable", per_day=per_day)
         return 1
     media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=True)
     request = api_request(platform, token) if buffer is None else None
@@ -138,8 +139,14 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                 time.sleep(5)
         raise AssertionError("unreachable carousel retry state")
 
+    def record_outcome(outcome: str) -> None:
+        media_schedule_runtime.record_health(platform=platform, provider_configured=True,
+                                             editorial_filter=True, outcome=outcome)
+
+    # Degraded health is reported to the panel. Scheduled sends still run so a recovered lane
+    # can prove it works and clear the refusal streak with a verified publication.
     media_schedule.dispatch_due(schedule, publish, db_path=db, provider_configured=True,
-                                resumable=buffer is not None)
+                                resumable=buffer is not None, per_day=per_day, on_provider_outcome=record_outcome)
     return 0
 
 

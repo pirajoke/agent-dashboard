@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections import Counter
 from contextlib import contextmanager, closing
 from datetime import datetime, time, timedelta, timezone
 from hashlib import sha256
@@ -32,7 +33,7 @@ MAX_QUEUED = 90
 # Finished posts shown with the queue. A post that waits or needs the owner is never left out.
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
-               "substr(payload, 1, 1) = '{' AS has_draft, cover IS NOT NULL AS has_cover")
+               "owner_cancelled, substr(payload, 1, 1) = '{' AS has_draft, cover IS NOT NULL AS has_cover")
 # The post reached the provider, or may have: it never goes back into the plan from here.
 SENT_REASONS = ("reconciliation_required", "delivery_failed")
 # A stopped or refused draft keeps its slides this long, so the owner can still bring it back.
@@ -134,6 +135,8 @@ COLUMNS = {
     "edition": "TEXT",  # what a row publishes
     "text": "TEXT",
     "image_count": "INTEGER",
+    "refusals": "INTEGER NOT NULL DEFAULT 0",
+    "owner_cancelled": "INTEGER NOT NULL DEFAULT 0",  # retain the delivery reason for duplicate protection
     "cover": "BLOB",  # a small first picture that outlives the draft
 }
 
@@ -225,6 +228,8 @@ def _public_row(row, now: datetime) -> dict:
     for key in ("reason", "url", "publication_id"):
         if row[key] is not None:
             result[key] = row[key]
+    if row["owner_cancelled"]:
+        result["reason"] = "owner_cancelled"
     if result["status"] == "sending" and max(row["claimed_at"], row["lease_until"] or "") <= _stamp(now - STALE_CLAIM):
         result.update(status="blocked", reason="reconciliation_required")
     return {**result, "text": row["text"] or "", "image_count": row["image_count"] or 0,
@@ -333,13 +338,15 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         row = _same_post(conn, config, edition, payload)
         if row is not None and row["status"] == "queued" and row["account"] != account:
             # Nobody sends for the old handle any more, so the draft moves to the new one.
-            conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (row["id"],))
+            conn.execute("UPDATE media_schedule_queue SET status = 'cancelled', reason = 'replaced' WHERE id = ?",
+                         (row["id"],))
         elif row is not None:
             return {**_public_row(_row(conn, row["id"]), now), "reused": True}
         # This text is planned again, so its earlier refused copy no longer waits for a decision.
         conn.execute("""
-            UPDATE media_schedule_queue SET status = 'cancelled'
+            UPDATE media_schedule_queue SET status = 'cancelled', reason = 'replaced'
             WHERE account = ? AND edition = ? AND status IN ('missed', 'blocked')
+                AND COALESCE(reason, '') NOT IN ('reconciliation_required', 'delivery_failed')
         """, (account, edition))
         if platform == "x":
             _check_x_length(config, body["caption"].strip())
@@ -399,10 +406,12 @@ def _owned_row(config: dict, job_id: object, action: str, db_path, now: datetime
 
 
 def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = None) -> dict:
-    """Stop a planned post, or take a refused one off the owner's list. The reason stays."""
+    """Stop a post while retaining its delivery state for duplicate protection."""
     now = _utc(now)
     with _owned_row(config, job_id, "cancel", db_path, now) as (conn, row):
-        conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (row["id"],))
+        if row["status"] != "cancelled":
+            conn.execute("UPDATE media_schedule_queue SET status = 'cancelled', owner_cancelled = 1 WHERE id = ?",
+                         (row["id"],))
         _compact_finished(conn, _queue_account(config), now)
         return _public_row(_row(conn, row["id"]), now)
 
@@ -421,13 +430,15 @@ def restore(config: dict, job_id: str, *, db_path=None, now: datetime | None = N
         if not free:
             raise ScheduleError("no_free_slot", 409)
         _plan(conn, row["id"], row["due_at"] if row["due_at"] in free else free[0])
+        conn.execute("UPDATE media_schedule_queue SET refusals = 0 WHERE id = ?", (row["id"],))
         return _public_row(_row(conn, row["id"]), now)
 
 
 def _plan(conn, job_id: str, due_at: str) -> None:
     conn.execute("""
         UPDATE media_schedule_queue
-        SET status = 'queued', claimed_at = NULL, lease_until = NULL, reason = NULL, due_at = ? WHERE id = ?
+        SET status = 'queued', claimed_at = NULL, lease_until = NULL, reason = NULL, owner_cancelled = 0, due_at = ?
+        WHERE id = ?
     """, (due_at, job_id))
 
 
@@ -470,7 +481,8 @@ def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None
         # the new wording gets its own, and a page that still shows the old one cannot act on it.
         job_id = f"media-scheduled-{uuid4().hex}"
         conn.execute("""
-            UPDATE media_schedule_queue SET id = ?, title = ?, text = ?, payload = ?, edition = ? WHERE id = ?
+            UPDATE media_schedule_queue SET id = ?, title = ?, text = ?, payload = ?, edition = ?, refusals = 0
+            WHERE id = ?
         """, (job_id, title, text, payload, edition, row["id"]))
         return _public_row(_row(conn, job_id), now)
 
@@ -558,32 +570,47 @@ def _verified_receipt(receipt: object, manifest: dict) -> bool:
     )
 
 
-def _roll_forward(conn, config: dict, account: str, now: datetime, reason: str) -> None:
-    # Mark 2026-12-13: a post whose slot passed without a send (no API access yet, worker
-    # offline) waits for the next free slot of the same calendar instead of being lost.
-    # It never catches up immediately: the new slot is strictly in the future.
+def _roll_forward(conn, config: dict, account: str, now: datetime, reason: str, per_day: int) -> None:
+    # An expired post can move to a future slot in its own planning week.
     expired = conn.execute("""
-        SELECT id FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at < ?
+        SELECT id, due_at, reason FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at < ?
         ORDER BY due_at, id
     """, (account, _stamp(now - GRACE))).fetchall()
-    _move_to_free_slots(conn, config, account, now, expired, reason)
+    for row in expired:
+        _move_to_free_slot(conn, config, account, now, row, reason, per_day)
 
 
-def _move_to_free_slots(conn, config: dict, account: str, now: datetime, rows, reason: str) -> None:
-    if not rows:
-        return
-    free = _free_slots(conn, config, account, now)
-    for row in rows:
-        due_at = next(free, None)
-        if due_at is None:
-            conn.execute("UPDATE media_schedule_queue SET status = 'missed', reason = 'no_free_slot' WHERE id = ?",
-                         (row["id"],))
-        else:
-            conn.execute("""
-                UPDATE media_schedule_queue
-                SET status = 'queued', claimed_at = NULL, lease_until = NULL, due_at = ?, reason = ?
-                WHERE id = ?
-            """, (due_at, reason, row["id"]))
+def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, reason: str, per_day: int) -> None:
+    zone = ZoneInfo(config["timezone"])
+    today = now.astimezone(zone).date()
+    original_day = datetime.fromisoformat(row["due_at"]).astimezone(zone).date()
+    # Weekly planning starts on Sunday. A late worker must not displace the next week's posts.
+    end = original_day + timedelta(days=7 - (original_day.weekday() + 1) % 7)
+    days = max(0, (end - today).days)
+    occupied, filled = set(), Counter()
+    if days and per_day:
+        start = datetime.combine(today, time.min, tzinfo=zone).astimezone(timezone.utc)
+        stop = datetime.combine(end, time.min, tzinfo=zone).astimezone(timezone.utc)
+        for slot in conn.execute("""
+            SELECT due_at, status FROM media_schedule_queue
+            WHERE account = ? AND id <> ? AND due_at >= ? AND due_at < ? AND status <> 'cancelled'
+        """, (account, row["id"], _stamp(start), _stamp(stop))):
+            occupied.add(slot["due_at"])
+            if slot["status"] in ("queued", "sending", "published"):
+                day = datetime.fromisoformat(slot["due_at"]).astimezone(zone).date()
+                filled[day.isoformat()] += 1
+        for due, slot in _calendar(config, now, days):
+            if due > now and slot["due_at"] not in occupied and filled[slot["date"]] < per_day:
+                conn.execute("""
+                    UPDATE media_schedule_queue
+                    SET status = 'queued', claimed_at = NULL, lease_until = NULL, due_at = ?, reason = ?
+                    WHERE id = ?
+                """, (slot["due_at"], reason, row["id"]))
+                return
+    conn.execute("""
+        UPDATE media_schedule_queue SET status = 'missed', reason = ?, claimed_at = NULL, lease_until = NULL
+        WHERE id = ?
+    """, (row["reason"] or "no_free_slot", row["id"]))
 
 
 UNAVAILABLE_REASONS = ("waiting_provider", "editorial_filter_unavailable")
@@ -615,13 +642,15 @@ def _claim(conn, account: str, now: datetime, resumable: bool):
 
 def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = None,
                  provider_configured=False, unavailable_reason: str = "waiting_provider",
-                 resumable=False) -> list[dict]:
+                 resumable=False, per_day: int | None = None, on_provider_outcome=None) -> list[dict]:
     """Send or check one post. `resumable` means that publish() never sends the same row twice."""
     if unavailable_reason not in UNAVAILABLE_REASONS:
         raise ScheduleError("invalid_unavailable_reason")
     now = _utc(now)
     is_x = config.get("platform") == "x"
     account = _queue_account(config)
+    if per_day is None:
+        per_day = min(len(slots) for slots in config["week"].values())
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         if not resumable:
@@ -631,7 +660,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
                     AND COALESCE(reason, '') <> 'awaiting_confirmation'
             """, (account, _stamp(now - STALE_CLAIM)))
         _roll_forward(conn, config, account, now,
-                      unavailable_reason if not provider_configured else "slot_missed")
+                      unavailable_reason if not provider_configured else "slot_missed", per_day)
         _compact_finished(conn, account, now)
         if not provider_configured:
             return []
@@ -644,7 +673,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
     manifest = {**(draft or {}), "id": row["id"], "platform": config.get("platform", "instagram"),
                 "account": config["account"], "publish_at": row["due_at"]}
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
-    receipt, not_sent, lease_until = None, False, None
+    receipt, not_sent, lease_until = None, None, None
     try:
         if draft is None:
             raise ScheduleError("draft_unavailable")
@@ -671,26 +700,45 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         except media_direct_publish.Rejected as error:
             known = ("delivery_failed", "editorial_topic_blocked")
             reason = str(error) if str(error) in known else "provider_rejected"
-        except media_direct_publish.NotSent:
-            not_sent = True
+        except media_direct_publish.NotSent as error:
+            local_reason = str(error)
+            not_sent = local_reason if local_reason in ("slot_expired", "schedule_inactive") else "provider_refused"
         except Exception:
             pass
     if _verified_receipt(receipt, manifest):
         status, reason, url, publication_id = "published", None, receipt["url"], receipt["publication_id"]
 
+    outcome = None
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         # A run that lost its lease leaves the row to the newer one; the journal keeps the result.
         owned = conn.execute(
             "SELECT 1 FROM media_schedule_queue WHERE id = ? AND status = 'sending' AND lease_until = ?",
             (row["id"], lease)).fetchone()
-        if owned and not_sent:
-            _move_to_free_slots(conn, config, account, now, [row], "send_failed")
+        if owned and not_sent == "provider_refused":
+            refusals = row["refusals"] + 1
+            conn.execute("UPDATE media_schedule_queue SET refusals = ? WHERE id = ?", (refusals, row["id"]))
+            outcome = "provider_refused"
+            if refusals == 1:
+                _move_to_free_slot(conn, config, account, now, row, "send_failed", per_day)
+            else:
+                conn.execute("""
+                    UPDATE media_schedule_queue SET status = 'blocked', reason = 'provider_refused',
+                        claimed_at = NULL, lease_until = NULL WHERE id = ?
+                """, (row["id"],))
+        elif owned and not_sent == "schedule_inactive":
+            _move_to_free_slot(conn, config, account, now, row, "send_failed", per_day)
         elif owned:
+            if not_sent == "slot_expired":
+                status, reason = "cancelled", not_sent
+            elif status == "published":
+                outcome = "published"
             conn.execute("""
                 UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ?, lease_until = ?
                 WHERE id = ?
             """, (status, reason, url, publication_id, lease_until, row["id"]))
         _compact_finished(conn, account, now)
         saved = conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
-        return [_public_row(saved, now)]
+    if outcome is not None and on_provider_outcome is not None:
+        on_provider_outcome(outcome)
+    return [_public_row(saved, now)]

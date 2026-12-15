@@ -59,7 +59,8 @@ class QueueActionsTest(unittest.TestCase):
         row = self.add()
         stopped = self.act(cancel_id=row["id"])
         self.assertEqual((stopped["status"], stopped["actions"]), ("cancelled", ["restore", "edit"]))
-        self.assertEqual(self.act(cancel_id=row["id"])["status"], "cancelled")
+        self.assertEqual(self.act(cancel_id=row["id"])["reason"], "owner_cancelled")
+        self.assertEqual(self.rows()[row["id"]]["reason"], "owner_cancelled")
         publish = Mock(return_value=RECEIPT)
         due = datetime.fromisoformat(row["due_at"])
         self.assertEqual(self.dispatch(publish, due - timedelta(seconds=30)), [])
@@ -158,7 +159,8 @@ class QueueActionsTest(unittest.TestCase):
                     continue
                 self.refuse("job_already_claimed", restore_id=row["id"])
                 hidden = self.act(at=due, cancel_id=row["id"])
-                self.assertEqual((hidden["status"], hidden["actions"]), ("cancelled", []))
+                self.assertEqual((hidden["status"], hidden["reason"], hidden["actions"]),
+                                 ("cancelled", "owner_cancelled", []))
                 # Taken off the list, the text still counts as possibly published.
                 copy = media_schedule.enqueue(CONFIG, {
                     "idempotency_key": f"copy-of-{number}", "title": "Copy", "caption": f"post {number}",
@@ -171,7 +173,17 @@ class QueueActionsTest(unittest.TestCase):
         self.dispatch(Mock(side_effect=media_direct_publish.Rejected("provider_rejected")), due)
         media_schedule.enqueue(CONFIG, {"idempotency_key": "second-try", "title": "Mirror", "images": [SLIDE, SLIDE],
                                         "caption": "Van Eyck signed the wall"}, **{**self.options, "now": due})
-        self.assertEqual(sorted(item["status"] for item in self.rows(due).values()), ["cancelled", "queued"])
+        rows = self.rows(due)
+        self.assertEqual(sorted(item["status"] for item in rows.values()), ["cancelled", "queued"])
+        self.assertEqual(rows[row["id"]]["reason"], "replaced")
+
+    def test_expired_send_guard_keeps_its_system_cancellation_reason(self):
+        row = self.add()
+        due = datetime.fromisoformat(row["due_at"])
+        self.dispatch(Mock(side_effect=media_direct_publish.NotSent("slot_expired")), due)
+        expired = self.rows(due)[row["id"]]
+        self.assertEqual((expired["status"], expired["reason"], expired["due_at"]),
+                         ("cancelled", "slot_expired", row["due_at"]))
 
     def test_slides_stay_for_a_week_after_a_stop_then_only_text_and_cover_remain(self):
         big = base64.b64encode(PNG + b"\0" * media_schedule.COMPACT_ABOVE).decode()

@@ -9,8 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
-from dashboard_builder import media_schedule
+from dashboard_builder import media_direct_publish, media_schedule
 
 
 DAYS = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
@@ -290,6 +291,26 @@ class MediaScheduleTests(unittest.TestCase):
         self.dispatch(publish, due + timedelta(minutes=1))
         publish.assert_called_once()
         self.assertEqual(self.overview(now=due)['queue'][0]['status'], 'blocked')
+
+    def test_retry_respects_day_capacity_and_the_sunday_boundary(self):
+        first = self.enqueue("first")
+        later = self.enqueue("later")
+        due = utc(first["due_at"])
+        refusal = Mock(side_effect=media_direct_publish.NotSent("provider_refused"))
+        moved, = media_schedule.dispatch_due(self.config, refusal, db_path=self.db, now=due,
+                                             provider_configured=True, per_day=1)
+        zone = ZoneInfo(self.config["timezone"])
+        self.assertGreater(utc(moved["due_at"]).astimezone(zone).date(),
+                           utc(later["due_at"]).astimezone(zone).date())
+
+        # A Saturday refusal with no room must leave Sunday's weekly fill alone.
+        saturday = datetime(2026, 12, 19, 17, tzinfo=timezone.utc)
+        last = self.enqueue("last", now=saturday)
+        last_due = utc(last["due_at"])
+        missed, = media_schedule.dispatch_due(self.config, refusal, db_path=self.db, now=last_due,
+                                              provider_configured=True, per_day=1)
+        self.assertEqual((missed["status"], missed["reason"], missed["due_at"]),
+                         ("missed", "no_free_slot", last["due_at"]))
 
     def test_ac4_cancelled_job_leaves_an_audit_row_and_frees_the_future_slot(self):
         cancelled = self.enqueue('cancelled')

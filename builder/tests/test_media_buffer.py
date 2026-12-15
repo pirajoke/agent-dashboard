@@ -87,11 +87,11 @@ class MediaBufferTest(unittest.TestCase):
         return media_schedule.validate_config({**config_input(), "account": ACCOUNTS[platform]}, platform=platform)
 
     def enqueue(self, platform, slides=None, key="arnolfini", title="The Arnolfini Portrait",
-                caption="One candle burns in daylight."):
+                caption="One candle burns in daylight.", now=NOW):
         slides = slides or (8 if platform == "instagram" else 4)
         body = {"idempotency_key": f"{key}-{platform}", "title": title,
                 "caption": caption, "images": [image(n) for n in range(slides)]}
-        return media_schedule.enqueue(self.schedule(platform), body, db_path=self.db, now=NOW)
+        return media_schedule.enqueue(self.schedule(platform), body, db_path=self.db, now=now)
 
     def tick(self, platform, buffer, at, resumable=True):
         def publish(manifest):
@@ -265,6 +265,51 @@ class MediaBufferTest(unittest.TestCase):
                 buffer.create_error = None
                 published, = self.tick("x", buffer, self.due(moved))
                 self.assertEqual(published["status"], "published")
+
+    def test_second_refusal_blocks_the_post_and_degrades_only_its_lane_until_success(self):
+        buffer = FakeBuffer("x")
+        buffer.create_reply = {"__typename": "LimitReachedError"}
+        row = self.enqueue("x")
+
+        def tick(at):
+            def publish(manifest):
+                return media_buffer.publish(manifest, self.folder / "journal" / f"{manifest['id']}.json",
+                                            SETTINGS, buffer, self.record, sleep=lambda _: None)
+
+            def health(outcome=None):
+                media_schedule_runtime.record_health(platform="x", provider_configured=True,
+                                                     editorial_filter=True, outcome=outcome)
+
+            health()
+            return media_schedule.dispatch_due(self.schedule("x"), publish, db_path=self.db, now=at,
+                                               provider_configured=True, resumable=True, per_day=1,
+                                               on_provider_outcome=health)
+
+        moved, = tick(self.due(row))
+        self.assertEqual((moved["status"], moved["reason"]), ("queued", "send_failed"))
+        self.assertTrue(media_schedule_runtime._health("x")["provider_configured"])
+        blocked, = tick(self.due(moved))
+        # A proven refusal permits one retry. A third create must never be attempted automatically.
+        self.assertEqual((blocked["status"], blocked["reason"], blocked["due_at"]),
+                         ("blocked", "provider_refused", moved["due_at"]))
+        self.assertEqual(tick(self.due(moved) + timedelta(hours=1)), [])
+        self.assertEqual(len(buffer.created), 2)
+        health = media_schedule_runtime._health("x")
+        self.assertFalse(health["provider_configured"])
+        self.assertEqual(health["last_error"], "provider_refused")
+        self.assertIsNone(health["last_success_at"])
+        media_schedule_runtime.record_health(platform="instagram", provider_configured=True, editorial_filter=True)
+        self.assertTrue(media_schedule_runtime._health("instagram")["provider_configured"])
+
+        other = self.enqueue("x", key="recovery", caption="A different post.",
+                             now=self.due(moved) + timedelta(hours=1))
+        buffer.create_reply = {"__typename": "PostActionSuccess", "post": {"id": "bufferpost000002"}}
+        published, = tick(self.due(other))
+        self.assertEqual(published["status"], "published")
+        health = media_schedule_runtime._health("x")
+        self.assertTrue(health["provider_configured"])
+        self.assertIsNone(health["last_error"])
+        self.assertIsNotNone(health["last_success_at"])
 
     def test_lost_create_reply_never_sends_again(self):
         unexpected = media_buffer.GraphQLFailure([{"extensions": {"code": "UNEXPECTED"}}], {"createPost": None})
