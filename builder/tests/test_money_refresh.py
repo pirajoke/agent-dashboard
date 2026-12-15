@@ -894,7 +894,7 @@ async function check(browser, width) {
     // Сумма дня за пределом 10 трлн или пересчёт в inf — день как есть, без «≈» и без подсказок (у Jarvis тогда null);
     // сумма за пределом в шапке — «—»
     for (const [items, rate, head, hints] of [
-      [[[5e13, 'RUB'], [5e13, 'RUB'], [0.01, 'EUR']], 1, ['0,01 €', '—'], []],
+      [[[5e13, 'RUB'], [5e13, 'RUB'], [0.01, 'EUR']], 1, ['0,01 €', '100 000 000 000 000 ₽'], []],
       [[[2, 'EUR']], 1e308, ['2 €'], []],
     ]) {
       const many = items.map(([amount, currency], i) => op(day, `1${i}:00`, 'purchase', amount, currency, `Fixture Edge ${i}`));
@@ -927,6 +927,20 @@ async function check(browser, width) {
       await page.goto('http://dashboard.test/?tab=money');
       await until(async () => (await list.textContent()).includes('Fixture Huge'), 'Huge list did not render');
       assert.equal((await headAmounts(day)).some(text => text.includes('∞')), false);
+    }
+    // Входящая часть перевода между своими без курса — весь день как есть, без «≈»
+    {
+      const ownDay = [op(day, '12:00', 'purchase', 1, 'EUR', 'Fixture Own Buy'),
+        { ...op(day, '11:00', 'income', 5, 'CHF', 'Fixture Own In'), internal: true }];
+      payload = sample();
+      Object.assign(payload.spend, { today: { EUR: 1 }, week: { EUR: 1 }, month: { EUR: 1 }, year: { EUR: 1 }, recent: ownDay,
+        period_ops: ownDay, internal_totals: {}, fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { EUR: 100 } } },
+        totals_fx: { RUB: { today: 100, week: null, month: 100, year: null } }, internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture Own Buy'), 'Own list did not render');
+      assert.deepEqual(await headAmounts(day), ['1 €']);
+      assert.equal(await list.locator('.money-amt-fx').count(), 0);
     }
     assert.deepEqual(errors, []);
   } finally {

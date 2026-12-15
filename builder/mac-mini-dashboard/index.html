@@ -16910,6 +16910,7 @@ function moneyRenderOperations(spend, now) {
     const heading = `<time datetime="${day}">${day === today ? 'Сегодня, ' : day === yesterday ? 'Вчера, ' : ''}${mediaEsc(label)}</time>`;
     const spent = new Map(), refunds = new Map(), income = new Map(), own = new Map();
     const opsOf = new Map([[spent, []], [refunds, []], [income, []], [own, []]]);  // для пересчёта каждой операции
+    const uncounted = [];  // входящие части переводов между своими: в суммы не идут, но курс нужен и им (ревью #357)
     const sorted = groups.get(day).sort((a, b) => moneyOpMinutes(b.time) - moneyOpMinutes(a.time));
     // Итоги дня — по всем операциям дня, даже если часть строк ещё за «Показать ещё»
     for (const o of sorted) {
@@ -16920,7 +16921,7 @@ function moneyRenderOperations(spend, now) {
         const currency = o.currency || 'без валюты';
         cents.set(currency, (cents.get(currency) || 0) + moneyCents(Math.abs(o.amount)));
         opsOf.get(cents).push([currency, Math.abs(o.amount)]);
-      }
+      } else if (Number.isFinite(o.amount)) uncounted.push([o.currency || 'без валюты', Math.abs(o.amount)]);
     }
     // Каждая операция — в копейках по курсу дня; хоть одна без пересчёта или сумма за пределом — день как есть
     const fxSums = new Map();
@@ -16935,6 +16936,7 @@ function moneyRenderOperations(spend, now) {
       }
       fxSums.set(cents, sum);
     }
+    if (convert && uncounted.some(([currency, value]) => moneyFxCents(rates, day, value, currency, fxCur) === null)) convert = false;
     const visible = sorted.slice(0, budget);
     budget -= visible.length;
     shown += visible.length;
@@ -16963,8 +16965,8 @@ function moneyRenderOperations(spend, now) {
     // Итоги дня в выбранной валюте — по курсу этого дня; нет курса хотя бы для одной валюты дня — день «как есть»
     const dayCurrencies = new Set([...spent.keys(), ...refunds.keys(), ...income.keys(), ...own.keys()]);
     const approx = convert && [...dayCurrencies].some(currency => currency !== fxCur);
-    // Сумма за пределом (мусор разбора) — «—», а не «∞»
-    const amounts = cents => !convert ? Array.from(cents, ([currency, value]) => [currency, Math.abs(value) <= MONEY_MAX_CENTS ? value / 100 : null])
+    // «Как есть» — настоящая сумма, как итог периода у Jarvis; не число (мусор разбора) — «—», а не «∞»
+    const amounts = cents => !convert ? Array.from(cents, ([currency, value]) => [currency, Number.isFinite(value) ? value / 100 : null])
       : cents.size ? [[fxCur, fxSums.get(cents) / 100]] : [];
     const dayTotals = moneySummaryLine('Расходы', amounts(spent), false, false, approx)
       + moneySummaryLine('Возвраты', amounts(refunds), true, false, approx)
