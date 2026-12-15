@@ -182,6 +182,19 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(fx, {"source": "ЦБ РФ", "updated_at": None, "rates": {"2026-12-15": {"EUR": 99.0}}})
         json.dumps(spend, allow_nan=False)
 
+    def test_fx_keeps_currencies_of_ops_and_amount_cents(self):
+        row = {c: 1.5 for c in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")}
+        row.update({"EUR": 98, "USD": 92, "VND": 2})  # VND — десятой, но по ней есть операция
+        ops = [{"date": "2026-12-15", "kind": "purchase", "amount": 1, "currency": "VND"},
+               {"date": "2026-12-15", "kind": "purchase", "amount": 1.005, "currency": "EUR"}]
+        (self.base / "spend-sms.json").write_text(json.dumps({"period_ops": ops, "fx": {"rates": {"2026-12-15": row}}}))
+        spend = money.spend(self.base)
+        today = spend["fx"]["rates"]["2026-12-15"]
+        self.assertEqual(today["VND"], 2.0)
+        self.assertEqual(list(today)[:3], ["EUR", "USD", "VND"])
+        self.assertEqual(len(today), money.MAX_FX_CURRENCIES)
+        self.assertEqual([o["amount"] for o in spend["period_ops"]], [1.0, 1.01])  # как fx.cents у Jarvis, не round()
+
     def test_fx_limit_keeps_eur_and_usd(self):
         row = {c: 1.5 for c in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH")}
         row.update({"USD": 92, "EUR": 98})  # девятой и десятой — после восьми других

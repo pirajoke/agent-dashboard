@@ -891,6 +891,24 @@ async function check(browser, width) {
       assert.deepEqual(await page.evaluate(() => [98.115, 4.925000000000001, 1.005, 0.1, 1e21, -2.675].map(moneyCents)),
         [9812, 493, 101, 10, 1e23, -268]);
     }
+    // Сумма дня за пределом 10 трлн или пересчёт в inf — день как есть, без «≈» (у Jarvis тогда null); подсказка
+    // остаётся только у операции, которая сама пересчитывается точно
+    for (const [items, rate, head, hints] of [
+      [[[5e13, 'RUB'], [5e13, 'RUB'], [0.01, 'EUR']], 1, ['0,01 €', '100 000 000 000 000 ₽'], ['≈ 0,01 ₽']],
+      [[[2, 'EUR']], 1e308, ['2 €'], []],
+    ]) {
+      const many = items.map(([amount, currency], i) => op(day, `1${i}:00`, 'purchase', amount, currency, `Fixture Edge ${i}`));
+      payload = sample();
+      Object.assign(payload.spend, { today: {}, week: {}, month: {}, year: {}, recent: many, period_ops: many, internal_totals: {},
+        fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { EUR: rate } } },
+        totals_fx: { RUB: { today: null, week: null, month: null, year: null } }, internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture Edge 0'), 'Edge list did not render');
+      assert.deepEqual(await headAmounts(day), head);
+      assert.deepEqual(clean(await list.locator('.money-amt-fx').allTextContents()), hints);
+      assert.deepEqual(clean(await total.locator('b').allTextContents()).length > 0, true);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

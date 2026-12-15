@@ -18,6 +18,7 @@ import re
 import tempfile
 import threading
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Context, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ FRESH_STATES = {"ok", "stale", "no_access", "never", "off"}
 FX_TARGETS = ("RUB", "EUR", "USD")  # переключатель «Как есть · ₽ · € · $» (Макс 15.12: «конвертить по запросу в валюту одну»)
 MAX_FX_DATES = 400  # год с запасом: курсы с period_start по as_of
 MAX_FX_CURRENCIES = 8
+MAX_FX_USED = 32  # EUR, USD и валют операций на дату — с запасом, их обычно единицы
 FX_FIRST = {"EUR": 0, "USD": 1}  # при лимите валют на дату эти остаются всегда
 
 
@@ -69,6 +71,20 @@ def _num(value: Any) -> float | None:
     except OverflowError:
         return None
     return round(number, 2) if math.isfinite(number) else None
+
+
+def _amount(value: Any) -> float | None:
+    """Сумма операции до копейки — тем же правилом, что fx.cents у Jarvis: половина от нуля по кратчайшей записи
+    числа (1.005 → 1.01). round() дал бы 1.0, и пересчёт строки разошёлся бы с итогом периода (ревью #357)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(number):
+        return None
+    return float(Decimal(repr(number)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP, context=Context(prec=400)))
 
 
 def _list(value: Any, limit: int) -> list:
@@ -232,7 +248,7 @@ def spend(base: Path | None = None) -> dict:
                 raw.get("period_ops_capped") is True or len(raw_period) > MAX_PERIOD_OPS),
             "internal_totals": _internal_totals(raw.get("internal_totals")),
             "sources": _fresh_sources(raw.get("sources")),
-            "fx": _fx(raw.get("fx")), "totals_fx": _totals_fx(raw.get("totals_fx")),
+            "fx": _fx(raw.get("fx"), {o["currency"] for o in (period_ops if period_ops is not None else recent)}), "totals_fx": _totals_fx(raw.get("totals_fx")),
             "internal_totals_fx": _totals_fx(raw.get("internal_totals_fx"))}
 
 
@@ -242,10 +258,10 @@ def _ops(value: Any, limit: int) -> list:
     out = []
     for o in _list(value, limit):
         kind = _pick(o.get("kind"), KINDS)
-        if not kind or _num(o.get("amount")) is None:
+        if not kind or _amount(o.get("amount")) is None:
             continue
         out.append({"date": _day(o.get("date")), "time": _clock(o.get("time")), "kind": kind,
-                    "amount": _num(o.get("amount")), "currency": _cur(o.get("currency")),
+                    "amount": _amount(o.get("amount")), "currency": _cur(o.get("currency")),
                     "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30),
                     "source": _pick(o.get("source"), SOURCES) or "sms", "category": _text(o.get("category"), 30),
                     "internal": o.get("internal") is True})
@@ -275,7 +291,7 @@ def _rate(value: Any) -> float | None:
     return number if math.isfinite(number) and number > 0 else None
 
 
-def _fx(value: Any) -> dict | None:
+def _fx(value: Any, used: set | frozenset = frozenset()) -> dict | None:
     """Курсы ЦБ по дням от Jarvis: ``{"source", "updated_at", "rates": {"YYYY-MM-DD": {"EUR": 98.12}}}``.
     Рубль — всегда 1 и в таблицу не попадает. Без единого настоящего курса — None, переключатель не показывается."""
     if not isinstance(value, dict) or not isinstance(value.get("rates"), dict):
@@ -287,14 +303,23 @@ def _fx(value: Any) -> dict | None:
             break
         if not isinstance(row, dict):
             continue
-        clean = {}
-        # EUR и USD — первыми: это валюты переключателя, лимит не должен их отбросить (ревью #357)
-        for key, rate in sorted(row.items(), key=lambda item: FX_FIRST.get(_cur(item[0]), len(FX_FIRST))):
+        clean, kept = {}, 0
+        # EUR и USD (валюты переключателя) и валюты операций ленты остаются всегда (до MAX_FX_USED); лимит
+        # MAX_FX_CURRENCIES — только для прочих: иначе итог периода есть, а день и строка без курса (ревью #357)
+        def rank(item):
+            cur = _cur(item[0])
+            return FX_FIRST.get(cur, len(FX_FIRST) + (0 if cur in used else 1))
+        for key, rate in sorted(row.items(), key=rank):
             cur = _cur(key)
-            if cur.isascii() and cur and cur != "RUB" and cur not in clean and _rate(rate) is not None:
-                clean[cur] = _rate(rate)
-                if len(clean) >= MAX_FX_CURRENCIES:
-                    break
+            if not (cur.isascii() and cur and cur != "RUB" and cur not in clean and _rate(rate) is not None):
+                continue
+            if cur in FX_FIRST or cur in used:
+                if kept >= MAX_FX_USED:
+                    continue
+                kept += 1
+            elif len(clean) >= MAX_FX_CURRENCIES:
+                break
+            clean[cur] = _rate(rate)
         if clean:
             rates[day] = clean
     if not rates:
