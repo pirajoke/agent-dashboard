@@ -60,6 +60,17 @@ class CampusThreeDimensionalSceneTests(unittest.TestCase):
         rebuild = (BUILDER_DIR / "dashboard-rebuild.sh").read_text(encoding="utf-8")
         self.assertIn('"$PUBLISH_WT/dashboard-assets/three.module.min.js"', rebuild)
 
+    def test_standalone_office_includes_both_atrium_layouts(self):
+        # The standalone page extracts only the campus block from the shared bundle.
+        page = self.server._department_campus_document()
+        scene = _block(page, SCENE_START, "</script>")
+        self.assertIn("fillText('DELIVER WOW'", scene)
+        self.assertIn("fillText('DELIVER'", scene)
+        self.assertIn("fillText('WOW'", scene)
+        camera = _block(scene, "function updateCamera()", "const projected =")
+        self.assertIn("motto.visible = !narrow", camera)
+        self.assertIn("portraitMotto.visible = narrow", camera)
+
     def test_ac_3_scene_has_no_network_write_or_model_paths(self):
         for pattern in (
             r"\bfetch\s*\(",
