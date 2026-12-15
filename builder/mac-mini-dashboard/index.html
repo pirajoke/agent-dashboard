@@ -16635,6 +16635,19 @@ const MONEY_OPS_CHUNK = 50;
 let moneyOpsLimit = MONEY_OPS_CHUNK;
 const MONEY_FRESH = [['sms', 'SMS'], ['applepay', 'Apple Pay'], ['bank', 'Банк'], ['mail', 'Почта']];
 const moneyParisDay = when => when.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
+let moneyRenderedDay = '';  // парижский день последней отрисовки: после полуночи тот же JSON рисуется заново (ревью #351)
+// День данных без as_of: из updated_at по Парижу. «2026-12-31T23:30:00Z» — это уже 1 января (ревью #351).
+// Только дата или время без пояса — день как написан.
+function moneyDataDay(spend) {
+  const asOf = moneyValidDay(spend.as_of);
+  if (asOf) return asOf;
+  const stamp = typeof spend.updated_at === 'string' ? spend.updated_at : '';
+  const match = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(stamp);
+  if (!match || !moneyValidDay(match[1])) return '';
+  if (!match[2]) return match[1];
+  const at = new Date(stamp);
+  return Number.isFinite(at.getTime()) ? moneyParisDay(at) : '';
+}
 function moneyRenderSources(sources, now) {
   const box = document.getElementById('money-sources');
   const today = moneyParisDay(now);
@@ -16662,7 +16675,7 @@ function moneyRenderOperations(spend, now) {
   const paged = Array.isArray(spend.period_ops);
   const ops = paged ? spend.period_ops : Array.isArray(spend.recent) ? spend.recent : [];
   const today = moneyParisDay(now);
-  const asOf = moneyValidDay(spend.as_of) || moneyValidDay(spend.updated_at?.slice(0, 10));
+  const asOf = moneyDataDay(spend);
   const end = asOf || today;
   const monday = new Date(`${end}T00:00:00Z`);
   monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
@@ -16755,6 +16768,8 @@ function moneyRenderOperations(spend, now) {
       + moneySummaryLine('Возвраты', amounts(refunds), true)
       + moneySummaryLine('Поступления', amounts(income), true)
       + moneySummaryLine('Между своими', amounts(own), false, true);
+    // Один признак capped на весь список: если обрезка пришлась ровно на выбранный день, подсказка может быть лишней —
+    // при 1500+ операциях в день это нереально, и лучше перестраховаться (решение координатора, ревью #351, п. 5).
     const dayNote = day === oldest && capped ? '<p class="money-ops-day-note">Лента может показывать часть операций за этот день.</p>' : '';
     return `<li class="money-ops-day"><div class="money-ops-day-head"><h4>${heading}</h4>`
       + `${dayTotals ? `<div class="money-ops-day-totals">${dayTotals}</div>` : ''}</div>`
@@ -16783,6 +16798,7 @@ function moneyRender(data) {
   const subs = data.subscriptions || {};
   const spend = data.spend || {};
   const now = new Date();
+  moneyRenderedDay = moneyParisDay(now);
   const curs = moneyCurrencies(spend.month);
   const archiveCurrencies = [...new Set([...curs, ...Object.keys(spend.daily || {}), ...Object.keys(data.finance?.budget || {})])];
   if (!archiveCurrencies.includes(moneyCur)) moneyCur = archiveCurrencies[0] || 'RUB';
@@ -17087,7 +17103,9 @@ async function moneyFetch(request) {
     if (!isCurrent()) return;
     if (data?.state !== 'ready') throw new Error('Invalid Money response');
     document.getElementById('money-body').hidden = false;
-    if (JSON.stringify(data) !== JSON.stringify(moneyData)) moneyRender(data);
+    // Тот же ответ после парижской полуночи всё равно перерисовываем: «вчера», «Сегодня» и границы периода.
+    // Открытая порция списка (moneyOpsLimit) при этом сохраняется.
+    if (JSON.stringify(data) !== JSON.stringify(moneyData) || moneyParisDay(new Date()) !== moneyRenderedDay) moneyRender(data);
     const state = document.getElementById('money-state');
     state.textContent = '';
     state.hidden = true;

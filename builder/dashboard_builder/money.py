@@ -14,9 +14,10 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -50,8 +51,10 @@ def _read(path: Path) -> dict:
 
 
 def _text(value: Any, limit: int = 80) -> str:
-    text = " ".join(str(value or "").split())
-    return text[:limit]
+    """Только строка: объект или список из чужого JSON не превращается в текст на странице (ревью #351)."""
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:limit]
 
 
 def _num(value: Any) -> float | None:
@@ -72,9 +75,29 @@ def _pick(value: Any, allowed: set) -> str | None:
     return value if isinstance(value, str) and value in allowed else None
 
 
+# Точная форма (только цифры ASCII) и настоящая дата по календарю: 31 февраля и «²» в часах — None, вкладка живёт (ревью #351)
+_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_OP_STAMP_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}")
+_STAMP_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,6})?)?(Z|[+-][0-9]{2}:[0-9]{2})?")
+_CLOCK_RE = re.compile(r"[0-9]{1,2}:[0-9]{2}")
+
+
 def _day(value: Any) -> str | None:
-    text = str(value or "")
-    return text if len(text) == 10 and text[4] == "-" and text[7] == "-" and text.replace("-", "").isdigit() else None
+    if not isinstance(value, str) or not _DAY_RE.fullmatch(value):
+        return None
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
+
+
+def _clock(value: Any) -> str:
+    """Время операции ``H:MM`` или ``HH:MM``; всё остальное — пусто."""
+    if not isinstance(value, str) or not _CLOCK_RE.fullmatch(value):
+        return ""
+    hours, minutes = value.split(":")
+    return value if int(hours) < 24 and int(minutes) < 60 else ""
 
 
 def _cur(value: Any) -> str:
@@ -84,7 +107,7 @@ def _cur(value: Any) -> str:
 
 def _stamp(value: Any) -> str | None:
     """ISO-время с датой и часами (``2026-12-15T18:42:00+01:00``); всё остальное — None."""
-    if not isinstance(value, str) or not 16 <= len(value) <= 40 or value[10:11] != "T":
+    if not isinstance(value, str) or not _STAMP_RE.fullmatch(value):
         return None
     try:
         datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
@@ -95,15 +118,15 @@ def _stamp(value: Any) -> str | None:
 
 def _op_stamp(value: Any) -> str | None:
     """Время последней операции: ``YYYY-MM-DD`` или ``YYYY-MM-DDTHH:MM``."""
-    if not isinstance(value, str) or not _day(value[:10]):
+    if _day(value):
+        return value
+    if not isinstance(value, str) or not _OP_STAMP_RE.fullmatch(value):
         return None
-    if len(value) == 10:
-        return value
-    clock = value[11:]
-    if len(value) == 16 and value[10] == "T" and clock[2] == ":" and clock.replace(":", "").isdigit() \
-            and int(clock[:2]) < 24 and int(clock[3:]) < 60:
-        return value
-    return None
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M")
+    except ValueError:
+        return None
+    return value
 
 
 def _totals(value: Any) -> dict:
@@ -215,7 +238,7 @@ def _ops(value: Any, limit: int) -> list:
         kind = _pick(o.get("kind"), KINDS)
         if not kind or _num(o.get("amount")) is None:
             continue
-        out.append({"date": _day(o.get("date")), "time": _text(o.get("time"), 5), "kind": kind,
+        out.append({"date": _day(o.get("date")), "time": _clock(o.get("time")), "kind": kind,
                     "amount": _num(o.get("amount")), "currency": _cur(o.get("currency")),
                     "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30),
                     "source": _pick(o.get("source"), SOURCES) or "sms", "category": _text(o.get("category"), 30),

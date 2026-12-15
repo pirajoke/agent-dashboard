@@ -580,6 +580,111 @@ async function check(browser, width) {
 """
 
 
+# Ревью #351: день данных без as_of — по Парижу из updated_at; после парижской полуночи тот же ответ рисуется заново.
+DAY_SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { setTimeout: delay } = require('node:timers/promises');
+const { chromium } = require('playwright');
+
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const op = (date, time, merchant) => ({ date, time, kind: 'purchase', amount: 1, currency: 'RUB', merchant });
+
+async function until(check, message) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await check()) return;
+    await delay(20);
+  }
+  assert.fail(message);
+}
+
+async function open(browser, time) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const pending = [];
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== 'dashboard.test') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.pathname === '/api/money') { pending.push(route); return; }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  const initial = new Date(time);
+  await page.clock.install({ time: initial });
+  await page.clock.pauseAt(new Date(initial.valueOf() + 1000));
+  await page.goto('http://dashboard.test/?tab=money');
+  await page.clock.runFor(1);
+  const serve = async (n, json) => {
+    if (n) await page.clock.fastForward(10001);
+    await until(() => pending.length >= n + 1, `Expected ${n + 1} requests`);
+    await pending[n].fulfill({ json });
+  };
+  return { page, errors, serve, ops: page.locator('#money-spend-ops') };
+}
+
+const ready = spend => ({ state: 'ready', spend, finance: { updated_at: null, hidden: [] }, subscriptions: {} });
+
+async function dataDayFromUpdatedAt(browser) {
+  // В Париже уже 1 января 00:40; updated_at — 31 декабря 23:30 по UTC, as_of нет
+  const { page, errors, serve, ops } = await open(browser, '2026-12-31T23:39:00Z');
+  try {
+    const period_ops = [op('2027-01-01', '00:20', 'Fixture January'), op('2026-12-31', '20:00', 'Fixture December')];
+    await serve(0, ready({ updated_at: '2026-12-31T23:30:00Z', period_ops, period_start: '2026-12-01' }));
+    await until(async () => (await ops.textContent()).includes('Fixture January'), 'January operation missing');
+    assert.equal((await ops.textContent()).includes('Fixture December'), false, 'Month filter must be January in Paris');
+    // Только дата — день как написан
+    await serve(1, ready({ updated_at: '2026-12-31', period_ops, period_start: '2026-12-01' }));
+    await until(async () => (await ops.textContent()).includes('Fixture December'), 'December operation missing');
+    assert.equal((await ops.textContent()).includes('Fixture January'), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+async function midnightRerender(browser) {
+  // 23:50 в Париже, данные без as_of и updated_at: границы периода — по сегодняшнему парижскому дню
+  const { page, errors, serve, ops } = await open(browser, '2025-01-08T22:49:00Z');
+  const sources = page.locator('#money-sources');
+  const dates = page.locator('#money-period-dates');
+  const rows = ops.locator('.money-day-ops > li');
+  const more = page.locator('#money-ops-more');
+  try {
+    const period_ops = Array.from({ length: 120 }, (_, i) => op(`2025-01-0${8 - (i % 8)}`, '10:00', `Fixture Shop ${i + 1}`));
+    const json = ready({ period_ops, period_start: '2025-01-01',
+      sources: { sms: { state: 'ok', checked_at: '2025-01-08T23:30:00+01:00', last_op: '2025-01-08T23:29' } } });
+    await serve(0, json);
+    await until(async () => (await sources.textContent()) === 'SMS — 23:30', 'Fresh SMS time missing');
+    const before = await dates.textContent();
+    await more.evaluate(button => button.click());
+    assert.equal(await rows.count(), 100);
+    // Полночь в Париже, ответ тот же: «вчера», новый конец периода, открытая порция остаётся
+    await page.clock.setSystemTime(new Date('2025-01-08T23:05:00Z'));
+    await serve(1, json);
+    await until(async () => (await sources.textContent()) === 'SMS — вчера', 'Freshness must turn into «вчера» after midnight');
+    assert.notEqual(await dates.textContent(), before, 'Period end must move to the new Paris day');
+    assert.match(await dates.textContent(), /9 янв/);
+    assert.equal(await rows.count(), 100, 'Expanded chunk must survive the midnight re-render');
+    assert.equal(await more.textContent(), 'Показать ещё 20 из 20');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    await dataDayFromUpdatedAt(browser);
+    await midnightRerender(browser);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Money")
 class MoneyRefreshTest(unittest.TestCase):
     def test_owner_panel_refreshes_only_while_visible(self):
@@ -595,6 +700,15 @@ class MoneyRefreshTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "money-period.cjs"
             script.write_text(PERIOD_SCRIPT, encoding="utf-8")
+            result = subprocess.run(
+                ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=60
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_data_day_in_paris_and_midnight_rerender(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "money-day.cjs"
+            script.write_text(DAY_SCRIPT, encoding="utf-8")
             result = subprocess.run(
                 ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=60
             )
