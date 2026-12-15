@@ -3322,16 +3322,25 @@
                 Object.assign(item, best);
                 return moved;
             };
-            const taken = placed.filter((item) => item.away);
-            order.forEach((item) => {
+            // Whoever stood still last time keeps the place: a name that comes or goes at the edge moves nobody.
+            const fixed = order.filter(({label, w, h, walking}) => !walking && label.kept && label.kept.w === w && label.kept.h === h);
+            fixed.forEach((item) => {
+                item.left = Math.min(Math.max(item.home.left + item.label.kept.dx, 2), Math.max(2, width - item.w - 2));
+                item.top = Math.min(Math.max(item.home.top + item.label.kept.dy, 2), Math.max(2, height - item.h - 2));
+            });
+            const fresh = order.filter((item) => !fixed.includes(item));
+            // Who has left the stage is hidden and takes no room.
+            const shown = order;
+            const taken = [...fixed];
+            fresh.forEach((item) => {
                 settle(item, taken);
                 taken.push(item);
             });
             // The first ones chose without knowing who comes next: whoever is in somebody's way looks once more.
             // Nobody steps aside for a name that only passes by.
-            const standing = placed.filter((item) => !item.walking);
+            const standing = shown.filter((item) => !item.walking);
             for (let round = 0; round < 2; round += 1) {
-                const moved = order.filter((item) => {
+                const moved = fresh.filter((item) => {
                     if (item.walking) return false;
                     const others = standing.filter((one) => one !== item);
                     const meets = others.some((one) => one.left < item.left + item.w + 1 && one.left + one.w + 1 > item.left
@@ -3357,16 +3366,19 @@
         function placeLabels(dt = 0) {
             const width = stage.clientWidth;
             const height = stage.clientHeight;
-            const look = `${camera.matrixWorld.elements.join()} ${width}x${height}`;
-            const still = look === lastLook;
-            lastLook = look;
             const placed = [];
+            // When the campus turns, everyone looks for a place again.
+            const look = `${camera.matrixWorld.elements.join()} ${camera.projectionMatrix.elements.join()} ${width}x${height}`;
+            const still = look === lastLook;
+            if (!still) labels.forEach((label) => { label.kept = null; });
+            lastLook = look;
             // On a wide stage without sessions the names follow their people, as before.
             const tidy = smallStage || actors.some((actor) => actor.session && !actor.suspended);
             labels.forEach((label) => {
                 if (!label.visible || (smallStage && label.spares)) {
                     label.el.hidden = true;
                     label.shift = null;
+                    label.kept = null;
                     return;
                 }
                 if (typeof label.anchor.copy === 'function' && !label.anchor.isVector3) {
@@ -3379,6 +3391,7 @@
                 const offscreen = projected.z > 1
                     || (!(tidy && label.roomId) && (Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2));
                 label.el.hidden = offscreen;
+                if (offscreen || !tidy) label.kept = null;
                 if (offscreen) {
                     label.shift = null;
                     return;
@@ -3441,6 +3454,9 @@
                     // Whoever has left the stage takes the name along: half a name at the edge says nothing.
                     item.label.el.hidden = Boolean(item.away);
                     if (item.away) item.label.shift = null;
+                    // A figure on its way keeps no place: its name goes along.
+                    item.label.kept = item.away || item.walking ? null
+                        : {dx: item.left - item.home.left, dy: item.top - item.home.top, w: item.w, h: item.h};
                     const {dx, dy} = glide(item.label, item.left - item.from.left, item.top - item.from.top, still ? dt : 0);
                     item.label.el.style.transform = `translate(${(item.from.left + dx).toFixed(1)}px, ${(item.from.top + dy - item.lift).toFixed(1)}px)`;
                 });
