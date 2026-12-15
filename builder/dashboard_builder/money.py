@@ -14,9 +14,10 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 import threading
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,10 @@ MAX_SPLIT = 6
 MAX_CATEGORIES = 12  # столько цветов в палитре кольца на странице
 MAX_SERVICES = 60
 MAX_RECENT = 30
+MAX_PERIOD_OPS = 1500  # все операции выбранного периода (Макс 15.12): страница показывает их порциями
+PERIODS = ("today", "week", "month", "year")
+FRESH_SOURCES = ("sms", "applepay", "bank", "mail")  # свежесть источников под фильтром периода
+FRESH_STATES = {"ok", "stale", "no_access", "never", "off"}
 
 
 def _base() -> Path:
@@ -46,8 +51,10 @@ def _read(path: Path) -> dict:
 
 
 def _text(value: Any, limit: int = 80) -> str:
-    text = " ".join(str(value or "").split())
-    return text[:limit]
+    """Только строка: объект или список из чужого JSON не превращается в текст на странице (ревью #351)."""
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:limit]
 
 
 def _num(value: Any) -> float | None:
@@ -68,14 +75,58 @@ def _pick(value: Any, allowed: set) -> str | None:
     return value if isinstance(value, str) and value in allowed else None
 
 
+# Точная форма (только цифры ASCII) и настоящая дата по календарю: 31 февраля и «²» в часах — None, вкладка живёт (ревью #351)
+_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_OP_STAMP_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}")
+_STAMP_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,6})?)?(Z|[+-][0-9]{2}:[0-9]{2})?")
+_CLOCK_RE = re.compile(r"[0-9]{1,2}:[0-9]{2}")
+
+
 def _day(value: Any) -> str | None:
-    text = str(value or "")
-    return text if len(text) == 10 and text[4] == "-" and text[7] == "-" and text.replace("-", "").isdigit() else None
+    if not isinstance(value, str) or not _DAY_RE.fullmatch(value):
+        return None
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
+
+
+def _clock(value: Any) -> str:
+    """Время операции ``H:MM`` или ``HH:MM``; всё остальное — пусто."""
+    if not isinstance(value, str) or not _CLOCK_RE.fullmatch(value):
+        return ""
+    hours, minutes = value.split(":")
+    return value if int(hours) < 24 and int(minutes) < 60 else ""
 
 
 def _cur(value: Any) -> str:
     text = str(value or "").upper()
     return text if text.isalpha() and len(text) == 3 else ""
+
+
+def _stamp(value: Any) -> str | None:
+    """ISO-время с датой и часами (``2026-12-15T18:42:00+01:00``); всё остальное — None."""
+    if not isinstance(value, str) or not _STAMP_RE.fullmatch(value):
+        return None
+    try:
+        datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return None
+    return value
+
+
+def _op_stamp(value: Any) -> str | None:
+    """Время последней операции: ``YYYY-MM-DD`` или ``YYYY-MM-DDTHH:MM``."""
+    if _day(value):
+        return value
+    if not isinstance(value, str) or not _OP_STAMP_RE.fullmatch(value):
+        return None
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M")
+    except ValueError:
+        return None
+    return value
 
 
 def _totals(value: Any) -> dict:
@@ -140,15 +191,9 @@ def subscriptions(base: Path | None = None, finance_view: dict | None = None) ->
 def spend(base: Path | None = None) -> dict:
     raw = _read((base or _base()) / "spend-sms.json")
     raw_recent = raw.get("recent")
-    recent = []
-    for o in _list(raw_recent, MAX_RECENT):
-        kind = _pick(o.get("kind"), KINDS)
-        if not kind or _num(o.get("amount")) is None:
-            continue
-        recent.append({"date": _day(o.get("date")), "time": _text(o.get("time"), 5), "kind": kind,
-                       "amount": _num(o.get("amount")), "currency": _cur(o.get("currency")),
-                       "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30),
-                       "source": _pick(o.get("source"), SOURCES) or "sms", "category": _text(o.get("category"), 30)})
+    recent = _ops(raw_recent, MAX_RECENT)
+    raw_period = raw.get("period_ops")
+    period_ops = _ops(raw_period, MAX_PERIOD_OPS) if isinstance(raw_period, list) else None
     daily = {}
     raw_daily = raw.get("daily") if isinstance(raw.get("daily"), dict) else {}
     for cur, series in list(raw_daily.items())[:6]:
@@ -177,7 +222,51 @@ def spend(base: Path | None = None) -> dict:
             "top_month": top, "recent": recent, "recent_capped": isinstance(raw_recent, list) and len(raw_recent) >= MAX_RECENT,
             "daily": daily, "month_split": _split("month_split", MAX_SPLIT),
             "month_categories": _split("month_categories", MAX_CATEGORIES),
-            "prev_month_same_days": _totals(raw.get("prev_month_same_days"))}
+            "prev_month_same_days": _totals(raw.get("prev_month_same_days")),
+            "period_start": _day(raw.get("period_start")), "period_ops": period_ops,
+            "period_ops_capped": period_ops is not None and (
+                raw.get("period_ops_capped") is True or len(raw_period) > MAX_PERIOD_OPS),
+            "internal_totals": _internal_totals(raw.get("internal_totals")),
+            "sources": _fresh_sources(raw.get("sources"))}
+
+
+def _ops(value: Any, limit: int) -> list:
+    """Операции из SMS, Apple Pay и почты: только разрешённые поля, без карт, балансов и текста SMS.
+    ``internal`` — перевод между своими счетами (Jarvis 15.12): не расход и не поступление."""
+    out = []
+    for o in _list(value, limit):
+        kind = _pick(o.get("kind"), KINDS)
+        if not kind or _num(o.get("amount")) is None:
+            continue
+        out.append({"date": _day(o.get("date")), "time": _clock(o.get("time")), "kind": kind,
+                    "amount": _num(o.get("amount")), "currency": _cur(o.get("currency")),
+                    "merchant": _text(o.get("merchant"), 40), "bank": _text(o.get("bank"), 30),
+                    "source": _pick(o.get("source"), SOURCES) or "sms", "category": _text(o.get("category"), 30),
+                    "internal": o.get("internal") is True})
+    return out
+
+
+def _internal_totals(value: Any) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for period in PERIODS:
+        totals = {cur: amount for cur, amount in _totals(value.get(period)).items() if amount > 0}
+        if totals:
+            out[period] = totals
+    return out
+
+
+def _fresh_sources(value: Any) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key in FRESH_SOURCES:
+        row = value.get(key)
+        state = _pick(row.get("state"), FRESH_STATES) if isinstance(row, dict) else None
+        if state:
+            out[key] = {"state": state, "checked_at": _stamp(row.get("checked_at")), "last_op": _op_stamp(row.get("last_op"))}
+    return out
 
 
 FIN_SOURCES = ("sms", "mail", "applepay", "financial_os", "taxes", "telegram")

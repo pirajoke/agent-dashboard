@@ -95,6 +95,104 @@ class OverviewTests(unittest.TestCase):
         self.assertTrue(spend["recent_capped"])
         self.assertEqual(len(spend["recent"]), money.MAX_RECENT - 1)
 
+    def test_new_spend_fields_are_absent_safe(self):
+        (self.base / "spend-sms.json").write_text(json.dumps({"recent": [{"kind": "transfer", "amount": 5}]}))
+        spend = money.spend(self.base)
+        self.assertEqual((spend["period_start"], spend["period_ops"], spend["period_ops_capped"]), (None, None, False))
+        self.assertEqual((spend["internal_totals"], spend["sources"]), ({}, {}))
+        self.assertIs(spend["recent"][0]["internal"], False)
+
+    def test_own_transfers_period_ops_and_sources_sanitized(self):
+        own = {"date": "2026-12-15", "time": "10:00", "kind": "transfer", "amount": 7600, "currency": "rub",
+               "merchant": "Т-Банк → Сбер", "internal": True, "card": "1234", "balance": 1, "text": "SMS"}
+        (self.base / "spend-sms.json").write_text(json.dumps({
+            "recent": [own, dict(own, internal="yes"), dict(own, internal=1)],
+            "period_start": "2026-12-01",
+            "period_ops": [own] * 3 + [{"kind": "bad", "amount": 1}, {"kind": "purchase", "amount": "NaN"}, "x"],
+            "period_ops_capped": "true",
+            "internal_totals": {"today": {"RUB": 7600, "<b>": 1}, "week": {"RUB": -5}, "month": {"RUB": 1e400},
+                                "year": "x", "decade": {"RUB": 1}},
+            "sources": {
+                "sms": {"state": "ok", "checked_at": "2026-12-15T18:42:00+01:00", "last_op": "2026-12-15T18:40"},
+                "applepay": {"state": "stale", "checked_at": "вчера", "last_op": "2026-12-15T25:61"},
+                "bank": {"state": "no_access", "checked_at": None, "last_op": "2026-12-14"},
+                "mail": {"state": "broken"}, "telegram": {"state": "ok"}, "evil": "x",
+            },
+        }))
+        spend = money.spend(self.base)
+        self.assertEqual([o["internal"] for o in spend["recent"]], [True, False, False])  # только настоящий true
+        op = spend["period_ops"][0]
+        self.assertNotIn("card", op)
+        self.assertNotIn("balance", op)
+        self.assertNotIn("text", op)
+        self.assertEqual((op["currency"], op["internal"]), ("RUB", True))
+        self.assertEqual(len(spend["period_ops"]), 3)
+        self.assertEqual(spend["period_start"], "2026-12-01")
+        self.assertFalse(spend["period_ops_capped"])  # строка «true» не считается
+        self.assertEqual(spend["internal_totals"], {"today": {"RUB": 7600.0}})
+        self.assertEqual(spend["sources"], {
+            "sms": {"state": "ok", "checked_at": "2026-12-15T18:42:00+01:00", "last_op": "2026-12-15T18:40"},
+            "applepay": {"state": "stale", "checked_at": None, "last_op": None},
+            "bank": {"state": "no_access", "checked_at": None, "last_op": "2026-12-14"},
+        })
+        json.dumps(spend, allow_nan=False)
+
+    def test_period_ops_cap(self):
+        path = self.base / "spend-sms.json"
+        row = {"date": "2026-12-15", "kind": "purchase", "amount": 1, "currency": "EUR"}
+        path.write_text(json.dumps({"recent": [row] * 40, "period_ops": [row] * (money.MAX_PERIOD_OPS + 5),
+                                    "period_ops_capped": False}))
+        spend = money.spend(self.base)
+        self.assertEqual(len(spend["recent"]), money.MAX_RECENT)
+        self.assertEqual(len(spend["period_ops"]), money.MAX_PERIOD_OPS)
+        self.assertTrue(spend["period_ops_capped"])  # обрезали сами — список неполный
+        path.write_text(json.dumps({"period_ops": [row] * 10, "period_ops_capped": True}))
+        self.assertTrue(money.spend(self.base)["period_ops_capped"])
+        path.write_text(json.dumps({"period_ops": {"a": 1}, "period_ops_capped": True}))
+        spend = money.spend(self.base)
+        self.assertEqual((spend["period_ops"], spend["period_ops_capped"]), (None, False))
+
+    def test_bad_dates_drop_one_field_not_the_tab(self):
+        # ревью #351: «²» в часах ломал int(), 31 февраля проходило по форме
+        (self.base / "spend-sms.json").write_text(json.dumps({
+            "as_of": "2026-02-30", "period_start": "2026-02-31", "period_ops": [],
+            "sources": {
+                "sms": {"state": "ok", "checked_at": "2026-12-15T18:42:00+01:00", "last_op": "2026-12-15T\u00b23:00"},
+                "applepay": {"state": "ok", "checked_at": "2026-02-30T10:00:00Z", "last_op": "2026-02-31T10:00"},
+                "bank": {"state": "ok", "checked_at": "2026-12-15T\u0661\u0661:00:00", "last_op": "2026-02-31"},
+                "mail": {"state": "ok", "checked_at": "2026-12-15T18:42Z", "last_op": "2026-12-15T23:59"},
+            },
+        }))
+        spend = money.spend(self.base)
+        self.assertEqual((spend["as_of"], spend["period_start"]), (None, None))
+        self.assertEqual(spend["sources"], {
+            "sms": {"state": "ok", "checked_at": "2026-12-15T18:42:00+01:00", "last_op": None},
+            "applepay": {"state": "ok", "checked_at": None, "last_op": None},
+            "bank": {"state": "ok", "checked_at": None, "last_op": None},
+            "mail": {"state": "ok", "checked_at": "2026-12-15T18:42Z", "last_op": "2026-12-15T23:59"},
+        })
+        for bad in ("2026-1-05", "2026-12-15 ", "2026-12-15T24:00", "2026-12-15T10:60", "2026-12-15T1:00", 20261215):
+            self.assertIsNone(money._op_stamp(bad), bad)
+        self.assertEqual([money._clock(t) for t in ("9:05", "23:59", "24:00", "\u00b29:00", "12:5", 1205)],
+                         ["9:05", "23:59", "", "", "", ""])
+
+    def test_operation_text_fields_accept_only_strings(self):
+        # ревью #351: объект или список в merchant/bank/category не превращается в строку на странице
+        op = {"date": "2026-12-15", "time": {"h": 1}, "kind": "purchase", "amount": 5, "currency": ["EUR"],
+              "merchant": {"card": "1234 5678"}, "bank": ["balance", 900], "category": {"nested": "secret"}}
+        (self.base / "spend-sms.json").write_text(json.dumps({
+            "recent": [op, dict(op, merchant="  Кафе   у  дома  ", bank="Т" * 50, category=7)],
+            "period_ops": [op], "top_month": [{"merchant": {"card": "1234"}, "amount": 3, "currency": "EUR"}],
+        }))
+        spend = money.spend(self.base)
+        for row in (spend["recent"][0], spend["period_ops"][0]):
+            self.assertEqual((row["merchant"], row["bank"], row["category"], row["time"], row["currency"]), ("", "", "", "", ""))
+        second = spend["recent"][1]
+        self.assertEqual((second["merchant"], second["bank"], second["category"]), ("Кафе у дома", "Т" * 30, ""))
+        self.assertEqual(spend["top_month"][0]["merchant"], "")
+        self.assertNotIn("1234", json.dumps(spend))
+        self.assertNotIn("secret", json.dumps(spend))
+
     def test_finance_agent_sanitized(self):
         (self.base / "finance-agent.json").write_text(json.dumps({
             "updated_at": "2026-12-05T14:00:00+01:00",

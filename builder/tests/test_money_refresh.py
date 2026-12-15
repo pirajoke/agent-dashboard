@@ -398,12 +398,317 @@ async function check(browser, width) {
 """
 
 
+# Макс 15.12: переводы между своими, все операции периода порциями, свежесть источников.
+PERIOD_SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { setTimeout: delay } = require('node:timers/promises');
+const { chromium } = require('playwright');
+
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const day = '2025-01-08';
+const op = (date, time, kind, amount, currency, merchant, extra = {}) => ({ date, time, kind, amount, currency, merchant, ...extra });
+const many = Array.from({ length: 120 }, (_, i) => {
+  const date = `2025-01-${String(8 - (i % 8)).padStart(2, '0')}`;
+  return op(date, `${String(10 + (i % 12)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}`, 'purchase', 1 + i, 'RUB', `Fixture Shop ${i + 1}`);
+});
+const own = op(day, '23:10', 'transfer', 7600, 'RUB', 'Т-Банк → Сбер', { internal: true });
+const ownIn = op(day, '23:05', 'income', 7600, 'RUB', 'Сбер ← Т-Банк', { internal: true });
+const sample = (extra = {}) => ({
+  state: 'ready',
+  spend: {
+    as_of: day, today: { RUB: 300 }, week: { RUB: 5000 }, month: { RUB: 7260 }, year: { RUB: 7260 },
+    recent: [own, ownIn, ...many.slice(0, 28)], recent_capped: true,
+    period_start: '2025-01-01', period_ops: [own, ownIn, ...many], period_ops_capped: false,
+    internal_totals: { today: { RUB: 7600 }, month: { RUB: 7600 } },
+    sources: {
+      sms: { state: 'ok', checked_at: '2025-01-08T11:10:00+01:00', last_op: '2025-01-08T11:00' },
+      applepay: { state: 'stale', checked_at: '2025-01-05T09:00:00+01:00', last_op: '2025-01-05' },
+      bank: { state: 'ok', checked_at: '2025-01-07T20:00:00+01:00', last_op: null },
+      mail: { state: 'off', checked_at: null, last_op: null },
+    },
+    ...extra,
+  },
+  finance: { updated_at: null, hidden: [] },
+  subscriptions: {},
+});
+
+async function until(check, message) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await check()) return;
+    await delay(20);
+  }
+  assert.fail(message);
+}
+
+async function check(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const pending = [];
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== 'dashboard.test') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.pathname === '/api/money') { pending.push(route); return; }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  const ops = page.locator('#money-spend-ops');
+  const note = page.locator('#money-ops-note');
+  const more = page.locator('#money-ops-more');
+  const sources = page.locator('#money-sources');
+  const periodTotal = page.locator('#money-period-total');
+  const rows = ops.locator('.money-day-ops > li');
+  const selectPeriod = key => page.locator(`#money-periods [data-money-period="${key}"]`).evaluate(button => button.click());
+  const calls = expected => until(() => pending.length >= expected, `Expected ${expected} requests`);
+  const serve = async (n, json, marker) => {
+    if (n) await page.clock.fastForward(10001);
+    await calls(n + 1);
+    await pending[n].fulfill({ json });
+    await until(async () => (await ops.textContent()).includes(marker), `Missing ${marker}`);
+  };
+  const inside = locator => locator.evaluateAll(nodes => nodes.every(node => {
+    const card = node.closest('.money-card').getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    return box.left >= card.left - 0.5 && box.right <= card.right + 0.5;
+  }));
+
+  try {
+    const initialTime = new Date('2025-01-08T12:00:00Z');
+    await page.clock.install({ time: initialTime });
+    await page.clock.pauseAt(new Date(initialTime.valueOf() + 1000));
+    await page.goto('http://dashboard.test/?tab=money');
+    await page.clock.runFor(1);
+    await serve(0, sample(), 'Fixture Shop 1');
+
+    // Переводы между своими: «Между своими», без знака, не в расходах и не в поступлениях
+    const today = ops.locator(':scope > .money-ops-day').first();
+    const ownRows = today.locator('.money-day-ops > li[data-internal]');
+    assert.equal(await ownRows.count(), 2);
+    assert.deepEqual(await ownRows.locator('.money-op-main b').allTextContents(), ['Между своими', 'Между своими']);
+    assert.match(await ownRows.first().locator('.money-op-main span').textContent(), /Т-Банк → Сбер · 23:10/);
+    const ownAmounts = (await ownRows.locator('.money-amt').allTextContents()).map(text => text.replace(/\s+/g, ' '));
+    assert.deepEqual(ownAmounts, ['7 600 ₽', '7 600 ₽']);
+    assert.deepEqual(await ownRows.locator('.money-amt').evaluateAll(nodes => nodes.map(node => node.dataset.sign)), ['=', '=']);
+    const labels = await today.locator('.money-ops-day-totals .money-muted').allTextContents();
+    assert.deepEqual(labels, ['Расходы', 'Между своими']);
+    const spentToday = many.filter(o => o.date === day).reduce((sum, o) => sum + o.amount, 0);
+    const headTotals = (await today.locator('.money-ops-day-totals b').allTextContents()).map(text => text.replace(/\s+/g, ' '));
+    assert.deepEqual(headTotals, [`${spentToday.toLocaleString('ru-RU').replace(/\s/g, ' ')} ₽`, '7 600 ₽']);  // зачисление того же перевода в сумму дня не входит
+    assert.equal(await page.locator('#money-period-total .money-internal-note').textContent(),
+      'Не в расходах: переводы между своими 7 600 ₽'.replace(' 600', ' 600'));
+
+    // Все операции месяца порциями: 122 строки → 50, кнопка «Показать ещё»
+    assert.equal(await rows.count(), 50);
+    assert.equal(await note.isVisible(), false);  // список полный — подсказки нет, хотя recent обрезан
+    assert.equal(await page.locator('[data-money-fold="money-spend-ops"]').count(), 0);
+    assert.equal(await more.textContent(), 'Показать ещё 50 из 72');
+    await more.evaluate(button => { button.focus(); button.click(); });
+    assert.equal(await rows.count(), 100);
+    assert.equal(await more.evaluate(button => document.activeElement === button), true);
+    await more.evaluate(button => button.click());
+    assert.equal(await rows.count(), 122);
+    assert.equal(await more.count(), 0);
+    assert.equal(await ops.evaluate(list => document.activeElement === list), true);
+    // Неделя: только её дни; после смены периода порция снова 50
+    await selectPeriod('week');
+    assert.equal(await rows.count(), [own, ownIn, ...many].filter(o => o.date >= '2025-01-06').length);
+    assert.equal(await more.count(), 0);
+    assert.equal(await page.locator('#money-period-total .money-internal-note').count(), 0);  // за неделю переводов нет в итогах
+    await selectPeriod('month');
+    assert.equal(await rows.count(), 50);
+    assert.equal(await more.textContent(), 'Показать ещё 50 из 72');
+
+    // Нажатие на итог ведёт к списку
+    await page.locator('#money-period-total [data-money-jump]').evaluate(button => button.click());
+    assert.equal(await ops.evaluate(list => document.activeElement === list), true);
+
+    // Свежесть источников
+    const parts = await sources.locator('span').evaluateAll(nodes => nodes.map(node => [node.dataset.source, node.dataset.state, node.textContent]));
+    assert.deepEqual(parts, [['sms', 'ok', 'SMS — 11:10'], ['applepay', 'stale', 'Apple Pay — не обновлялось'], ['bank', 'ok', 'Банк — вчера']]);
+    const [okColor, staleColor] = await sources.locator('span').evaluateAll(nodes => nodes.slice(0, 2).map(node => getComputedStyle(node).color));
+    assert.notEqual(okColor, staleColor);
+    assert.equal(await inside(sources), true, `Sources line at ${width}px`);
+    assert.equal(await inside(more.or(page.locator('#money-period-total [data-money-jump]'))), true);
+    assert.equal(await inside(ownRows), true, `Own transfers at ${width}px`);
+
+    // Список обрезан, и период начинается раньше самой старой строки — подсказка есть
+    const capped = sample({ period_ops: many.slice(0, 40), period_ops_capped: true });
+    await serve(1, capped, 'Fixture Shop 40');
+    assert.match(await note.textContent(), /Показаны 40 последних операций/);
+    assert.equal(await ops.locator('.money-ops-day-note').count(), 1);
+    // Обрезан, но выбранный период (день) целиком внутри списка — подсказки нет
+    await selectPeriod('today');
+    assert.equal(await note.isVisible(), false);
+    assert.equal(await ops.locator('.money-ops-day-note').count(), 0);
+    await selectPeriod('month');
+
+    // Нет доступа и нет источников
+    const noAccess = sample();
+    noAccess.spend.sources = { sms: { state: 'no_access', checked_at: null, last_op: null } };
+    noAccess.spend.recent = [op(day, '09:00', 'purchase', 5, 'RUB', 'Fixture No Access')];
+    noAccess.spend.period_ops = noAccess.spend.recent;
+    await serve(2, noAccess, 'Fixture No Access');
+    assert.deepEqual(await sources.locator('span').allTextContents(), ['SMS — нет доступа']);
+
+    // Без новых полей — как раньше: последние 30, старая подсказка, свежести нет
+    const legacy = sample();
+    for (const key of ['period_start', 'period_ops', 'period_ops_capped', 'internal_totals', 'sources']) delete legacy.spend[key];
+    legacy.spend.recent = many.slice(0, 30).map(o => ({ ...o, merchant: `${o.merchant} Legacy` }));
+    await serve(3, legacy, 'Legacy');
+    assert.equal(await sources.isVisible(), false);
+    assert.equal(await more.count(), 0);
+    assert.match(await note.textContent(), /30 последних/);
+    assert.equal(await page.locator('#money-period-total .money-internal-note').count(), 0);
+    assert.equal(await page.locator('[data-money-fold="money-spend-ops"]').count(), 1);
+
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1440, 390, 320]) await check(browser, width);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+
+
+# Ревью #351: день данных без as_of — по Парижу из updated_at; после парижской полуночи тот же ответ рисуется заново.
+DAY_SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { setTimeout: delay } = require('node:timers/promises');
+const { chromium } = require('playwright');
+
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const op = (date, time, merchant) => ({ date, time, kind: 'purchase', amount: 1, currency: 'RUB', merchant });
+
+async function until(check, message) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await check()) return;
+    await delay(20);
+  }
+  assert.fail(message);
+}
+
+async function open(browser, time) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const pending = [];
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== 'dashboard.test') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.pathname === '/api/money') { pending.push(route); return; }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  const initial = new Date(time);
+  await page.clock.install({ time: initial });
+  await page.clock.pauseAt(new Date(initial.valueOf() + 1000));
+  await page.goto('http://dashboard.test/?tab=money');
+  await page.clock.runFor(1);
+  const serve = async (n, json) => {
+    if (n) await page.clock.fastForward(10001);
+    await until(() => pending.length >= n + 1, `Expected ${n + 1} requests`);
+    await pending[n].fulfill({ json });
+  };
+  return { page, errors, serve, ops: page.locator('#money-spend-ops') };
+}
+
+const ready = spend => ({ state: 'ready', spend, finance: { updated_at: null, hidden: [] }, subscriptions: {} });
+
+async function dataDayFromUpdatedAt(browser) {
+  // В Париже уже 1 января 00:40; updated_at — 31 декабря 23:30 по UTC, as_of нет
+  const { page, errors, serve, ops } = await open(browser, '2026-12-31T23:39:00Z');
+  try {
+    const period_ops = [op('2027-01-01', '00:20', 'Fixture January'), op('2026-12-31', '20:00', 'Fixture December')];
+    await serve(0, ready({ updated_at: '2026-12-31T23:30:00Z', period_ops, period_start: '2026-12-01' }));
+    await until(async () => (await ops.textContent()).includes('Fixture January'), 'January operation missing');
+    assert.equal((await ops.textContent()).includes('Fixture December'), false, 'Month filter must be January in Paris');
+    // Только дата — день как написан
+    await serve(1, ready({ updated_at: '2026-12-31', period_ops, period_start: '2026-12-01' }));
+    await until(async () => (await ops.textContent()).includes('Fixture December'), 'December operation missing');
+    assert.equal((await ops.textContent()).includes('Fixture January'), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+async function midnightRerender(browser) {
+  // 23:50 в Париже, данные без as_of и updated_at: границы периода — по сегодняшнему парижскому дню
+  const { page, errors, serve, ops } = await open(browser, '2025-01-08T22:49:00Z');
+  const sources = page.locator('#money-sources');
+  const dates = page.locator('#money-period-dates');
+  const rows = ops.locator('.money-day-ops > li');
+  const more = page.locator('#money-ops-more');
+  try {
+    const period_ops = Array.from({ length: 120 }, (_, i) => op(`2025-01-0${8 - (i % 8)}`, '10:00', `Fixture Shop ${i + 1}`));
+    const json = ready({ period_ops, period_start: '2025-01-01',
+      sources: { sms: { state: 'ok', checked_at: '2025-01-08T23:30:00+01:00', last_op: '2025-01-08T23:29' } } });
+    await serve(0, json);
+    await until(async () => (await sources.textContent()) === 'SMS — 23:30', 'Fresh SMS time missing');
+    const before = await dates.textContent();
+    await more.evaluate(button => button.click());
+    assert.equal(await rows.count(), 100);
+    // Полночь в Париже, ответ тот же: «вчера», новый конец периода, открытая порция остаётся
+    await page.clock.setSystemTime(new Date('2025-01-08T23:05:00Z'));
+    await serve(1, json);
+    await until(async () => (await sources.textContent()) === 'SMS — вчера', 'Freshness must turn into «вчера» after midnight');
+    assert.notEqual(await dates.textContent(), before, 'Period end must move to the new Paris day');
+    assert.match(await dates.textContent(), /9 янв/);
+    assert.equal(await rows.count(), 100, 'Expanded chunk must survive the midnight re-render');
+    assert.equal(await more.textContent(), 'Показать ещё 20 из 20');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    await dataDayFromUpdatedAt(browser);
+    await midnightRerender(browser);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Money")
 class MoneyRefreshTest(unittest.TestCase):
     def test_owner_panel_refreshes_only_while_visible(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "money-refresh.cjs"
             script.write_text(SCRIPT, encoding="utf-8")
+            result = subprocess.run(
+                ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=60
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_own_transfers_period_list_and_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "money-period.cjs"
+            script.write_text(PERIOD_SCRIPT, encoding="utf-8")
+            result = subprocess.run(
+                ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=60
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_data_day_in_paris_and_midnight_rerender(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "money-day.cjs"
+            script.write_text(DAY_SCRIPT, encoding="utf-8")
             result = subprocess.run(
                 ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=60
             )
