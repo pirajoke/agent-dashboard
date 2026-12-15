@@ -2119,8 +2119,9 @@
                 // Only what is shown counts: letters cut off at the edge of their line are not there to read.
                 const onLetters = [...shown.querySelectorAll('strong, small')].some((part) => {
                     const clip = part.getBoundingClientRect();
-                    if (event.clientX < clip.left || event.clientX > clip.right
-                        || event.clientY < clip.top || event.clientY > clip.bottom) return false;
+                    // A finger is told in whole pixels: the edge of a letter is still the letter.
+                    if (event.clientX < clip.left - 1 || event.clientX > clip.right + 1
+                        || event.clientY < clip.top - 1 || event.clientY > clip.bottom + 1) return false;
                     range.selectNodeContents(part);
                     // The mark drawn before the title (✋) is no text to a range, but it stands at the start of its first line.
                     // Nor is the ellipsis of a cut title: when the text runs past its box, its last shown line goes to the edge.
@@ -3168,6 +3169,13 @@
                 const own = sign && rooms.find((room) => room.id === label.roomId);
                 const otherRooms = sign ? rooms.filter((room) => room.id !== label.roomId) : [];
                 const inside = own ? placesInside(own.corners, w, h) : [];
+                // A chat name stays over its own department: a room it does not already hang over is no place for it.
+                const mine = !sign && label.actor ? homeOf(label.actor) : null;
+                const ownRoom = mine && rooms.find((room) => room.id === mine);
+                const foreign = ownRoom ? rooms.filter((room) => room.id !== mine) : [];
+                // Under the feet of a figure at the front of its room may already be the next one: there it goes no deeper.
+                const homeAway = ownRoom ? awayFromRoom(ownRoom.corners, home.left + w / 2, home.top + h / 2) : 0;
+                const homeIn = foreign.filter((room) => insideRoom(room.corners, home.left + w / 2, home.top + h / 2));
                 // Where it stood a moment ago is tried first: the search ends sooner, and a turning campus does not shuffle.
                 const start = from ? {dx: item.left - home.left, dy: item.top - home.top, inside: item.inside} : label.last;
                 let near = [];
@@ -3229,6 +3237,20 @@
                     if (sum >= limit) return sum;
                     const middleX = x + w / 2;
                     const middleY = y + h / 2;
+                    for (const room of foreign) {
+                        const {box} = room;
+                        if (x + w < box.left || x > box.right || y + h < box.top || y > box.bottom) continue;
+                        const there = insideRoom(room.corners, middleX, middleY);
+                        if (homeIn.includes(room)) {
+                            if (there) sum += Math.max(0, awayFromRoom(ownRoom.corners, middleX, middleY) - homeAway) * 20;
+                            continue;
+                        }
+                        if (there) sum += 3000;
+                        for (const [across, down] of [[0.1, 0.5], [0.9, 0.5]]) {
+                            if (insideRoom(room.corners, x + w * across, y + h * down)) sum += 300;
+                        }
+                    }
+                    if (sum >= limit) return sum;
                     const afar = own ? awayFromRoom(own.corners, middleX, middleY) : 0;
                     for (const room of otherRooms) {
                         const {box} = room;
