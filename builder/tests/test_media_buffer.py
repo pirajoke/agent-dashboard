@@ -606,6 +606,20 @@ class MediaBufferTest(unittest.TestCase):
                 self.assertEqual(moved["reason"], "send_failed")
                 self.assertEqual((buffer.uploads, buffer.created), ([], []))
 
+    def test_a_channel_lookup_buffer_refuses_counts_as_a_refusal(self):
+        for codes, refused in ((["UNAUTHORIZED"], True), (["FORBIDDEN"], True), (["UNEXPECTED"], False)):
+            with self.subTest(codes=codes):
+                buffer = FakeBuffer("x")
+                buffer.lookup_error = media_buffer.GraphQLFailure(
+                    [{"extensions": {"code": code}} for code in codes], {})
+                manifest = {"id": "art-x-lookup", "platform": "x", "account": ACCOUNTS["x"], "title": "T",
+                            "text": "Text", "images": [image(1)]}
+                with self.assertRaises(media_direct_publish.NotSent) as caught:
+                    media_buffer.publish(manifest, self.folder / "journal" / f"lookup-{codes[0]}.json", SETTINGS,
+                                         buffer, self.record, sleep=lambda _: None)
+                self.assertEqual(str(caught.exception) == "provider_refused", refused)
+                self.assertEqual(buffer.created, [])
+
     def test_closed_guard_stops_before_the_post(self):
         buffer = FakeBuffer("x")
         manifest = {"id": "art-x-guard", "platform": "x", "account": ACCOUNTS["x"], "title": "T",
