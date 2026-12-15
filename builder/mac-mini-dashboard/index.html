@@ -16918,16 +16918,30 @@ function moneyRenderOperations(spend, now) {
         : o.kind === 'refund' ? refunds : o.kind === 'income' ? income : spent;
       if (cents && Number.isFinite(o.amount)) {
         const currency = o.currency || 'без валюты';
-        cents.set(currency, (cents.get(currency) || 0) + Math.round(Math.abs(o.amount) * 100));
+        cents.set(currency, (cents.get(currency) || 0) + moneyCents(Math.abs(o.amount)));
         opsOf.get(cents).push([currency, Math.abs(o.amount)]);
       }
+    }
+    // Каждая операция — в копейках по курсу дня; хоть одна без пересчёта или сумма за пределом — день как есть
+    const fxSums = new Map();
+    let convert = Boolean(rates);
+    for (const [cents, list] of opsOf) {
+      if (!convert) break;
+      let sum = 0;
+      for (const [currency, value] of list) {
+        const part = moneyFxCents(rates, day, value, currency, fxCur);
+        sum += part === null ? NaN : part;
+        if (!(Math.abs(sum) <= MONEY_MAX_CENTS)) { convert = false; break; }
+      }
+      fxSums.set(cents, sum);
     }
     const visible = sorted.slice(0, budget);
     budget -= visible.length;
     shown += visible.length;
     // В выбранной валюте строка остаётся в своей валюте, под суммой — «≈ N €» по курсу дня операции
     const withFx = (o, html) => {
-      const converted = rates && o.currency && o.currency !== fxCur && Number.isFinite(o.amount) ? moneyFxCents(rates, day, Math.abs(o.amount), o.currency, fxCur) : null;
+      // День «как есть» (нет курса для части операций) — и строки без «≈», как шапка (ревью #357)
+      const converted = convert && o.currency && o.currency !== fxCur && Number.isFinite(o.amount) ? moneyFxCents(rates, day, Math.abs(o.amount), o.currency, fxCur) : null;
       return converted === null ? html
         : `<span class="money-amt-cell">${html}<span class="money-amt-fx">≈\u00a0${mediaEsc(moneyFmt(converted / 100, fxCur))}</span></span>`;
     };
@@ -16948,21 +16962,9 @@ function moneyRenderOperations(spend, now) {
     }).join('');
     // Итоги дня в выбранной валюте — по курсу этого дня; нет курса хотя бы для одной валюты дня — день «как есть»
     const dayCurrencies = new Set([...spent.keys(), ...refunds.keys(), ...income.keys(), ...own.keys()]);
-    // Каждая операция — в копейках по курсу дня; хоть одна без пересчёта или сумма за пределом — день как есть
-    const fxSums = new Map();
-    let convert = Boolean(rates);
-    for (const [cents, list] of opsOf) {
-      if (!convert) break;
-      let sum = 0;
-      for (const [currency, value] of list) {
-        const part = moneyFxCents(rates, day, value, currency, fxCur);
-        sum += part === null ? NaN : part;
-        if (!(Math.abs(sum) <= MONEY_MAX_CENTS)) { convert = false; break; }
-      }
-      fxSums.set(cents, sum);
-    }
     const approx = convert && [...dayCurrencies].some(currency => currency !== fxCur);
-    const amounts = cents => !convert ? Array.from(cents, ([currency, value]) => [currency, value / 100])
+    // Сумма за пределом (мусор разбора) — «—», а не «∞»
+    const amounts = cents => !convert ? Array.from(cents, ([currency, value]) => [currency, Math.abs(value) <= MONEY_MAX_CENTS ? value / 100 : null])
       : cents.size ? [[fxCur, fxSums.get(cents) / 100]] : [];
     const dayTotals = moneySummaryLine('Расходы', amounts(spent), false, false, approx)
       + moneySummaryLine('Возвраты', amounts(refunds), true, false, approx)

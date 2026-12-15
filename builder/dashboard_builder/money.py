@@ -248,7 +248,7 @@ def spend(base: Path | None = None) -> dict:
                 raw.get("period_ops_capped") is True or len(raw_period) > MAX_PERIOD_OPS),
             "internal_totals": _internal_totals(raw.get("internal_totals")),
             "sources": _fresh_sources(raw.get("sources")),
-            "fx": _fx(raw.get("fx"), {o["currency"] for o in (period_ops if period_ops is not None else recent)}), "totals_fx": _totals_fx(raw.get("totals_fx")),
+            "fx": _fx(raw.get("fx"), period_ops if period_ops is not None else recent), "totals_fx": _totals_fx(raw.get("totals_fx")),
             "internal_totals_fx": _totals_fx(raw.get("internal_totals_fx"))}
 
 
@@ -291,13 +291,17 @@ def _rate(value: Any) -> float | None:
     return number if math.isfinite(number) and number > 0 else None
 
 
-def _fx(value: Any, used: set | frozenset = frozenset()) -> dict | None:
+def _fx(value: Any, ops: list = ()) -> dict | None:
     """Курсы ЦБ по дням от Jarvis: ``{"source", "updated_at", "rates": {"YYYY-MM-DD": {"EUR": 98.12}}}``.
     Рубль — всегда 1 и в таблицу не попадает. Без единого настоящего курса — None, переключатель не показывается."""
     if not isinstance(value, dict) or not isinstance(value.get("rates"), dict):
         return None
+    used_on = {}  # дата → валюты операций этой даты: их курс нужен шапке дня и строкам
+    for o in ops:
+        used_on.setdefault(o["date"], set()).add(o["currency"])
     rates = {}
     for day in sorted((day for day in value["rates"] if _day(day)), reverse=True):  # последние даты важнее
+        used = used_on.get(_day(day), set())
         row = value["rates"][day]
         if len(rates) >= MAX_FX_DATES:
             break

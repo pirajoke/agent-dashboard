@@ -195,6 +195,17 @@ class OverviewTests(unittest.TestCase):
         self.assertEqual(len(today), money.MAX_FX_CURRENCIES)
         self.assertEqual([o["amount"] for o in spend["period_ops"]], [1.0, 1.01])  # как fx.cents у Jarvis, не round()
 
+    def test_fx_keeps_currencies_used_on_that_date(self):
+        curs = [f"Q{chr(65 + i // 26)}{chr(65 + i % 26)}" for i in range(40)]  # 40 синтетических валют за период
+        ops = [{"date": "2026-12-14", "kind": "purchase", "amount": 1, "currency": c} for c in curs]
+        ops.append({"date": "2026-12-15", "kind": "purchase", "amount": 1, "currency": "VND"})
+        rates = {"2026-12-14": {c: 2 for c in curs}, "2026-12-15": {**{c: 2 for c in curs}, "VND": 2}}
+        (self.base / "spend-sms.json").write_text(json.dumps({"period_ops": ops, "fx": {"rates": rates}}))
+        fx = money.spend(self.base)["fx"]["rates"]
+        self.assertEqual(list(fx["2026-12-15"])[0], "VND")  # единственная валюта операций этого дня — первой
+        self.assertEqual(len(fx["2026-12-15"]), money.MAX_FX_CURRENCIES)
+        self.assertEqual(len(fx["2026-12-14"]), money.MAX_FX_USED)
+
     def test_fx_limit_keeps_eur_and_usd(self):
         row = {c: 1.5 for c in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH")}
         row.update({"USD": 92, "EUR": 98})  # девятой и десятой — после восьми других
