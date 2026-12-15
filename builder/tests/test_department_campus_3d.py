@@ -1,11 +1,17 @@
 """Contract tests for the read-only 3D mirror of the Department Campus."""
 from __future__ import annotations
 
+import http.server
 import importlib
 import importlib.util
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
+import threading
 import unittest
+from urllib.parse import urlsplit
 from campus_archive_write import without_archive_write
 
 
@@ -59,6 +65,111 @@ class CampusThreeDimensionalSceneTests(unittest.TestCase):
         self.assertIn("three.module.min.js", deploy)
         rebuild = (BUILDER_DIR / "dashboard-rebuild.sh").read_text(encoding="utf-8")
         self.assertIn('"$PUBLISH_WT/dashboard-assets/three.module.min.js"', rebuild)
+
+    def test_standalone_office_renders_atrium_on_desktop_and_phone(self):
+        chrome = (shutil.which("google-chrome") or shutil.which("chromium")
+                  or shutil.which("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
+        if not chrome:
+            self.skipTest("Chrome or Chromium is needed for the WebGL render test")
+
+        document = self.server._department_campus_document()
+        probe = Path(__file__).with_name("campus_atrium_probe.js").read_text(encoding="utf-8")
+        page = document.replace("<head>", f"<head><script>{probe}</script>", 1)
+        # Iframes give exact CSS viewport widths even where Chrome clamps windows to 500px.
+        fixture = b"""<!doctype html><style>iframe {flex: none; border: 0}</style><body style="display:flex">
+          <iframe width="1440" height="960" src="/department-campus.html"></iframe>
+          <iframe width="390" height="844" src="/department-campus.html"></iframe>
+        </body>"""
+        routes = {
+            "/": ("text/html", fixture),
+            "/dashboard-assets/pixel-verse-campus-bg.webp": (
+                "image/webp", (ASSETS_DIR / "pixel-verse-campus-bg.webp").read_bytes()),
+            "/department-campus.html": ("text/html; charset=utf-8", page.encode()),
+            "/dashboard-assets/three.module.min.js": (
+                "text/javascript", (ASSETS_DIR / "three.module.min.js").read_bytes()),
+            "/api/live-sessions": ("application/json", b'{"state":"ready","sessions":[]}'),
+            "/api/manager/departments": ("application/json", b'{"departments":[]}'),
+            "/favicon.ico": ("image/x-icon", b""),
+        }
+
+        class Fixture(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                path = urlsplit(self.path).path
+                if path not in routes:
+                    self.send_error(404)
+                    return
+                content_type, body = routes[path]
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.end_headers()
+                self.wfile.write(body)
+
+        with (tempfile.TemporaryDirectory() as profile,
+              http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server):
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                run = subprocess.run([
+                    chrome, "--headless", "--no-first-run", "--disable-background-networking",
+                    "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--force-prefers-reduced-motion",
+                    f"--user-data-dir={profile}", "--window-size=1900,1024",
+                    "--virtual-time-budget=5000", "--dump-dom", f"http://127.0.0.1:{server.server_port}/",
+                ], text=True, capture_output=True, timeout=45, check=True)
+            finally:
+                server.shutdown()
+                thread.join()
+
+        for width, expected in [(1440, "wide"), (390, "stacked")]:
+            with self.subTest(width=width):
+                result = re.search(fr'<output id="result-{width}">(.*?)</output>', run.stdout, re.S)
+                self.assertIsNotNone(result, run.stdout[-800:])
+                self.assertEqual(result.group(1), expected)
+
+    def test_rotation_keeps_live_workstations_in_view(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        rooms = _block(self.scene, "const ROOMS =", "Object.entries(ROOMS)")
+        camera = _block(self.scene, "const camera = new THREE.PerspectiveCamera", "scene.add(new THREE.HemisphereLight")
+        update = _block(self.scene, "function updateCamera()", "const projected =")
+        script = """
+import * as THREE from './three.module.min.js';
+import assert from 'node:assert/strict';
+const scene = {fog: new THREE.Fog(0xd3dfed, 46, 90)};
+const labelsEl = {classList: {toggle() {}}}, stage = {}, motto = {}, portraitMotto = {};
+let narrowStage, smallStage;
+""" + rooms + camera + update + """
+for (const room of Object.values(ROOMS)) {
+    room.nearZ = room.z + room.d / 2;
+    room.farZ = room.z - room.d / 2;
+}
+for (const [width, height] of [[280, 420], [390, 487], [320, 420], [1280, 720], [844, 520]]) {
+    stage.clientWidth = width;
+    stage.clientHeight = height;
+    for (const angle of [-0.75, -0.36, 0, 0.36, 0.75]) {
+        view.azimuth = angle;
+        updateCamera();
+        camera.updateMatrixWorld();
+        assert.equal(portraitMotto.visible, width / height < 1.1);
+        assert.notEqual(portraitMotto.visible, motto.visible);
+        for (const room of Object.values(ROOMS)) {
+            for (const side of [-1, 1]) {
+                for (const z of [room.farZ + 2.7, room.nearZ - 0.7]) {
+                    const point = new THREE.Vector3(room.x + side * room.w * 0.27, 1.2, z);
+                    const depth = -point.clone().applyMatrix4(camera.matrixWorldInverse).z;
+                    assert.ok(THREE.MathUtils.smoothstep(depth, scene.fog.near, scene.fog.far) < 0.1);
+                    point.project(camera);
+                    assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1, JSON.stringify({room, angle, width}));
+                }
+            }
+        }
+    }
+}
+"""
+        subprocess.run([node, "--input-type=module", "-e", script], cwd=ASSETS_DIR, check=True, timeout=15)
 
     def test_ac_3_scene_has_no_network_write_or_model_paths(self):
         for pattern in (

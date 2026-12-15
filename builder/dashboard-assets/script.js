@@ -1708,24 +1708,24 @@
         const CHEER_SECONDS = 2;
         const LOOKS = {
             COORDINATOR: {shirt: '#e6a23c', pants: '#3a2c22', skin: '#e9bf98', hair: '#3b2a20'},
-            RESEARCHER: {shirt: '#d9708f', pants: '#2b2b38', skin: '#f1cdb0', hair: '#c94f7c'},
+            RESEARCHER: {shirt: '#905553', pants: '#2b2b38', skin: '#f1cdb0', hair: '#592c23'},
             BUILDER: {shirt: '#4f7cc2', pants: '#26262e', skin: '#f0c9a4', hair: '#d7b46a'},
             DESIGNER: {shirt: '#4e7a5a', pants: '#2d2a26', skin: '#c99068', hair: '#2a2a2a'},
             INFRASTRUCTURE: {shirt: '#7c838e', pants: '#22252b', skin: '#e3b693', hair: '#e8e6e1'},
             VAULT: {shirt: '#8a6bb0', pants: '#26242c', skin: '#8d5a3b', hair: '#1f1a17'},
             ANALYST: {shirt: '#3f9a8f', pants: '#24282a', skin: '#6f4630', hair: '#151515'},
             // Live sessions: the shirt says whose session it is.
-            CLAUDE: {shirt: '#d97757', pants: '#3a2c22', skin: '#f0c9a4', hair: '#5a3b27'},
-            CODEX: {shirt: '#4b83e8', pants: '#26262e', skin: '#e9bf98', hair: '#2a2a2a'},
+            CLAUDE: {shirt: '#b96547', pants: '#293344', skin: '#f0c9a4', hair: '#5a3b27'},
+            CODEX: {shirt: '#365e97', pants: '#222736', skin: '#e9bf98', hair: '#2a2a2a'},
         };
         const ROOMS = {
-            sales: {x: -8.25, z: -6, w: 6.5, d: 6.5, tint: '#f3dcc0'},
-            development: {x: -0.5, z: -6, w: 8, d: 6.5, tint: '#f5dec2'},
-            design: {x: 7.75, z: -6, w: 6.5, d: 6.5, tint: '#f3dcc0'},
-            hq: {x: -11, z: 6, w: 6, d: 6.5, tint: '#f6e0c4'},
-            infrastructure: {x: -4.25, z: 6, w: 6.5, d: 6.5, tint: '#efd7ba'},
-            internal: {x: 2.75, z: 6, w: 6.5, d: 6.5, tint: '#f3dcc0'},
-            finance: {x: 9.5, z: 6, w: 6, d: 6.5, tint: '#f2dbbf'},
+            sales: {x: -8.25, z: -6, w: 6.5, d: 6.5},
+            development: {x: -0.5, z: -6, w: 8, d: 6.5},
+            design: {x: 7.75, z: -6, w: 6.5, d: 6.5},
+            hq: {x: -11, z: 6, w: 6, d: 6.5},
+            infrastructure: {x: -4.25, z: 6, w: 6.5, d: 6.5},
+            internal: {x: 2.75, z: 6, w: 6.5, d: 6.5},
+            finance: {x: 9.5, z: 6, w: 6, d: 6.5},
         };
         Object.entries(ROOMS).forEach(([id, room]) => {
             room.id = id;
@@ -1744,7 +1744,7 @@
 
         const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'low-power'});
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        renderer.setClearColor(0xf3ede2, 1);
+        renderer.setClearColor(0xd3dfed, 1);
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1752,14 +1752,15 @@
         stage.prepend(renderer.domElement);
 
         const scene = new THREE.Scene();
-        scene.fog = new THREE.Fog(0xf3ede2, 46, 90);
+        scene.fog = new THREE.Fog(0xd3dfed, 46, 90);
         const camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 200);
         const lookTarget = new THREE.Vector3(-0.8, 0, 0);
-        const view = {azimuth: 0, elevation: 0.9};
+        const defaultView = {azimuth: -0.14, elevation: 0.76};
+        const view = {...defaultView};
 
-        scene.add(new THREE.HemisphereLight(0xfff6e8, 0xb9a88f, 1.35));
-        const sun = new THREE.DirectionalLight(0xffe0b5, 2.1);
-        sun.position.set(-9, 26, 15);
+        scene.add(new THREE.HemisphereLight(0xf1f6ff, 0xc0c9e2, 1.48));
+        const sun = new THREE.DirectionalLight(0xffeed9, 1.93);
+        sun.position.set(-12, 21, 6);
         sun.castShadow = true;
         sun.shadow.mapSize.set(2048, 2048);
         Object.assign(sun.shadow.camera, {left: -19, right: 19, top: 14, bottom: -14, near: 2, far: 70});
@@ -1787,10 +1788,10 @@
             return mesh;
         }
 
-        function canvasTexture(size, draw, repeatX, repeatY) {
+        function canvasTexture(size, draw, repeatX, repeatY, height = size) {
             const canvas = document.createElement('canvas');
             canvas.width = size;
-            canvas.height = size;
+            canvas.height = height;
             draw(canvas.getContext('2d'), size);
             const texture = new THREE.CanvasTexture(canvas);
             texture.wrapS = THREE.RepeatWrapping;
@@ -1801,151 +1802,348 @@
             return texture;
         }
 
-        const plankTexture = canvasTexture(128, (ctx, size) => {
-            const rows = 4;
-            for (let row = 0; row < rows; row += 1) {
-                ctx.fillStyle = row % 2 ? '#dcbb94' : '#e6c8a3';
-                ctx.fillRect(0, row * size / rows, size, size / rows);
-                ctx.fillStyle = '#c29d74';
-                ctx.fillRect(0, (row + 1) * size / rows - 2, size, 2);
-                ctx.fillRect((row * 53) % size, row * size / rows, 2, size / rows);
-            }
-        }, 3, 3);
-        const tileTexture = canvasTexture(128, (ctx, size) => {
-            ctx.fillStyle = '#d6ccbb';
+        // A cutaway office. Repeated architectural elements share one draw per finish and shape.
+        // Desks with clickable folders and moving figures remain independent.
+        const pickRoots = [];
+        const graphite = '#233143';
+        const oak = '#d7aa7b';
+        const blue = '#2853ed';
+        const paper = '#f5f6f7';
+        const light = material('#fff8e4', {emissive: '#ffebc1', emissiveIntensity: 0.75});
+        const reflections = canvasTexture(128, (ctx, size) => {
+            const gradient = ctx.createLinearGradient(0, 0, size, size / 2);
+            for (const [at, color] of [[0, '#95b3cf'], [0.26, '#dff7ff'], [0.28, '#fff'], [0.38, '#fff'],
+                [0.4, '#a3c6d9'], [0.72, '#efffff'], [0.78, '#85a7b9'], [1, '#a8c9dd']]) gradient.addColorStop(at, color);
+            ctx.fillStyle = gradient;
             ctx.fillRect(0, 0, size, size);
-            ctx.fillStyle = '#e4dbcc';
-            ctx.fillRect(3, 3, size / 2 - 6, size / 2 - 6);
-            ctx.fillRect(size / 2 + 3, size / 2 + 3, size / 2 - 6, size / 2 - 6);
-            ctx.fillStyle = '#ddd3c3';
-            ctx.fillRect(size / 2 + 3, 3, size / 2 - 6, size / 2 - 6);
-            ctx.fillRect(3, size / 2 + 3, size / 2 - 6, size / 2 - 6);
-        }, 14, 3);
+        }, 1, 1);
+        const glazing = new THREE.MeshBasicMaterial({map: reflections, transparent: true, opacity: 0.21, depthWrite: false});
+        // A padded box with a soft welt around the edge, shared by every upholstered piece.
+        function cushionGeometry() {
+            const geometry = new THREE.BoxGeometry(1, 1, 1, 6, 6, 6);
+            const vertices = geometry.attributes.position;
+            const point = new THREE.Vector3();
+            const core = new THREE.Vector3();
+            for (let i = 0; i < vertices.count; i++) {
+                point.fromBufferAttribute(vertices, i);
+                core.copy(point).clampScalar(-0.31, 0.31);
+                point.sub(core).setLength(0.19).add(core);
+                vertices.setXYZ(i, point.x, point.y, point.z);
+            }
+            geometry.computeVertexNormals();
+            return geometry;
+        }
+        const shapes = {
+            cushion: cushionGeometry(),
+            block: new THREE.BoxGeometry(1, 1, 1),
+            round: new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
+            leaf: new THREE.SphereGeometry(0.5, 8, 6),
+        };
+        const batches = new Map();
+        function fixture(shape, finish, x, y, z, w, h, d, tilt = 0, yaw = 0) {
+            const surface = finish.isMaterial ? finish : material(finish);
+            const key = shape + surface.uuid;
+            if (!batches.has(key)) batches.set(key, {shape, surface, matrices: []});
+            const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, tilt, 'YXZ'));
+            batches.get(key).matrices.push(new THREE.Matrix4().compose(
+                new THREE.Vector3(x, y + h / 2, z), rotation, new THREE.Vector3(w, h, d)));
+        }
+        const cushion = (color, ...args) => fixture('cushion', material(color, {flatShading: false}), ...args);
+        const slab = (...args) => fixture('block', ...args);
+        const drum = (finish, x, y, z, size, h) => fixture('round', finish, x, y, z, size, h, size);
+        function assembleOffice() {
+            batches.forEach(({shape, surface, matrices}) => {
+                const mesh = new THREE.InstancedMesh(shapes[shape], surface, matrices.length);
+                matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+                mesh.castShadow = !surface.transparent && surface !== light;
+                mesh.receiveShadow = !surface.transparent;
+                scene.add(mesh);
+            });
+            batches.clear();
+        }
 
-        // ── Ground and boulevard ──
-        const ground = new THREE.Mesh(
-            new THREE.PlaneGeometry(80, 60),
-            material('#ebe3d5', {flatShading: false}),
-        );
+        // Stable grain across refreshes. The office uses no external textures.
+        let grain = 17;
+        function noise() {
+            grain = (grain * 16807) % 2147483647;
+            return grain / 2147483647;
+        }
+        // Contact shadows stay soft even on devices without screen-space effects.
+        const shade = canvasTexture(128, (ctx) => {
+            const soft = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+            soft.addColorStop(0, '#17203585');
+            soft.addColorStop(0.52, '#17203540');
+            soft.addColorStop(1, '#17203500');
+            ctx.fillStyle = soft;
+            ctx.fillRect(0, 0, 128, 128);
+        }, 1, 1);
+        shapes.shadow = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+        const contact = new THREE.MeshBasicMaterial({map: shade, transparent: true, depthWrite: false});
+        function shadow(x, z, width, depth, y = 0.125) {
+            fixture('shadow', contact, x, y - 0.5, z, width, 1, depth);
+        }
+        const timber = canvasTexture(512, (ctx, size) => {
+            for (let i = 0; i < 12; i++) {
+                const x = size * i / 12;
+                ctx.fillStyle = ['#cfa881', '#dabb97', '#d4af87', '#e0bf98'][i % 4];
+                ctx.fillRect(x, 0, 44, size);
+                ctx.fillStyle = '#79522e26';
+                ctx.fillRect(x, 0, 1.8, size);
+                ctx.fillRect(x, noise() * size, 42, 2);
+                for (let n = 0; n < 60; n++) ctx.fillRect(x + noise() * 40, noise() * size, 0.55, noise() * 120);
+            }
+            // Daylight through the window mullions, soft falloff by the walls.
+            const daylight = ctx.createLinearGradient(0, 0, 0, size);
+            daylight.addColorStop(0, '#fff2cd8a');
+            daylight.addColorStop(1, '#fff0cc00');
+            ctx.fillStyle = daylight;
+            for (let i = -1; i < 4; i++) {
+                const x = i * 165;
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x + 150, 0);
+                ctx.lineTo(x + 325, size);
+                ctx.lineTo(x + 175, size);
+                ctx.fill();
+            }
+            for (let edge = 0; edge < 4; edge++) {
+                const fade = ctx.createLinearGradient(0, 0, 0, 86);
+                fade.addColorStop(0, '#341f1696');
+                fade.addColorStop(0.28, '#40261436');
+                fade.addColorStop(1, '#301c1200');
+                ctx.fillStyle = fade;
+                ctx.fillRect(0, 0, size, 86);
+                ctx.translate(size, 0);
+                ctx.rotate(Math.PI / 2);
+            }
+        }, 1, 1);
+        const stone = canvasTexture(256, (ctx, size) => {
+            ctx.fillStyle = '#b6bfca';
+            ctx.fillRect(0, 0, size, size);
+            ctx.fillStyle = '#e5e8e9';
+            ctx.fillRect(1, 1, 254, 254);
+            ctx.fillStyle = '#78829230';
+            for (let i = 0; i < 2400; i++) ctx.fillRect(noise() * size, noise() * size, 2, 1);
+        }, 18, 12);
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), material('#dce5f4'));
         ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.75;
         ground.receiveShadow = true;
         scene.add(ground);
-        const boulevard = new THREE.Mesh(
-            new THREE.BoxGeometry(29.5, 0.06, 5.5),
-            new THREE.MeshStandardMaterial({map: tileTexture, roughness: 0.95}),
-        );
-        boulevard.position.set(-0.75, 0.03, 0);
-        boulevard.receiveShadow = true;
-        scene.add(boulevard);
-        [-2.82, 2.82].forEach((z) => box(scene, 29.5, 0.1, 0.12, '#c8b79e', -0.75, 0, z));
-
-        // ── Rooms ──
-        const WALL = '#f6f1e8';
-        const TRIM = '#cdb592';
-        const pickRoots = [];
-        const lampLights = [];
-
-        function plant(parent, x, z, scale = 1) {
-            const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.16 * scale, 0.32 * scale, 8), material('#6b4a35'));
-            pot.position.set(x, 0.16 * scale + 0.12, z);
-            pot.castShadow = true;
-            parent.add(pot);
-            const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36 * scale, 0), material('#4e7a5a'));
-            leaves.position.set(x, 0.62 * scale + 0.12, z);
-            leaves.castShadow = true;
-            parent.add(leaves);
-            const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24 * scale, 0), material('#5f9168'));
-            crown.position.set(x + 0.08, 0.92 * scale + 0.12, z - 0.05);
-            crown.castShadow = true;
-            parent.add(crown);
+        slab(graphite, -0.75, -0.67, 0, 29.8, 0.56, 19.65);
+        slab(light, -0.75, -0.23, 0, 29.83, 0.05, 19.68);
+        slab(new THREE.MeshStandardMaterial({map: stone}), -0.75, -0.11, 0, 29.9, 0.18, 19.75);
+        for (const z of [-2.46, 2.46]) {
+            slab(graphite, -0.75, 0.07, z, 29.75, 0.012, 0.025);
+            slab('#abb5c2', -0.75, 0.07, z * 0.95, 29.75, 0.012, 0.035);
         }
 
-        function lamp(parent, x, z) {
-            box(parent, 0.08, 1.1, 0.08, '#3a3330', x, 0.12, z);
-            const bulb = new THREE.Mesh(
-                new THREE.SphereGeometry(0.16, 10, 8),
-                material('#ffd28a', {emissive: '#ffb347', emissiveIntensity: 1.6}),
-            );
-            bulb.position.set(x, 1.32, z);
-            parent.add(bulb);
-            const light = new THREE.PointLight(0xffb85c, 5, 6.5, 1.6);
-            light.position.set(x, 1.5, z);
-            parent.add(light);
-            lampLights.push(light);
+        // LED artwork in the atrium. A second composition runs across the short axis on phones.
+        function graphic(w, h, x, y, z, draw, floor = false) {
+            const map = canvasTexture(1024, draw, 1, 1, floor && w > 2 * h ? 256 : 1024);
+            map.anisotropy = 8;
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map}));
+            mesh.position.set(x, y, z);
+            if (floor) mesh.rotation.x = -Math.PI / 2;
+            scene.add(mesh);
+            return mesh;
         }
+        function ribbon(ctx, w, h) {
+            ctx.fillStyle = '#10152b';
+            ctx.fillRect(0, 0, w, h);
+            for (let i = 0; i < 95; i++) {
+                const t = i / 95;
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = 'hsl(' + (195 + 65 * t) + ' 98% ' + (68 - 28 * t) + '%)';
+                ctx.beginPath();
+                ctx.moveTo(-20, h * (0.25 + 0.8 * t));
+                ctx.bezierCurveTo(w * 0.35, -h * t, w * 0.65, h * (2 - t), w + 20, h * (0.55 - 0.8 * t));
+                ctx.stroke();
+            }
+        }
+        const motto = graphic(10.3, 2.2, -4.65, 0.094, -0.55, (ctx) => {
+            ribbon(ctx, 1024, 256);
+            ctx.fillStyle = '#0b132c73';
+            ctx.fillRect(0, 0, 1024, 256);
+            ctx.font = '900 132px Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText('DELIVER WOW', 512, 172, 912);
+        }, true);
+        const portraitMotto = graphic(4.5, 4.3, -4.65, 0.094, 0, (ctx) => {
+            ctx.translate(0, 1024);
+            ctx.rotate(-Math.PI / 2);
+            ribbon(ctx, 1024, 1024);
+            ctx.fillStyle = '#0b132c66';
+            ctx.fillRect(0, 0, 1024, 1024);
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#fff';
+            ctx.font = '900 202px Arial, sans-serif';
+            ctx.fillText('DELIVER', 512, 452, 900);
+            ctx.font = '900 300px Arial, sans-serif';
+            ctx.fillText('WOW', 512, 702, 910);
+        }, true);
 
+        function plant(x, z, size = 1, y = 0.12) {
+            shadow(x, z, size * 1.35, size * 1.35, y + 0.006);
+            drum('#f5f2e9', x, y, z, size * 0.68, size * 0.65);
+            drum('#372b26', x, y + size * 0.65, z, size * 0.59, 0.025);
+            for (let i = 0; i < 11; i++) {
+                const angle = 2.4 * i;
+                const r = (0.13 + i * 0.026) * size;
+                fixture('leaf', ['#13604a', '#398553', '#65a552', '#1d7053'][i % 4],
+                    x + Math.cos(angle) * r, y + 0.55 * size, z - Math.sin(angle) * r,
+                    0.24 * size, (1.39 - i * 0.085) * size, 0.37 * size, -0.23 - i * 0.088, angle);
+            }
+        }
+        function lounge(x, z, finish) {
+            shadow(x, z, 3.9, 2.4);
+            shadow(x, z + 1.23, 1.8, 1.4);
+            cushion(finish, x, 0.15, z, 2.45, 0.28, 1.05);
+            for (const offset of [-0.52, 0.52]) {
+                cushion(finish, x + offset, 0.42, z + 0.06, 1.02, 0.21, 0.9);
+            }
+            cushion(finish, x, 0.39, z - 0.42, 2.45, 0.75, 0.28);
+            for (const side of [-1, 1]) {
+                cushion(finish, x + side * 1.12, 0.54, z, 0.21, 0.28, 1.05);
+                cushion(side < 0 ? '#dda26e' : '#f2eee6', x + side * 0.8, 0.62, z - 0.15, 0.44, 0.42, 0.18, side * 0.25);
+            }
+            drum(graphite, x, 0.12, z + 1.23, 0.33, 0.47);
+            drum(paper, x, 0.59, z + 1.23, 1.08, 0.09);
+            slab(blue, x + 0.11, 0.68, z + 1.2, 0.34, 0.04, 0.45, 0, 0.25);
+            drum(oak, x - 0.22, 0.68, z + 1.1, 0.17, 0.19);
+        }
+        // Panoramic arched glazing and a layered riverside skyline.
+        function skyline(ctx, size) {
+            const sky = ctx.createLinearGradient(0, 0, 0, size);
+            sky.addColorStop(0, '#98c4f6');
+            sky.addColorStop(0.53, '#edf6ff');
+            sky.addColorStop(1, '#91beda');
+            ctx.fillStyle = sky;
+            ctx.fillRect(0, 0, size, size);
+            for (let layer = 0; layer < 3; layer++) {
+                for (let x = 0; x < size;) {
+                    const w = 36 + noise() * 128;
+                    const top = 170 + layer * 200 + noise() * 340;
+                    ctx.fillStyle = ['#c5d8e8', '#95b3d2', '#6686a4'][layer];
+                    ctx.fillRect(x, top, w, size);
+                    ctx.fillStyle = '#ffffff65';
+                    ctx.fillRect(x, top, w * 0.24, size);
+                    for (let k = top + 20; k < size; k += 25) ctx.fillRect(x + 4, k, w - 9, 7);
+                    x += w + 2;
+                }
+            }
+        }
+        function windowBay(x, z, width) {
+            const radius = width / 2;
+            slab(graphite, x - radius, 0.12, z, 0.09, 2.03, 0.17);
+            slab(graphite, x, 0.12, z, 0.046, 2.03 + radius, 0.09);
+            const arch = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.065, 6, 24, Math.PI), material(graphite));
+            arch.position.set(x, 2.15, z);
+            scene.add(arch);
+        }
         function buildRoom(room) {
-            const group = new THREE.Group();
-            scene.add(group);
-            const floorMaterial = new THREE.MeshStandardMaterial({
-                map: plankTexture, color: room.tint, roughness: 0.9,
-            });
-            const floor = new THREE.Mesh(new THREE.BoxGeometry(room.w, 0.12, room.d), floorMaterial);
-            floor.position.set(room.x, 0.06, room.z);
-            floor.receiveShadow = true;
-            group.add(floor);
-
-            const tall = 1.15;
-            const low = 0.42;
-            const thick = 0.18;
             const left = room.x - room.w / 2;
             const right = room.x + room.w / 2;
-            const door = 1.9;
-            const segment = (room.w - door) / 2;
-            // The far wall is tall; the wall facing the camera stays low so the
-            // room interior is always visible.
-            const farHeight = room.top ? tall : tall * 0.85;
-            const nearHeight = low;
-            const farDoor = !room.top;
-            [[room.farZ, farHeight, farDoor], [room.nearZ, nearHeight, !farDoor]].forEach(([z, height, hasDoor]) => {
-                if (hasDoor) {
-                    box(group, segment, height, thick, WALL, left + segment / 2, 0.12, z);
-                    box(group, segment, height, thick, WALL, right - segment / 2, 0.12, z);
-                    box(group, segment, 0.06, thick + 0.04, TRIM, left + segment / 2, 0.12 + height, z);
-                    box(group, segment, 0.06, thick + 0.04, TRIM, right - segment / 2, 0.12 + height, z);
-                } else {
-                    box(group, room.w, height, thick, WALL, room.x, 0.12, z);
-                    box(group, room.w, 0.06, thick + 0.04, TRIM, room.x, 0.12 + height, z);
+            const floor = new THREE.Mesh(new THREE.BoxGeometry(room.w, 0.05, room.d),
+                new THREE.MeshStandardMaterial({map: timber, roughness: 0.84}));
+            floor.position.set(room.x, 0.095, room.z);
+            floor.receiveShadow = true;
+            scene.add(floor);
+            if (room.top) {
+                graphic(room.w, 3.25, room.x, 1.745, room.farZ - 0.11, skyline);
+                for (let i = 0; i < 3; i++) windowBay(left + room.w * (i + 0.5) / 3, room.farZ, room.w / 3);
+                slab(graphite, right, 0.12, room.farZ, 0.09, 2.03, 0.17);
+                slab(graphite, room.x, 0.12, room.farZ, room.w, 0.21, 0.28);
+                slab(graphite, room.x, 3.46, room.farZ, room.w, 0.12, 0.18);
+                slab(light, room.x, 0.34, room.farZ + 0.13, room.w, 0.055, 0.06);
+            } else {
+                slab(graphite, room.x, 0.12, room.nearZ, room.w, 0.24, 0.18);
+                slab(oak, room.x, 0.35, room.nearZ, room.w, 0.08, 0.23);
+            }
+            for (const x of [left, right]) {
+                slab(graphite, x, 0.12, room.z, 0.1, 0.13, room.d);
+                slab(glazing, x, 0.25, room.z, 0.045, 1.24, room.d);
+                slab(graphite, x, 1.49, room.z, 0.07, 0.055, room.d);
+                for (const z of [room.farZ, room.z, room.nearZ]) slab(graphite, x, 0.12, z, 0.07, 1.42, 0.07);
+            }
+            const wing = (room.w - 2.15) / 2;
+            for (const x of [left + wing / 2, right - wing / 2]) {
+                slab(graphite, x, 0.12, room.doorZ, wing, 0.15, 0.13);
+                slab(glazing, x, 0.27, room.doorZ, wing, 0.72, 0.05);
+                slab(graphite, x, 0.99, room.doorZ, wing, 0.05, 0.08);
+                slab(light, x, 0.27, room.doorZ + 0.05, wing, 0.035, 0.035);
+            }
+            plant(left + 0.52, room.nearZ - 0.59, 0.83);
+            plant(right - 0.55, room.farZ + 0.58, 1.12);
+            if (!room.top) {
+                // Storage with brass pulls, books and a trailing plant on the low side of the cutaway.
+                const shelf = room.x;
+                const z = room.nearZ - 0.37;
+                shadow(shelf, z, 3.8, 1.3);
+                slab(graphite, shelf, 0.12, z, 2.48, 0.58, 0.62);
+                slab(oak, shelf, 0.7, z, 2.56, 0.075, 0.69);
+                for (let n = -1; n <= 1; n++) {
+                    slab('#b58962', shelf + n * 0.81, 0.18, z + 0.32, 0.77, 0.47, 0.04);
+                    slab('#f5cb89', shelf + n * 0.81, 0.52, z + 0.35, 0.22, 0.035, 0.05);
                 }
-            });
-            [left, right].forEach((x) => {
-                // Side walls taper from the far height to the near height.
-                box(group, thick, farHeight, room.d * 0.5, WALL, x, 0.12, room.farZ + room.d * 0.25);
-                box(group, thick, nearHeight, room.d * 0.5, WALL, x, 0.12, room.nearZ - room.d * 0.25);
-            });
-            plant(group, left + 0.55, room.nearZ - 0.55);
-            plant(group, right - 0.55, room.nearZ - 0.55, 0.85);
-            lamp(group, right - 0.5, room.farZ + 0.55);
+                plant(shelf + 0.86, z, 0.5, 0.78);
+                [paper, blue, '#d77955'].forEach((color, i) => slab(color, shelf - 0.63, 0.78 + i * 0.07, z, 0.62, 0.07, 0.43, 0, i * 0.1));
+            }
+            const group = new THREE.Group();
+            scene.add(group);
             buildRoomProps(group, room);
-            return group;
         }
 
+        const weave = canvasTexture(128, (ctx, size) => {
+            ctx.fillStyle = '#f9f9f9';
+            ctx.fillRect(0, 0, size, size);
+            for (let i = 0; i < 5200; i++) {
+                ctx.fillStyle = i % 2 ? '#20202839' : '#ffffffa0';
+                ctx.fillRect(noise() * size, noise() * size, 3, 1);
+            }
+        }, 3, 3);
         function buildRoomProps(group, room) {
             const left = room.x - room.w / 2;
             const right = room.x + room.w / 2;
             const midZ = room.z + 0.6;
+            // Flat woven runners keep the middle of the work bays free for the walking routes.
+            const rugs = {infrastructure: '#647e9c', internal: '#839e91', finance: '#aca28e'};
+            if (rugs[room.id]) {
+                const x = room.x + (room.id === 'internal' ? -0.5 : 0.5);
+                const z = room.z + 0.63;
+                slab(new THREE.MeshStandardMaterial({map: weave, color: rugs[room.id]}), x, 0.121, z, 3.54, 0.01, 2.86);
+                for (const side of [-1, 1]) {
+                    for (let i = 0; i < 3; i++) slab('#eff2e7', x + side * (1.58 - i * 0.09), 0.132, z, 0.033, 0.005, 2.86);
+                }
+            }
             if (room.id === 'hq') {
-                const rug = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.02, 1.8), material('#4e7a5a'));
-                rug.position.set(room.x - 0.6, 0.13, midZ + 0.4);
-                rug.receiveShadow = true;
-                group.add(rug);
-                box(group, 0.9, 0.9, 0.5, '#3a2c22', left + 0.6, 0.12, room.farZ + 0.5);
+                const x = room.x + 1.28;
+                const z = midZ + 0.34;
+                drum('#60758d', x, 0.126, z, 2.92, 0.017);
+                drum('#c7d6de', x, 0.144, z, 2.76, 0.012);
+                drum(graphite, x, 0.16, z, 0.54, 0.58);
+                drum(paper, x, 0.74, z, 1.58, 0.1);
+                plant(x, z, 0.34, 0.84);
+                for (const side of [-1, 1]) {
+                    drum(blue, x + side * 0.91, 0.16, z + 0.64, 0.76, 0.48);
+                    drum('#6382ed', x + side * 0.91, 0.64, z + 0.64, 0.78, 0.08);
+                }
             } else if (room.id === 'sales') {
-                box(group, 1.8, 0.4, 0.7, '#3d5f47', left + 1.3, 0.12, midZ + 0.6);
-                box(group, 1.8, 0.45, 0.18, '#355440', left + 1.3, 0.52, midZ + 0.95);
-                box(group, 0.5, 1.5, 1.6, '#5a3b27', right - 0.4, 0.12, midZ - 0.2);
+                cushion('#335b84', left + 0.44, 0.12, midZ, 0.67, 0.45, 1.93);
+                cushion('#335b84', left + 0.21, 0.52, midZ, 0.18, 0.42, 1.93);
+                box(group, 0.5, 1.5, 1.6, oak, right - 0.4, 0.12, midZ - 0.2);
             } else if (room.id === 'development') {
-                const wallScreen = box(group, 2.4, 0.9, 0.06, '#1c2a24', room.x, 0.5, room.farZ + 0.14, {
-                    emissive: '#2f6b4f', emissiveIntensity: 0.55,
-                });
-                wallScreen.castShadow = false;
+                slab(graphite, room.x, 1.31, room.farZ + 0.13, 4.65, 1.82, 0.12);
+                graphic(4.46, 1.66, room.x, 2.22, room.farZ + 0.2, (ctx, size) => ribbon(ctx, size, size));
             } else if (room.id === 'design') {
-                box(group, 0.08, 1.4, 0.08, '#5a3b27', right - 1.1, 0.12, midZ);
-                box(group, 1.1, 0.8, 0.06, '#f2f0ea', right - 1.1, 0.75, midZ + 0.06);
-                ['#e6a23c', '#4e7a5a', '#d9708f', '#6fa8dc'].forEach((color, index) => {
-                    box(group, 0.2, 0.2, 0.02, color, right - 1.4 + (index % 2) * 0.55, 0.85 + Math.floor(index / 2) * 0.3, midZ + 0.1);
+                slab(oak, right - 0.8, 0.12, midZ, 0.08, 1.4, 0.08);
+                box(group, 1.1, 0.8, 0.06, '#f2f0ea', right - 0.8, 0.75, midZ + 0.06);
+                ['#e6a23c', '#556b94', '#d9708f', '#6fa8dc'].forEach((color, index) => {
+                    box(group, 0.2, 0.2, 0.02, color, right - 1.1 + (index % 2) * 0.55, 0.85 + Math.floor(index / 2) * 0.3, midZ + 0.1);
                 });
-                box(group, 1.2, 0.35, 0.8, '#3d5f47', left + 1.0, 0.12, midZ + 0.7);
+                drum(blue, left + 0.62, 0.12, midZ + 0.51, 0.86, 0.46);
+                drum('#ffc460', left + 0.59, 0.12, midZ - 0.4, 0.68, 0.36);
             } else if (room.id === 'infrastructure') {
                 [0, 1, 2].forEach((index) => {
                     const z = room.z - 0.4 + index * 0.75;
@@ -1958,8 +2156,8 @@
                 });
             } else if (room.id === 'internal') {
                 [-0.9, 0.9].forEach((offset) => {
-                    box(group, 0.5, 1.6, 1.3, '#5a3b27', right - 0.4, 0.12, room.z + 0.4 + offset);
-                    ['#e6a23c', '#4e7a5a', '#8a6bb0', '#d9708f'].forEach((color, index) => {
+                    box(group, 0.5, 1.6, 1.3, oak, right - 0.4, 0.12, room.z + 0.4 + offset);
+                    ['#e6a23c', '#556b94', '#8a6bb0', '#d9708f'].forEach((color, index) => {
                         box(group, 0.06, 0.28, 1.1, color, right - 0.68, 0.3 + index * 0.34, room.z + 0.4 + offset);
                     });
                 });
@@ -1989,10 +2187,14 @@
         }
 
         Object.values(ROOMS).forEach(buildRoom);
+        for (const x of [-4.75, 3.75]) {
+            for (let i = -1; i <= 1; i++) slab(oak, x + i * 0.17, 0.09, -9.25, 0.13, 3.43, 0.21);
+            plant(x, -8.67, 0.75);
+        }
 
         // ── Shared waypoints ──
         Object.entries(WAYPOINTS).forEach(([id, waypoint]) => {
-            const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.1, 24), material('#e2d8c8'));
+            const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.1, 24), material('#e0e5f1'));
             pad.position.set(waypoint.x, 0.11, waypoint.z);
             pad.receiveShadow = true;
             scene.add(pad);
@@ -2003,7 +2205,7 @@
             ring.rotation.x = Math.PI / 2;
             ring.position.set(waypoint.x, 0.18, waypoint.z);
             scene.add(ring);
-            box(scene, 0.5, 0.75, 0.35, '#d8cdbb', waypoint.x, 0.16, waypoint.z - 0.85);
+            box(scene, 0.5, 0.75, 0.35, graphite, waypoint.x, 0.16, waypoint.z - 0.85);
             box(scene, 0.42, 0.26, 0.04, '#111', waypoint.x, 0.62, waypoint.z - 0.66, {
                 emissive: waypoint.color, emissiveIntensity: 0.5,
             });
@@ -2043,26 +2245,38 @@
             scene.add(group);
             const isHq = room.id === 'hq';
             const deskZ = room.farZ + (isHq ? 1.75 : 1.35);
-            const width = isHq ? 1.9 : 1.35;
-            box(group, width, 0.07, 0.72, '#4a2f1f', x, 0.8, deskZ);
+            const width = isHq ? 1.92 : 1.65;
+            shadow(x, deskZ, width * 1.8, 1.6);
+            box(group, width, 0.07, 0.72, paper, x, 0.8, deskZ);
             [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
-                box(group, 0.07, 0.68, 0.07, '#3a2418', x + sx * (width / 2 - 0.08), 0.12, deskZ + sz * 0.28);
+                box(group, 0.07, 0.68, 0.07, graphite, x + sx * (width / 2 - 0.08), 0.12, deskZ + sz * 0.28);
             });
             const screenColor = room.id === 'infrastructure' ? '#3fbf7f' : room.id === 'design' ? '#d9708f' : '#6fa8dc';
-            box(group, 0.62, 0.4, 0.05, '#18181c', x - 0.15, 0.95, deskZ - 0.18);
-            const screen = box(group, 0.54, 0.32, 0.01, '#111', x - 0.15, 0.99, deskZ - 0.15, {
+            box(group, 0.11, 0.29, 0.09, graphite, x - 0.15, 0.87, deskZ - 0.18);
+            box(group, 0.99, 0.62, 0.05, '#18181c', x - 0.15, 1.07, deskZ - 0.18);
+            const screen = box(group, 0.91, 0.54, 0.01, '#111', x - 0.15, 1.11, deskZ - 0.15, {
                 emissive: screenColor, emissiveIntensity: 0.45,
             });
             screen.castShadow = false;
+            for (let n = 0; n < 4; n++) slab('#e9f8ff', x - 0.28 + n * 0.03, 1.2 + n * 0.09, deskZ - 0.14, 0.3 + n * 0.06, 0.025, 0.012);
+            slab(graphite, x - 0.19, 0.87, deskZ + 0.18, 0.6, 0.038, 0.23);
+            drum(paper, x + 0.61, 0.87, deskZ - 0.19, 0.16, 0.18);
+            drum('#5b4034', x + 0.61, 1.05, deskZ - 0.19, 0.125, 0.01);
             const folder = box(group, 0.36, 0.05, 0.26, '#d9a85b', x + 0.38, 0.87, deskZ + 0.05);
             folder.material = folder.material.clone();
             box(group, 0.14, 0.02, 0.26, '#c48f43', x + 0.27, 0.92, deskZ + 0.05);
-            // Chair on the camera side of the desk.
             // Chair pushed to the side: specialists stand at the desk while working.
-            const chairX = x - width / 2 - 0.2;
-            box(group, 0.5, 0.08, 0.5, '#3d5f47', chairX, 0.5, deskZ + 0.35);
-            box(group, 0.08, 0.5, 0.5, '#355440', chairX - 0.24, 0.58, deskZ + 0.35);
-            box(group, 0.06, 0.38, 0.06, '#222', chairX, 0.12, deskZ + 0.35);
+            const chairX = x - width / 2 + 0.05;
+            shadow(chairX, deskZ + 0.35, 1.3, 1.3);
+            drum(graphite, chairX, 0.12, deskZ + 0.35, 0.44, 0.06);
+            const fabric = room.id === 'design' || isHq ? '#3d586f' : '#28364b';
+            cushion(fabric, chairX, 0.5, deskZ + 0.35, 0.69, 0.15, 0.68);
+            cushion(fabric, chairX - 0.31, 0.6, deskZ + 0.35, 0.13, 0.75, 0.66, 0.09);
+            for (const side of [-1, 1]) {
+                slab(graphite, chairX, 0.78, deskZ + 0.35 + side * 0.35, 0.47, 0.07, 0.075);
+                slab(graphite, chairX, 0.57, deskZ + 0.35 + side * 0.35, 0.06, 0.23, 0.06);
+            }
+            drum(graphite, chairX, 0.12, deskZ + 0.35, 0.085, 0.38);
             group.userData.pickTarget = folderEl;
             pickRoots.push(group);
             const workSpot = new THREE.Vector3(x, 0, deskZ + 0.62);
@@ -2084,6 +2298,62 @@
             const folders = roomFolders[room.id] || [];
             deskSlots(room, folders.length).forEach((x, index) => buildDesk(room, x, folders[index], index));
         });
+        // Quiet lounges occupy the two ends of the window gallery.
+        for (const x of [-13.48, 12.52]) {
+            slab('#899aa7', x, 0.075, -6.1, 3.18, 0.04, 5.85);
+            for (let k = 0; k < 15; k++) slab(oak, x - 1.53 + 0.218 * k, 0.1, -9.19, 0.13, 3.38, 0.15);
+            lounge(x, -7.76, x < 0 ? '#315080' : '#24685e');
+            const lantern = new THREE.PointLight(0xffbf79, 3.8, 4.5, 1.6);
+            lantern.position.set(x + 0.85, 2.02, -5.42);
+            scene.add(lantern);
+            plant(x - 0.62, -4.25, 1.42);
+            plant(x + 0.5, -4.14, 0.82);
+            drum(graphite, x + 0.85, 0.12, -5.42, 0.42, 0.06);
+            drum(graphite, x + 0.85, 0.16, -5.42, 0.055, 1.8);
+            fixture('leaf', light, x + 0.85, 1.86, -5.42, 0.51, 0.51, 0.51);
+        }
+        // Curved timber seats wrap the planted islands at the ends of the concourse.
+        for (const x of [-13.52, 12.91]) {
+            drum(graphite, x, 0.08, 0, 2.46, 0.39);
+            drum(oak, x, 0.47, 0, 2.62, 0.12);
+            drum('#f5f2e9', x, 0.59, 0, 1.55, 0.28);
+            plant(x, 0, 1.54, 0.63);
+        }
+        // A folded light sculpture, suspended over a stone plinth.
+        drum(graphite, 6.43, 0.08, 0, 1.84, 0.28);
+        drum(paper, 6.43, 0.36, 0, 1.87, 0.07);
+        const sculpture = new THREE.Mesh(new THREE.TorusKnotGeometry(0.55, 0.145, 96, 10),
+            material(blue, {roughness: 0.24, metalness: 0.16, flatShading: false}));
+        sculpture.position.set(6.43, 1.4, 0);
+        sculpture.castShadow = true;
+        scene.add(sculpture);
+
+        function workstation(x, z, width) {
+            shadow(x, z, width * 1.8, 1.7);
+            slab(paper, x, 0.83, z, width, 0.09, 0.9);
+            slab(oak, x, 0.78, z, width, 0.05, 0.9);
+            for (const side of [-1, 1]) slab(graphite, x + side * (width / 2 - 0.12), 0.12, z, 0.09, 0.66, 0.68);
+            slab(graphite, x, 0.92, z - 0.25, 0.08, 0.32, 0.09);
+            slab(graphite, x, 1.11, z - 0.25, 1.08, 0.65, 0.09);
+            slab('#4777ee', x, 1.16, z - 0.20, 0.99, 0.55, 0.02);
+            for (let n = 0; n < 4; n++) slab('#93ddff', x - 0.18 + n * 0.03, 1.24 + 0.1 * n, z - 0.185, 0.36 + n * 0.08, 0.032, 0.01);
+            slab(graphite, x - 0.08, 0.92, z + 0.19, 0.68, 0.035, 0.26);
+            drum(paper, x - width * 0.36, 0.92, z - 0.05, 0.18, 0.2);
+            drum('#5b4034', x - width * 0.36, 1.12, z - 0.05, 0.14, 0.01);
+            const seat = x - 0.2;
+            drum(graphite, seat, 0.12, z + 0.83, 0.48, 0.07);
+            drum(graphite, seat, 0.19, z + 0.83, 0.09, 0.4);
+            cushion('#36435c', seat, 0.59, z + 0.83, 0.77, 0.16, 0.72);
+            cushion('#36435c', seat, 0.71, z + 1.15, 0.77, 0.68, 0.14);
+        }
+        for (const room of Object.values(ROOMS)) {
+            const count = roomFolders[room.id]?.length || 0;
+            if (count === 1 && !room.top) workstation(room.x - room.w * 0.255, room.farZ + 0.93, 1.7);
+            if (count) continue;
+            const offset = room.w * 0.255;
+            for (const side of [-1, 1]) workstation(room.x + side * offset, room.farZ + 0.93, 1.88);
+        }
+        assembleOffice();
         const hqDesk = folderViews.find((view) => view.room.id === 'hq');
 
         // ── Overlay labels (visual mirror; the 2D map keeps the semantics) ──
@@ -2166,7 +2436,7 @@
         campus.querySelectorAll('.campus-zone').forEach((zone) => {
             const room = ROOMS[zone.dataset.departmentId];
             if (!room) return;
-            const label = addLabel('department', new THREE.Vector3(room.x - room.w / 2 + 0.9, room.top ? 3.8 : 3.6, room.farZ));
+            const label = addLabel('department', new THREE.Vector3(room.x - room.w / 2 + 0.9, room.top ? 3.8 : 1.65, room.farZ));
             label.roomId = room.id;
             const boundary = zone.querySelector('.campus-owner-boundary');
             setLabelText(label, zone.querySelector('h3')?.textContent || room.id, boundary ? boundary.textContent.trim() : '');
@@ -2328,95 +2598,146 @@
         });
 
         // ── Characters ──
-        // Mark 2026-10-23: rounder, friendlier people (big head, eyes that blink, rounded limbs, shoes).
-        function makePerson(look) {
+        // Elliptical sections describe the silhouette of each garment and joint. Fuse all the
+        // details that move together, so buttons, hair and shoe soles need no extra draw calls.
+        const cloth = material('#ffffff', {flatShading: false, vertexColors: true, roughness: 0.79});
+        function personPart(parent, x, y, z) {
+            const pivot = new THREE.Group();
+            pivot.position.set(x, y, z);
+            parent.add(pivot);
+            return pivot;
+        }
+        function tailor(parent, pieces) {
+            const positions = [], colors = [], indices = [];
+            const count = 12;
+            for (const [color, x, z, sections] of pieces) {
+                const tone = new THREE.Color(color);
+                const start = positions.length / 3;
+                sections.forEach(([y, w, d, offset = 0, side = 0], row) => {
+                    for (let i = 0; i < count; i++) {
+                        const angle = 2 * Math.PI * i / count;
+                        positions.push(x + side + Math.sin(angle) * w, y, z + offset + Math.cos(angle) * d);
+                        colors.push(tone.r, tone.g, tone.b);
+                        if (!row) continue;
+                        const a = start + (row - 1) * count + i;
+                        const b = start + (row - 1) * count + (i + 1) % count;
+                        indices.push(a, b, a + count, a + count, b, b + count);
+                    }
+                });
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geometry.setIndex(indices);
+            geometry.computeVertexNormals();
+            const mesh = new THREE.Mesh(geometry, cloth);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            parent.add(mesh);
+        }
+        function oval(color, x, y, z, w, h, d) {
+            return [color, x, z, [-1, -0.75, -0.32, 0.32, 0.75, 1].map((t) => {
+                const r = Math.sqrt(1 - t * t);
+                return [y + t * h, r * w, r * d];
+            })];
+        }
+        function makePerson(look, variant) {
             const group = new THREE.Group();
-            const body = new THREE.Group();
-            group.add(body);
-            const soft = (color) => material(color, {flatShading: false, roughness: 0.62});
-            const capsule = (radius, length, color) => {
-                const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 4, 12), soft(color));
-                mesh.castShadow = true;
-                return mesh;
-            };
-            const limb = (color, radius, length, x, y, end) => {
-                const pivot = new THREE.Group();
-                pivot.position.set(x, y, 0);
-                const mesh = capsule(radius, length, color);
-                mesh.position.y = -length / 2 - radius * 0.4;
-                pivot.add(mesh);
-                if (end) {
-                    end.position.y = -length - radius * 0.9;
-                    pivot.add(end);
-                }
-                body.add(pivot);
-                return pivot;
-            };
-            const shoe = () => {
-                const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 8), soft('#3a3330'));
-                mesh.scale.set(1, 0.6, 1.45);
-                mesh.position.z = 0.04;
-                mesh.castShadow = true;
-                return mesh;
-            };
-            const legs = [limb(look.pants, 0.075, 0.3, -0.1, 0.56, shoe()), limb(look.pants, 0.075, 0.3, 0.1, 0.56, shoe())];
-            const torso = capsule(0.22, 0.2, look.shirt);
-            torso.scale.set(1, 1, 0.78);
-            torso.position.y = 0.84;
-            body.add(torso);
-            const hand = () => {
-                const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), soft(look.skin));
-                mesh.castShadow = true;
-                return mesh;
-            };
-            const arms = [limb(look.shirt, 0.06, 0.3, -0.29, 1.03, hand()), limb(look.shirt, 0.06, 0.3, 0.29, 1.03, hand())];
-            arms[0].rotation.z = -0.12;
-            arms[1].rotation.z = 0.12;
-            const head = new THREE.Group();
-            head.position.y = 1.36;
-            body.add(head);
-            const face = new THREE.Mesh(new THREE.SphereGeometry(0.27, 20, 16), soft(look.skin));
-            face.castShadow = true;
-            head.add(face);
-            const hair = new THREE.Mesh(
-                new THREE.SphereGeometry(0.285, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
-                soft(look.hair),
-            );
-            hair.position.set(0, 0.02, -0.03);
-            hair.rotation.x = -0.32;
-            head.add(hair);
-            const eyes = [-0.095, 0.095].map((x) => {
-                const eye = new THREE.Group();
-                eye.position.set(x, 0.02, 0.245);
-                const white = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), soft('#ffffff'));
-                white.scale.z = 0.5;
-                const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), soft('#1f1b1a'));
-                pupil.position.z = 0.02;
-                eye.add(white, pupil);
-                head.add(eye);
+            const body = personPart(group, 0, 0, 0);
+            const {shirt, pants, skin, hair} = look;
+            const ivory = '#f0f1ee';
+            const sole = '#303542';
+            const sides = [-1, 1];
+            const knees = [], elbows = [], wrists = [];
+            const legs = sides.map((side) => {
+                const thigh = personPart(body, side * 0.1, 0.94, 0);
+                const knee = personPart(thigh, 0, -0.4, 0.015);
+                knees.push(knee);
+                tailor(thigh, [[pants, 0, 0, [
+                    [-0.46, 0, 0], [-0.41, 0.075, 0.076, 0.015], [-0.33, 0.078, 0.09],
+                    [-0.11, 0.099, 0.119], [0.026, 0.101, 0.109], [0.08, 0, 0],
+                ]]]);
+                tailor(knee, [
+                    [pants, 0, 0, [[-0.42, 0, 0], [-0.41, 0.068, 0.075], [-0.35, 0.064, 0.068],
+                        [-0.17, 0.076, 0.088, -0.015], [0, 0.074, 0.078], [0.057, 0, 0]]],
+                    oval(sole, 0, -0.458, 0.053, 0.083, 0.07, 0.154),
+                    oval(ivory, 0, -0.498, 0.053, 0.087, 0.025, 0.16),
+                ]);
+                return thigh;
+            });
+            const jacket = [
+                oval(pants, 0, 0.945, -0.01, 0.195, 0.138, 0.135),
+                [shirt, 0, 0, [[0.92, 0, 0], [0.93, 0.201, 0.15], [1.01, 0.196, 0.142], [1.13, 0.17, 0.116],
+                    [1.35, 0.215, 0.15], [1.45, 0.229, 0.126], [1.5, 0.18, 0.098], [1.54, 0, 0]]],
+                [ivory, 0, 0, [[0.961, 0, 0, 0.152], [1, 0.043, 0.009, 0.145], [1.13, 0.028, 0.009, 0.117],
+                    [1.35, 0.046, 0.012, 0.149], [1.47, 0.085, 0.02, 0.108], [1.514, 0.068, 0.02, 0.074]]],
+                oval(skin, 0, 1.53, 0, 0.073, 0.115, 0.074),
+                oval(ivory, -0.123, 1.346, 0.126, 0.034, 0.022, 0.012),
+            ];
+            for (const side of sides) {
+                jacket.push([shirt, 0, 0, [[1.14, 0, 0, 0.12, side * 0.032], [1.37, 0.036, 0.018, 0.137, side * 0.077],
+                    [1.46, 0.042, 0.016, 0.1, side * 0.109], [1.519, 0.022, 0.018, 0.06, side * 0.092]]]);
+            }
+            tailor(body, jacket);
+            const arms = sides.map((side) => {
+                const shoulder = personPart(body, side * 0.223, 1.431, 0);
+                const elbow = personPart(shoulder, 0, -0.301, 0);
+                elbows.push(elbow);
+                tailor(shoulder, [[shirt, 0, 0, [[-0.346, 0, 0], [-0.3, 0.064, 0.069], [-0.115, 0.075, 0.088],
+                    [0, 0.085, 0.091], [0.055, 0.057, 0.064], [0.067, 0, 0]]]]);
+                tailor(elbow, [
+                    [shirt, 0, 0, [[-0.266, 0, 0], [-0.26, 0.049, 0.055], [-0.08, 0.067, 0.074], [0, 0.063, 0.067], [0.05, 0, 0]]],
+                    oval(ivory, 0, -0.268, 0, 0.05, 0.022, 0.053),
+                ]);
+                const wrist = personPart(elbow, 0, -0.275, 0);
+                wrists.push(wrist);
+                tailor(wrist, [
+                    oval(skin, 0, -0.053, 0, 0.041, 0.078, 0.046),
+                    oval(skin, -side * 0.03, -0.041, 0.035, 0.02, 0.042, 0.021),
+                ]);
+                return shoulder;
+            });
+            const head = personPart(body, 0, 1.687, 0.025);
+            const face = [
+                [skin, 0, 0, [[-0.162, 0, 0, 0.067], [-0.145, 0.06, 0.07, 0.054], [-0.09, 0.101, 0.105, 0.027],
+                    [-0.01, 0.121, 0.128, 0.012], [0.076, 0.118, 0.124], [0.146, 0.083, 0.089], [0.164, 0, 0]]],
+                oval(skin, 0, -0.036, 0.137, 0.021, 0.037, 0.026),
+                oval(hair, 0, 0.032, -0.059, 0.131, 0.143, 0.11),
+                [hair, 0, 0, [[0.056, 0.118, 0.124], [0.073, 0.136, 0.144], [0.132, 0.134, 0.15, 0, -0.012],
+                    [0.171, 0.1, 0.11, 0.015, -0.017], [0.196, 0, 0, 0.016, -0.031]]],
+                oval(hair, -0.064, 0.097, 0.076, 0.084, 0.065, 0.077),
+            ];
+            if (variant % 3 === 1) {
+                face.push(oval(hair, 0, 0.128, -0.14, 0.095, 0.086, 0.091));
+            } else if (variant % 3 === 2) {
+                face.push(oval(hair, 0, -0.04, -0.107, 0.141, 0.228, 0.078));
+            }
+            const eyes = sides.map((side) => {
+                face.push(oval(hair, side * 0.107, 0.037, -0.001, 0.028, 0.064, 0.081),
+                    oval(skin, side * 0.121, -0.022, 0, 0.024, 0.039, 0.024),
+                    oval(hair, side * 0.05, 0.024, 0.131, 0.031, 0.007, 0.008));
+                const eye = personPart(head, side * 0.049, -0.002, 0.13);
+                tailor(eye, [oval('#382c29', 0, 0, 0, 0.015, 0.011, 0.008)]);
                 return eye;
             });
-            [-0.16, 0.16].forEach((x) => {
-                const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.035, 12), new THREE.MeshBasicMaterial({color: 0xf2a2a0, transparent: true, opacity: 0.7}));
-                cheek.position.set(x, -0.07, 0.247);
-                cheek.rotation.y = x * 2.2;
-                head.add(cheek);
-            });
-            const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.011, 6, 12, Math.PI), soft('#7a3b2e'));
-            mouth.position.set(0, -0.09, 0.255);
-            mouth.rotation.z = Math.PI;
-            head.add(mouth);
+            tailor(head, face);
+            const mouth = personPart(head, 0, -0.09, 0.133);
+            tailor(mouth, [oval('#98594c', 0, 0, 0, 0.032, 0.006, 0.008)]);
             const ring = new THREE.Mesh(
-                new THREE.RingGeometry(0.36, 0.46, 28),
+                new THREE.RingGeometry(0.422, 0.444, 40),
                 new THREE.MeshBasicMaterial({color: 0xe6a23c, side: THREE.DoubleSide}),
             );
             ring.rotation.x = -Math.PI / 2;
-            ring.position.y = 0.15;
+            ring.position.y = 0.048;
             ring.visible = false;
             group.add(ring);
-            group.scale.setScalar(1.35);
+            const footShade = new THREE.Mesh(new THREE.PlaneGeometry(1.13, 0.83), contact);
+            footShade.rotation.x = -Math.PI / 2;
+            footShade.position.y = 0.031;
+            group.add(footShade);
+            group.scale.setScalar(1.19);
             scene.add(group);
-            return {group, body, legs, arms, head, ring, eyes, mouth, laptop: null};
+            return {group, body, legs, knees, arms, elbows, wrists, head, ring, eyes, mouth, laptop: null};
         }
 
         // A working session types on a laptop of its own between two walks.
@@ -2430,7 +2751,8 @@
             const glow = actor.agentId === 'CODEX' ? '#8fb4ff' : '#ffc9a8';
             box(lid, 0.35, 0.22, 0.01, '#111', 0, 0.025, -0.018, {emissive: glow, emissiveIntensity: 0.9}).castShadow = false;
             laptop.add(lid);
-            laptop.position.set(0, 0.84, 0.42);
+            laptop.position.set(0, 1.073, 0.36);
+            laptop.scale.set(1.23, 1.1, 1.13);
             laptop.visible = false;
             actor.person.body.add(laptop);
             actor.person.laptop = laptop;
@@ -2471,6 +2793,7 @@
         // material() are shared by the whole scene and stay.
         function disposePerson(person) {
             const shared = new Set(materials.values());
+            shared.add(contact);
             person.group.traverse((node) => {
                 node.geometry?.dispose();
                 if (node.material && !shared.has(node.material)) node.material.dispose();
@@ -2484,7 +2807,7 @@
         const liveActors = new Map();
 
         function createActor(agentId, info) {
-            const person = makePerson(LOOKS[agentId] || LOOKS.BUILDER);
+            const person = makePerson(LOOKS[agentId] || LOOKS.BUILDER, actors.length);
             const actor = {
                 agentId,
                 name: info?.name || agentId,
@@ -3135,18 +3458,24 @@
         function poseActor(actor, working, time, dt = 0) {
             const {group, body, legs, arms, head, laptop} = actor.person;
             group.position.copy(actor.position);
+            group.position.y += 0.105;
             // People turn, they do not flip: the shortest way round, in about a third of a second.
             const turn = Math.atan2(Math.sin(actor.facing - group.rotation.y), Math.cos(actor.facing - group.rotation.y));
             group.rotation.y = dt ? group.rotation.y + turn * Math.min(1, dt * 9) : actor.facing;
             const waitsAtDoor = actor.steps[0]?.wait !== undefined;
             const walking = (actor.mode === 'walk' || actor.mode === 'stroll') && !waitsAtDoor && !reducedMotion.matches;
             group.visible = !waitsAtDoor && !actor.suspended;
-            const swing = walking ? Math.sin(actor.phase) * (actor.mode === 'stroll' ? 0.45 : 0.65) : 0;
-            legs[0].rotation.x = swing;
-            legs[1].rotation.x = -swing;
+            const swing = walking ? Math.sin(actor.phase) * (actor.mode === 'stroll' ? 0.27 : 0.47) : 0;
+            // A bent trailing knee lifts the shoe during its return. Both feet plant at rest.
+            actor.person.knees.forEach((knee, i) => {
+                const lift = Math.max(0, Math.cos(actor.phase) * (i ? 1 : -1));
+                knee.rotation.x = walking ? 0.09 + lift * (actor.mode === 'stroll' ? 0.41 : 0.76) : 0;
+            });
+            legs[0].rotation.x = swing - actor.person.knees[0].rotation.x * 0.46;
+            legs[1].rotation.x = -swing - actor.person.knees[1].rotation.x * 0.46;
             arms[0].rotation.x = -swing * 0.8;
             arms[1].rotation.x = swing * 0.8;
-            body.position.y = walking ? Math.abs(Math.sin(actor.phase)) * 0.06 : 0;
+            body.position.y = walking ? -0.084 * Math.sin(actor.phase) ** 2 : 0;
             // The weight goes from foot to foot.
             body.rotation.z = walking ? Math.sin(actor.phase) * 0.05 : 0;
             arms[0].rotation.z = -0.12;
@@ -3156,6 +3485,10 @@
             const typing = calm && !walking && actor.typing > 0 && actor.session && actor.status === 'running'
                 && campus.dataset.campusSessionsStale !== 'true';
             if (laptop) laptop.visible = typing;
+            actor.person.wrists.forEach((wrist, i) => {
+                wrist.rotation.x = typing ? 0.26 + Math.sin(time * 16 + i * 2.3) * 0.14 : 0;
+            });
+            for (const elbow of actor.person.elbows) elbow.rotation.x = walking ? -0.43 : -0.16;
             const {seed} = actor;
             body.scale.y = calm && !walking ? 1 + Math.sin(time * 2.1 + seed) * 0.012 : 1;
             const blink = calm && ((time + seed) % 3.6) < 0.12;
@@ -3177,8 +3510,9 @@
                 arms[1].rotation.x = -1.05 + Math.sin(actor.phase * 1.3 + 1.8) * 0.14;
                 head.rotation.y = Math.sin(time * 0.9) * 0.18;
             } else if (typing) {
-                arms[0].rotation.x = -1.15 + Math.sin(time * 13 + seed) * 0.09;
-                arms[1].rotation.x = -1.15 + Math.sin(time * 11 + seed + 1.8) * 0.09;
+                arms[0].rotation.x = arms[1].rotation.x = -0.19;
+                actor.person.elbows[0].rotation.x = -1.32 + Math.sin(time * 13 + seed) * 0.055;
+                actor.person.elbows[1].rotation.x = -1.32 + Math.sin(time * 11 + seed + 1.8) * 0.055;
                 arms[0].rotation.z = 0.18;
                 arms[1].rotation.z = -0.18;
                 head.rotation.x = 0.22 + Math.sin(time * 1.3 + seed) * 0.05;
@@ -3193,7 +3527,8 @@
                 head.rotation.y = 0;
             } else if (actor.asks && calm && !walking) {
                 // A raised hand that waves: this one waits for Max. Now and then on tiptoe.
-                arms[1].rotation.x = -2.85;
+                arms[1].rotation.x = -2.33;
+                actor.person.elbows[1].rotation.x = -0.76;
                 arms[1].rotation.z = 0.15 + Math.sin(time * 5 + seed) * 0.32;
                 body.position.y = Math.max(0, Math.sin(time * 1.6 + seed) - 0.6) * 0.16;
                 head.rotation.y = Math.sin(time * 0.8 + seed) * 0.15;
@@ -3221,12 +3556,36 @@
             // runs down the screen instead of shrinking to fit the width.
             const narrow = aspect < 1.1;
             narrowStage = narrow;
-            const azimuth = view.azimuth + (narrow ? Math.PI / 2 : 0);
+            motto.visible = !narrow;
+            portraitMotto.visible = narrow;
+            const azimuth = view.azimuth + (narrow ? Math.PI / 2 - defaultView.azimuth : 0);
             const elevation = narrow ? Math.max(view.elevation, 1.12) : view.elevation;
             const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
-            const distance = narrow
+            let distance = narrow
                 ? Math.max(23 / (2 * Math.tan(halfFov) * aspect), 31.5 / (2 * Math.tan(halfFov)))
-                : 37 * Math.pow(Math.max(1, 1.78 / aspect), 0.95);
+                : 38.6 * Math.pow(Math.max(1, 1.78 / aspect), 0.95);
+            // Fit the occupied floor as the camera turns. A desk behind the near edge otherwise
+            // loses its tap target between pointer-down and pointer-up when its occupant arrives.
+            const sin = Math.sin(azimuth);
+            const cos = Math.cos(azimuth);
+            const rise = Math.sin(elevation);
+            const run = Math.cos(elevation);
+            const slope = Math.tan(halfFov);
+            for (const room of Object.values(ROOMS)) {
+                for (const side of [-1, 1]) {
+                    const x = room.x + side * room.w / 2 - lookTarget.x;
+                    for (const z of [room.farZ, room.nearZ]) {
+                        const along = x * sin + z * cos;
+                        const across = x * cos - z * sin;
+                        const depth = along * run + 1.2 * rise;
+                        const vertical = 1.2 * run - along * rise;
+                        distance = Math.max(distance, depth + Math.max(Math.abs(across) / aspect, Math.abs(vertical)) / slope);
+                    }
+                }
+            }
+            // The camera backs away on a narrow screen. Keep the haze beyond the desks.
+            scene.fog.near = Math.max(46, distance + 8);
+            scene.fog.far = scene.fog.near + 44;
             camera.aspect = aspect;
             const planar = Math.cos(elevation) * distance;
             camera.position.set(
@@ -3828,8 +4187,7 @@
         canvas.addEventListener('pointerup', endDrag);
         canvas.addEventListener('pointercancel', endDrag);
         canvas.addEventListener('dblclick', () => {
-            view.azimuth = 0;
-            view.elevation = 0.9;
+            Object.assign(view, defaultView);
             updateCamera();
             requestRender();
         });

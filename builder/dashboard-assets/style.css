@@ -5842,6 +5842,67 @@ button.campus-task-lane:focus-visible { outline: 2px solid #0a7f93; outline-offs
 .campus-fullscreen[hidden] { display: none; }
 @media (max-width: 560px) { .campus-fullscreen { min-height: 36px; padding: 0 10px; } }
 
+.campus-3d-label.is-department:not(.has-boundary) small { color: #cbd9f3; }
+/* The office keeps the amber "waiting" state and both tool colours. */
+.department-campus.is-3d-view {
+    --office-surface: #f7f9fc;
+    --office-ink: #132037;
+    --office-muted: #52627b;
+    --office-line: #d7dfeb;
+    --office-accent: #1b4ce6;
+}
+:root[data-theme="dark"] .department-campus.is-3d-view {
+    --office-surface: #131b2b;
+    --office-ink: #f3f6ff;
+    --office-muted: #c4cde0;
+    --office-line: #34425b;
+    --office-accent: #94b5ff;
+}
+.department-campus.is-3d-view .campus-head, .department-campus.is-3d-view .campus-state {
+    background: var(--office-surface);
+    color: var(--office-muted);
+    border-color: var(--office-line);
+}
+.department-campus.is-3d-view .section-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+    color: var(--office-ink);
+}
+.department-campus.is-3d-view .section-title::before {
+    content: "";
+    width: 23px;
+    height: 23px;
+    background: linear-gradient(135deg, #51b2ff, #1946ec 65%);
+    clip-path: polygon(0 15%, 40% 15%, 50% 43%, 60% 15%, 100% 15%, 74% 89%, 50% 89%, 40% 64%, 32% 89%, 22% 89%);
+}
+.department-campus.is-3d-view .campus-head :is(button, a) {
+    background: var(--office-surface);
+    border-color: var(--office-line);
+    color: var(--office-accent);
+    border-radius: 14px;
+}
+.department-campus.is-3d-view .campus-head :is(button, a):hover { background: var(--office-line); }
+.department-campus.is-3d-view .campus-head .campus-view-toggle { background: #204be7; color: white; border-color: #204be7; }
+.campus-3d-label { color: #17243b; background: #fffffff5; box-shadow: 0 2px 6px #10244724; }
+.campus-3d-label.is-department { background: #14213b; color: white; border-color: #ffffff66; border-radius: 8px; }
+.campus-3d-label.is-department.has-boundary small { color: #ffd691; }
+.campus-3d-label.is-department:hover, .campus-3d-label.is-department:focus-visible { background: #214bea; color: white; }
+.campus-3d-label.is-agent:not(.is-session) { border-color: #c4d2e8; }
+.campus-3d-label.is-session:not(.is-waiting) small { color: #3c526f; }
+
+.department-campus.is-3d-view .campus-bottom-grid,
+.department-campus.is-3d-view .campus-task-panel, .department-campus.is-3d-view .campus-task-lane {
+    background: var(--office-surface);
+    border-color: var(--office-line);
+    color: var(--office-ink);
+}
+.department-campus.is-3d-view .campus-task-head { border-color: var(--office-line); }
+.department-campus.is-3d-view .campus-task-head strong { color: var(--office-ink); }
+.department-campus.is-3d-view .campus-task-head span { color: var(--office-muted); }
+
 /* ── Agent Theater v2: AI Town-inspired town map ── */
 .theater-layout {
     grid-template-columns: minmax(0, 1.7fr) minmax(330px, 0.58fr);
