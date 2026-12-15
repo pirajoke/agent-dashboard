@@ -1,13 +1,17 @@
 """Contract tests for the read-only 3D mirror of the Department Campus."""
 from __future__ import annotations
 
+import http.server
 import importlib
 import importlib.util
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
+import threading
 import unittest
+from urllib.parse import urlsplit
 from campus_archive_write import without_archive_write
 
 
@@ -62,16 +66,67 @@ class CampusThreeDimensionalSceneTests(unittest.TestCase):
         rebuild = (BUILDER_DIR / "dashboard-rebuild.sh").read_text(encoding="utf-8")
         self.assertIn('"$PUBLISH_WT/dashboard-assets/three.module.min.js"', rebuild)
 
-    def test_standalone_office_includes_both_atrium_layouts(self):
-        # The standalone page extracts only the campus block from the shared bundle.
-        page = self.server._department_campus_document()
-        scene = _block(page, SCENE_START, "</script>")
-        self.assertIn("fillText('DELIVER WOW'", scene)
-        self.assertIn("fillText('DELIVER'", scene)
-        self.assertIn("fillText('WOW'", scene)
-        camera = _block(scene, "function updateCamera()", "const projected =")
-        self.assertIn("motto.visible = !narrow", camera)
-        self.assertIn("portraitMotto.visible = narrow", camera)
+    def test_standalone_office_renders_atrium_on_desktop_and_phone(self):
+        chrome = (shutil.which("google-chrome") or shutil.which("chromium")
+                  or shutil.which("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
+        if not chrome:
+            self.skipTest("Chrome or Chromium is needed for the WebGL render test")
+
+        document = self.server._department_campus_document()
+        probe = Path(__file__).with_name("campus_atrium_probe.js").read_text(encoding="utf-8")
+        page = document.replace("<head>", f"<head><script>{probe}</script>", 1)
+        # Iframes give exact CSS viewport widths even where Chrome clamps windows to 500px.
+        fixture = b"""<!doctype html><style>iframe {flex: none; border: 0}</style><body style="display:flex">
+          <iframe width="1440" height="960" src="/department-campus.html"></iframe>
+          <iframe width="390" height="844" src="/department-campus.html"></iframe>
+        </body>"""
+        routes = {
+            "/": ("text/html", fixture),
+            "/dashboard-assets/pixel-verse-campus-bg.webp": (
+                "image/webp", (ASSETS_DIR / "pixel-verse-campus-bg.webp").read_bytes()),
+            "/department-campus.html": ("text/html; charset=utf-8", page.encode()),
+            "/dashboard-assets/three.module.min.js": (
+                "text/javascript", (ASSETS_DIR / "three.module.min.js").read_bytes()),
+            "/api/live-sessions": ("application/json", b'{"state":"ready","sessions":[]}'),
+            "/api/manager/departments": ("application/json", b'{"departments":[]}'),
+            "/favicon.ico": ("image/x-icon", b""),
+        }
+
+        class Fixture(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                path = urlsplit(self.path).path
+                if path not in routes:
+                    self.send_error(404)
+                    return
+                content_type, body = routes[path]
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.end_headers()
+                self.wfile.write(body)
+
+        with (tempfile.TemporaryDirectory() as profile,
+              http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server):
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                run = subprocess.run([
+                    chrome, "--headless", "--no-first-run", "--disable-background-networking",
+                    "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--force-prefers-reduced-motion",
+                    f"--user-data-dir={profile}", "--window-size=1900,1024",
+                    "--virtual-time-budget=5000", "--dump-dom", f"http://127.0.0.1:{server.server_port}/",
+                ], text=True, capture_output=True, timeout=45, check=True)
+            finally:
+                server.shutdown()
+                thread.join()
+
+        for width, expected in [(1440, "wide"), (390, "stacked")]:
+            with self.subTest(width=width):
+                result = re.search(fr'<output id="result-{width}">(.*?)</output>', run.stdout, re.S)
+                self.assertIsNotNone(result, run.stdout[-800:])
+                self.assertEqual(result.group(1), expected)
 
     def test_rotation_keeps_live_workstations_in_view(self):
         node = shutil.which("node")
