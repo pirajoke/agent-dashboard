@@ -16739,8 +16739,10 @@ function moneyRenderOperations(spend, now) {
     const sorted = groups.get(day).sort((a, b) => moneyOpMinutes(b.time) - moneyOpMinutes(a.time));
     // Итоги дня — по всем операциям дня, даже если часть строк ещё за «Показать ещё»
     for (const o of sorted) {
-      const cents = o.internal === true ? own : o.kind === 'refund' ? refunds : o.kind === 'income' ? income : spent;
-      if (Number.isFinite(o.amount)) {
+      // Перевод между своими — две строки (списание и зачисление); в сумму дня идёт только списание (ревью #351)
+      const cents = o.internal === true ? (o.kind === 'income' ? null : own)
+        : o.kind === 'refund' ? refunds : o.kind === 'income' ? income : spent;
+      if (cents && Number.isFinite(o.amount)) {
         const currency = o.currency || 'без валюты';
         cents.set(currency, (cents.get(currency) || 0) + Math.round(Math.abs(o.amount) * 100));
       }

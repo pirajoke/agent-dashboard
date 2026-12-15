@@ -494,7 +494,7 @@ async function check(browser, width) {
     assert.deepEqual(labels, ['Расходы', 'Между своими']);
     const spentToday = many.filter(o => o.date === day).reduce((sum, o) => sum + o.amount, 0);
     const headTotals = (await today.locator('.money-ops-day-totals b').allTextContents()).map(text => text.replace(/\s+/g, ' '));
-    assert.deepEqual(headTotals, [`${spentToday.toLocaleString('ru-RU').replace(/\s/g, ' ')} ₽`, '15 200 ₽']);
+    assert.deepEqual(headTotals, [`${spentToday.toLocaleString('ru-RU').replace(/\s/g, ' ')} ₽`, '7 600 ₽']);  // зачисление того же перевода в сумму дня не входит
     assert.equal(await page.locator('#money-period-total .money-internal-note').textContent(),
       'Не в расходах: переводы между своими 7 600 ₽'.replace(' 600', ' 600'));
 
