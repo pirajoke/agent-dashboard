@@ -401,13 +401,17 @@ const next = [{id: 'above', corners: square(0, 0, 390, 200)}, {id: 'below', corn
 const tight = {label: label(['is-department'], {roomId: 'below'}), x: 200, top: 188, w: 60, h: 17};
 const pack = [...Array(12)].map(() => ({label: label(['is-session'], {actor: {}}), x: 195, top: 206, w: 386, h: 250, away: true}));
 tidyLabels([tight, ...pack], 390, 480, [], next);
+// The place above its room is free, but it is at the wall of another one: the sign goes to its own.
+const stray = {label: label(['is-department'], {roomId: 'below'}), x: 200, top: 120, w: 60, h: 17};
+const apart = [{id: 'above', corners: square(0, 0, 390, 115)}, {id: 'below', corners: square(0, 200, 390, 400)}];
+tidyLabels([stray], 390, 480, [], apart);
 // Between two figures a name takes the colleague, not the stranger from another room.
 const name = {label: label(['is-session'], {actor: {chatRoom: 'above'}}), x: 200, top: 100, w: 60, h: 100};
 const crowd = [...Array(14)].map((_, i) => ({actor: {}, x: 178 + i * 3.3, y: i % 2 ? 78 : 222, room: i % 2 ? 'above' : 'below'}));
 tidyLabels([name], 390, 480, [{actor: {}, x: 200, y: 150, room: 'below'}, {actor: {}, x: 200, y: 150, room: 'below'}, ...crowd], []);
 const on = (room) => crowd.filter((one) => one.room === room && one.y > name.top && one.y < name.top + name.h).length;
 console.log(JSON.stringify({
-    inside: insideRoom(wide[1].corners, lost.left + lost.w / 2, lost.top + lost.h / 2), strangers: on('below'),
+    inside: insideRoom(wide[1].corners, lost.left + lost.w / 2, lost.top + lost.h / 2), strangers: on('below'), stray: stray.top + stray.h / 2 > 150,
     packed: insideRoom(next[0].corners, tight.left + tight.w / 2, tight.top + tight.h / 2),
     covered, ask: [ask.left, ask.top], gone: [gone.left, gone.top], edge: edge.left + edge.w <= 390,
     foreign: insideRoom(rooms[0].corners, sign.left + sign.w / 2, sign.top + sign.h / 2),
@@ -415,7 +419,7 @@ console.log(JSON.stringify({
 """
         result = subprocess.run([node, "-e", check], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), {"inside": True, "strangers": 0, "packed": False, "covered": 0, "ask": [65, 140], "gone": [155, 560], "edge": True, "foreign": False})
+        self.assertEqual(json.loads(result.stdout), {"inside": True, "strangers": 0, "stray": True, "packed": False, "covered": 0, "ask": [65, 140], "gone": [155, 560], "edge": True, "foreign": False})
 
 
 if __name__ == "__main__":

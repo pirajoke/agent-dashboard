@@ -3224,6 +3224,15 @@
             });
             return sides.every((side) => side > 0) || sides.every((side) => side < 0);
         }
+        function awayFromRoom(corners, x, y) {
+            if (insideRoom(corners, x, y)) return 0;
+            return Math.min(...corners.map(([ax, ay], index) => {
+                const [bx, by] = corners[(index + 1) % corners.length];
+                const along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1);
+                const part = Math.min(1, Math.max(0, along));
+                return Math.hypot(x - ax - (bx - ax) * part, y - ay - (by - ay) * part);
+            }));
+        }
         function homeOf(actor) {
             return actor.chatRoom || actor.homeRoom;
         }
@@ -3255,6 +3264,7 @@
                 const strangers = !label.roomId && !label.actor ? [] : people.filter((one) => !one.walking
                     && (label.roomId || (one.actor !== label.actor
                     && Math.abs(one.x - home.left - w / 2) < w / 2 + 50 && Math.abs(one.y - home.top - h / 2) < h / 2 + 34)));
+                const own = label.roomId && rooms.find((room) => room.id === label.roomId);
                 const otherRooms = label.roomId ? rooms.filter((room) => room.id !== label.roomId) : [];
                 // Counting stops as soon as the place is worse than the best one so far.
                 const price = (x, y, limit) => {
@@ -3276,9 +3286,13 @@
                         }
                     }
                     if (sum >= limit) return sum;
+                    const afar = own ? awayFromRoom(own.corners, x + w / 2, y + h / 2) : 0;
                     for (const room of otherRooms) {
-                        // However crowded it is, the middle of a sign never stands in another room.
-                        if (insideRoom(room.corners, x + w / 2, y + h / 2)) sum += 1000000;
+                        // However crowded it is, a sign never stands in another room, nor by it: its own one is nearer.
+                        const near = own && !afar ? 1 : awayFromRoom(room.corners, x + w / 2, y + h / 2);
+                        if (!near) sum += 1000000;
+                        else if (afar > near + 6) sum += 100000;
+                        if (sum >= limit) return sum;
                         for (const [across, down] of [[0.1, 0.5], [0.5, 0.2], [0.5, 0.8], [0.9, 0.5]]) {
                             if (insideRoom(room.corners, x + w * across, y + h * down)) sum += 400;
                         }
@@ -3295,7 +3309,6 @@
                     if (total < best.total) best = {left: x, top: y, total};
                 }
                 // In a turned campus the whole strip above a room may belong to another one: then the sign goes inside.
-                const own = label.roomId && rooms.find((room) => room.id === label.roomId);
                 if (own) {
                     for (const [x, y] of placesInside(own.corners, w, h)) {
                         if (x < 2 || y < 2 || x + w > width - 2 || y + h > height - 2) continue;
@@ -3402,20 +3415,27 @@
                         return {actor, x, y, room: homeOf(actor), share: 1 / walk.length, walking: actor.travelling};
                     });
                 });
+                const rooms = Object.values(ROOMS).map((room) => ({
+                    id: room.id,
+                    corners: [[-1, room.farZ], [1, room.farZ], [1, room.nearZ], [-1, room.nearZ]]
+                        .map(([side, z]) => onStage(room.x + side * room.w / 2, 0, z, width, height)),
+                }));
+                const seen = ([x, y]) => x > 0 && x < width && y > 0 && y < height;
                 placed.forEach((item) => {
+                    // A room in sight keeps its sign, wherever the corner it hangs on went.
+                    const room = item.label.roomId && rooms.find((one) => one.id === item.label.roomId);
+                    if (room) item.away = !room.corners.some(seen) && !seen([item.x, item.y]);
                     const own = people.find((one) => one.actor === item.label.actor);
                     // A figure in sight keeps its name whole, even when its feet or its head are past the edge.
                     if (own) item.away = own.x < 0 || own.x > width || own.y < 0 || own.y > height;
                     // A bubble above the edge stays there: pulled down, it would lie on the names.
                     if (item.label.spares && item.top < 0) item.away = true;
                 });
-                const rooms = Object.values(ROOMS).map((room) => ({
-                    id: room.id,
-                    corners: [[-1, room.farZ], [1, room.farZ], [1, room.nearZ], [-1, room.nearZ]]
-                        .map(([side, z]) => onStage(room.x + side * room.w / 2, 0, z, width, height)),
-                }));
                 tidyLabels(placed, width, height, people, rooms);
                 placed.forEach((item) => {
+                    // Whoever has left the stage takes the name along: half a name at the edge says nothing.
+                    item.label.el.hidden = Boolean(item.away);
+                    if (item.away) item.label.shift = null;
                     const {dx, dy} = glide(item.label, item.left - item.from.left, item.top - item.from.top, still ? dt : 0);
                     item.label.el.style.transform = `translate(${(item.from.left + dx).toFixed(1)}px, ${(item.from.top + dy - item.lift).toFixed(1)}px)`;
                 });
