@@ -2130,6 +2130,15 @@
                         const last = lines[lines.length - 1];
                         lines[lines.length - 1] = {left: last.left, right: clip.right, top: last.top, bottom: last.bottom};
                     }
+                    // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
+                    const mark = getComputedStyle(part, '::before');
+                    if (mark.content && mark.content !== 'none' && mark.content !== 'normal') {
+                        const pen = (labelsEl.markPen ||= document.createElement('canvas').getContext('2d'));
+                        pen.font = mark.font || `${mark.fontWeight} ${mark.fontSize} ${mark.fontFamily}`;
+                        const tall = parseFloat(mark.lineHeight) || parseFloat(mark.fontSize) * 1.25;
+                        lines.push({left: clip.left, right: clip.left + pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width,
+                            top: clip.top, bottom: clip.top + tall});
+                    }
                     return lines.some((line) => event.clientX >= line.left - 1
                         && event.clientX <= line.right + 1 && event.clientY >= line.top - 1 && event.clientY <= line.bottom + 1);
                 });
@@ -3064,6 +3073,8 @@
         // Further out, for a name that would otherwise cover another one.
         const NAME_FAR_SHIFTS = labelShifts(96, 64, 64, 8, 0.8).filter(({dx, dy}) => Math.abs(dx) > 48 || Math.abs(dy) > 32);
         const SIGN_SHIFTS = labelShifts(96, 3, 30, 3, 0.35);
+        // Further out, for a sign that would otherwise lie under names: still by its own room, the rest of the price sees to that.
+        const SIGN_FAR_SHIFTS = labelShifts(144, 48, 96, 6, 0.35).filter(({dx, dy}) => Math.abs(dx) > 96 || dy < -3 || dy > 30);
         // Both are asked thousands of times a frame while the campus turns, so they make no arrays.
         function insideRoom(corners, x, y) {
             let turn = 0;
@@ -3302,9 +3313,9 @@
                 // In a turned campus the whole strip above a room may belong to another one: then the sign goes inside.
                 inside.forEach(([x, y]) => tryPlace(x, y, 90 + Math.hypot(x - home.left, y - home.top) * 0.3, true));
                 // A name with no good place near its figure looks a little further before it covers another one.
-                if (!sign && serious(best.left, best.top)) {
-                    look(96, 64, 64);
-                    walk(NAME_FAR_SHIFTS);
+                if (serious(best.left, best.top)) {
+                    look(sign ? 144 : 96, sign ? 48 : 64, sign ? 96 : 64);
+                    walk(sign ? SIGN_FAR_SHIFTS : NAME_FAR_SHIFTS);
                 }
 
                 const moved = best.left !== item.left || best.top !== item.top;
@@ -3376,7 +3387,9 @@
             // Last, nobody is left plainly wrong: under other names, or on somebody of another department.
             // Newcomers give way first; whoever stood still moves only if it is still wrong after them.
             if (moving || changed.size) {
-                [...order.filter((item) => !fixed.includes(item)), ...fixed]
+                // Signs come last: a name that moved this round may have landed on one.
+                const audit = [...order.filter((item) => !fixed.includes(item)), ...fixed];
+                [...audit.filter((item) => !item.label.roomId), ...audit.filter((item) => item.label.roomId)]
                     .forEach((item) => settle(item, order.filter((one) => one !== item), fixed.includes(item) ? 'stay' : 'fix'));
             }
         }
