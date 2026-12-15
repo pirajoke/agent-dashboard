@@ -2104,14 +2104,17 @@
         // whichever of them lies on top.
         labelsEl.addEventListener('click', (event) => {
             if (!event.isTrusted) return;
+            // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
             const reach = ({el}) => {
                 if (el.hidden || !el.dataset.clickable) return Infinity;
                 const box = el.getBoundingClientRect();
-                return Math.max(Math.abs(event.clientX - box.left - box.width / 2) / box.width,
-                    Math.abs(event.clientY - box.top - box.height / 2) / box.height);
+                const dx = event.clientX - box.left - box.width / 2;
+                const dy = event.clientY - box.top - box.height / 2;
+                if (Math.abs(dx) > box.width / 2 || Math.abs(dy) > box.height / 2) return Infinity;
+                return Math.hypot(dx, dy);
             };
             const nearest = labels.map((label) => ({label, reach: reach(label)})).sort((a, b) => a.reach - b.reach)[0];
-            if (!nearest || nearest.reach > 0.5 || nearest.label.el.contains(event.target)) return;
+            if (!nearest || nearest.reach === Infinity || nearest.label.el.contains(event.target)) return;
             event.stopPropagation();
             nearest.label.el.click();
         }, true);
@@ -3275,8 +3278,10 @@
                         if (across <= 0 || along <= 0) continue;
                         sum += 120 + across * along * 0.2;
                         // The middle of a name is where a finger goes: neither may take it from the other.
-                        if (Math.abs(x + w / 2 - one.left - one.w / 2) < Math.max(w, one.w) / 2 + 2
-                            && Math.abs(y + h / 2 - one.top - one.h / 2) < Math.max(h, one.h) / 2 + 2) sum += 700;
+                        const apart = Math.abs(x + w / 2 - one.left - one.w / 2);
+                        const below = Math.abs(y + h / 2 - one.top - one.h / 2);
+                        if (apart < 4 && below < 4) sum += 1000000;
+                        else if (apart < Math.max(w, one.w) / 2 + 2 && below < Math.max(h, one.h) / 2 + 2) sum += 700;
                         if (sum >= limit) return sum;
                     }
                     for (const one of strangers) {
@@ -3332,8 +3337,9 @@
                 item.left = item.home.left + kept.dx;
                 item.top = item.home.top + kept.dy;
                 // Two middles in one place would give one click to two names: the second one moves.
-                const clash = fixed.some((one) => Math.abs(item.left + item.w / 2 - one.left - one.w / 2) < Math.max(item.w, one.w) / 2 + 2
-                    && Math.abs(item.top + item.h / 2 - one.top - one.h / 2) < Math.max(item.h, one.h) / 2 + 2);
+                // Middles that are only near each other stay: the finger goes to the nearer one.
+                const clash = fixed.some((one) => Math.abs(item.left + item.w / 2 - one.left - one.w / 2) < 4
+                    && Math.abs(item.top + item.h / 2 - one.top - one.h / 2) < 4);
                 if (!clash) fixed.push(item);
             });
             const fresh = order.filter((item) => !fixed.includes(item));
