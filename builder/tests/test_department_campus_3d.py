@@ -5,6 +5,8 @@ import importlib
 import importlib.util
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import unittest
 from campus_archive_write import without_archive_write
 
@@ -70,6 +72,45 @@ class CampusThreeDimensionalSceneTests(unittest.TestCase):
         camera = _block(scene, "function updateCamera()", "const projected =")
         self.assertIn("motto.visible = !narrow", camera)
         self.assertIn("portraitMotto.visible = narrow", camera)
+
+    def test_rotation_keeps_live_workstations_in_view(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        rooms = _block(self.scene, "const ROOMS =", "Object.entries(ROOMS)")
+        camera = _block(self.scene, "const camera = new THREE.PerspectiveCamera", "scene.add(new THREE.HemisphereLight")
+        update = _block(self.scene, "function updateCamera()", "const projected =")
+        script = """
+import * as THREE from './three.module.min.js';
+import assert from 'node:assert/strict';
+const labelsEl = {classList: {toggle() {}}}, stage = {}, motto = {}, portraitMotto = {};
+let narrowStage, smallStage;
+""" + rooms + camera + update + """
+for (const room of Object.values(ROOMS)) {
+    room.nearZ = room.z + room.d / 2;
+    room.farZ = room.z - room.d / 2;
+}
+for (const [width, height] of [[390, 487], [320, 420], [1280, 720], [844, 520]]) {
+    stage.clientWidth = width;
+    stage.clientHeight = height;
+    for (const angle of [-0.75, -0.36, 0, 0.36, 0.75]) {
+        view.azimuth = angle;
+        updateCamera();
+        camera.updateMatrixWorld();
+        assert.equal(portraitMotto.visible, width / height < 1.1);
+        assert.notEqual(portraitMotto.visible, motto.visible);
+        for (const room of Object.values(ROOMS)) {
+            for (const side of [-1, 1]) {
+                for (const z of [room.farZ + 2.7, room.nearZ - 0.7]) {
+                    const point = new THREE.Vector3(room.x + side * room.w * 0.27, 1.2, z).project(camera);
+                    assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1, JSON.stringify({room, angle, width}));
+                }
+            }
+        }
+    }
+}
+"""
+        subprocess.run([node, "--input-type=module", "-e", script], cwd=ASSETS_DIR, check=True, timeout=15)
 
     def test_ac_3_scene_has_no_network_write_or_model_paths(self):
         for pattern in (

@@ -1708,15 +1708,15 @@
         const CHEER_SECONDS = 2;
         const LOOKS = {
             COORDINATOR: {shirt: '#e6a23c', pants: '#3a2c22', skin: '#e9bf98', hair: '#3b2a20'},
-            RESEARCHER: {shirt: '#d9708f', pants: '#2b2b38', skin: '#f1cdb0', hair: '#c94f7c'},
+            RESEARCHER: {shirt: '#905553', pants: '#2b2b38', skin: '#f1cdb0', hair: '#592c23'},
             BUILDER: {shirt: '#4f7cc2', pants: '#26262e', skin: '#f0c9a4', hair: '#d7b46a'},
             DESIGNER: {shirt: '#4e7a5a', pants: '#2d2a26', skin: '#c99068', hair: '#2a2a2a'},
             INFRASTRUCTURE: {shirt: '#7c838e', pants: '#22252b', skin: '#e3b693', hair: '#e8e6e1'},
             VAULT: {shirt: '#8a6bb0', pants: '#26242c', skin: '#8d5a3b', hair: '#1f1a17'},
             ANALYST: {shirt: '#3f9a8f', pants: '#24282a', skin: '#6f4630', hair: '#151515'},
             // Live sessions: the shirt says whose session it is.
-            CLAUDE: {shirt: '#d97757', pants: '#3a2c22', skin: '#f0c9a4', hair: '#5a3b27'},
-            CODEX: {shirt: '#4b83e8', pants: '#26262e', skin: '#e9bf98', hair: '#2a2a2a'},
+            CLAUDE: {shirt: '#b96547', pants: '#293344', skin: '#f0c9a4', hair: '#5a3b27'},
+            CODEX: {shirt: '#365e97', pants: '#222736', skin: '#e9bf98', hair: '#2a2a2a'},
         };
         const ROOMS = {
             sales: {x: -8.25, z: -6, w: 6.5, d: 6.5},
@@ -1755,11 +1755,12 @@
         scene.fog = new THREE.Fog(0xd3dfed, 46, 90);
         const camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 200);
         const lookTarget = new THREE.Vector3(-0.8, 0, 0);
-        const view = {azimuth: 0, elevation: 0.9};
+        const defaultView = {azimuth: -0.14, elevation: 0.76};
+        const view = {...defaultView};
 
-        scene.add(new THREE.HemisphereLight(0xf3f8ff, 0xc3cfed, 1.68));
-        const sun = new THREE.DirectionalLight(0xfff0da, 1.74);
-        sun.position.set(-11, 24, 9);
+        scene.add(new THREE.HemisphereLight(0xf1f6ff, 0xc0c9e2, 1.48));
+        const sun = new THREE.DirectionalLight(0xffeed9, 1.93);
+        sun.position.set(-12, 21, 6);
         sun.castShadow = true;
         sun.shadow.mapSize.set(2048, 2048);
         Object.assign(sun.shadow.camera, {left: -19, right: 19, top: 14, bottom: -14, near: 2, far: 70});
@@ -1809,8 +1810,31 @@
         const blue = '#2853ed';
         const paper = '#f5f6f7';
         const light = material('#fff8e4', {emissive: '#ffebc1', emissiveIntensity: 0.75});
-        const glazing = material('#88c3e1', {transparent: true, opacity: 0.24, depthWrite: false, roughness: 0.18});
+        const reflections = canvasTexture(128, (ctx, size) => {
+            const gradient = ctx.createLinearGradient(0, 0, size, size / 2);
+            for (const [at, color] of [[0, '#95b3cf'], [0.26, '#dff7ff'], [0.28, '#fff'], [0.38, '#fff'],
+                [0.4, '#a3c6d9'], [0.72, '#efffff'], [0.78, '#85a7b9'], [1, '#a8c9dd']]) gradient.addColorStop(at, color);
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, size, size);
+        }, 1, 1);
+        const glazing = new THREE.MeshBasicMaterial({map: reflections, transparent: true, opacity: 0.21, depthWrite: false});
+        // A padded box with a soft welt around the edge, shared by every upholstered piece.
+        function cushionGeometry() {
+            const geometry = new THREE.BoxGeometry(1, 1, 1, 6, 6, 6);
+            const vertices = geometry.attributes.position;
+            const point = new THREE.Vector3();
+            const core = new THREE.Vector3();
+            for (let i = 0; i < vertices.count; i++) {
+                point.fromBufferAttribute(vertices, i);
+                core.copy(point).clampScalar(-0.31, 0.31);
+                point.sub(core).setLength(0.19).add(core);
+                vertices.setXYZ(i, point.x, point.y, point.z);
+            }
+            geometry.computeVertexNormals();
+            return geometry;
+        }
         const shapes = {
+            cushion: cushionGeometry(),
             block: new THREE.BoxGeometry(1, 1, 1),
             round: new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
             leaf: new THREE.SphereGeometry(0.5, 8, 6),
@@ -1824,6 +1848,7 @@
             batches.get(key).matrices.push(new THREE.Matrix4().compose(
                 new THREE.Vector3(x, y + h / 2, z), rotation, new THREE.Vector3(w, h, d)));
         }
+        const cushion = (color, ...args) => fixture('cushion', material(color, {flatShading: false}), ...args);
         const slab = (...args) => fixture('block', ...args);
         const drum = (finish, x, y, z, size, h) => fixture('round', finish, x, y, z, size, h, size);
         function assembleOffice() {
@@ -1860,12 +1885,36 @@
         const timber = canvasTexture(512, (ctx, size) => {
             for (let i = 0; i < 12; i++) {
                 const x = size * i / 12;
-                ctx.fillStyle = ['#dcbc97', '#e3c9a9', '#dfc29f', '#e8d1b3'][i % 4];
+                ctx.fillStyle = ['#cfa881', '#dabb97', '#d4af87', '#e0bf98'][i % 4];
                 ctx.fillRect(x, 0, 44, size);
                 ctx.fillStyle = '#79522e26';
                 ctx.fillRect(x, 0, 1.8, size);
                 ctx.fillRect(x, noise() * size, 42, 2);
                 for (let n = 0; n < 60; n++) ctx.fillRect(x + noise() * 40, noise() * size, 0.55, noise() * 120);
+            }
+            // Daylight through the window mullions, soft falloff by the walls.
+            const daylight = ctx.createLinearGradient(0, 0, 0, size);
+            daylight.addColorStop(0, '#fff2cd8a');
+            daylight.addColorStop(1, '#fff0cc00');
+            ctx.fillStyle = daylight;
+            for (let i = -1; i < 4; i++) {
+                const x = i * 165;
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x + 150, 0);
+                ctx.lineTo(x + 325, size);
+                ctx.lineTo(x + 175, size);
+                ctx.fill();
+            }
+            for (let edge = 0; edge < 4; edge++) {
+                const fade = ctx.createLinearGradient(0, 0, 0, 86);
+                fade.addColorStop(0, '#341f1696');
+                fade.addColorStop(0.28, '#40261436');
+                fade.addColorStop(1, '#301c1200');
+                ctx.fillStyle = fade;
+                ctx.fillRect(0, 0, size, 86);
+                ctx.translate(size, 0);
+                ctx.rotate(Math.PI / 2);
             }
         }, 1, 1);
         const stone = canvasTexture(256, (ctx, size) => {
@@ -1950,11 +1999,14 @@
         function lounge(x, z, finish) {
             shadow(x, z, 3.9, 2.4);
             shadow(x, z + 1.23, 1.8, 1.4);
-            slab(finish, x, 0.15, z, 2.45, 0.49, 1.05);
-            slab(finish, x, 0.56, z - 0.42, 2.45, 0.52, 0.24);
+            cushion(finish, x, 0.15, z, 2.45, 0.28, 1.05);
+            for (const offset of [-0.52, 0.52]) {
+                cushion(finish, x + offset, 0.42, z + 0.06, 1.02, 0.21, 0.9);
+            }
+            cushion(finish, x, 0.39, z - 0.42, 2.45, 0.75, 0.28);
             for (const side of [-1, 1]) {
-                slab(finish, x + side * 1.12, 0.54, z, 0.21, 0.28, 1.05);
-                slab('#d7def6', x + side * 0.8, 0.62, z - 0.15, 0.44, 0.42, 0.18, side * 0.25);
+                cushion(finish, x + side * 1.12, 0.54, z, 0.21, 0.28, 1.05);
+                cushion(side < 0 ? '#dda26e' : '#f2eee6', x + side * 0.8, 0.62, z - 0.15, 0.44, 0.42, 0.18, side * 0.25);
             }
             drum(graphite, x, 0.12, z + 1.23, 0.33, 0.47);
             drum(paper, x, 0.59, z + 1.23, 1.08, 0.09);
@@ -2043,6 +2095,14 @@
             buildRoomProps(group, room);
         }
 
+        const weave = canvasTexture(128, (ctx, size) => {
+            ctx.fillStyle = '#f9f9f9';
+            ctx.fillRect(0, 0, size, size);
+            for (let i = 0; i < 5200; i++) {
+                ctx.fillStyle = i % 2 ? '#20202839' : '#ffffffa0';
+                ctx.fillRect(noise() * size, noise() * size, 3, 1);
+            }
+        }, 3, 3);
         function buildRoomProps(group, room) {
             const left = room.x - room.w / 2;
             const right = room.x + room.w / 2;
@@ -2052,7 +2112,7 @@
             if (rugs[room.id]) {
                 const x = room.x + (room.id === 'internal' ? -0.5 : 0.5);
                 const z = room.z + 0.63;
-                slab(rugs[room.id], x, 0.121, z, 3.54, 0.01, 2.86);
+                slab(new THREE.MeshStandardMaterial({map: weave, color: rugs[room.id]}), x, 0.121, z, 3.54, 0.01, 2.86);
                 for (const side of [-1, 1]) {
                     for (let i = 0; i < 3; i++) slab('#eff2e7', x + side * (1.58 - i * 0.09), 0.132, z, 0.033, 0.005, 2.86);
                 }
@@ -2070,8 +2130,8 @@
                     drum('#6382ed', x + side * 0.91, 0.64, z + 0.64, 0.78, 0.08);
                 }
             } else if (room.id === 'sales') {
-                slab(blue, left + 0.44, 0.12, midZ, 0.67, 0.45, 1.93);
-                slab('#2344b9', left + 0.21, 0.52, midZ, 0.18, 0.42, 1.93);
+                cushion('#335b84', left + 0.44, 0.12, midZ, 0.67, 0.45, 1.93);
+                cushion('#335b84', left + 0.21, 0.52, midZ, 0.18, 0.42, 1.93);
                 box(group, 0.5, 1.5, 1.6, oak, right - 0.4, 0.12, midZ - 0.2);
             } else if (room.id === 'development') {
                 slab(graphite, room.x, 1.31, room.farZ + 0.13, 4.65, 1.82, 0.12);
@@ -2209,9 +2269,14 @@
             const chairX = x - width / 2 + 0.05;
             shadow(chairX, deskZ + 0.35, 1.3, 1.3);
             drum(graphite, chairX, 0.12, deskZ + 0.35, 0.44, 0.06);
-            box(group, 0.66, 0.12, 0.66, blue, chairX, 0.5, deskZ + 0.35);
-            box(group, 0.1, 0.66, 0.66, '#2344b9', chairX - 0.31, 0.58, deskZ + 0.35);
-            box(group, 0.06, 0.38, 0.06, '#222', chairX, 0.12, deskZ + 0.35);
+            const fabric = room.id === 'design' || isHq ? '#3d586f' : '#28364b';
+            cushion(fabric, chairX, 0.5, deskZ + 0.35, 0.69, 0.15, 0.68);
+            cushion(fabric, chairX - 0.31, 0.6, deskZ + 0.35, 0.13, 0.75, 0.66, 0.09);
+            for (const side of [-1, 1]) {
+                slab(graphite, chairX, 0.78, deskZ + 0.35 + side * 0.35, 0.47, 0.07, 0.075);
+                slab(graphite, chairX, 0.57, deskZ + 0.35 + side * 0.35, 0.06, 0.23, 0.06);
+            }
+            drum(graphite, chairX, 0.12, deskZ + 0.35, 0.085, 0.38);
             group.userData.pickTarget = folderEl;
             pickRoots.push(group);
             const workSpot = new THREE.Vector3(x, 0, deskZ + 0.62);
@@ -2235,9 +2300,12 @@
         });
         // Quiet lounges occupy the two ends of the window gallery.
         for (const x of [-13.48, 12.52]) {
-            slab('#a9bacc', x, 0.075, -6.1, 3.18, 0.04, 5.85);
+            slab('#899aa7', x, 0.075, -6.1, 3.18, 0.04, 5.85);
             for (let k = 0; k < 15; k++) slab(oak, x - 1.53 + 0.218 * k, 0.1, -9.19, 0.13, 3.38, 0.15);
-            lounge(x, -7.76, blue);
+            lounge(x, -7.76, x < 0 ? '#315080' : '#24685e');
+            const lantern = new THREE.PointLight(0xffbf79, 3.8, 4.5, 1.6);
+            lantern.position.set(x + 0.85, 2.02, -5.42);
+            scene.add(lantern);
             plant(x - 0.62, -4.25, 1.42);
             plant(x + 0.5, -4.14, 0.82);
             drum(graphite, x + 0.85, 0.12, -5.42, 0.42, 0.06);
@@ -2275,8 +2343,8 @@
             const seat = x - 0.2;
             drum(graphite, seat, 0.12, z + 0.83, 0.48, 0.07);
             drum(graphite, seat, 0.19, z + 0.83, 0.09, 0.4);
-            slab('#36435c', seat, 0.59, z + 0.83, 0.77, 0.16, 0.72);
-            slab('#36435c', seat, 0.71, z + 1.15, 0.77, 0.68, 0.14);
+            cushion('#36435c', seat, 0.59, z + 0.83, 0.77, 0.16, 0.72);
+            cushion('#36435c', seat, 0.71, z + 1.15, 0.77, 0.68, 0.14);
         }
         for (const room of Object.values(ROOMS)) {
             const count = roomFolders[room.id]?.length || 0;
@@ -2530,95 +2598,146 @@
         });
 
         // ── Characters ──
-        // Mark 2026-10-23: rounder, friendlier people (big head, eyes that blink, rounded limbs, shoes).
-        function makePerson(look) {
+        // Elliptical sections describe the silhouette of each garment and joint. Fuse all the
+        // details that move together, so buttons, hair and shoe soles need no extra draw calls.
+        const cloth = material('#ffffff', {flatShading: false, vertexColors: true, roughness: 0.79});
+        function personPart(parent, x, y, z) {
+            const pivot = new THREE.Group();
+            pivot.position.set(x, y, z);
+            parent.add(pivot);
+            return pivot;
+        }
+        function tailor(parent, pieces) {
+            const positions = [], colors = [], indices = [];
+            const count = 12;
+            for (const [color, x, z, sections] of pieces) {
+                const tone = new THREE.Color(color);
+                const start = positions.length / 3;
+                sections.forEach(([y, w, d, offset = 0, side = 0], row) => {
+                    for (let i = 0; i < count; i++) {
+                        const angle = 2 * Math.PI * i / count;
+                        positions.push(x + side + Math.sin(angle) * w, y, z + offset + Math.cos(angle) * d);
+                        colors.push(tone.r, tone.g, tone.b);
+                        if (!row) continue;
+                        const a = start + (row - 1) * count + i;
+                        const b = start + (row - 1) * count + (i + 1) % count;
+                        indices.push(a, b, a + count, a + count, b, b + count);
+                    }
+                });
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geometry.setIndex(indices);
+            geometry.computeVertexNormals();
+            const mesh = new THREE.Mesh(geometry, cloth);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            parent.add(mesh);
+        }
+        function oval(color, x, y, z, w, h, d) {
+            return [color, x, z, [-1, -0.75, -0.32, 0.32, 0.75, 1].map((t) => {
+                const r = Math.sqrt(1 - t * t);
+                return [y + t * h, r * w, r * d];
+            })];
+        }
+        function makePerson(look, variant) {
             const group = new THREE.Group();
-            const body = new THREE.Group();
-            group.add(body);
-            const soft = (color) => material(color, {flatShading: false, roughness: 0.62});
-            const capsule = (radius, length, color) => {
-                const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 4, 12), soft(color));
-                mesh.castShadow = true;
-                return mesh;
-            };
-            const limb = (color, radius, length, x, y, end) => {
-                const pivot = new THREE.Group();
-                pivot.position.set(x, y, 0);
-                const mesh = capsule(radius, length, color);
-                mesh.position.y = -length / 2 - radius * 0.4;
-                pivot.add(mesh);
-                if (end) {
-                    end.position.y = -length - radius * 0.9;
-                    pivot.add(end);
-                }
-                body.add(pivot);
-                return pivot;
-            };
-            const shoe = () => {
-                const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 8), soft('#3a3330'));
-                mesh.scale.set(1, 0.6, 1.45);
-                mesh.position.z = 0.04;
-                mesh.castShadow = true;
-                return mesh;
-            };
-            const legs = [limb(look.pants, 0.075, 0.3, -0.1, 0.56, shoe()), limb(look.pants, 0.075, 0.3, 0.1, 0.56, shoe())];
-            const torso = capsule(0.22, 0.2, look.shirt);
-            torso.scale.set(1, 1, 0.78);
-            torso.position.y = 0.84;
-            body.add(torso);
-            const hand = () => {
-                const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), soft(look.skin));
-                mesh.castShadow = true;
-                return mesh;
-            };
-            const arms = [limb(look.shirt, 0.06, 0.3, -0.29, 1.03, hand()), limb(look.shirt, 0.06, 0.3, 0.29, 1.03, hand())];
-            arms[0].rotation.z = -0.12;
-            arms[1].rotation.z = 0.12;
-            const head = new THREE.Group();
-            head.position.y = 1.36;
-            body.add(head);
-            const face = new THREE.Mesh(new THREE.SphereGeometry(0.27, 20, 16), soft(look.skin));
-            face.castShadow = true;
-            head.add(face);
-            const hair = new THREE.Mesh(
-                new THREE.SphereGeometry(0.285, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
-                soft(look.hair),
-            );
-            hair.position.set(0, 0.02, -0.03);
-            hair.rotation.x = -0.32;
-            head.add(hair);
-            const eyes = [-0.095, 0.095].map((x) => {
-                const eye = new THREE.Group();
-                eye.position.set(x, 0.02, 0.245);
-                const white = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), soft('#ffffff'));
-                white.scale.z = 0.5;
-                const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), soft('#1f1b1a'));
-                pupil.position.z = 0.02;
-                eye.add(white, pupil);
-                head.add(eye);
+            const body = personPart(group, 0, 0, 0);
+            const {shirt, pants, skin, hair} = look;
+            const ivory = '#f0f1ee';
+            const sole = '#303542';
+            const sides = [-1, 1];
+            const knees = [], elbows = [], wrists = [];
+            const legs = sides.map((side) => {
+                const thigh = personPart(body, side * 0.1, 0.94, 0);
+                const knee = personPart(thigh, 0, -0.4, 0.015);
+                knees.push(knee);
+                tailor(thigh, [[pants, 0, 0, [
+                    [-0.46, 0, 0], [-0.41, 0.075, 0.076, 0.015], [-0.33, 0.078, 0.09],
+                    [-0.11, 0.099, 0.119], [0.026, 0.101, 0.109], [0.08, 0, 0],
+                ]]]);
+                tailor(knee, [
+                    [pants, 0, 0, [[-0.42, 0, 0], [-0.41, 0.068, 0.075], [-0.35, 0.064, 0.068],
+                        [-0.17, 0.076, 0.088, -0.015], [0, 0.074, 0.078], [0.057, 0, 0]]],
+                    oval(sole, 0, -0.458, 0.053, 0.083, 0.07, 0.154),
+                    oval(ivory, 0, -0.498, 0.053, 0.087, 0.025, 0.16),
+                ]);
+                return thigh;
+            });
+            const jacket = [
+                oval(pants, 0, 0.945, -0.01, 0.195, 0.138, 0.135),
+                [shirt, 0, 0, [[0.92, 0, 0], [0.93, 0.201, 0.15], [1.01, 0.196, 0.142], [1.13, 0.17, 0.116],
+                    [1.35, 0.215, 0.15], [1.45, 0.229, 0.126], [1.5, 0.18, 0.098], [1.54, 0, 0]]],
+                [ivory, 0, 0, [[0.961, 0, 0, 0.152], [1, 0.043, 0.009, 0.145], [1.13, 0.028, 0.009, 0.117],
+                    [1.35, 0.046, 0.012, 0.149], [1.47, 0.085, 0.02, 0.108], [1.514, 0.068, 0.02, 0.074]]],
+                oval(skin, 0, 1.53, 0, 0.073, 0.115, 0.074),
+                oval(ivory, -0.123, 1.346, 0.126, 0.034, 0.022, 0.012),
+            ];
+            for (const side of sides) {
+                jacket.push([shirt, 0, 0, [[1.14, 0, 0, 0.12, side * 0.032], [1.37, 0.036, 0.018, 0.137, side * 0.077],
+                    [1.46, 0.042, 0.016, 0.1, side * 0.109], [1.519, 0.022, 0.018, 0.06, side * 0.092]]]);
+            }
+            tailor(body, jacket);
+            const arms = sides.map((side) => {
+                const shoulder = personPart(body, side * 0.223, 1.431, 0);
+                const elbow = personPart(shoulder, 0, -0.301, 0);
+                elbows.push(elbow);
+                tailor(shoulder, [[shirt, 0, 0, [[-0.346, 0, 0], [-0.3, 0.064, 0.069], [-0.115, 0.075, 0.088],
+                    [0, 0.085, 0.091], [0.055, 0.057, 0.064], [0.067, 0, 0]]]]);
+                tailor(elbow, [
+                    [shirt, 0, 0, [[-0.266, 0, 0], [-0.26, 0.049, 0.055], [-0.08, 0.067, 0.074], [0, 0.063, 0.067], [0.05, 0, 0]]],
+                    oval(ivory, 0, -0.268, 0, 0.05, 0.022, 0.053),
+                ]);
+                const wrist = personPart(elbow, 0, -0.275, 0);
+                wrists.push(wrist);
+                tailor(wrist, [
+                    oval(skin, 0, -0.053, 0, 0.041, 0.078, 0.046),
+                    oval(skin, -side * 0.03, -0.041, 0.035, 0.02, 0.042, 0.021),
+                ]);
+                return shoulder;
+            });
+            const head = personPart(body, 0, 1.687, 0.025);
+            const face = [
+                [skin, 0, 0, [[-0.162, 0, 0, 0.067], [-0.145, 0.06, 0.07, 0.054], [-0.09, 0.101, 0.105, 0.027],
+                    [-0.01, 0.121, 0.128, 0.012], [0.076, 0.118, 0.124], [0.146, 0.083, 0.089], [0.164, 0, 0]]],
+                oval(skin, 0, -0.036, 0.137, 0.021, 0.037, 0.026),
+                oval(hair, 0, 0.032, -0.059, 0.131, 0.143, 0.11),
+                [hair, 0, 0, [[0.056, 0.118, 0.124], [0.073, 0.136, 0.144], [0.132, 0.134, 0.15, 0, -0.012],
+                    [0.171, 0.1, 0.11, 0.015, -0.017], [0.196, 0, 0, 0.016, -0.031]]],
+                oval(hair, -0.064, 0.097, 0.076, 0.084, 0.065, 0.077),
+            ];
+            if (variant % 3 === 1) {
+                face.push(oval(hair, 0, 0.128, -0.14, 0.095, 0.086, 0.091));
+            } else if (variant % 3 === 2) {
+                face.push(oval(hair, 0, -0.04, -0.107, 0.141, 0.228, 0.078));
+            }
+            const eyes = sides.map((side) => {
+                face.push(oval(hair, side * 0.107, 0.037, -0.001, 0.028, 0.064, 0.081),
+                    oval(skin, side * 0.121, -0.022, 0, 0.024, 0.039, 0.024),
+                    oval(hair, side * 0.05, 0.024, 0.131, 0.031, 0.007, 0.008));
+                const eye = personPart(head, side * 0.049, -0.002, 0.13);
+                tailor(eye, [oval('#382c29', 0, 0, 0, 0.015, 0.011, 0.008)]);
                 return eye;
             });
-            [-0.16, 0.16].forEach((x) => {
-                const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.035, 12), new THREE.MeshBasicMaterial({color: 0xf2a2a0, transparent: true, opacity: 0.7}));
-                cheek.position.set(x, -0.07, 0.247);
-                cheek.rotation.y = x * 2.2;
-                head.add(cheek);
-            });
-            const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.011, 6, 12, Math.PI), soft('#7a3b2e'));
-            mouth.position.set(0, -0.09, 0.255);
-            mouth.rotation.z = Math.PI;
-            head.add(mouth);
+            tailor(head, face);
+            const mouth = personPart(head, 0, -0.09, 0.133);
+            tailor(mouth, [oval('#98594c', 0, 0, 0, 0.032, 0.006, 0.008)]);
             const ring = new THREE.Mesh(
-                new THREE.RingGeometry(0.36, 0.46, 28),
+                new THREE.RingGeometry(0.422, 0.444, 40),
                 new THREE.MeshBasicMaterial({color: 0xe6a23c, side: THREE.DoubleSide}),
             );
             ring.rotation.x = -Math.PI / 2;
-            ring.position.y = 0.15;
+            ring.position.y = 0.048;
             ring.visible = false;
             group.add(ring);
-            group.scale.setScalar(1.35);
+            const footShade = new THREE.Mesh(new THREE.PlaneGeometry(1.13, 0.83), contact);
+            footShade.rotation.x = -Math.PI / 2;
+            footShade.position.y = 0.031;
+            group.add(footShade);
+            group.scale.setScalar(1.19);
             scene.add(group);
-            return {group, body, legs, arms, head, ring, eyes, mouth, laptop: null};
+            return {group, body, legs, knees, arms, elbows, wrists, head, ring, eyes, mouth, laptop: null};
         }
 
         // A working session types on a laptop of its own between two walks.
@@ -2632,7 +2751,8 @@
             const glow = actor.agentId === 'CODEX' ? '#8fb4ff' : '#ffc9a8';
             box(lid, 0.35, 0.22, 0.01, '#111', 0, 0.025, -0.018, {emissive: glow, emissiveIntensity: 0.9}).castShadow = false;
             laptop.add(lid);
-            laptop.position.set(0, 0.84, 0.42);
+            laptop.position.set(0, 1.073, 0.36);
+            laptop.scale.set(1.23, 1.1, 1.13);
             laptop.visible = false;
             actor.person.body.add(laptop);
             actor.person.laptop = laptop;
@@ -2673,6 +2793,7 @@
         // material() are shared by the whole scene and stay.
         function disposePerson(person) {
             const shared = new Set(materials.values());
+            shared.add(contact);
             person.group.traverse((node) => {
                 node.geometry?.dispose();
                 if (node.material && !shared.has(node.material)) node.material.dispose();
@@ -2686,7 +2807,7 @@
         const liveActors = new Map();
 
         function createActor(agentId, info) {
-            const person = makePerson(LOOKS[agentId] || LOOKS.BUILDER);
+            const person = makePerson(LOOKS[agentId] || LOOKS.BUILDER, actors.length);
             const actor = {
                 agentId,
                 name: info?.name || agentId,
@@ -3337,18 +3458,24 @@
         function poseActor(actor, working, time, dt = 0) {
             const {group, body, legs, arms, head, laptop} = actor.person;
             group.position.copy(actor.position);
+            group.position.y += 0.105;
             // People turn, they do not flip: the shortest way round, in about a third of a second.
             const turn = Math.atan2(Math.sin(actor.facing - group.rotation.y), Math.cos(actor.facing - group.rotation.y));
             group.rotation.y = dt ? group.rotation.y + turn * Math.min(1, dt * 9) : actor.facing;
             const waitsAtDoor = actor.steps[0]?.wait !== undefined;
             const walking = (actor.mode === 'walk' || actor.mode === 'stroll') && !waitsAtDoor && !reducedMotion.matches;
             group.visible = !waitsAtDoor && !actor.suspended;
-            const swing = walking ? Math.sin(actor.phase) * (actor.mode === 'stroll' ? 0.45 : 0.65) : 0;
-            legs[0].rotation.x = swing;
-            legs[1].rotation.x = -swing;
+            const swing = walking ? Math.sin(actor.phase) * (actor.mode === 'stroll' ? 0.27 : 0.47) : 0;
+            // A bent trailing knee lifts the shoe during its return. Both feet plant at rest.
+            actor.person.knees.forEach((knee, i) => {
+                const lift = Math.max(0, Math.cos(actor.phase) * (i ? 1 : -1));
+                knee.rotation.x = walking ? 0.09 + lift * (actor.mode === 'stroll' ? 0.41 : 0.76) : 0;
+            });
+            legs[0].rotation.x = swing - actor.person.knees[0].rotation.x * 0.46;
+            legs[1].rotation.x = -swing - actor.person.knees[1].rotation.x * 0.46;
             arms[0].rotation.x = -swing * 0.8;
             arms[1].rotation.x = swing * 0.8;
-            body.position.y = walking ? Math.abs(Math.sin(actor.phase)) * 0.06 : 0;
+            body.position.y = walking ? -0.084 * Math.sin(actor.phase) ** 2 : 0;
             // The weight goes from foot to foot.
             body.rotation.z = walking ? Math.sin(actor.phase) * 0.05 : 0;
             arms[0].rotation.z = -0.12;
@@ -3358,6 +3485,10 @@
             const typing = calm && !walking && actor.typing > 0 && actor.session && actor.status === 'running'
                 && campus.dataset.campusSessionsStale !== 'true';
             if (laptop) laptop.visible = typing;
+            actor.person.wrists.forEach((wrist, i) => {
+                wrist.rotation.x = typing ? 0.26 + Math.sin(time * 16 + i * 2.3) * 0.14 : 0;
+            });
+            for (const elbow of actor.person.elbows) elbow.rotation.x = walking ? -0.43 : -0.16;
             const {seed} = actor;
             body.scale.y = calm && !walking ? 1 + Math.sin(time * 2.1 + seed) * 0.012 : 1;
             const blink = calm && ((time + seed) % 3.6) < 0.12;
@@ -3379,8 +3510,9 @@
                 arms[1].rotation.x = -1.05 + Math.sin(actor.phase * 1.3 + 1.8) * 0.14;
                 head.rotation.y = Math.sin(time * 0.9) * 0.18;
             } else if (typing) {
-                arms[0].rotation.x = -1.15 + Math.sin(time * 13 + seed) * 0.09;
-                arms[1].rotation.x = -1.15 + Math.sin(time * 11 + seed + 1.8) * 0.09;
+                arms[0].rotation.x = arms[1].rotation.x = -0.19;
+                actor.person.elbows[0].rotation.x = -1.32 + Math.sin(time * 13 + seed) * 0.055;
+                actor.person.elbows[1].rotation.x = -1.32 + Math.sin(time * 11 + seed + 1.8) * 0.055;
                 arms[0].rotation.z = 0.18;
                 arms[1].rotation.z = -0.18;
                 head.rotation.x = 0.22 + Math.sin(time * 1.3 + seed) * 0.05;
@@ -3395,7 +3527,8 @@
                 head.rotation.y = 0;
             } else if (actor.asks && calm && !walking) {
                 // A raised hand that waves: this one waits for Max. Now and then on tiptoe.
-                arms[1].rotation.x = -2.85;
+                arms[1].rotation.x = -2.33;
+                actor.person.elbows[1].rotation.x = -0.76;
                 arms[1].rotation.z = 0.15 + Math.sin(time * 5 + seed) * 0.32;
                 body.position.y = Math.max(0, Math.sin(time * 1.6 + seed) - 0.6) * 0.16;
                 head.rotation.y = Math.sin(time * 0.8 + seed) * 0.15;
@@ -3425,12 +3558,31 @@
             narrowStage = narrow;
             motto.visible = !narrow;
             portraitMotto.visible = narrow;
-            const azimuth = view.azimuth + (narrow ? Math.PI / 2 : 0);
+            const azimuth = view.azimuth + (narrow ? Math.PI / 2 - defaultView.azimuth : 0);
             const elevation = narrow ? Math.max(view.elevation, 1.12) : view.elevation;
             const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
-            const distance = narrow
+            let distance = narrow
                 ? Math.max(23 / (2 * Math.tan(halfFov) * aspect), 31.5 / (2 * Math.tan(halfFov)))
                 : 38.6 * Math.pow(Math.max(1, 1.78 / aspect), 0.95);
+            // Fit the occupied floor as the camera turns. A desk behind the near edge otherwise
+            // loses its tap target between pointer-down and pointer-up when its occupant arrives.
+            const sin = Math.sin(azimuth);
+            const cos = Math.cos(azimuth);
+            const rise = Math.sin(elevation);
+            const run = Math.cos(elevation);
+            const slope = Math.tan(halfFov);
+            for (const room of Object.values(ROOMS)) {
+                for (const side of [-1, 1]) {
+                    const x = room.x + side * room.w / 2 - lookTarget.x;
+                    for (const z of [room.farZ, room.nearZ]) {
+                        const along = x * sin + z * cos;
+                        const across = x * cos - z * sin;
+                        const depth = along * run + 1.2 * rise;
+                        const vertical = 1.2 * run - along * rise;
+                        distance = Math.max(distance, depth + Math.max(Math.abs(across) / aspect, Math.abs(vertical)) / slope);
+                    }
+                }
+            }
             camera.aspect = aspect;
             const planar = Math.cos(elevation) * distance;
             camera.position.set(
@@ -4032,8 +4184,7 @@
         canvas.addEventListener('pointerup', endDrag);
         canvas.addEventListener('pointercancel', endDrag);
         canvas.addEventListener('dblclick', () => {
-            view.azimuth = 0;
-            view.elevation = 0.9;
+            Object.assign(view, defaultView);
             updateCamera();
             requestRender();
         });
