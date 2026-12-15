@@ -1295,6 +1295,41 @@ async function check(browser, width) {
     await open();
     assert.equal(await note('today'), 'за 7 янв.');
 
+    // Ревью #361 r2: копейки в плитках как у главного итога
+    payload = base();
+    delete payload.spend.fx;
+    delete payload.spend.totals_fx;
+    payload.spend.today = { RUB: 123.51 };
+    await open();
+    assert.deepEqual(await value('today'), ['123,51 ₽']);
+
+    // Ревью #361 r2: старый формат без period_ops — покупка из recent, итогов нет → не «Трат нет»
+    payload = base();
+    delete payload.spend.fx;
+    delete payload.spend.totals_fx;
+    Object.assign(payload.spend, { today: {}, week: {}, period_ops: null, recent: [op(day, 'purchase', 10, 'EUR', 'Fixture Recent')] });
+    await open();
+    assert.deepEqual(await value('today'), ['Итог пока недоступен']);
+    assert.deepEqual(await value('week'), ['Итог пока недоступен']);
+
+    // Ревью #361 r2: список обрезан или есть операция без даты — не «Нет поступлений», а «данных недостаточно»
+    for (const tweak of [
+      spend => Object.assign(spend, { period_ops_capped: true, period_ops: [op(day, 'purchase', 1, 'RUB', 'Fixture Cap')] }),
+      spend => Object.assign(spend, { period_ops: [op(day, 'purchase', 1, 'RUB', 'Fixture Buy'), op('', 'income', 5, 'RUB', 'Fixture Undated')] }),
+    ]) {
+      payload = base();
+      tweak(payload.spend);
+      await open();
+      assert.deepEqual(await value('income'), ['—']);
+      assert.equal(await note('income'), 'данных недостаточно за месяц');
+    }
+
+    // Ревью #361 r2: снимок за прошлую неделю — у «Недели» даты, а не «с понедельника»
+    payload = base();
+    payload.spend.as_of = '2024-12-29';
+    await open();
+    assert.equal(await note('week'), '23 дек. — 29 дек.');
+
     // Цена изменилась и крупный получатель — свои советы; отменённая подписка с новой ценой не в счёт
     payload = base();
     payload.finance.budget = {};

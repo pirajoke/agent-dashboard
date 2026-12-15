@@ -17162,7 +17162,7 @@ const moneyPlural = (n, [one, few, many]) => {
   const m10 = n % 10, m100 = n % 100;
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 };
-const moneyTileFmt = (value, currency) => moneyFmt(value, currency, Math.abs(value) >= 100 ? 0 : 2);
+const moneyTileFmt = (value, currency) => moneyFmt(value, currency, 2);  // копейки как у главного итога (ревью #361 r2)
 // Значение плитки: fx — итог в выбранной валюте или null; raw — суммы по валютам. Пустое raw — emptyText,
 // но если расходы в списке есть, а итога нет — «Итог пока недоступен»; raw нет совсем — «—».
 function moneyTileHtml(fxCur, fx, raw, emptyText, hasOps = false, income = false) {
@@ -17200,7 +17200,9 @@ function moneyRenderDept(data, now) {
   const paged = Array.isArray(spend.period_ops);
   const ops = paged ? spend.period_ops : [];
   const inRange = (op, from, to) => { const day = moneyValidDay(op.date); return Boolean(day) && day >= from && day <= to; };
-  const spendIn = (from, to) => ops.some(op => op.internal !== true && op.kind !== 'income' && inRange(op, from, to));
+  // Старый формат без period_ops: покупки из recent тоже доказывают, что траты были (ревью #361 r2)
+  const evidence = paged ? ops : (Array.isArray(spend.recent) ? spend.recent : []);
+  const spendIn = (from, to) => evidence.some(op => op && op.internal !== true && op.kind !== 'income' && inRange(op, from, to));
   const set = (id, html, note, title) => {
     const box = document.getElementById(`money-kpi-${id}`);
     if (box.innerHTML !== html) box.innerHTML = html;
@@ -17214,7 +17216,7 @@ function moneyRenderDept(data, now) {
   // «Сегодня» и «Неделя» — итоги Jarvis за день данных и с понедельника
   const monday = moneyPeriodRange(spend, now, 'week').start;
   for (const [id, period, from, note] of [['today', 'today', end, end === today ? '' : `за ${moneyDay(end)}`],
-    ['week', 'week', monday, 'с понедельника']]) {
+    ['week', 'week', monday, end === today ? 'с понедельника' : `${moneyDay(monday)} — ${moneyDay(end)}`]]) {
     const fx = fxRow ? fxRow[period] : null;
     set(id, moneyTileHtml(fxCur, fx, asOf ? spend[period] : null, 'Трат нет', spendIn(from, end)), note,
       typeof fx === 'number' ? dayTitle : '');
@@ -17223,10 +17225,12 @@ function moneyRenderDept(data, now) {
   // «Доход» — поступления на карты за выбранный период, без переводов между своими
   const incomes = ops.filter(op => op.kind === 'income' && op.internal !== true && Number.isFinite(op.amount) && inRange(op, start, end));
   const oldest = ops.map(op => moneyValidDay(op.date)).filter(Boolean).sort()[0] || '';
-  const partial = (spend.period_ops_capped === true && (!oldest || start <= oldest)) || moneyValidDay(spend.period_start) > start;
+  const undated = ops.some(op => op && !moneyValidDay(op.date));
+  const partial = (spend.period_ops_capped === true && (!oldest || start <= oldest)) || moneyValidDay(spend.period_start) > start || undated;
   const incomeNote = `поступления на карты ${MONEY_PERIOD_WORD[moneyPeriod]}${partial ? ' · список неполный' : ''}`;
   if (!paged || !asOf) set('income', '<b>—</b>', 'нет данных о поступлениях', '');
-  else if (!incomes.length) set('income', '<span class="money-tile-empty">Нет поступлений</span>', incomeNote, '');
+  else if (!incomes.length) set('income', partial ? '<b>—</b>' : '<span class="money-tile-empty">Нет поступлений</span>',
+    partial ? `данных недостаточно ${MONEY_PERIOD_WORD[moneyPeriod]}` : incomeNote, '');
   else {
     const cents = {};
     for (const op of incomes) {
