@@ -3323,10 +3323,18 @@
                 return moved;
             };
             // Whoever stood still last time keeps the place: a name that comes or goes at the edge moves nobody.
-            const fixed = order.filter(({label, w, h, walking}) => !walking && label.kept && label.kept.w === w && label.kept.h === h);
-            fixed.forEach((item) => {
-                item.left = Math.min(Math.max(item.home.left + item.label.kept.dx, 2), Math.max(2, width - item.w - 2));
-                item.top = Math.min(Math.max(item.home.top + item.label.kept.dy, 2), Math.max(2, height - item.h - 2));
+            // A name whose figure got another place, or another size, looks for a place again.
+            const fixed = [];
+            order.forEach((item) => {
+                const {kept} = item.label;
+                if (item.walking || !kept || kept.w !== item.w || kept.h !== item.h
+                    || Math.abs(kept.left - item.home.left) > 0.5 || Math.abs(kept.top - item.home.top) > 0.5) return;
+                item.left = item.home.left + kept.dx;
+                item.top = item.home.top + kept.dy;
+                // Two middles in one place would give one click to two names: the second one moves.
+                const clash = fixed.some((one) => Math.abs(item.left + item.w / 2 - one.left - one.w / 2) < Math.max(item.w, one.w) / 2 + 2
+                    && Math.abs(item.top + item.h / 2 - one.top - one.h / 2) < Math.max(item.h, one.h) / 2 + 2);
+                if (!clash) fixed.push(item);
             });
             const fresh = order.filter((item) => !fixed.includes(item));
             // Who has left the stage is hidden and takes no room.
@@ -3456,7 +3464,7 @@
                     if (item.away) item.label.shift = null;
                     // A figure on its way keeps no place: its name goes along.
                     item.label.kept = item.away || item.walking ? null
-                        : {dx: item.left - item.home.left, dy: item.top - item.home.top, w: item.w, h: item.h};
+                        : {dx: item.left - item.home.left, dy: item.top - item.home.top, w: item.w, h: item.h, ...item.home};
                     const {dx, dy} = glide(item.label, item.left - item.from.left, item.top - item.from.top, still ? dt : 0);
                     item.label.el.style.transform = `translate(${(item.from.left + dx).toFixed(1)}px, ${(item.from.top + dy - item.lift).toFixed(1)}px)`;
                 });
