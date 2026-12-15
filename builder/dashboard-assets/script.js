@@ -2099,8 +2099,8 @@
             labels.push(label);
             return label;
         }
-        // In a crowd the names may touch. The click goes to the one whose middle is nearest to the finger,
-        // whichever of them lies on top.
+        // In a crowd the names may touch. A finger on readable letters opens that name; elsewhere on the plates
+        // the click goes to the one whose middle is nearest to the finger, whichever of them lies on top.
         labelsEl.addEventListener('click', (event) => {
             if (!event.isTrusted) return;
             // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
@@ -2112,6 +2112,17 @@
                 if (Math.abs(dx) > box.width / 2 || Math.abs(dy) > box.height / 2) return Infinity;
                 return Math.hypot(dx, dy);
             };
+            // A finger on the letters one can read opens that name, whoever's middle is nearer.
+            const shown = event.target.closest?.('.campus-3d-label');
+            if (shown && labelsEl.contains(shown) && shown.dataset.clickable) {
+                const range = document.createRange();
+                const onLetters = [...shown.querySelectorAll('strong, small')].some((part) => {
+                    range.selectNodeContents(part);
+                    return [...range.getClientRects()].some((line) => event.clientX >= line.left - 1
+                        && event.clientX <= line.right + 1 && event.clientY >= line.top - 1 && event.clientY <= line.bottom + 1);
+                });
+                if (onLetters) return;
+            }
             const nearest = labels.map((label) => ({label, reach: reach(label)})).sort((a, b) => a.reach - b.reach)[0];
             if (!nearest || nearest.reach === Infinity || nearest.label.el.contains(event.target)) return;
             event.stopPropagation();
@@ -3094,25 +3105,36 @@
                 const ys = room.corners.map(([, y]) => y);
                 room.box = {left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys)};
             });
-            // How much of a box lies under the others, counted on points along its text.
+            // How much of a box lies under the others together: the exact area, cut on their edges.
             const under = (box, all) => {
-                const cover = all.filter((one) => one !== box && one.left < box.left + box.w && one.left + one.w > box.left
-                    && one.top < box.top + box.h && one.top + one.h > box.top);
+                const right = box.left + box.w;
+                const bottom = box.top + box.h;
+                const cover = [];
+                for (const one of all) {
+                    if (one === box) continue;
+                    const l = Math.max(box.left, one.left);
+                    const r = Math.min(right, one.left + one.w);
+                    const t = Math.max(box.top, one.top);
+                    const b = Math.min(bottom, one.top + one.h);
+                    if (r > l && b > t) cover.push([l, r, t, b]);
+                }
                 if (!cover.length) return 0;
                 // Together they cannot hide more than they cover one by one: a little is told without counting.
-                const most = cover.reduce((sum, one) => sum + (Math.min(box.left + box.w, one.left + one.w) - Math.max(box.left, one.left))
-                    * (Math.min(box.top + box.h, one.top + one.h) - Math.max(box.top, one.top)), 0) / (box.w * box.h);
-                if (most <= 0.4) return most;
-                let hidden = 0;
-                for (let col = 0; col < 12; col += 1) {
-                    for (let row = 0; row < 3; row += 1) {
-                        const px = box.left + box.w * (col + 0.5) / 12;
-                        const py = box.top + box.h * (row + 0.5) / 3;
-                        if (cover.some((one) => one !== box && px > one.left && px < one.left + one.w
-                            && py > one.top && py < one.top + one.h)) hidden += 1;
+                const most = cover.reduce((sum, [l, r, t, b]) => sum + (r - l) * (b - t), 0) / (box.w * box.h);
+                if (most <= 0.4 || cover.length === 1) return Math.min(1, most);
+                const xs = [...new Set(cover.flatMap(([l, r]) => [l, r]))].sort((a, b) => a - b);
+                const ys = [...new Set(cover.flatMap(([, , t, b]) => [t, b]))].sort((a, b) => a - b);
+                let area = 0;
+                for (let i = 1; i < xs.length; i += 1) {
+                    const mx = (xs[i - 1] + xs[i]) / 2;
+                    for (let j = 1; j < ys.length; j += 1) {
+                        const my = (ys[j - 1] + ys[j]) / 2;
+                        if (cover.some(([l, r, t, b]) => mx > l && mx < r && my > t && my < b)) {
+                            area += (xs[i] - xs[i - 1]) * (ys[j] - ys[j - 1]);
+                        }
                     }
                 }
-                return hidden / 36;
+                return area / (box.w * box.h);
             };
             const touching = (list, left, right, top, bottom) => list.filter((one) => one.left < right && one.left + one.w > left
                 && one.top < bottom && one.top + one.h > top);
@@ -3167,9 +3189,9 @@
                         else if (apart < Math.max(w, one.w) / 2 + 2 && below < Math.max(h, one.h) / 2 + 2) sum += 700;
                         if (sum >= limit) return sum;
                     }
-                    // Two names may each cover a little of a third and together all of it: counted on its letters.
+                    // Two names may each cover a little of a third and together most of it: counted on its whole area.
                     if (coverSum > 0.4) sum += Math.max(0, under({left: x, top: y, w, h}, near) - 0.4) * 4000;
-                    if (pressed) {
+                    if (!sign && pressed) {
                         const here = {left: x, top: y, w, h};
                         pressed.forEach((one) => { sum += Math.max(0, under(one, [...near, here]) - 0.4) * 4000; });
                     }
@@ -3221,7 +3243,10 @@
                             && under(one, [...near, here]) > 0.4;
                     });
                 };
-                const serious = (x, y) => hides(x, y) || under({left: x, top: y, w, h}, near) > 0.4 || buries(x, y)
+                // Whoever stood still was there first: it does not move for a name that came over it,
+                // and only half hidden is bad enough to move it.
+                const serious = (x, y) => hides(x, y) || under({left: x, top: y, w, h}, near) > (from === 'stay' ? 0.5 : 0.4)
+                    || (from !== 'stay' && buries(x, y))
                     || (!sign && strangers.some((one) => one.core && one.room !== homeOf(label.actor)
                         && one.x > x - 2 && one.x < x + w + 2 && one.y > y - 2 && one.y < y + h + 2));
                 let best;
@@ -3237,14 +3262,14 @@
                     }
                 };
                 // The last check needs only who meets the place it already has.
-                if (from === 'fix') {
+                if (from === 'fix' || from === 'stay') {
                     near = touching(others, item.left - 1, item.left + w + 1, item.top - 1, item.top + h + 1);
                     strangers = sign || !label.actor ? [] : people.filter((one) => one.actor !== label.actor && one.core
                         && one.x > item.left - 2 && one.x < item.left + w + 2 && one.y > item.top - 2 && one.y < item.top + h + 2);
                     if (fits(item.left, item.top) && !serious(item.left, item.top)) return false;
                 }
                 look(sign ? 96 : 48, sign ? 3 : 32, sign ? 30 : 32);
-                best ={left: home.left, top: home.top, total: price(home.left, home.top, Infinity), inside: false};
+                best = {left: home.left, top: home.top, total: price(home.left, home.top, Infinity), inside: false};
                 if (start) {
                     const cost = start.inside ? 90 + Math.hypot(start.dx, start.dy) * 0.3 : Math.abs(start.dx) * aside + Math.abs(start.dy);
                     if (from && fits(item.left, item.top)) {
@@ -3338,7 +3363,7 @@
             // Newcomers give way first; whoever stood still moves only if it is still wrong after them.
             if (moving || changed.size) {
                 [...order.filter((item) => !fixed.includes(item)), ...fixed]
-                    .forEach((item) => settle(item, order.filter((one) => one !== item), 'fix'));
+                    .forEach((item) => settle(item, order.filter((one) => one !== item), fixed.includes(item) ? 'stay' : 'fix'));
             }
         }
         function onStage(x, y, z, width, height) {
