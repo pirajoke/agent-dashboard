@@ -367,6 +367,49 @@ class PageTests(unittest.TestCase):
 class CampusLabelTest(unittest.TestCase):
     """On a small stage names meet: they step aside, but a room keeps its own sign."""
 
+    def test_session_arrival_refresh_and_exit(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        script = (BUILDER / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
+        code = script[script.index("        function walkSession("):script.index("        function sessionSpot(")]
+        check = code + """
+const assert = require('node:assert/strict');
+const ROOMS = {hq: {doorOuter: {}, doorInner: {clone: () => ({})}, x: 0, aisleZ: 1}};
+ROOMS.hq.doorOuter.clone = () => ({});
+const THREE = {Vector3: class {}};
+const roomPath = () => [{}, {}], lively = () => true;
+const placeActor = (a, p) => { a.position = p; a.steps = []; };
+const stopCheering = () => {}, disposePerson = () => {}, scene = {remove() {}};
+const label = () => ({el: {remove() {}}, visible: true});
+const setLabelText = () => {};
+const a = {destinationKey: null, session: true, label: label(), bubble: label(),
+    person: {group: {}, ring: {}}, button: {}, routeId: 'original'};
+const other = label(), labels = [a.label, a.bubble, other], actors = [a], pickRoots = [a.person.group, {}];
+const d = {room: 'hq', key: 'hq:0', point: {clone: () => ({})}};
+assert.equal(moveSession(a, d, 'running', false, 1), true);
+assert.equal(a.steps[0].wait, 0.2);
+a.destinationKey = d.key;
+a.status = 'running';
+const trip = a.steps;
+moveSession(a, d, 'running', false, 0);
+assert.equal(a.steps, trip, 'refresh must not restart the entry');
+moveSession(a, d, 'running', true, 0);
+assert.equal(a.steps.length, 0);
+assert.equal(a.position, d.point);
+assert.equal(a.room, 'hq');
+leaveRoom(a);
+assert.equal(a.routeId, null);
+assert.equal(a.button, null);
+assert.equal(a.steps.length, 3);
+assert.deepEqual(labels, [other], 'closed chat loses its tap targets immediately');
+removeActor(a);
+assert.deepEqual(labels, [other], 'finishing the exit must not remove another chat');
+assert.equal(pickRoots.length, 1);
+assert.equal(actors.length, 0);
+"""
+        subprocess.run([node, "-e", check], check=True, timeout=10)
+
     def test_names_do_not_cover_each_other_and_signs_stay_out_of_other_rooms(self):
         node = shutil.which("node")
         if not node:

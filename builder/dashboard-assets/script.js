@@ -1705,6 +1705,7 @@
         const ROUTE_PRECEDENCE = ['testing', 'active', 'done', 'queued', 'waiting', 'failed'];
         const WALK_SPEED = 4.6;
         const MEETING_SECONDS = 1.4;
+        const CHEER_SECONDS = 2;
         const LOOKS = {
             COORDINATOR: {shirt: '#e6a23c', pants: '#3a2c22', skin: '#e9bf98', hair: '#3b2a20'},
             RESEARCHER: {shirt: '#d9708f', pants: '#2b2b38', skin: '#f1cdb0', hair: '#c94f7c'},
@@ -2235,8 +2236,8 @@
                 people.append(li);
             }
             actors.filter((actor) => (
-                !actor.suspended
-                && (actor.routeId
+                !actor.suspended && !actor.leaving
+                && (actor.session ? actor.chatRoom === room.id : actor.routeId
                     ? actor.room === room.id
                     : (actor.homeRoom === room.id || actor.room === room.id))
             )).forEach((actor) => {
@@ -2415,7 +2416,46 @@
             group.add(ring);
             group.scale.setScalar(1.35);
             scene.add(group);
-            return {group, body, legs, arms, head, ring, eyes, mouth};
+            return {group, body, legs, arms, head, ring, eyes, mouth, laptop: null};
+        }
+
+        // A working session types on a laptop of its own between two walks.
+        function giveLaptop(actor) {
+            const laptop = new THREE.Group();
+            box(laptop, 0.4, 0.03, 0.26, '#3a3d45', 0, 0, 0);
+            const lid = new THREE.Group();
+            lid.position.set(0, 0.02, 0.13);
+            lid.rotation.x = 0.35;
+            box(lid, 0.4, 0.27, 0.025, '#3a3d45', 0, 0, 0);
+            const glow = actor.agentId === 'CODEX' ? '#8fb4ff' : '#ffc9a8';
+            box(lid, 0.35, 0.22, 0.01, '#111', 0, 0.025, -0.018, {emissive: glow, emissiveIntensity: 0.9}).castShadow = false;
+            laptop.add(lid);
+            laptop.position.set(0, 0.84, 0.42);
+            laptop.visible = false;
+            actor.person.body.add(laptop);
+            actor.person.laptop = laptop;
+        }
+
+        // A short burst of confetti for a session that has just finished.
+        const CONFETTI = ['#e6a23c', '#5fae74', '#4b83e8', '#d97757', '#d9708f'];
+        function cheer(actor) {
+            stopCheering(actor);
+            actor.cheer = CHEER_SECONDS;
+            actor.confetti = new THREE.Group();
+            for (let index = 0; index < 18; index += 1) {
+                const piece = box(actor.confetti, 0.1, 0.1, 0.02, CONFETTI[index % CONFETTI.length], 0, 0, 0);
+                piece.castShadow = false;
+                const angle = (index / 18) * Math.PI * 2 + Math.random() * 0.3;
+                piece.userData.fly = {x: Math.cos(angle) * (0.35 + Math.random() * 0.5), z: Math.sin(angle) * (0.35 + Math.random() * 0.5), up: 2 + Math.random() * 1.2, spin: 4 + Math.random() * 6};
+            }
+            actor.person.group.add(actor.confetti);
+        }
+        function stopCheering(actor) {
+            actor.cheer = 0;
+            if (!actor.confetti) return;
+            actor.confetti.children.forEach((piece) => piece.geometry.dispose());
+            actor.confetti.removeFromParent();
+            actor.confetti = null;
         }
 
         function residentInfo(agentId) {
@@ -2458,6 +2498,8 @@
                 steps: [],
                 mode: 'idle',
                 phase: Math.random() * Math.PI * 2,
+                // Two sessions of the same tool must not blink and breathe in step.
+                seed: agentId.length * 1.7 + Math.random() * 6,
                 status: null,
                 destinationKey: null,
                 taskId: null,
@@ -2522,6 +2564,84 @@
                 points.push(new THREE.Vector3(ROOMS[toRoom].x, 0, ROOMS[toRoom].aisleZ));
             }
             return points;
+        }
+
+        // A new session comes in through the door, a moved one walks over, a closed one walks out.
+        function walkSession(actor, destination, delay = 0) {
+            const path = roomPath(actor.room, destination.room);
+            actor.steps = [
+                ...(delay ? [{wait: delay}] : []),
+                ...path.map((point) => ({to: point})),
+                {to: destination.point.clone(), room: destination.room, facing: destination.facing},
+            ];
+            // Animate the figure only. The destination owns the label and tap target from the first frame.
+            actor.travelling = path.length > 0 || actor.position.distanceTo(destination.point) > 1;
+            actor.mode = 'walk';
+        }
+        function detachSession(actor) {
+            for (const label of [actor.label, actor.bubble]) {
+                label.el.remove();
+                const index = labels.indexOf(label);
+                if (index >= 0) labels.splice(index, 1);
+            }
+            const root = pickRoots.indexOf(actor.person.group);
+            if (root >= 0) pickRoots.splice(root, 1);
+        }
+        function removeActor(actor) {
+            stopCheering(actor);
+            scene.remove(actor.person.group);
+            disposePerson(actor.person);
+            if (!actor.leaving) detachSession(actor);
+            actors.splice(actors.indexOf(actor), 1);
+        }
+        function moveSession(actor, destination, status, old, arrivals) {
+            const arriving = actor.destinationKey === null;
+            const moved = actor.destinationKey !== destination.key;
+            actor.chatRoom = destination.room;
+            if (old || !lively()) {
+                // An old picture stands still, and everyone in it is on the right spot.
+                stopCheering(actor);
+                if (moved || actor.travelling || actor.steps.length) placeActor(actor, destination.point, destination.facing);
+                actor.travelling = false;
+                actor.room = destination.room;
+                actor.mode = 'arrived';
+                return false;
+            }
+            if (arriving) {
+                // Sessions open at the first look come in one after another, not in one heap.
+                const room = ROOMS[destination.room];
+                placeActor(actor, room.doorOuter, room.top ? Math.PI : 0);
+                actor.room = null;
+                walkSession(actor, destination, Math.min(arrivals * 0.2, 1.6));
+                actor.steps.splice(arrivals ? 1 : 0, 1);
+            } else if (moved) {
+                walkSession(actor, destination);
+            } else if (actor.status !== status && !actor.travelling) {
+                walkSession(actor, destination);
+            }
+            if (status !== 'running') actor.typing = 0;
+            if (status === 'idle' && actor.status && actor.status !== 'idle') cheer(actor);
+            else if (status !== 'idle') stopCheering(actor);
+            return arriving;
+        }
+        function leaveRoom(actor) {
+            const room = ROOMS[actor.room];
+            stopCheering(actor);
+            actor.leaving = true;
+            actor.asks = false;
+            actor.session = false;
+            actor.travelling = false;
+            // The chat is closed: its name and its card go at once, only the figure walks away.
+            actor.label.visible = false;
+            setLabelText(actor.label, '');
+            actor.bubble.visible = false;
+            actor.button = null;
+            actor.routeId = null;
+            actor.projectLabel = null;
+            actor.person.ring.visible = false;
+            detachSession(actor);
+            actor.steps = [{to: new THREE.Vector3(room.x, 0, room.aisleZ)}, {to: room.doorInner.clone()}, {to: room.doorOuter.clone()}];
+            actor.mode = 'walk';
         }
 
         // Sessions stand in two columns in front of the desks, each on a spot of its own.
@@ -2641,6 +2761,11 @@
             return `${STATUS_GLYPHS[status] || '·'} ${text}`;
         }
 
+        // Nobody walks while nobody looks: without frames a journey would wait for its end for ever.
+        function lively() {
+            return active && !document.hidden && !reducedMotion.matches;
+        }
+
         function sync() {
             const state = campus.dataset.campusState || 'loading';
             const nativeRosterValue = campus.dataset.campusNativeRoster;
@@ -2717,6 +2842,11 @@
                 wanted.set(`${button.dataset.campusTaskId}|${button.dataset.campusAgentId}`, button);
             });
 
+            // Beyond four sessions per room on average, reserve more space between tap targets.
+            labelsEl.classList.toggle('is-crowded', sessionsDeclared && wanted.size > 4 * Object.keys(ROOMS).length);
+            if (!sessionsDeclared || campus.dataset.campusSessionsStale === 'true') {
+                actors.filter((actor) => actor.leaving).forEach(removeActor);
+            }
             liveActors.forEach((actor, key) => {
                 if (wanted.has(key)) return;
                 liveActors.delete(key);
@@ -2732,17 +2862,14 @@
                     actor.mode = 'idle';
                     placeActor(actor, actor.home, actor.homeFacing);
                 } else {
-                    scene.remove(actor.person.group);
-                    disposePerson(actor.person);
-                    actor.label.el.remove();
-                    actor.bubble.el.remove();
-                    labels.splice(labels.indexOf(actor.label), 1);
-                    labels.splice(labels.indexOf(actor.bubble), 1);
-                    pickRoots.splice(pickRoots.indexOf(actor.person.group), 1);
-                    actors.splice(actors.indexOf(actor), 1);
+                    // Only a chat that closed in front of Max walks out. After a sign-out nothing stays behind.
+                    const calm = sessionsDeclared && campus.dataset.campusSessionsStale !== 'true';
+                    if (actor.session && calm && lively() && ROOMS[actor.room]) leaveRoom(actor);
+                    else removeActor(actor);
                 }
             });
 
+            let arrivals = 0;
             const slotCounters = {};
             const primaryByTask = new Map();
             wanted.forEach((button, key) => {
@@ -2811,7 +2938,11 @@
                     actor.label.row = destination.row;
                     actor.label.front = destination.front;
                     actor.bubble.el.classList.toggle('is-front', destination.front);
-                    if (status !== 'running') actor.steps = [];
+                    if (!actor.person.laptop) giveLaptop(actor);
+                    if (moveSession(actor, destination, status, old, arrivals)) arrivals += 1;
+                    actor.status = status;
+                    actor.destinationKey = destination.key;
+                    return;
                 }
                 const changed = actor.destinationKey !== destination.key || actor.status !== status;
                 const moving = button.dataset.campusMoving === 'true' && !reducedMotion.matches;
@@ -2882,15 +3013,26 @@
 
         // ── Motion (only verified active/testing work moves) ──
         const scratch = new THREE.Vector3();
-        // A working session walks to and fro by its own spot, with short stops.
+        // A working session walks to and fro by its own spot and types on its laptop in between.
         const PACE = 0.55;
         function pace(actor, time) {
             const spot = actor.spot;
             if (!spot) return;
             actor.paceAt ??= time + Math.random() * 1.5;
             if (time < actor.paceAt) return;
+            if (!actor.typing && Math.random() < 0.6) {
+                actor.typing = 2.5 + Math.random() * 3.5;
+                actor.facing = 0;
+                actor.paceAt = time + actor.typing;
+                return;
+            }
+            actor.typing = 0;
             actor.paceSide = actor.paceSide === 1 ? -1 : 1;
-            actor.steps = [{to: spot.clone().setX(spot.x + actor.paceSide * PACE), stroll: true, facing: 0}];
+            actor.steps = [{
+                to: spot.clone().add(new THREE.Vector3(actor.paceSide * PACE * (0.6 + Math.random() * 0.4), 0, (Math.random() - 0.5) * 0.4)),
+                stroll: true,
+                facing: 0,
+            }];
             actor.paceAt = time + 1.4 + Math.random() * 1.2;
         }
         function advanceActors(dt, time) {
@@ -2925,7 +3067,11 @@
                     }
                 }
                 const step = actor.steps[0];
-                if (step && step.pause !== undefined) {
+                if (step && step.wait !== undefined) {
+                    animating = true;
+                    step.wait -= dt;
+                    if (step.wait <= 0) actor.steps.shift();
+                } else if (step && step.pause !== undefined) {
                     animating = true;
                     actor.mode = 'meet';
                     step.pause -= dt;
@@ -2964,7 +3110,12 @@
                     }
                     actor.phase += dt * (step.stroll ? 6 : 11);
                 }
+                if (!actor.steps.length) actor.travelling = false;
                 if (!actor.steps.length && actor.mode === 'stroll') actor.mode = 'idle';
+                if (actor.cheer && !actor.steps.length) {
+                    actor.cheer = Math.max(0, actor.cheer - dt);
+                    if (!actor.cheer) stopCheering(actor);
+                }
                 if (!actor.steps.length && actor.mode !== 'idle') {
                     actor.mode = 'arrived';
                 }
@@ -2976,26 +3127,36 @@
                     animating = true;
                     actor.phase += dt * 10;
                 }
-                poseActor(actor, working, time);
+                poseActor(actor, working, time, dt);
             });
             return animating;
         }
 
-        function poseActor(actor, working, time) {
-            const {group, body, legs, arms, head} = actor.person;
+        function poseActor(actor, working, time, dt = 0) {
+            const {group, body, legs, arms, head, laptop} = actor.person;
             group.position.copy(actor.position);
-            group.rotation.y = actor.facing;
-            const walking = (actor.mode === 'walk' || actor.mode === 'stroll') && !reducedMotion.matches;
+            // People turn, they do not flip: the shortest way round, in about a third of a second.
+            const turn = Math.atan2(Math.sin(actor.facing - group.rotation.y), Math.cos(actor.facing - group.rotation.y));
+            group.rotation.y = dt ? group.rotation.y + turn * Math.min(1, dt * 9) : actor.facing;
+            const waitsAtDoor = actor.steps[0]?.wait !== undefined;
+            const walking = (actor.mode === 'walk' || actor.mode === 'stroll') && !waitsAtDoor && !reducedMotion.matches;
+            group.visible = !waitsAtDoor && !actor.suspended;
             const swing = walking ? Math.sin(actor.phase) * (actor.mode === 'stroll' ? 0.45 : 0.65) : 0;
             legs[0].rotation.x = swing;
             legs[1].rotation.x = -swing;
             arms[0].rotation.x = -swing * 0.8;
             arms[1].rotation.x = swing * 0.8;
             body.position.y = walking ? Math.abs(Math.sin(actor.phase)) * 0.06 : 0;
+            // The weight goes from foot to foot.
+            body.rotation.z = walking ? Math.sin(actor.phase) * 0.05 : 0;
+            arms[0].rotation.z = -0.12;
             head.rotation.y = 0;
             head.rotation.x = 0;
             const calm = !reducedMotion.matches;
-            const seed = actor.agentId.length * 1.7;
+            const typing = calm && !walking && actor.typing > 0 && actor.session && actor.status === 'running'
+                && campus.dataset.campusSessionsStale !== 'true';
+            if (laptop) laptop.visible = typing;
+            const {seed} = actor;
             body.scale.y = calm && !walking ? 1 + Math.sin(time * 2.1 + seed) * 0.012 : 1;
             const blink = calm && ((time + seed) % 3.6) < 0.12;
             (actor.person.eyes || []).forEach((eye) => { eye.scale.y = blink ? 0.12 : 1; });
@@ -3015,12 +3176,39 @@
                 arms[0].rotation.x = -1.05 + Math.sin(actor.phase * 1.3) * 0.14;
                 arms[1].rotation.x = -1.05 + Math.sin(actor.phase * 1.3 + 1.8) * 0.14;
                 head.rotation.y = Math.sin(time * 0.9) * 0.18;
-            } else if (actor.asks && calm) {
-                // A raised hand: this one waits for Max.
-                arms[1].rotation.x = -2.7 + Math.sin(time * 3 + seed) * 0.15;
+            } else if (typing) {
+                arms[0].rotation.x = -1.15 + Math.sin(time * 13 + seed) * 0.09;
+                arms[1].rotation.x = -1.15 + Math.sin(time * 11 + seed + 1.8) * 0.09;
+                arms[0].rotation.z = 0.18;
+                arms[1].rotation.z = -0.18;
+                head.rotation.x = 0.22 + Math.sin(time * 1.3 + seed) * 0.05;
+                head.rotation.y = Math.sin(time * 1.1 + seed) * 0.12;
+            } else if (actor.cheer && !walking) {
+                // Finished: both hands up and three hops.
+                const passed = CHEER_SECONDS - actor.cheer;
+                body.position.y = Math.abs(Math.sin(passed * Math.PI * 1.5)) * 0.22;
+                arms[0].rotation.x = arms[1].rotation.x = -2.8 + Math.sin(passed * 14) * 0.15;
+                arms[0].rotation.z = -0.35;
+                arms[1].rotation.z = 0.35;
+                head.rotation.y = 0;
+            } else if (actor.asks && calm && !walking) {
+                // A raised hand that waves: this one waits for Max. Now and then on tiptoe.
+                arms[1].rotation.x = -2.85;
+                arms[1].rotation.z = 0.15 + Math.sin(time * 5 + seed) * 0.32;
+                body.position.y = Math.max(0, Math.sin(time * 1.6 + seed) - 0.6) * 0.16;
+                head.rotation.y = Math.sin(time * 0.8 + seed) * 0.15;
             } else if (actor.mode === 'arrived' && actor.status && actor.status !== 'done' && !actor.session) {
                 arms[0].rotation.x = -0.35;
                 arms[1].rotation.x = -0.35;
+            }
+            if (actor.confetti) actor.confetti.visible = !walking;
+            if (actor.confetti?.visible) {
+                const passed = CHEER_SECONDS - actor.cheer;
+                actor.confetti.children.forEach((piece) => {
+                    const {x, z, up, spin} = piece.userData.fly;
+                    piece.position.set(x * passed * 1.4, Math.max(0.16, 1.7 + up * passed - 2.6 * passed * passed), z * passed * 1.4);
+                    piece.rotation.set(passed * spin, passed * spin * 0.7, 0);
+                });
             }
         }
 
@@ -3445,7 +3633,7 @@
                 projected.project(camera);
                 // A sign far past the edge may still name a room in sight: its room decides below.
                 const offscreen = projected.z > 1
-                    || (!(tidy && label.roomId) && (Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2));
+                    || (!(tidy && (label.roomId || label.actor?.session)) && (Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2));
                 // Only what changed is written: a write before the sizes are read would lay the page out twice.
                 if (label.el.hidden !== offscreen) label.el.hidden = offscreen;
                 if (offscreen || !tidy) label.kept = null;
@@ -3477,7 +3665,7 @@
                 placed.forEach(({label, depth}) => {
                     if (label.el.style.zIndex !== depth) label.el.style.zIndex = depth;
                 });
-                const people = actors.filter((actor) => !actor.suspended && actor.person.group.visible).flatMap((actor) => {
+                const people = actors.filter((actor) => !actor.leaving && !actor.suspended && (actor.session || actor.person.group.visible)).flatMap((actor) => {
                     // A chat paces around its place. Counted by its steps, the names would jump with every one,
                     // so it takes its place and both ends of its walk at once.
                     const at = actor.spot || actor.position;
@@ -3499,10 +3687,12 @@
                     const room = item.label.roomId && rooms.find((one) => one.id === item.label.roomId);
                     if (room) item.away = !room.corners.some(seen) && !seen([item.x, item.y]);
                     // A figure in sight keeps its name whole, even when its feet or its head are past the edge.
-                    // In sight is where it really is, not the place it paces around.
+                    // While a chat arrives, either the figure or its reserved desk can be on screen.
                     const actor = item.label.actor;
                     if (actor && people.some((one) => one.actor === actor)) {
-                        item.away = !seen(onStage(actor.position.x, 1.2, actor.position.z, width, height));
+                        const visible = seen(onStage(actor.position.x, 1.2, actor.position.z, width, height));
+                        const deskVisible = actor.session && actor.spot && seen(onStage(actor.spot.x, 1.2, actor.spot.z, width, height));
+                        item.away = !visible && !deskVisible;
                     }
                     // A bubble above the edge stays there: pulled down, it would lie on the names.
                     if (item.label.spares && item.top < 0) item.away = true;
@@ -3541,13 +3731,17 @@
             frame = 0;
             const dt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 1 / 60;
             let animating = false;
+            actors.filter((actor) => actor.leaving && (!actor.steps.length || reducedMotion.matches)).forEach(removeActor);
             const visibleActors = actors.filter((actor) => !actor.suspended);
             if (reducedMotion.matches) {
                 visibleActors.forEach((actor) => {
-                    const last = actor.steps.filter((step) => step.to).pop();
-                    if (last) { placeActor(actor, last.to, last.facing ?? actor.facing);
+                    const last = actor.steps.findLast((step) => step.to);
+                    if (last) {
+                        placeActor(actor, last.to, last.facing ?? actor.facing);
+                        actor.travelling = false;
                         if (last.room !== undefined) actor.room = last.room;
                     }
+                    if (actor.cheer) stopCheering(actor);
                     actor.bubble.visible = Boolean(actor.asks);
                     if (actor.mode === 'walk' || actor.mode === 'meet') actor.mode = 'arrived';
                     poseActor(actor, false, now / 1000);
@@ -3663,7 +3857,7 @@
             // Ignore the scene's own label updates; only the 2D campus drives sync.
             if (records.every((record) => stage.contains(record.target))) return;
             // A hidden scene waits for its turn, except to forget the sessions once they are not for this viewer.
-            const forget = campus.dataset.campusSessions !== 'true' && actors.some((actor) => actor.session);
+            const forget = campus.dataset.campusSessions !== 'true' && actors.some((actor) => actor.session || actor.leaving);
             if (syncQueued || (!active && !forget)) return;
             syncQueued = true;
             window.queueMicrotask(() => {
