@@ -2116,7 +2116,11 @@
             const shown = event.target.closest?.('.campus-3d-label');
             if (shown && labelsEl.contains(shown) && shown.dataset.clickable) {
                 const range = document.createRange();
+                // Only what is shown counts: letters cut off at the edge of their line are not there to read.
                 const onLetters = [...shown.querySelectorAll('strong, small')].some((part) => {
+                    const clip = part.getBoundingClientRect();
+                    if (event.clientX < clip.left || event.clientX > clip.right
+                        || event.clientY < clip.top || event.clientY > clip.bottom) return false;
                     range.selectNodeContents(part);
                     return [...range.getClientRects()].some((line) => event.clientX >= line.left - 1
                         && event.clientX <= line.right + 1 && event.clientY >= line.top - 1 && event.clientY <= line.bottom + 1);
@@ -3245,7 +3249,10 @@
                 };
                 // Whoever stood still was there first: it does not move for a name that came over it,
                 // and only half hidden is bad enough to move it.
-                const serious = (x, y) => hides(x, y) || under({left: x, top: y, w, h}, near) > (from === 'stay' ? 0.5 : 0.4)
+                // For whoever stood still only the names drawn over it count: what lies under it hides nothing.
+                const over = () => near.filter((one) => +one.depth > +item.depth);
+                const serious = (x, y) => hides(x, y)
+                    || (from === 'stay' ? under({left: x, top: y, w, h}, over()) > 0.5 : under({left: x, top: y, w, h}, near) > 0.4)
                     || (from !== 'stay' && buries(x, y))
                     || (!sign && strangers.some((one) => one.core && one.room !== homeOf(label.actor)
                         && one.x > x - 2 && one.x < x + w + 2 && one.y > y - 2 && one.y < y + h + 2));
