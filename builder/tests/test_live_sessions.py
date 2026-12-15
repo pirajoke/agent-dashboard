@@ -364,5 +364,63 @@ class PageTests(unittest.TestCase):
         self.assertIn('cp "$SRC_DIR/live_sessions_collector.py" "$SCRIPTS_DIR/live_sessions_collector.py"', deploy)
 
 
+class CampusLabelTest(unittest.TestCase):
+    """On a small stage names meet: they step aside, but a room keeps its own sign."""
+
+    def test_names_do_not_cover_each_other_and_signs_stay_out_of_other_rooms(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        script = (Path(__file__).resolve().parents[1] / "dashboard-assets" / "script.js").read_text(encoding="utf-8")
+        start = script.index("        // Who stays and who steps aside when names meet.")
+        code = script[start:script.index("        function placeLabels(", start)]
+        check = code + """
+const label = (names, more) => ({...more, el: {classList: {contains: (name) => names.includes(name)}}});
+const asker = {}, worker = {};
+const ask = {label: label(['is-session', 'is-waiting'], {actor: asker}), x: 110, top: 140, w: 90, h: 16};
+const second = {label: label(['is-session'], {actor: worker}), x: 112, top: 146, w: 90, h: 16};
+const sign = {label: label(['is-department'], {roomId: 'below'}), x: 150, top: 135, w: 60, h: 17};
+const edge = {label: label(['is-department'], {roomId: 'right'}), x: 370, top: 300, w: 90, h: 17};
+// Its figure has left the stage: the name leaves too.
+const gone = {label: label(['is-session'], {actor: {}}), x: 200, top: 560, w: 90, h: 16, away: true};
+const all = [edge, sign, second, ask, gone];
+const square = (l, t, r, b) => [[l, t], [r, t], [r, b], [l, b]];
+const rooms = [{id: 'above', corners: square(50, 60, 170, 170)}, {id: 'below', corners: square(50, 175, 170, 280)}];
+tidyLabels(all, 390, 480, [{actor: asker, x: 110, y: 120}, {actor: worker, x: 112, y: 126}], rooms);
+const boxes = all.map(({left, top, w, h}) => ({l: left, r: left + w, t: top, b: top + h}));
+let covered = 0;
+boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+    if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) covered += 1;
+}));
+// The whole strip above its room belongs to another one: the sign goes inside its own room.
+const lost = {label: label(['is-department'], {roomId: 'below'}), x: 200, top: 100, w: 60, h: 17};
+const wide = [{id: 'above', corners: square(0, 0, 390, 200)}, {id: 'below', corners: square(50, 205, 350, 400)}];
+tidyLabels([lost], 390, 480, [], wide);
+// Its own room is packed with names and the next one is empty: the sign still stays at home.
+const next = [{id: 'above', corners: square(0, 0, 390, 200)}, {id: 'below', corners: square(0, 200, 390, 400)}];
+const tight = {label: label(['is-department'], {roomId: 'below'}), x: 200, top: 188, w: 60, h: 17};
+const pack = [...Array(12)].map(() => ({label: label(['is-session'], {actor: {}}), x: 195, top: 206, w: 386, h: 250, away: true}));
+tidyLabels([tight, ...pack], 390, 480, [], next);
+// The place above its room is free, but it is at the wall of another one: the sign goes to its own.
+const stray = {label: label(['is-department'], {roomId: 'below'}), x: 200, top: 120, w: 60, h: 17};
+const apart = [{id: 'above', corners: square(0, 0, 390, 115)}, {id: 'below', corners: square(0, 200, 390, 400)}];
+tidyLabels([stray], 390, 480, [], apart);
+// Between two figures a name takes the colleague, not the stranger from another room.
+const name = {label: label(['is-session'], {actor: {chatRoom: 'above'}}), x: 200, top: 100, w: 60, h: 100};
+const crowd = [...Array(14)].map((_, i) => ({actor: {}, x: 178 + i * 3.3, y: i % 2 ? 78 : 222, room: i % 2 ? 'above' : 'below'}));
+tidyLabels([name], 390, 480, [{actor: {}, x: 200, y: 150, room: 'below'}, {actor: {}, x: 200, y: 150, room: 'below'}, ...crowd], []);
+const on = (room) => crowd.filter((one) => one.room === room && one.y > name.top && one.y < name.top + name.h).length;
+console.log(JSON.stringify({
+    inside: insideRoom(wide[1].corners, lost.left + lost.w / 2, lost.top + lost.h / 2), strangers: on('below'), stray: stray.top + stray.h / 2 > 150,
+    packed: insideRoom(next[0].corners, tight.left + tight.w / 2, tight.top + tight.h / 2),
+    covered, ask: [ask.left, ask.top], gone: [gone.left, gone.top], edge: edge.left + edge.w <= 390,
+    foreign: insideRoom(rooms[0].corners, sign.left + sign.w / 2, sign.top + sign.h / 2),
+}));
+"""
+        result = subprocess.run([node, "-e", check], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"inside": True, "strangers": 0, "stray": True, "packed": False, "covered": 0, "ask": [65, 140], "gone": [155, 560], "edge": True, "foreign": False})
+
+
 if __name__ == "__main__":
     unittest.main()

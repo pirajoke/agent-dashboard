@@ -22,6 +22,51 @@ document.documentElement.dataset.theme = 'light';
 try {
   if (localStorage.getItem('command-center.theme.v3') === 'dark') document.documentElement.dataset.theme = 'dark';
 } catch (error) { /* stays light */ }
+
+// Access redirects a stale tab's API calls to a different origin, which fetch
+// usually reports as a network error. A manual redirect on a cheap GET tells them apart.
+(() => {
+  if (!/^https?:$/.test(location.protocol)) return;
+  const fetchPage = window.fetch.bind(window);
+  const root = document.documentElement;
+  const expired = 'data-access-expired';
+  let lastProbe = -Infinity;
+  let lastSuccess = -Infinity;
+
+  async function checkAccess() {
+    const started = performance.now();
+    if (started - lastProbe < 30000 || root.hasAttribute(expired)) return;
+    lastProbe = started;
+    try {
+      const response = await fetchPage('/api/site-version', {
+        redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(5000),
+      });
+      if (response.type === 'opaqueredirect' && lastSuccess <= started) root.setAttribute(expired, '');
+    } catch (error) { /* A failed probe cannot confirm an expired sign-in. */ }
+  }
+
+  window.fetch = async (input, options) => {
+    const request = input instanceof Request ? input : null;
+    const url = new URL(request ? request.url : input, location.href);
+    if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) return fetchPage(input, options);
+    const started = performance.now();
+    try {
+      const response = await fetchPage(input, options);
+      if (response.ok && !response.redirected) {
+        lastSuccess = Math.max(lastSuccess, started);
+        if (started >= lastProbe) root.removeAttribute(expired);
+      } else if (response.type === 'opaqueredirect') {
+        void checkAccess();
+      }
+      return response;
+    } catch (error) {
+      const signal = options?.signal ?? request?.signal;
+      if (error instanceof TypeError && !signal?.aborted) void checkAccess();
+      throw error;
+    }
+  };
+})();
+
 // Max 2026-12-13 «не синхронизированы … мак про и мак мини по всем вкладкам … сделай как на мак про»: the menu,
 // Platforms, services archive, theme and other look choices lived only in this browser, so every computer showed
 // its own site. They are mirrored on the Mac mini (/api/ui-prefs, owner only) and every device takes them from
@@ -3642,6 +3687,11 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .cc-main > .section { max-width: 1280px; margin: 0 auto; }
 .cc-main > #section-agents { max-width: 1440px; }
 .cc-main :focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 3px; }
+.cc-access-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 1280px; margin: 0 auto 16px; padding: 8px 12px; color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 12px; font-size: 14px; }
+.cc-access-notice button { min-height: 44px; padding: 6px 12px; color: var(--mm-ink); background: var(--mm-selection); border: 1px solid var(--mm-control-line); border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; }
+:root:not([data-access-expired]) .cc-access-notice,
+:root[data-access-expired] #media-state:is(.live, .error),
+:root[data-access-expired] .mc-data-gap { display: none; }
 
 /* The page header every section starts with. */
 .cc-page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 24px; margin-bottom: 20px; }
@@ -8198,6 +8248,10 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
   </div>
 
   <main class="cc-main">
+  <div class="cc-access-notice" id="cc-access-notice">
+    <span role="status">Вход на сайт истёк. Войди снова — данные появятся.</span>
+    <button type="button" id="cc-access-reload">Войти снова</button>
+  </div>
   <div class="cc-subnav cc-group-subnav" id="cc-group-subnav" role="group" aria-label="Вкладки раздела"></div>
   <button type="button" class="cc-group-back" id="cc-group-back" hidden><span aria-hidden="true">‹</span> <span></span></button>
   <!-- Mark 2026-12-07 «тут ужас сделай канбан как линеар»: one board with four columns (calls, to do, in progress,
@@ -15361,6 +15415,10 @@ const mediaScheduleSection = document.getElementById('media-publish-schedule');
 const mediaScheduleContent = document.getElementById('media-publish-schedule-content');
 const mediaScheduleForm = document.getElementById('media-publish-schedule-form');
 const mediaScheduleResult = document.getElementById('media-publish-schedule-result');
+const MEDIA_SCHEDULE_FRESH_MS = 3 * 60_000;
+const MEDIA_SCHEDULE_RETRY_MS = [5_000, 15_000];
+const mediaScheduleReadyAt = new Map();
+const mediaScheduleRetries = new Map();
 let mediaScheduleData = {};
 let mediaScheduleBusy = false;
 let mediaScheduleSeq = 0;
@@ -15491,11 +15549,18 @@ function mediaScheduleRender() {
   weekHint.hidden = !weekHints.length;
 }
 
+function mediaScheduleInvalidate() {
+  for (const timer of mediaScheduleRetries.values()) clearTimeout(timer);
+  mediaScheduleRetries.clear();
+  return ++mediaScheduleSeq;
+}
+
 function mediaScheduleClear() {
-  mediaScheduleSeq += 1;
+  mediaScheduleInvalidate();
   if (mediaScheduleGuard) mediaScheduleGuard.denied = true;
   mediaScheduleGuard = null;
   mediaScheduleData = {};
+  mediaScheduleReadyAt.clear();
   mediaConsoleClear();
   mediaScheduleFormPlatform = null;
   mediaScheduleSection.hidden = true;
@@ -15508,28 +15573,43 @@ function mediaScheduleClear() {
 async function mediaScheduleLoad(guard) {
   if (!MEDIA_SCHEDULE_API || !guard || guard.denied) return;
   mediaScheduleGuard = guard;
-  const seq = ++mediaScheduleSeq;
-  await Promise.all(mcLanes().map(async platform => {
-    let data;
-    try {
-      const response = await fetch(mediaScheduleEndpoint(platform), { headers: mmHeaders(), cache: 'no-store' });
-      if (seq !== mediaScheduleSeq || guard.denied) return;
-      if (response.status === 401 || response.status === 403) {
-        mediaDenyOwner(guard);
-        return;
-      }
-      data = response.ok ? await response.json() : { state: response.status === 404 ? 'unconfigured' : 'unavailable' };
-    } catch (_) {
-      data = { state: 'unavailable' };
-    }
+  const seq = mediaScheduleInvalidate();
+  await Promise.all(mcLanes().map(platform => mediaScheduleLoadLane(platform, guard, seq)));
+}
+
+async function mediaScheduleLoadLane(platform, guard, seq, attempt = 0) {
+  if (seq !== mediaScheduleSeq || guard.denied) return;
+  let data;
+  try {
+    const response = await fetch(mediaScheduleEndpoint(platform), { headers: mmHeaders(), cache: 'no-store' });
     if (seq !== mediaScheduleSeq || guard.denied) return;
-    const before = mediaScheduleData[platform];
-    const changed = data.state !== before?.state || JSON.stringify(data.queue) !== JSON.stringify(before?.queue);
-    mediaScheduleData[platform] = data;
-    mediaScheduleRender();
-    // The feed draws the console too. Every thirty seconds is too often to draw it for nothing.
-    if (changed) mediaRenderPublicationFeed({ keepDigests: true }); else mediaConsoleRender();
-  }));
+    if (response.status === 401 || response.status === 403) {
+      mediaDenyOwner(guard);
+      return;
+    }
+    data = response.ok ? await response.json() : { state: response.status === 404 ? 'unconfigured' : 'unavailable' };
+  } catch (_) {
+    data = { state: 'unavailable' };
+  }
+  if (seq !== mediaScheduleSeq || guard.denied) return;
+  const before = mediaScheduleData[platform];
+  if (data.state === 'unavailable') {
+    if (attempt < MEDIA_SCHEDULE_RETRY_MS.length) {
+      const timer = setTimeout(() => {
+        mediaScheduleRetries.delete(platform);
+        mediaScheduleLoadLane(platform, guard, seq, attempt + 1);
+      }, MEDIA_SCHEDULE_RETRY_MS[attempt]);
+      mediaScheduleRetries.set(platform, timer);
+    }
+    if (before?.state === 'ready' && Date.now() - mediaScheduleReadyAt.get(platform) < MEDIA_SCHEDULE_FRESH_MS) return;
+  }
+  if (data.state === 'ready') mediaScheduleReadyAt.set(platform, Date.now());
+  else mediaScheduleReadyAt.delete(platform);
+  const changed = data.state !== before?.state || JSON.stringify(data.queue) !== JSON.stringify(before?.queue);
+  mediaScheduleData[platform] = data;
+  mediaScheduleRender();
+  // The feed draws the console too. Every thirty seconds is too often to draw it for nothing.
+  if (changed) mediaRenderPublicationFeed({ keepDigests: true }); else mediaConsoleRender();
 }
 
 async function mediaScheduleWrite(platform, body, control) {
@@ -18710,7 +18790,7 @@ async function mediaLaneSave(lane, value) {
     method: 'POST', headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ per_day: value }),
   });
   if (!response.ok) throw Object.assign(new Error('not_saved'), { status: response.status });
-  mediaScheduleSeq += 1;  // a list asked for before this moment still has the old number
+  mediaScheduleInvalidate();  // a list asked for before this moment still has the old number
   if (mediaScheduleData[lane]) mediaScheduleData[lane].per_day = (await response.json()).per_day;
   mediaConsoleRender();
 }
@@ -19537,26 +19617,27 @@ function mcNextCard() {
 }
 
 function mcAlert() {
+  const alert = (line, className = '') => `<div class="mc-alert${className}">${mcIcon('warn')}<span>${line}</span></div>`;
   const down = new Map();
   for (const lane of mcLanes()) {
     const data = mediaScheduleData[lane];
     const why = data?.state !== 'ready' ? '' : !data.worker_online ? 'служба отправки молчит' : !data.provider_configured ? 'нет доступа к Buffer' : !data.editorial_filter ? 'не работает фильтр тем' : '';
     if (why) down.set(why, [...(down.get(why) || []), lane]);
   }
-  const lines = [...down].map(([why, lanes]) => `${mcPlaces(lanes)} сейчас не выходит: ${why}. Посты ждут следующего времени.`);
+  const lines = [...down].map(([why, lanes]) => alert(`${mcPlaces(lanes)} сейчас не выходит: ${why}. Посты ждут следующего времени.`));
   // Not seeing the plan is not the same as posts being held back.
   const unseen = mcUnseen();
   const plans = [...(unseen.queues.length ? [mcPlaces(unseen.queues)] : []), ...(unseen.news ? ['LinkedIn и Telegram'] : []), ...(unseen.digests ? ['дайджест дня'] : [])];
-  if (plans.length) lines.push(`План загрузился не весь: нет данных про ${plans.join(', ')}. Выходят ли там посты и ждут ли они решения, отсюда сейчас не видно.`);
-  if (unseen.out || unseen.stale) lines.push(unseen.out ? 'Список вышедших постов не загрузился.' : 'Список вышедших постов не обновился, он может быть неполным.');
+  if (plans.length) lines.push(alert(`План загрузился не весь: нет данных про ${plans.join(', ')}. Выходят ли там посты и ждут ли они решения, отсюда сейчас не видно.`, ' mc-data-gap'));
+  if (unseen.out || unseen.stale) lines.push(alert(unseen.out ? 'Список вышедших постов не загрузился.' : 'Список вышедших постов не обновился, он может быть неполным.', ' mc-data-gap'));
   // The news bot once stopped for two days and nothing here said so (Max 2026-12-14).
   const last = Math.max(...mcItems.filter(item => item.net === 'linkedin' && item.state === 'out').map(item => Date.parse(item.at) || 0),
     ...(mediaDigests?.items || []).map(item => Date.parse(item.linkedin?.published_at || item.linkedin?.sent_at) || 0), 0);
   if (mediaSavedSlots.length && last && !unseen.news && !unseen.out && !unseen.stale && Date.now() - last > 26 * 36e5) {
-    lines.push(`В LinkedIn ничего не выходило с ${mediaParis(new Date(last), { day: 'numeric', month: 'long' })}, ${mcClock(last)}, хотя время в расписании есть.`);
+    lines.push(alert(`В LinkedIn ничего не выходило с ${mediaParis(new Date(last), { day: 'numeric', month: 'long' })}, ${mcClock(last)}, хотя время в расписании есть.`));
   }
-  if (mcTelegramBot() === 'late') lines.push(`Бот не выпустил пост в Telegram ${mcLateTime()} и новое время не назначил.`);
-  return lines.map(line => `<div class="mc-alert">${mcIcon('warn')}<span>${line}</span></div>`).join('');
+  if (mcTelegramBot() === 'late') lines.push(alert(`Бот не выпустил пост в Telegram ${mcLateTime()} и новое время не назначил.`));
+  return lines.join('');
 }
 
 // The same free time, or the nearest one that is still free. The week has two layouts and one of them is hidden.
@@ -22956,6 +23037,7 @@ async function checkSiteVersion() {
   }
 }
 document.getElementById('site-update-go').addEventListener('click', () => window.location.reload());
+document.getElementById('cc-access-reload').addEventListener('click', () => location.reload());
 document.getElementById('site-update-later').addEventListener('click', () => {
   document.getElementById('site-update').hidden = true;
   siteVersionDismissed = siteVersionLatest;
