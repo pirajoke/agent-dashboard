@@ -13524,6 +13524,7 @@ function renderGroupSubnav(group, active) {
   const bar = document.getElementById('cc-group-subnav');
   if (!bar) return;
   bar.hidden = ccGroupRoutes(group).length < 2;
+  const held = bar.contains(document.activeElement);
   bar.replaceChildren(...group.tabs.map(tab => {
     if (!Array.isArray(tab)) {
       const line = document.createElement('span');
@@ -13546,6 +13547,8 @@ function renderGroupSubnav(group, active) {
     button.addEventListener('click', () => showSection(route));
     return button;
   }));
+  // The bar is drawn anew on every switch: the keyboard stays on the tab just chosen.
+  if (held) bar.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
 }
 
 function showSection(name) {

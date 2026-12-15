@@ -271,6 +271,12 @@ const { chromium } = require('playwright');
     await open('');
     await page.getByText(text).waitFor();
   }
+  // A tab chosen from the keyboard keeps the focus after the bar is drawn anew.
+  await page.locator('#cc-group-subnav button').first().focus();
+  await page.keyboard.press('Tab');
+  const chosen = await page.evaluate(() => document.activeElement.textContent);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.closest('#cc-group-subnav') && document.activeElement.textContent), chosen);
   assert.deepEqual(errors, []);
   await browser.close();
 })().catch(error => { console.error(error); process.exit(1); });
