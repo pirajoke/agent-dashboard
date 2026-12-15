@@ -95,6 +95,63 @@ class OverviewTests(unittest.TestCase):
         self.assertTrue(spend["recent_capped"])
         self.assertEqual(len(spend["recent"]), money.MAX_RECENT - 1)
 
+    def test_new_spend_fields_are_absent_safe(self):
+        (self.base / "spend-sms.json").write_text(json.dumps({"recent": [{"kind": "transfer", "amount": 5}]}))
+        spend = money.spend(self.base)
+        self.assertEqual((spend["period_start"], spend["period_ops"], spend["period_ops_capped"]), (None, None, False))
+        self.assertEqual((spend["internal_totals"], spend["sources"]), ({}, {}))
+        self.assertIs(spend["recent"][0]["internal"], False)
+
+    def test_own_transfers_period_ops_and_sources_sanitized(self):
+        own = {"date": "2026-12-15", "time": "10:00", "kind": "transfer", "amount": 7600, "currency": "rub",
+               "merchant": "Т-Банк → Сбер", "internal": True, "card": "1234", "balance": 1, "text": "SMS"}
+        (self.base / "spend-sms.json").write_text(json.dumps({
+            "recent": [own, dict(own, internal="yes"), dict(own, internal=1)],
+            "period_start": "2026-12-01",
+            "period_ops": [own] * 3 + [{"kind": "bad", "amount": 1}, {"kind": "purchase", "amount": "NaN"}, "x"],
+            "period_ops_capped": "true",
+            "internal_totals": {"today": {"RUB": 7600, "<b>": 1}, "week": {"RUB": -5}, "month": {"RUB": 1e400},
+                                "year": "x", "decade": {"RUB": 1}},
+            "sources": {
+                "sms": {"state": "ok", "checked_at": "2026-12-15T18:42:00+01:00", "last_op": "2026-12-15T18:40"},
+                "applepay": {"state": "stale", "checked_at": "вчера", "last_op": "2026-12-15T25:61"},
+                "bank": {"state": "no_access", "checked_at": None, "last_op": "2026-12-14"},
+                "mail": {"state": "broken"}, "telegram": {"state": "ok"}, "evil": "x",
+            },
+        }))
+        spend = money.spend(self.base)
+        self.assertEqual([o["internal"] for o in spend["recent"]], [True, False, False])  # только настоящий true
+        op = spend["period_ops"][0]
+        self.assertNotIn("card", op)
+        self.assertNotIn("balance", op)
+        self.assertNotIn("text", op)
+        self.assertEqual((op["currency"], op["internal"]), ("RUB", True))
+        self.assertEqual(len(spend["period_ops"]), 3)
+        self.assertEqual(spend["period_start"], "2026-12-01")
+        self.assertFalse(spend["period_ops_capped"])  # строка «true» не считается
+        self.assertEqual(spend["internal_totals"], {"today": {"RUB": 7600.0}})
+        self.assertEqual(spend["sources"], {
+            "sms": {"state": "ok", "checked_at": "2026-12-15T18:42:00+01:00", "last_op": "2026-12-15T18:40"},
+            "applepay": {"state": "stale", "checked_at": None, "last_op": None},
+            "bank": {"state": "no_access", "checked_at": None, "last_op": "2026-12-14"},
+        })
+        json.dumps(spend, allow_nan=False)
+
+    def test_period_ops_cap(self):
+        path = self.base / "spend-sms.json"
+        row = {"date": "2026-12-15", "kind": "purchase", "amount": 1, "currency": "EUR"}
+        path.write_text(json.dumps({"recent": [row] * 40, "period_ops": [row] * (money.MAX_PERIOD_OPS + 5),
+                                    "period_ops_capped": False}))
+        spend = money.spend(self.base)
+        self.assertEqual(len(spend["recent"]), money.MAX_RECENT)
+        self.assertEqual(len(spend["period_ops"]), money.MAX_PERIOD_OPS)
+        self.assertTrue(spend["period_ops_capped"])  # обрезали сами — список неполный
+        path.write_text(json.dumps({"period_ops": [row] * 10, "period_ops_capped": True}))
+        self.assertTrue(money.spend(self.base)["period_ops_capped"])
+        path.write_text(json.dumps({"period_ops": {"a": 1}, "period_ops_capped": True}))
+        spend = money.spend(self.base)
+        self.assertEqual((spend["period_ops"], spend["period_ops_capped"]), (None, False))
+
     def test_finance_agent_sanitized(self):
         (self.base / "finance-agent.json").write_text(json.dumps({
             "updated_at": "2026-12-05T14:00:00+01:00",
