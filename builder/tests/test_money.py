@@ -429,6 +429,14 @@ class PageTests(unittest.TestCase):
         for marker in ("async function telLoad", "function telRender", ".tel-card {", "const TEL_API"):
             self.assertIn(marker, PAGE)
 
+    def test_money_console_without_paintings(self):
+        # 15.12: пульт «Денег» — стекло на CSS-градиенте, без картин Хокусая и других изображений
+        css = PAGE.split("/* Деньги (Max 2026-12-15)", 1)[1].split("/* «Телефония»", 1)[0]
+        self.assertNotIn("hokusai", css)
+        self.assertNotIn("url(", css)
+        self.assertIn("#section-money::before", css)
+        self.assertIn("prefers-reduced-transparency", css)
+
     def test_no_money_actions_on_page(self):
         section = PAGE.split('id="section-money"', 1)[1].split("</section>", 1)[0]
         self.assertNotIn("<form", section)
