@@ -15347,6 +15347,10 @@ const mediaScheduleSection = document.getElementById('media-publish-schedule');
 const mediaScheduleContent = document.getElementById('media-publish-schedule-content');
 const mediaScheduleForm = document.getElementById('media-publish-schedule-form');
 const mediaScheduleResult = document.getElementById('media-publish-schedule-result');
+const MEDIA_SCHEDULE_FRESH_MS = 3 * 60_000;
+const MEDIA_SCHEDULE_RETRY_MS = [5_000, 15_000];
+const mediaScheduleReadyAt = new Map();
+const mediaScheduleRetries = new Map();
 let mediaScheduleData = {};
 let mediaScheduleBusy = false;
 let mediaScheduleSeq = 0;
@@ -15477,11 +15481,18 @@ function mediaScheduleRender() {
   weekHint.hidden = !weekHints.length;
 }
 
+function mediaScheduleInvalidate() {
+  for (const timer of mediaScheduleRetries.values()) clearTimeout(timer);
+  mediaScheduleRetries.clear();
+  return ++mediaScheduleSeq;
+}
+
 function mediaScheduleClear() {
-  mediaScheduleSeq += 1;
+  mediaScheduleInvalidate();
   if (mediaScheduleGuard) mediaScheduleGuard.denied = true;
   mediaScheduleGuard = null;
   mediaScheduleData = {};
+  mediaScheduleReadyAt.clear();
   mediaConsoleClear();
   mediaScheduleFormPlatform = null;
   mediaScheduleSection.hidden = true;
@@ -15494,28 +15505,43 @@ function mediaScheduleClear() {
 async function mediaScheduleLoad(guard) {
   if (!MEDIA_SCHEDULE_API || !guard || guard.denied) return;
   mediaScheduleGuard = guard;
-  const seq = ++mediaScheduleSeq;
-  await Promise.all(mcLanes().map(async platform => {
-    let data;
-    try {
-      const response = await fetch(mediaScheduleEndpoint(platform), { headers: mmHeaders(), cache: 'no-store' });
-      if (seq !== mediaScheduleSeq || guard.denied) return;
-      if (response.status === 401 || response.status === 403) {
-        mediaDenyOwner(guard);
-        return;
-      }
-      data = response.ok ? await response.json() : { state: response.status === 404 ? 'unconfigured' : 'unavailable' };
-    } catch (_) {
-      data = { state: 'unavailable' };
-    }
+  const seq = mediaScheduleInvalidate();
+  await Promise.all(mcLanes().map(platform => mediaScheduleLoadLane(platform, guard, seq)));
+}
+
+async function mediaScheduleLoadLane(platform, guard, seq, attempt = 0) {
+  if (seq !== mediaScheduleSeq || guard.denied) return;
+  let data;
+  try {
+    const response = await fetch(mediaScheduleEndpoint(platform), { headers: mmHeaders(), cache: 'no-store' });
     if (seq !== mediaScheduleSeq || guard.denied) return;
-    const before = mediaScheduleData[platform];
-    const changed = data.state !== before?.state || JSON.stringify(data.queue) !== JSON.stringify(before?.queue);
-    mediaScheduleData[platform] = data;
-    mediaScheduleRender();
-    // The feed draws the console too. Every thirty seconds is too often to draw it for nothing.
-    if (changed) mediaRenderPublicationFeed({ keepDigests: true }); else mediaConsoleRender();
-  }));
+    if (response.status === 401 || response.status === 403) {
+      mediaDenyOwner(guard);
+      return;
+    }
+    data = response.ok ? await response.json() : { state: response.status === 404 ? 'unconfigured' : 'unavailable' };
+  } catch (_) {
+    data = { state: 'unavailable' };
+  }
+  if (seq !== mediaScheduleSeq || guard.denied) return;
+  const before = mediaScheduleData[platform];
+  if (data.state === 'unavailable') {
+    if (attempt < MEDIA_SCHEDULE_RETRY_MS.length) {
+      const timer = setTimeout(() => {
+        mediaScheduleRetries.delete(platform);
+        mediaScheduleLoadLane(platform, guard, seq, attempt + 1);
+      }, MEDIA_SCHEDULE_RETRY_MS[attempt]);
+      mediaScheduleRetries.set(platform, timer);
+    }
+    if (before?.state === 'ready' && Date.now() - mediaScheduleReadyAt.get(platform) < MEDIA_SCHEDULE_FRESH_MS) return;
+  }
+  if (data.state === 'ready') mediaScheduleReadyAt.set(platform, Date.now());
+  else mediaScheduleReadyAt.delete(platform);
+  const changed = data.state !== before?.state || JSON.stringify(data.queue) !== JSON.stringify(before?.queue);
+  mediaScheduleData[platform] = data;
+  mediaScheduleRender();
+  // The feed draws the console too. Every thirty seconds is too often to draw it for nothing.
+  if (changed) mediaRenderPublicationFeed({ keepDigests: true }); else mediaConsoleRender();
 }
 
 async function mediaScheduleWrite(platform, body, control) {
@@ -18570,7 +18596,7 @@ async function mediaLaneSave(lane, value) {
     method: 'POST', headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ per_day: value }),
   });
   if (!response.ok) throw Object.assign(new Error('not_saved'), { status: response.status });
-  mediaScheduleSeq += 1;  // a list asked for before this moment still has the old number
+  mediaScheduleInvalidate();  // a list asked for before this moment still has the old number
   if (mediaScheduleData[lane]) mediaScheduleData[lane].per_day = (await response.json()).per_day;
   mediaConsoleRender();
 }

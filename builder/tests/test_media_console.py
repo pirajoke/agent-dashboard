@@ -296,6 +296,7 @@ const [url, slide] = process.argv.slice(2);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const set = async query => { await fetch(new URL(`/set?${query}`, url)); await page.waitForFunction(() => !mediaLoading); await page.evaluate(() => mediaLoad()); };
+  await page.clock.install();
   await page.goto(url);
   const column = name => page.locator(`[data-mc-col="${name}"]`);
   const row = (name, text) => column(name).locator('.mc-row, .mc-work, .mc-decide').filter({ hasText: text });
@@ -372,6 +373,7 @@ const [url, slide] = process.argv.slice(2);
   await set('news=0');
   await alert.filter({ hasText: 'LinkedIn и Telegram' }).waitFor();
   assert(!(await alert.innerText()).includes('не выходит'));
+  await page.clock.setSystemTime(new Date(Date.now() + 181_000));
   await set('queue=0');
   await column('plan').filter({ hasText: 'Данные недоступны' }).waitFor();
   assert(!(await page.locator('#mc').innerText()).includes('План пуст'));
@@ -804,6 +806,7 @@ const [url, nextAt] = process.argv.slice(2);
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  await page.clock.install();
   await page.route('https://cdn4.telesco.pe/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>' }));
   await page.goto(url);
   const col = name => page.locator(`[data-mc-col="${name}"]`);
@@ -1054,6 +1057,7 @@ const [url, nextAt] = process.argv.slice(2);
   await page.evaluate(() => { mcItems.filter(item => item.state === 'out').forEach(item => { item.at = new Date(Date.now() - 3 * 864e5).toISOString(); }); mcSet(document.getElementById('mc-next'), mcNextCard()); });
   assert.match(await next.locator('.mc-next-cover .mc-tile').innerText(), /вышло \d+ [а-я]+/);
   // A part of the plan did not load: the sum says so.
+  await page.clock.setSystemTime(new Date(Date.now() + 181_000));
   await reload('bot=0&queue=0');
   await page.waitForFunction(() => mediaScheduleData.x?.state === 'unavailable');
   await net('').filter({ hasText: /не видно|\d\+/ }).waitFor();
@@ -1473,8 +1477,77 @@ const [url, shots] = process.argv.slice(2);
 """
 
 
+SCHEDULE_RETRY = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const start = Date.now();
+  await page.clock.install({ time: new Date(start) });
+  await page.clock.pauseAt(new Date(start + 1_000));
+  const schedule = /\/api\/media\/factory\/schedule\/x$/;
+  let failure = '';
+  await page.route(schedule, route => {
+    if (failure === 'network') return route.abort();
+    if (failure === 'server') return route.fulfill({ status: 503, json: {} });
+    return route.continue();
+  });
+  const warning = page.locator('#mc-alert').getByText(/План загрузился не весь/);
+  const next = page.locator('#mc-next').getByText('Следующий пост', { exact: true });
+  const poll = () => page.evaluate(() => mediaScheduleLoad(mediaScheduleGuard));
+
+  await page.goto(url);
+  await next.waitFor();
+  failure = 'network';
+  await poll();
+  assert(await next.isVisible());
+  assert(!await warning.isVisible());
+
+  // The next two attempts fail too. Neither failure renews the last successful timestamp.
+  failure = 'server';
+  for (const delay of [5_000, 15_000]) {
+    const retry = page.waitForResponse(response => schedule.test(response.url()) && response.status() === 503);
+    await page.clock.runFor(delay);
+    await retry;
+    assert(!await warning.isVisible());
+  }
+  await page.clock.setSystemTime(new Date(start + 182_000));
+  await poll();
+  await warning.waitFor();
+  assert(!await next.isVisible());
+
+  // A fresh page has no previous result, but can recover before the next regular poll.
+  await page.reload();
+  await warning.waitFor();
+  failure = '';
+  await page.clock.runFor(5_000);
+  await next.waitFor();
+  assert(!await warning.isVisible());
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
 class MediaConsoleTest(unittest.TestCase):
+    def test_schedule_poll_keeps_recent_data_and_retries_failed_lanes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            server.add("x", "Следующий пост", "Текст публикации", 1)
+            server.linkedin = None
+            script = Path(tmp) / "schedule-retry.cjs"
+            script.write_text(SCHEDULE_RETRY, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_owner_runs_every_channel_from_one_screen(self):
         with tempfile.TemporaryDirectory() as tmp:
             server = ConsoleServer(Path(tmp))
