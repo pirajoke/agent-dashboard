@@ -2100,8 +2100,8 @@
             labels.push(label);
             return label;
         }
-        // In a crowd the names may touch. The click goes to the one whose middle is nearest to the finger,
-        // whichever of them lies on top.
+        // In a crowd the names may touch. A finger on readable letters opens that name; elsewhere on the plates
+        // the click goes to the one whose middle is nearest to the finger, whichever of them lies on top.
         labelsEl.addEventListener('click', (event) => {
             if (!event.isTrusted) return;
             // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
@@ -2113,6 +2113,38 @@
                 if (Math.abs(dx) > box.width / 2 || Math.abs(dy) > box.height / 2) return Infinity;
                 return Math.hypot(dx, dy);
             };
+            // A finger on the letters one can read opens that name, whoever's middle is nearer.
+            const shown = event.target.closest?.('.campus-3d-label');
+            if (shown && labelsEl.contains(shown) && shown.dataset.clickable) {
+                const range = document.createRange();
+                // Only what is shown counts: letters cut off at the edge of their line are not there to read.
+                const onLetters = [...shown.querySelectorAll('strong, small')].some((part) => {
+                    const clip = part.getBoundingClientRect();
+                    if (event.clientX < clip.left || event.clientX > clip.right
+                        || event.clientY < clip.top || event.clientY > clip.bottom) return false;
+                    range.selectNodeContents(part);
+                    // The mark drawn before the title (✋) is no text to a range, but it stands at the start of its first line.
+                    // Nor is the ellipsis of a cut title: when the text runs past its box, its last shown line goes to the edge.
+                    const lines = [...range.getClientRects()].filter((line) => line.top < clip.bottom - 1 && line.bottom > clip.top + 1);
+                    if (lines.length) lines[0] = {left: clip.left, right: lines[0].right, top: lines[0].top, bottom: lines[0].bottom};
+                    if (lines.length && (part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1)) {
+                        const last = lines[lines.length - 1];
+                        lines[lines.length - 1] = {left: last.left, right: clip.right, top: last.top, bottom: last.bottom};
+                    }
+                    // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
+                    const mark = getComputedStyle(part, '::before');
+                    if (mark.content && mark.content !== 'none' && mark.content !== 'normal') {
+                        const pen = (labelsEl.markPen ||= document.createElement('canvas').getContext('2d'));
+                        pen.font = mark.font || `${mark.fontWeight} ${mark.fontSize} ${mark.fontFamily}`;
+                        const tall = parseFloat(mark.lineHeight) || parseFloat(mark.fontSize) * 1.25;
+                        lines.push({left: clip.left, right: clip.left + pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width,
+                            top: clip.top, bottom: clip.top + tall});
+                    }
+                    return lines.some((line) => event.clientX >= line.left - 1
+                        && event.clientX <= line.right + 1 && event.clientY >= line.top - 1 && event.clientY <= line.bottom + 1);
+                });
+                if (onLetters) return;
+            }
             const nearest = labels.map((label) => ({label, reach: reach(label)})).sort((a, b) => a.reach - b.reach)[0];
             if (!nearest || nearest.reach === Infinity || nearest.label.el.contains(event.target)) return;
             event.stopPropagation();
@@ -3222,6 +3254,8 @@
         // Further out, for a name that would otherwise cover another one.
         const NAME_FAR_SHIFTS = labelShifts(96, 64, 64, 8, 0.8).filter(({dx, dy}) => Math.abs(dx) > 48 || Math.abs(dy) > 32);
         const SIGN_SHIFTS = labelShifts(96, 3, 30, 3, 0.35);
+        // Further out, for a sign that would otherwise lie under names: still by its own room, the rest of the price sees to that.
+        const SIGN_FAR_SHIFTS = labelShifts(144, 48, 96, 6, 0.35).filter(({dx, dy}) => Math.abs(dx) > 96 || dy < -3 || dy > 30);
         // Both are asked thousands of times a frame while the campus turns, so they make no arrays.
         function insideRoom(corners, x, y) {
             let turn = 0;
@@ -3275,6 +3309,37 @@
                 const ys = room.corners.map(([, y]) => y);
                 room.box = {left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys)};
             });
+            // How much of a box lies under the others together: the exact area, cut on their edges.
+            const under = (box, all) => {
+                const right = box.left + box.w;
+                const bottom = box.top + box.h;
+                const cover = [];
+                for (const one of all) {
+                    if (one === box) continue;
+                    const l = Math.max(box.left, one.left);
+                    const r = Math.min(right, one.left + one.w);
+                    const t = Math.max(box.top, one.top);
+                    const b = Math.min(bottom, one.top + one.h);
+                    if (r > l && b > t) cover.push([l, r, t, b]);
+                }
+                if (!cover.length) return 0;
+                // Together they cannot hide more than they cover one by one: a little is told without counting.
+                const most = cover.reduce((sum, [l, r, t, b]) => sum + (r - l) * (b - t), 0) / (box.w * box.h);
+                if (most <= 0.4 || cover.length === 1) return Math.min(1, most);
+                const xs = [...new Set(cover.flatMap(([l, r]) => [l, r]))].sort((a, b) => a - b);
+                const ys = [...new Set(cover.flatMap(([, , t, b]) => [t, b]))].sort((a, b) => a - b);
+                let area = 0;
+                for (let i = 1; i < xs.length; i += 1) {
+                    const mx = (xs[i - 1] + xs[i]) / 2;
+                    for (let j = 1; j < ys.length; j += 1) {
+                        const my = (ys[j - 1] + ys[j]) / 2;
+                        if (cover.some(([l, r, t, b]) => mx > l && mx < r && my > t && my < b)) {
+                            area += (xs[i] - xs[i - 1]) * (ys[j] - ys[j - 1]);
+                        }
+                    }
+                }
+                return area / (box.w * box.h);
+            };
             const touching = (list, left, right, top, bottom) => list.filter((one) => one.left < right && one.left + one.w > left
                 && one.top < bottom && one.top + one.h > top);
             const settle = (item, others, from) => {
@@ -3305,16 +3370,20 @@
                     near = touching(others, left - 1, right + 1, top - 1, bottom + 1);
                     // A figure on its way is somewhere else a moment later: nobody steps aside for it.
                     strangers = !sign && !label.actor ? [] : people.filter((one) => !one.walking && (sign || one.actor !== label.actor)
-                        && one.x > left && one.x < right && one.y > top && one.y < bottom);
+                        && one.x > left - 2 && one.x < right + 2 && one.y > top - 2 && one.y < bottom + 2);
                 };
                 // Counting stops as soon as the place is worse than the best one so far.
                 const price = (x, y, limit) => {
                     let sum = 0;
+                    let coverSum = 0;
+                    let pressed = null;
                     for (const one of near) {
                         const across = Math.min(x + w, one.left + one.w) - Math.max(x, one.left) + 1;
                         const along = Math.min(y + h, one.top + one.h) - Math.max(y, one.top) + 1;
                         if (across <= 0 || along <= 0) continue;
                         sum += 120 + across * along * 0.2;
+                        coverSum += across * along / (w * h);
+                        if (across * along / (one.w * one.h) > 0.2) (pressed ||= []).push(one);
                         // A name mostly under another one says nothing: whoever covers it pays for every hidden letter.
                         const covered = across * along / Math.min(w * h, one.w * one.h);
                         if (covered > 0.5) sum += (covered - 0.5) * 4000;
@@ -3325,10 +3394,18 @@
                         else if (apart < Math.max(w, one.w) / 2 + 2 && below < Math.max(h, one.h) / 2 + 2) sum += 700;
                         if (sum >= limit) return sum;
                     }
+                    // Two names may each cover a little of a third and together most of it: counted on its whole area.
+                    if (coverSum > 0.4) sum += Math.max(0, under({left: x, top: y, w, h}, near) - 0.4) * 4000;
+                    if (!sign && pressed) {
+                        const here = {left: x, top: y, w, h};
+                        pressed.forEach((one) => { sum += Math.max(0, under(one, [...near, here]) - 0.4) * 4000; });
+                    }
+                    if (sum >= limit) return sum;
                     for (const one of strangers) {
-                        if (one.x > x && one.x < x + w && one.y > y && one.y < y + h) {
+                        if (one.x > x - 2 && one.x < x + w + 2 && one.y > y - 2 && one.y < y + h + 2) {
                             // A name on somebody in another room is worse: it moves the chat to another department.
-                            sum += (sign ? 100 : one.room === homeOf(label.actor) ? 250 : 500) * (one.share || 1);
+                            sum += (sign ? 100 : one.room === homeOf(label.actor) ? 250 : 500) * (one.share ?? 1);
+                            if (one.core && !sign && one.room !== homeOf(label.actor)) sum += 2000;
                         }
                     }
                     if (sum >= limit) return sum;
@@ -3353,6 +3430,32 @@
                     return sum;
                 };
                 const fits = (x, y) => x >= 2 && y >= 2 && x + w <= width - 2 && y + h <= height - 2;
+                // A place is plainly wrong when it covers another name, takes its middle, or stands on somebody
+                // of another department: no slack for that.
+                const hides = (x, y) => near.some((one) => {
+                    const across = Math.min(x + w, one.left + one.w) - Math.max(x, one.left) + 1;
+                    const along = Math.min(y + h, one.top + one.h) - Math.max(y, one.top) + 1;
+                    return across > 0 && along > 0 && (across * along / Math.min(w * h, one.w * one.h) > 0.5
+                        || (Math.abs(x + w / 2 - one.left - one.w / 2) < Math.max(w, one.w) / 2 + 2
+                            && Math.abs(y + h / 2 - one.top - one.h / 2) < Math.max(h, one.h) / 2 + 2));
+                });
+                const buries = (x, y) => {
+                    const here = {left: x, top: y, w, h};
+                    return near.some((one) => {
+                        const across = Math.min(x + w, one.left + one.w) - Math.max(x, one.left);
+                        const along = Math.min(y + h, one.top + one.h) - Math.max(y, one.top);
+                        return across > 0 && along > 0 && across * along / (one.w * one.h) > 0.2
+                            && under(one, [...near, here]) > 0.4;
+                    });
+                };
+                // Whoever stood still was there first: it does not move for a name that came over it, nor for a
+                // middle that came near its own; only more than half hidden by what is drawn over it moves it.
+                const over = () => near.filter((one) => +one.depth > +item.depth);
+                const serious = (x, y) => (from === 'stay'
+                    ? under({left: x, top: y, w, h}, over()) > 0.5
+                    : hides(x, y) || under({left: x, top: y, w, h}, near) > 0.4 || buries(x, y))
+                    || (!sign && strangers.some((one) => one.core && one.room !== homeOf(label.actor)
+                        && one.x > x - 2 && one.x < x + w + 2 && one.y > y - 2 && one.y < y + h + 2));
                 let best;
                 const tryPlace = (x, y, cost, within) => {
                     if (cost >= best.total || !fits(x, y)) return;
@@ -3365,15 +3468,26 @@
                         tryPlace(home.left + dx, home.top + dy, cost, false);
                     }
                 };
+                // The last check needs only who meets the place it already has.
+                if (from === 'fix' || from === 'stay') {
+                    near = touching(others, item.left - 1, item.left + w + 1, item.top - 1, item.top + h + 1);
+                    strangers = sign || !label.actor ? [] : people.filter((one) => one.actor !== label.actor && one.core
+                        && one.x > item.left - 2 && one.x < item.left + w + 2 && one.y > item.top - 2 && one.y < item.top + h + 2);
+                    if (fits(item.left, item.top) && !serious(item.left, item.top)) return false;
+                }
                 look(sign ? 96 : 48, sign ? 3 : 32, sign ? 30 : 32);
                 best = {left: home.left, top: home.top, total: price(home.left, home.top, Infinity), inside: false};
                 if (start) {
                     const cost = start.inside ? 90 + Math.hypot(start.dx, start.dy) * 0.3 : Math.abs(start.dx) * aside + Math.abs(start.dy);
-                    if (from) {
+                    if (from && fits(item.left, item.top)) {
                         // Nobody came into its way since it chose: the place it has is still the best one.
                         // Riding along with a turning campus, it puts up with a little worse before it looks again.
                         const total = cost + price(item.left, item.top, Infinity);
-                        if (fits(item.left, item.top) && total <= item.total + (from === 'ride' ? 100 : 0.01)) return false;
+                        if (from === 'ride' && total <= item.base + 100 && !serious(item.left, item.top)) {
+                            item.total = total;
+                            return false;
+                        }
+                        if (from === 'here' && total <= item.total + 0.01) return false;
                     }
                     tryPlace(home.left + start.dx, home.top + start.dy, cost, Boolean(start.inside));
                 }
@@ -3381,19 +3495,15 @@
                 // In a turned campus the whole strip above a room may belong to another one: then the sign goes inside.
                 inside.forEach(([x, y]) => tryPlace(x, y, 90 + Math.hypot(x - home.left, y - home.top) * 0.3, true));
                 // A name with no good place near its figure looks a little further before it covers another one.
-                const hides = (x, y) => near.some((one) => {
-                    const across = Math.min(x + w, one.left + one.w) - Math.max(x, one.left) + 1;
-                    const along = Math.min(y + h, one.top + one.h) - Math.max(y, one.top) + 1;
-                    return across > 0 && along > 0 && (across * along / Math.min(w * h, one.w * one.h) > 0.5
-                        || (Math.abs(x + w / 2 - one.left - one.w / 2) < Math.max(w, one.w) / 2 + 2
-                            && Math.abs(y + h / 2 - one.top - one.h / 2) < Math.max(h, one.h) / 2 + 2));
-                });
-                if (!sign && hides(best.left, best.top)) {
-                    look(96, 64, 64);
-                    walk(NAME_FAR_SHIFTS);
+                if (serious(best.left, best.top)) {
+                    look(sign ? 144 : 96, sign ? 48 : 64, sign ? 96 : 64);
+                    walk(sign ? SIGN_FAR_SHIFTS : NAME_FAR_SHIFTS);
                 }
+
                 const moved = best.left !== item.left || best.top !== item.top;
                 Object.assign(item, best);
+                // What it cost when it last looked: riding along, it may get this much worse and some more.
+                item.base = best.total;
                 return moved;
             };
             // Whoever stood still last time keeps the place: a name that comes or goes at the edge moves nobody.
@@ -3407,24 +3517,32 @@
                 item.top = item.home.top + kept.dy;
                 item.inside = kept.inside;
                 item.total = kept.total;
+                item.base = kept.base;
                 // Two middles in one place would give one click to two names: the second one moves.
                 // Middles that are only near each other stay: the finger goes to the nearer one.
                 const clash = fixed.some((one) => Math.abs(item.left + item.w / 2 - one.left - one.w / 2) < 4
                     && Math.abs(item.top + item.h / 2 - one.top - one.h / 2) < 4);
                 if (!clash) fixed.push(item);
             });
-            // While the campus turns, a name rides along with its figure at the same shift and looks again only
-            // when its place went bad. Once the campus stops, everyone looks again.
-            const riding = moving ? order.filter((item) => !fixed.includes(item) && item.label.last) : [];
+            // A name whose figure moved a little, or whose campus turned a little, rides along at the same shift
+            // and looks again only when its place went bad: looking again at every frame would make the names
+            // jump about. After a leap the whole picture is new, and so is the search.
+            const riding = order.filter((item) => !fixed.includes(item) && item.label.last
+                && Math.hypot(item.home.left - item.label.last.homeLeft, item.home.top - item.label.last.homeTop) <= 40);
             riding.forEach((item) => {
                 const {last} = item.label;
                 item.left = item.home.left + last.dx;
                 item.top = item.home.top + last.dy;
                 item.inside = last.inside;
                 item.total = last.total;
+                item.base = last.base ?? last.total;
             });
             const there = new Set([...fixed, ...riding]);
-            riding.forEach((item) => settle(item, order.filter((one) => one !== item && there.has(one)), 'ride'));
+            // Whoever took a new place this frame: only those next to them need to look once more.
+            const changed = new Set();
+            riding.forEach((item) => {
+                if (settle(item, order.filter((one) => one !== item && there.has(one)), 'ride')) changed.add(item);
+            });
             const fresh = order.filter((item) => !fixed.includes(item) && !riding.includes(item));
             // Who has left the stage is hidden and takes no room.
             const shown = order;
@@ -3432,19 +3550,32 @@
             fresh.forEach((item) => {
                 settle(item, taken);
                 taken.push(item);
+                changed.add(item);
             });
             // The first ones chose without knowing who comes next: whoever is in somebody's way looks once more.
+            // While turning, a name that rode along may find somebody on it: it looks once more too.
             // Nobody steps aside for a name that only passes by.
             const standing = shown.filter((item) => !item.walking);
+            const looking = (moving ? [...riding, ...fresh] : fresh).filter((item) => !item.walking);
             for (let round = 0; round < 2; round += 1) {
-                const moved = fresh.filter((item) => {
-                    if (item.walking) return false;
+                const touches = (item, one) => one !== item && one.left < item.left + item.w + 1 && one.left + one.w + 1 > item.left
+                    && one.top < item.top + item.h + 1 && one.top + one.h + 1 > item.top;
+                const moved = looking.filter((item) => {
+                    if (!changed.has(item) && ![...changed].some((one) => touches(item, one))) return false;
                     const others = standing.filter((one) => one !== item);
-                    const meets = others.some((one) => one.left < item.left + item.w + 1 && one.left + one.w + 1 > item.left
-                        && one.top < item.top + item.h + 1 && one.top + one.h + 1 > item.top);
-                    return meets && settle(item, others, 'here');
+                    return others.some((one) => touches(item, one)) && settle(item, others, 'here');
                 });
                 if (!moved.length) break;
+                moved.forEach((item) => changed.add(item));
+            }
+            // Last, nobody is left plainly wrong: under other names, or on somebody of another department.
+            // Newcomers give way first; whoever stood still moves only if it is still wrong after them.
+            // A name that only passes by is nobody's reason to move.
+            if (moving || changed.size) {
+                // Signs come last: a name that moved this round may have landed on one.
+                const audit = [...order.filter((item) => !fixed.includes(item)), ...fixed];
+                [...audit.filter((item) => !item.label.roomId), ...audit.filter((item) => item.label.roomId)]
+                    .forEach((item) => settle(item, standing.filter((one) => one !== item), fixed.includes(item) ? 'stay' : 'fix'));
             }
         }
         function onStage(x, y, z, width, height) {
@@ -3460,8 +3591,11 @@
             return label.shift;
         }
         let lastLook = '';
-        let labelsHurried = false;
-        function placeLabels(dt = 0) {
+        // How long the last frame took, for names that glide; any other call places them at once.
+        let labelStep = 0;
+        function placeLabels() {
+            const dt = labelStep;
+            labelStep = 0;
             const width = stage.clientWidth;
             const height = stage.clientHeight;
             const placed = [];
@@ -3531,7 +3665,8 @@
                     const walk = actor.spot && !actor.travelling && actor.status === 'running' ? [0, -PACE, PACE] : [0];
                     return walk.map((dx) => {
                         const [x, y] = onStage(at.x + dx, 1.2, at.z, width, height);
-                        return {actor, x, y, room: homeOf(actor), share: 1 / walk.length, walking: actor.travelling};
+                        // Where it stands is the figure itself: a name of another department never covers it.
+                        return {actor, x, y, room: homeOf(actor), share: 1 / walk.length, core: dx === 0, walking: actor.travelling};
                     });
                 });
                 const rooms = Object.values(ROOMS).map((room) => ({
@@ -3559,12 +3694,13 @@
                     if (item.label.el.hidden !== Boolean(item.away)) item.label.el.hidden = Boolean(item.away);
                     if (item.away) item.label.shift = null;
                     const shift = item.away ? null : {
-                        dx: item.left - item.home.left, dy: item.top - item.home.top, inside: Boolean(item.inside), total: item.total,
+                        dx: item.left - item.home.left, dy: item.top - item.home.top, inside: Boolean(item.inside),
+                        total: item.total, base: item.base ?? item.total, homeLeft: item.home.left, homeTop: item.home.top,
                     };
-                    // A figure on its way keeps no place: its name goes along. A place found while turning is only
-                    // good enough for that moment: it is not kept either.
-                    item.label.kept = shift && !moving && !item.walking ? {...shift, w: item.w, h: item.h, ...item.home} : null;
-                    // Even when the campus turns, the next search starts from here.
+                    // A figure on its way keeps no place: its name goes along. Kept while turning too: when the
+                    // campus stops, the next frame sees the same stage and keeps it.
+                    item.label.kept = shift && !item.walking ? {...shift, w: item.w, h: item.h, ...item.home} : null;
+                    // Even when the campus turns, the name rides on from here.
                     item.label.last = shift;
                     const {dx, dy} = glide(item.label, item.left - item.from.left, item.top - item.from.top, still ? dt : 0);
                     item.label.el.style.transform = `translate(${(item.from.left + dx).toFixed(1)}px, ${(item.from.top + dy - item.lift).toFixed(1)}px)`;
@@ -3577,8 +3713,6 @@
             } else {
                 focusEl.hidden = true;
             }
-            // Names placed in a hurry while turning get one more, careful look on the next frame.
-            labelsHurried = moving && placed.length > 0;
         }
 
         let frame = 0;
@@ -3606,8 +3740,9 @@
             } else {
                 animating = advanceActors(dt, now / 1000);
             }
+            labelStep = animating ? dt : 0;
             renderer.render(scene, camera);
-            placeLabels(animating ? dt : 0);
+            placeLabels();
             stage.setAttribute('data-campus-3d-animating', String(animating));
             if (animating && active && !document.hidden) {
                 lastFrame = now;
@@ -3615,7 +3750,6 @@
             } else {
                 lastFrame = 0;
             }
-            if (labelsHurried) requestRender();
         }
 
         const raycaster = new THREE.Raycaster();
