@@ -80,8 +80,7 @@ class RouteAndPageTests(unittest.TestCase):
 
     def test_tab_section_and_loader(self):
         self.assertIn('id="section-telephony"', PAGE)
-        self.assertIn("telephony: 'machines'", PAGE)
-        self.assertIn("showSection('telephony')", PAGE)
+        self.assertIn("['telephony', 'Телефония']", PAGE)
         self.assertIn("if (name === 'telephony') setTimeout(telLoad, 0);", PAGE)
         self.assertIsNone(re.search(r"\+7 ?9[0-9]{2} ?[0-9]{3}", PAGE), "no phone numbers in the public page")
 

@@ -257,7 +257,7 @@ const post=calls.find(c=>c.method==='POST');
 if(!post || JSON.parse(post.body).mode!=='bypass') fail('no bypass request');
 if($('claude-mode-switch').getAttribute('aria-checked')!=='true') fail('switch not on');
 if($('claude-mode').dataset.mode!=='bypass' || $('claude-mode-switch').disabled) fail('card not settled');
-if(!$('claude-mode-sub').textContent.includes('Переключено')) fail('the time of the switch is not shown');
+if(!$('claude-mode-log').children[0].children.includes('Включён bypass')) fail('log not shown');
 """)
 
     def test_refusals_and_failures_are_said_plainly(self):
