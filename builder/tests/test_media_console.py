@@ -1477,6 +1477,93 @@ const [url, shots] = process.argv.slice(2);
 """
 
 
+ACCESS_EXPIRY = r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.clock.install();
+  const login = new URL('/sign-in', url);
+  login.hostname = 'localhost';
+  let state = 'ready';
+  let probes = 0;
+  await page.route('**/sign-in', route => route.fulfill({ contentType: 'text/html', body: 'Sign in' }));
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/site-version' && state !== 'ready') probes++;
+    if (state === 'expired') return route.fulfill({ status: 302, headers: { location: login.href } });
+    if (state === 'unavailable' && path.startsWith('/api/media/')) return route.fulfill({ status: 503, json: {} });
+    return route.continue();
+  });
+  const notice = page.locator('#cc-access-notice');
+  const message = 'Вход на сайт истёк. Войди снова — данные появятся.';
+  const mediaWarnings = [
+    page.locator('#mc-alert').getByText(/План загрузился не весь/),
+    page.locator('#mc-alert').getByText(/Список вышедших постов не обновился/),
+    page.locator('#media-state').filter({ hasText: 'Новости и расписание временно недоступны.' }),
+  ];
+  const refresh = () => page.evaluate(() => mediaLoad());
+  const mediaSettled = () => page.waitForFunction(() => !mediaLoading && !mediaScheduleBusy);
+  await page.goto(url);
+  await page.locator('[data-mc-col="out"]').getByText('Вышедшая новость').waitFor();
+  await mediaSettled();
+  assert(!await notice.isVisible());
+
+  state = 'unavailable';
+  await refresh();
+  for (const warning of mediaWarnings) await warning.waitFor();
+  assert(!await notice.isVisible());
+  assert.equal(probes, 0, 'HTTP errors do not trigger a sign-in probe');
+
+  state = 'expired';
+  await refresh();
+  await notice.waitFor();
+  assert.equal(await page.getByText(message, { exact: true }).count(), 1);
+  for (const warning of mediaWarnings) {
+    assert.equal(await warning.count(), 1);
+    assert(!await warning.isVisible());
+  }
+  await refresh();
+  assert.equal(probes, 1, 'concurrent and repeated API failures share one probe');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+    showSection('tasks');
+  });
+  const button = notice.getByRole('button', { name: 'Войти снова' });
+  assert(await button.isVisible());
+  const box = await notice.boundingBox();
+  assert(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844);
+
+  state = 'ready';
+  await page.evaluate(() => showSection('media'));
+  await refresh();
+  await notice.waitFor({ state: 'hidden' });
+  await page.locator('[data-mc-col="out"]').getByText('Вышедшая новость').waitFor();
+
+  await page.clock.fastForward(31000);
+  state = 'expired';
+  await refresh();
+  await notice.waitFor();
+  state = 'ready';
+  await button.focus();
+  const before = page.url();
+  const [navigation] = await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
+  assert.equal(navigation?.url(), before, 'the button reloads the document on the current tab');
+  await mediaSettled();
+  assert(!await notice.isVisible());
+  assert.deepEqual(errors, []);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+"""
+
+
 SCHEDULE_RETRY = r"""
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
@@ -1536,6 +1623,17 @@ const [url] = process.argv.slice(2);
 
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
 class MediaConsoleTest(unittest.TestCase):
+    def test_expired_access_replaces_media_data_warnings_until_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            server.add("x", "Запланированный пост", "Текст публикации", 1)
+            script = Path(tmp) / "access-expiry.cjs"
+            script.write_text(ACCESS_EXPIRY, encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_schedule_poll_keeps_recent_data_and_retries_failed_lanes(self):
         with tempfile.TemporaryDirectory() as tmp:
             server = ConsoleServer(Path(tmp))

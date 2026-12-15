@@ -98,6 +98,10 @@ const { chromium } = require('playwright');
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
+  // Page loading can outlast the first animation step.
+  const start = Date.now();
+  await page.clock.install({ time: new Date(start) });
+  await page.clock.pauseAt(new Date(start + 1000));
   await page.goto(process.argv[2] + '?tab=architecture');
   await page.evaluate(() => showSection('architecture'));
   const state = () => page.evaluate(() => ({
@@ -105,12 +109,11 @@ const { chromium } = require('playwright');
     hidden: document.querySelectorAll('.hq-tree-floor.is-out').length,
     caption: document.getElementById('hq-tree-cap').textContent,
   }));
-  await page.waitForTimeout(400);
   const open = await state();
-  await page.click('#hq-tree-replay');
-  await page.waitForTimeout(100);
+  await page.locator('#hq-tree-replay').press('Enter');
+  await page.clock.runFor(100);
   const replay = await state();
-  await page.waitForTimeout(3200);
+  await page.clock.runFor(3200);
   const grown = await state();
   console.log(JSON.stringify({ open, replay, grown, errors }));
   await browser.close();
