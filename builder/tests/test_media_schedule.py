@@ -312,6 +312,42 @@ class MediaScheduleTests(unittest.TestCase):
         self.assertEqual((missed["status"], missed["reason"], missed["due_at"]),
                          ("missed", "no_free_slot", last["due_at"]))
 
+    def test_a_moved_post_without_room_is_missed_for_lack_of_room(self):
+        row = self.enqueue('moved')
+        hiccup = Mock(side_effect=media_direct_publish.NotSent('provider_http_503'))
+        moved, = self.dispatch(hiccup, utc(row['due_at']))
+        self.assertEqual((moved['status'], moved['reason']), ('queued', 'send_failed'))
+        full = dict(self.config, week={day: [] for day in DAYS})
+        due = utc(moved['due_at'])
+        media_schedule.dispatch_due(full, None, db_path=self.db, now=due + timedelta(minutes=11),
+                                    provider_configured=False)
+        missed, = self.overview(now=due)['queue']
+        self.assertEqual((missed['status'], missed['reason']), ('missed', 'no_free_slot'))
+
+    def test_only_a_real_refusal_counts_toward_blocking(self):
+        row = self.enqueue('flaky')
+        hiccup = Mock(side_effect=media_direct_publish.NotSent('provider_http_503'))
+        for _ in range(3):
+            row, = self.dispatch(hiccup, utc(row['due_at']))
+            self.assertEqual((row['status'], row['reason']), ('queued', 'send_failed'))
+        self.assertEqual(hiccup.call_count, 3)
+        for reason in ('provider_refused', 'provider_http_401', 'buffer_channel_disconnected'):
+            with self.subTest(reason=reason):
+                self.assertTrue(media_schedule._refused(reason))
+        for reason in ('provider_http_503', 'provider_response_unavailable', 'buffer_asset_not_ready'):
+            with self.subTest(reason=reason):
+                self.assertFalse(media_schedule._refused(reason))
+
+    def test_owner_planning_gives_a_refused_post_a_fresh_start(self):
+        row = self.enqueue('refused')
+        refusal = Mock(side_effect=media_direct_publish.NotSent('provider_refused'))
+        moved, = self.dispatch(refusal, utc(row['due_at']))
+        self.assertEqual(moved['status'], 'queued')
+        media_schedule.publish_now(self.config, moved['id'], db_path=self.db, now=utc(row['due_at']))
+        again, = self.dispatch(refusal, utc(row['due_at']) + timedelta(minutes=1))
+        # The owner's action reset the count: one more refusal moves it instead of blocking it.
+        self.assertEqual((again['status'], again['reason']), ('queued', 'send_failed'))
+
     def test_ac4_cancelled_job_leaves_an_audit_row_and_frees_the_future_slot(self):
         cancelled = self.enqueue('cancelled')
         media_schedule.cancel(self.config, cancelled['id'], db_path=self.db, now=self.now)

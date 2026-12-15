@@ -301,8 +301,16 @@ class MediaBufferTest(unittest.TestCase):
         media_schedule_runtime.record_health(platform="instagram", provider_configured=True, editorial_filter=True)
         self.assertTrue(media_schedule_runtime._health("instagram")["provider_configured"])
 
+        self.assertTrue(health["credentials"])
+
         other = self.enqueue("x", key="recovery", caption="A different post.",
                              now=self.due(moved) + timedelta(hours=1))
+        # Red only from refusals: «publish now» still works, so a repaired channel can be checked at once.
+        media_schedule_runtime.act("x", self.schedule("x"), {"now_id": other["id"]})
+        media_schedule_runtime.record_health(platform="x", provider_configured=False, editorial_filter=True)
+        with self.assertRaises(media_schedule.ScheduleError):
+            media_schedule_runtime.act("x", self.schedule("x"), {"now_id": other["id"]})
+        media_schedule_runtime.record_health(platform="x", provider_configured=True, editorial_filter=True)
         buffer.create_reply = {"__typename": "PostActionSuccess", "post": {"id": "bufferpost000002"}}
         published, = tick(self.due(other))
         self.assertEqual(published["status"], "published")

@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import media_direct_publish, media_factory
+from . import media_buffer, media_direct_publish, media_factory
 
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -430,14 +430,14 @@ def restore(config: dict, job_id: str, *, db_path=None, now: datetime | None = N
         if not free:
             raise ScheduleError("no_free_slot", 409)
         _plan(conn, row["id"], row["due_at"] if row["due_at"] in free else free[0])
-        conn.execute("UPDATE media_schedule_queue SET refusals = 0 WHERE id = ?", (row["id"],))
         return _public_row(_row(conn, row["id"]), now)
 
 
 def _plan(conn, job_id: str, due_at: str) -> None:
     conn.execute("""
         UPDATE media_schedule_queue
-        SET status = 'queued', claimed_at = NULL, lease_until = NULL, reason = NULL, owner_cancelled = 0, due_at = ?
+        SET status = 'queued', claimed_at = NULL, lease_until = NULL, reason = NULL, owner_cancelled = 0, due_at = ?,
+            refusals = 0
         WHERE id = ?
     """, (due_at, job_id))
 
@@ -610,10 +610,16 @@ def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, rea
     conn.execute("""
         UPDATE media_schedule_queue SET status = 'missed', reason = ?, claimed_at = NULL, lease_until = NULL
         WHERE id = ?
-    """, (row["reason"] or "no_free_slot", row["id"]))
+    """, ("no_free_slot", row["id"]))
 
 
 UNAVAILABLE_REASONS = ("waiting_provider", "editorial_filter_unavailable")
+
+
+def _refused(reason: str) -> bool:
+    """Buffer itself said no: wrong or locked channel, no access, a limit, or slides it never takes."""
+    return (reason in ("provider_refused", "invalid_carousel_images") or reason.startswith("buffer_channel_")
+            or media_buffer.REFUSED.fullmatch(reason) is not None)
 
 
 def _claim(conn, account: str, now: datetime, resumable: bool):
@@ -702,7 +708,13 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             reason = str(error) if str(error) in known else "provider_rejected"
         except media_direct_publish.NotSent as error:
             local_reason = str(error)
-            not_sent = local_reason if local_reason in ("slot_expired", "schedule_inactive") else "provider_refused"
+            if local_reason in ("slot_expired", "schedule_inactive"):
+                not_sent = local_reason
+            elif _refused(local_reason):
+                not_sent = "provider_refused"
+            else:
+                # A network or server hiccup before the post existed: the next slot may work.
+                not_sent = "transient"
         except Exception:
             pass
     if _verified_receipt(receipt, manifest):
@@ -726,7 +738,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
                     UPDATE media_schedule_queue SET status = 'blocked', reason = 'provider_refused',
                         claimed_at = NULL, lease_until = NULL WHERE id = ?
                 """, (row["id"],))
-        elif owned and not_sent == "schedule_inactive":
+        elif owned and not_sent in ("schedule_inactive", "transient"):
             _move_to_free_slot(conn, config, account, now, row, "send_failed", per_day)
         elif owned:
             if not_sent == "slot_expired":

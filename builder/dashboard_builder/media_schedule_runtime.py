@@ -175,7 +175,10 @@ def act(platform: str, schedule: dict, body: dict) -> dict:
         return set_per_day(platform, schedule, body["per_day"])
     if "now_id" in body:
         health = _health(platform)
-        if health.get("provider_configured") is not True or health.get("editorial_filter") is not True:
+        # A lane red only from Buffer refusals still takes «publish now»: it is how the owner checks
+        # a repaired channel right away, and a success clears the streak.
+        access = health.get("credentials", health.get("provider_configured"))
+        if access is not True or health.get("editorial_filter") is not True:
             raise media_schedule.ScheduleError("sender_unavailable", 409)
     return media_schedule.act(schedule, body)
 
@@ -197,7 +200,9 @@ def record_health(*, provider_configured: bool, editorial_filter: bool, platform
         refusals, last_success = 0, checked_at
     elif outcome == "provider_refused":
         refusals = min(refusals + 1, 2)
+    # «credentials» is the access itself; «provider_configured» also turns false after two refusals.
     _write(path, {"checked_at": checked_at, "provider_configured": provider_configured and refusals < 2,
+                  "credentials": provider_configured,
                   "editorial_filter": editorial_filter, "consecutive_refusals": refusals,
                   "last_success_at": last_success, "last_error": "provider_refused" if refusals else None})
 
