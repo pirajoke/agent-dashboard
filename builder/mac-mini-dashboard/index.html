@@ -16744,8 +16744,17 @@ function moneyFxFactor(rates, day, from, to) {
   const factor = rate(from) / rate(to);
   return Number.isFinite(factor) ? factor : null;
 }
-// Пересчёт суммы тем же выражением, что у Jarvis (amount × курс from ÷ курс to): одна покупка даёт одну сумму
-// в итоге периода, шапке дня и подсказке строки. Округляет только moneyFmt — половина копейки вверх, как у Jarvis.
+// Пересчёт суммы тем же выражением, что у Jarvis (amount × курс from ÷ курс to). Каждая операция округляется
+// до копейки (moneyCents), потом копейки складываются — как fx.convert_sum у Jarvis: итог периода, шапка дня
+// и подсказки строк сходятся до копейки и не зависят от порядка операций (ревью #357).
+// Копейки по кратчайшей записи числа (String(x) — та же запись, что repr у Jarvis), половина — от нуля.
+function moneyCents(value) {
+  const text = String(Math.abs(value));
+  if (!/^\d+(\.\d+)?$/.test(text)) return Math.sign(value) * Math.round(Math.abs(value) * 100);
+  const [whole, frac = ''] = text.split('.');
+  const cents = Number(whole) * 100 + Number((frac + '00').slice(0, 2)) + (frac.length > 2 && frac[2] >= '5' ? 1 : 0);
+  return value < 0 ? -cents : cents;
+}
 function moneyFxConvert(rates, day, amount, from, to) {
   if (from === to) return amount;
   const row = rates[day];
@@ -16899,6 +16908,7 @@ function moneyRenderOperations(spend, now) {
       ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) });
     const heading = `<time datetime="${day}">${day === today ? 'Сегодня, ' : day === yesterday ? 'Вчера, ' : ''}${mediaEsc(label)}</time>`;
     const spent = new Map(), refunds = new Map(), income = new Map(), own = new Map();
+    const opsOf = new Map([[spent, []], [refunds, []], [income, []], [own, []]]);  // для пересчёта каждой операции
     const sorted = groups.get(day).sort((a, b) => moneyOpMinutes(b.time) - moneyOpMinutes(a.time));
     // Итоги дня — по всем операциям дня, даже если часть строк ещё за «Показать ещё»
     for (const o of sorted) {
@@ -16908,6 +16918,7 @@ function moneyRenderOperations(spend, now) {
       if (cents && Number.isFinite(o.amount)) {
         const currency = o.currency || 'без валюты';
         cents.set(currency, (cents.get(currency) || 0) + Math.round(Math.abs(o.amount) * 100));
+        opsOf.get(cents).push([currency, Math.abs(o.amount)]);
       }
     }
     const visible = sorted.slice(0, budget);
@@ -16917,7 +16928,7 @@ function moneyRenderOperations(spend, now) {
     const withFx = (o, html) => {
       const converted = rates && o.currency && o.currency !== fxCur && Number.isFinite(o.amount) ? moneyFxConvert(rates, day, Math.abs(o.amount), o.currency, fxCur) : null;
       return converted === null ? html
-        : `<span class="money-amt-cell">${html}<span class="money-amt-fx">≈\u00a0${mediaEsc(moneyFmt(converted, fxCur))}</span></span>`;
+        : `<span class="money-amt-cell">${html}<span class="money-amt-fx">≈\u00a0${mediaEsc(moneyFmt(moneyCents(converted) / 100, fxCur))}</span></span>`;
     };
     const rows = visible.map(o => {
       const amount = mediaEsc(moneyFmt(Math.abs(o.amount), o.currency));
@@ -16940,7 +16951,7 @@ function moneyRenderOperations(spend, now) {
     const convert = Boolean(factors) && [...factors.values()].every(factor => factor !== null);
     const approx = convert && [...dayCurrencies].some(currency => currency !== fxCur);
     const amounts = cents => !convert ? Array.from(cents, ([currency, value]) => [currency, value / 100])
-      : cents.size ? [[fxCur, Array.from(cents).reduce((sum, [currency, value]) => sum + moneyFxConvert(rates, day, value / 100, currency, fxCur), 0)]] : [];
+      : cents.size ? [[fxCur, opsOf.get(cents).reduce((sum, [currency, value]) => sum + moneyCents(moneyFxConvert(rates, day, value, currency, fxCur)), 0) / 100]] : [];
     const dayTotals = moneySummaryLine('Расходы', amounts(spent), false, false, approx)
       + moneySummaryLine('Возвраты', amounts(refunds), true, false, approx)
       + moneySummaryLine('Поступления', amounts(income), true, false, approx)

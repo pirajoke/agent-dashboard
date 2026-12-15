@@ -858,7 +858,8 @@ async function check(browser, width) {
     assert.equal(await switcher.isVisible(), false);
     assert.equal(await fits(), true, `No-fx layout at ${width}px`);
     // Одна покупка — одна сумма в итоге периода, шапке дня и подсказке строки (курс без округления, половина копейки вверх)
-    for (const [amount, currency, rate, expected] of [[1, 'EUR', 98.125, '≈ 98,13 ₽'], [1000000, 'VND', 0.00345678, '≈ 3 456,78 ₽']]) {
+    for (const [amount, currency, rate, expected] of [[1, 'EUR', 98.125, '≈ 98,13 ₽'], [1000000, 'VND', 0.00345678, '≈ 3 456,78 ₽'],
+                                                      [1, 'EUR', 98.115, '≈ 98,12 ₽']]) {
       const one = [op(day, '12:00', 'purchase', amount, currency, 'Fixture One Buy')];
       payload = sample();
       Object.assign(payload.spend, { today: { [currency]: amount }, week: { [currency]: amount }, month: { [currency]: amount },
@@ -872,6 +873,23 @@ async function check(browser, width) {
       assert.deepEqual(clean(await total.locator('b').allTextContents()), [expected], `period ${currency}`);
       assert.deepEqual(await headAmounts(day), [expected], `day head ${currency}`);
       assert.equal(await text(row('Fixture One Buy').locator('.money-amt-fx')), expected, `row hint ${currency}`);
+    }
+    // Две покупки за день: каждая округляется отдельно (4,93 + 9,85), шапка дня = итог периода = сумма подсказок
+    {
+      const two = [op(day, '12:00', 'purchase', 0.05, 'EUR', 'Fixture Small One'), op(day, '11:00', 'purchase', 0.1, 'EUR', 'Fixture Small Two')];
+      payload = sample();
+      Object.assign(payload.spend, { today: { EUR: 0.15 }, week: { EUR: 0.15 }, month: { EUR: 0.15 }, year: { EUR: 0.15 },
+        recent: two, period_ops: two, internal_totals: {}, fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { EUR: 98.5 } } },
+        totals_fx: { RUB: { today: 14.78, week: null, month: 14.78, year: null } }, internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture Small Two'), 'Two-buy list did not render');
+      assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 14,78 ₽']);
+      assert.deepEqual(await headAmounts(day), ['≈ 14,78 ₽']);
+      assert.equal(await text(row('Fixture Small One').locator('.money-amt-fx')), '≈ 4,93 ₽');
+      assert.equal(await text(row('Fixture Small Two').locator('.money-amt-fx')), '≈ 9,85 ₽');
+      assert.deepEqual(await page.evaluate(() => [98.115, 4.925000000000001, 1.005, 0.1, 1e21, -2.675].map(moneyCents)),
+        [9812, 493, 101, 10, 1e23, -268]);
     }
     assert.deepEqual(errors, []);
   } finally {
