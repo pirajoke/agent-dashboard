@@ -12,10 +12,9 @@ class WatchersMapTest(unittest.TestCase):
         start = PAGE.index("const WATCH_GROUPS = [")
         self.code = PAGE[start:PAGE.index("})();", PAGE.index("(function ccWatch3d() {"))]
 
-    def test_page_opens_from_settings_and_from_an_old_link(self):
-        self.assertIn('<section id="section-watchers" class="section"', PAGE)
-        self.assertIn("onclick=\"showSection('watchers')\"", PAGE)
-        self.assertIn("if (view === 'decisions' || view === 'watchers') { showSection(view); return; }", PAGE)
+    def test_view_sits_next_to_the_campus_and_opens_from_a_link(self):
+        self.assertIn("onclick=\"showAgentsView('watchers')\"><span class=\"ag-long\">Кто за чем следит</span>", PAGE)
+        self.assertIn("['sessions', 'day', 'campus', 'watchers'];", PAGE)
         self.assertIn("['sessions', 'watchers', 'campus', 'decisions'].includes(agentsView)", PAGE)
 
     def test_every_helper_belongs_to_a_group_and_says_what_it_watches(self):
@@ -35,7 +34,7 @@ class WatchersMapTest(unittest.TestCase):
         self.assertIn("new URL('/dashboard-assets/three.module.min.js', window.location.href)", self.code)
         self.assertIn('<div class="watch-stage" id="watch-stage" hidden>', PAGE)
         self.assertIn("stage.hidden = false;", self.code)
-        self.assertIn("!document.hidden && section.classList.contains('active');", self.code)
+        self.assertIn("section.classList.contains('active') && !view.hidden", self.code)
         self.assertIn("if (!reduced.matches)", self.code)
 
 

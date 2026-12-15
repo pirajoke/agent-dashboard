@@ -3685,15 +3685,17 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .cc-machine-list li.cc-machine-empty { justify-content: flex-start; color: var(--mm-muted); font-weight: 500; background: none; border-style: dashed; }
 .cc-machine-list button:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 760px) {
-  .cc-machine-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  .cc-machine-bar > .platform-archive-open { justify-self: start; }
+  .cc-machine-bar { flex-wrap: nowrap; }
   .cc-main .cc-machine-bar .nav-pills.cc-machine-nav { flex: 1 1 auto; min-width: 0; }
-  .cc-machine-archive .platform-archive-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .cc-machine-bar .platform-archive-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .cc-machine-bar .platform-archive-open { min-height: 48px; padding: 6px 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cc-machine-archive.is-drop-zone .platform-archive-open.is-drop-target { transform: none; }
 }
+.cc-tabs b,
+.cc-main .cc-machine-nav .pill-badge,
+#decision-count:not(:empty) { min-width: 22px; padding: 0 7px; color: var(--mm-accent); background: var(--mm-selection); border-radius: 999px; font-size: 12px; font-weight: 650; text-align: center; }
 
 /* Sections in the shared look. */
 .cc-main .platforms-header { display: flex; grid-template-columns: none; margin-bottom: 14px; padding: 0; overflow: visible; background: none; border: 0; border-radius: 0; }
@@ -6387,6 +6389,7 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .docxx-warnings p { margin: 0; }
 
 /* Mark 2026-10-24 «я ничего не понимаю, кто зачем следит»: every helper that runs by itself, on one map. */
+#agents-watchers[hidden] { display: none; }
 .watch-lede { max-width: 70ch; margin: 0 0 4px; color: var(--mm-muted); font-size: 15px; line-height: 1.55; }
 .watch-stage { position: relative; height: 500px; margin: 16px 0 8px; overflow: hidden; background: radial-gradient(120% 90% at 50% 20%, var(--mm-surface) 0%, var(--mm-background) 70%, var(--mm-surface-hover) 100%); border: 1px solid var(--mm-line); border-radius: 20px; box-shadow: var(--mm-shadow-soft); touch-action: none; cursor: grab; }
 .watch-stage.is-dragging { cursor: grabbing; }
@@ -6451,6 +6454,7 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 #section-agents[data-agents-view="sessions"] .live-elsewhere { width: fit-content; padding: 6px 14px; border-radius: 16px; background: rgb(250 240 220 / .9); color: #4a3a30; }
 #section-agents[data-agents-view="sessions"] .live-elsewhere a { color: #7c2f22; }
 #section-agents[data-agents-view="sessions"] .agents-pipeline > summary { width: fit-content; min-height: 0; padding: 8px 14px; border-radius: 14px; background: rgb(250 240 220 / .9); color: #4a3a30; }
+.ag-short { display: none; }
 .ag { display: grid; grid-template: "hero side" auto "done side" 1fr / minmax(0, 1fr) minmax(320px, 390px); align-items: start; gap: 18px; min-width: 0; }
 .ag-hero { grid-area: hero; } .ag-side { grid-area: side; } .ag-done { grid-area: done; }
 .ag > * { min-width: 0; }
@@ -6675,40 +6679,35 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .arch-modes button { min-height: 34px; padding: 4px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--mm-muted); font: 600 13px/1.2 var(--cc-font); cursor: pointer; }
 .arch-modes button[aria-pressed="true"] { background: var(--mm-selection); color: var(--mm-ink); }
 /* Mark 2026-11-17: one switch for the Claude Code permission mode on the Mac mini. */
+/* Mark 2026-12-07: «Система» subnav in pairs, a thin line between them; «Настройки» has two small headings. */
+#cc-group-subnav .cc-subnav-sep { flex: 0 0 1px; align-self: stretch; margin: 8px 4px; background: var(--mm-line); }
+#cc-group-subnav #decision-count:not(:empty) { margin-left: 6px; }
 .cc-set-head { margin: 22px 0 10px; font-size: 13px; font-weight: 650; letter-spacing: .02em; color: var(--mm-muted); }
 #section-rules .cc-page-head + .cc-set-head { margin-top: 6px; }
-/* Max 2026-12-15 «всю вкладку под один дизайн»: every page of «Система» is the card of «День»: rows with a line between. */
-.cc-group-back { display: flex; align-items: center; gap: 4px; min-height: 36px; margin: 0 0 4px; padding: 0 10px 0 0; border: 0; background: none; color: var(--mm-muted); font: inherit; font-size: 14.5px; font-weight: 650; cursor: pointer; }
-.cc-group-back[hidden] { display: none; } .cc-group-back:hover { color: var(--mm-ink); } .cc-group-back:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; border-radius: 8px; }
-#work-board .cc-set-head, #section-rules .cc-set-head { margin: 26px 0 10px; color: var(--mm-ink); font-size: 18px; letter-spacing: -.01em; }
-.ag-list { padding: 4px 26px; } .cc-set-head + .ag-list { margin-top: 0; }
-.ag-list > :first-child { border-top: 0; } .ag-list > .ag-more { margin: 4px 0 12px; }
-.ag-list .ag-row { text-decoration: none; } .ag-list > div.ag-row { cursor: default; }
-.ag-list .rules-ico, #section-rules .cm-grid .rules-ico, .rules-cards > .rules-folder > summary .rules-ico { width: 56px; height: 56px; border-radius: 15px; font-size: 27px; }
-#section-agents:not([data-agents-view="campus"]) .agents-pipeline { display: none; }
-#section-rules .cm-grid, #section-rules .rules-cards { display: block; margin: 0; padding: 4px 26px; border: 1px solid var(--mm-line); border-radius: 28px; background: var(--mm-surface); box-shadow: var(--mm-shadow-soft); }
-#section-rules .rules-cards[hidden] { display: none; }
-#section-rules .cm-grid .cm-card { grid-template-columns: 56px minmax(0, 1fr) auto; gap: 4px 14px; padding: 14px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-#section-rules .cm-card:not([hidden]) ~ .cm-card:not([hidden]), .rules-cards > .rules-folder + .rules-folder { border-top: 1px solid var(--mm-line) !important; }
-#section-rules .cm-card .rules-ico { grid-row: 1 / span 2; align-self: start; }
-#section-rules .cm-card[data-mode="bypass"] .cm-line { color: var(--mm-warning); }
-#section-rules .cm-title { font-size: 16px; font-weight: 700; } #section-rules .cm-line { color: var(--mm-muted); }
-.rules-cards > .rules-folder { border: 0; border-radius: 0; background: none; box-shadow: none; }
-.rules-cards > .rules-folder > summary { gap: 14px; padding: 12px 0; } .rules-cards > .rules-folder > summary b { font-size: 16px; font-weight: 700; }
-.rules-cards > .rules-folder > .rules-folder-body { padding: 4px 0 16px; }
-@media (max-width: 820px) {
-  .ag-list, #section-rules .cm-grid, #section-rules .rules-cards { padding: 2px 14px; border-radius: 24px; }
-  .ag-list .rules-ico, #section-rules .cm-grid .rules-ico, .rules-cards > .rules-folder > summary .rules-ico { width: 48px; height: 48px; border-radius: 13px; font-size: 23px; }
-  #section-rules .cm-grid .cm-card { grid-template-columns: 48px minmax(0, 1fr) auto; } #section-rules .cm-grid .cm-toggle span { display: none; }
-  #section-rules #ui-sync .cc-sync-actions { grid-column: 1 / -1; }
-  .wb-names { margin-left: 60px; }
-}
 #section-decisions { max-width: 1400px; }
+/* Mark 2026-12-07: «Решения» as a kanban of sessions and PRs; «Готово» keeps the history, by day. */
 .wb-state { margin: 8px 0 14px; color: var(--mm-muted); font-size: 14px; }
-.wb-state[hidden], #work-board[hidden] { display: none; }
-#work-board .cc-set-head::first-letter { text-transform: uppercase; }
-.wb-fold + .wb-fold { border-top: 1px solid var(--mm-line); } .wb-fold > .ag-row { border: 0; list-style: none; } .wb-fold > .ag-row::-webkit-details-marker { display: none; }
-.wb-names { margin: 0 0 14px 70px; padding: 0; list-style: none; } .wb-names li { padding: 5px 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; } .wb-names a { color: inherit; text-decoration: none; } .wb-names a:hover { text-decoration: underline; }
+.wb-state[hidden], .wb[hidden] { display: none; }
+.wb { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: start; margin-top: 8px; }
+@media (max-width: 1100px) { .wb { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .wb { grid-template-columns: minmax(0, 1fr); } }
+.wb-col { display: grid; gap: 10px; padding: 12px; background: var(--mm-surface); border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: var(--ui-r-card, 16px); box-shadow: var(--mm-shadow-soft); }
+.wb-head { display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px 4px; font-size: 15px; font-weight: 650; }
+.wb-count { margin-left: auto; min-width: 22px; padding: 1px 8px; color: var(--mm-muted); font-size: 12.5px; font-weight: 600; text-align: center; background: var(--mm-surface-hover); border-radius: 999px; }
+.wb-list { display: grid; gap: 8px; max-height: 70vh; overflow-y: auto; }
+.wb-col[data-col="done"] .wb-list { max-height: 80vh; }
+.wb-card { display: grid; gap: 4px; padding: 10px 12px; color: var(--mm-ink); text-decoration: none; background: var(--mm-surface-hover); border: 1px solid transparent; border-radius: 12px; }
+a.wb-card:hover { border-color: var(--mm-line); }
+a.wb-card:focus-visible, .wb-more:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.wb-top { display: flex; gap: 8px; justify-content: space-between; color: var(--mm-muted); font-size: 12px; }
+.wb-tag { font-weight: 600; }
+.wb-col[data-col="wait"] .wb-tag { color: #c99a06; }
+.wb-col[data-col="stuck"] .wb-tag { color: #c4622d; }
+.wb-title { font-size: 14px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.wb-need { margin: 0; padding: 6px 8px; font-size: 13px; line-height: 1.35; background: var(--mm-surface); border-radius: 8px; }
+.wb-meta, .wb-empty { margin: 0; color: var(--mm-muted); font-size: 12.5px; }
+.wb-day { margin: 6px 4px 0; color: var(--mm-muted); font-size: 12px; font-weight: 650; text-transform: capitalize; }
+.wb-more { padding: 8px; color: var(--mm-ink); font: inherit; font-size: 13px; background: transparent; border: 1px dashed var(--mm-line); border-radius: 10px; cursor: pointer; }
 
 .cm-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; margin: 0 0 16px; padding: 14px 16px; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: var(--radius); }
 .cm-card[data-mode="bypass"] { border-color: var(--mm-warning); background: linear-gradient(0deg, var(--mm-warning-soft), var(--mm-warning-soft)) padding-box; }
@@ -6725,6 +6724,10 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .cm-switch:disabled { opacity: .55; cursor: progress; }
 .cm-switch:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 .cm-card[data-busy="true"] .cm-toggle span { color: var(--mm-accent); }
+.cm-log { grid-column: 1 / -1; font-size: 12px; color: var(--mm-muted); }
+.cm-log summary { cursor: pointer; width: fit-content; }
+.cm-log ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
+.cm-log li time { font-variant-numeric: tabular-nums; margin-right: 6px; }
 @media (max-width: 560px) { .cm-card { grid-template-columns: 1fr; } }
 .cc-sync-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 6px 16px; border: 1px solid var(--mm-accent); border-radius: 999px;
   background: var(--mm-accent); color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; white-space: nowrap; }
@@ -6990,8 +6993,10 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
   .cc-main-nav .cc-tab-label { overflow-wrap: normal; word-break: normal; hyphens: manual; }
   /* Four views of Агенты in a 2 × 2 grid: every one stays on screen. */
   .cc-main .cc-subnav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .cc-main .cc-subnav:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  
+  #cc-group-subnav .cc-subnav-sep { display: none; }
+  #section-agents > .cc-subnav { grid-template-columns: auto auto auto auto; }
+  #section-agents > .cc-subnav button { padding-inline: 6px; white-space: nowrap; }
+  .ag-long { display: none; } .ag-long + .ag-short { display: inline; }
   .cc-main .cc-subnav button { min-width: 0; white-space: normal; text-align: center; }
 }
 /* Campus: one header. The 3D campus has its own camera, so the old move/zoom/pin bar is gone;
@@ -8095,7 +8100,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <button class="nav-pill active" type="button" aria-controls="section-work" aria-pressed="true" data-group-sections="work weekly growth money" data-group="overview" onclick="showGroup('overview')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-work"/></svg></span><span class="cc-tab-label" data-tab-label="overview">Обзор</span></button>
     <button class="nav-pill" type="button" aria-controls="section-tasks" aria-pressed="false" data-group-sections="tasks context" data-group="tasks" onclick="showGroup('tasks')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-tasks"/></svg></span><span class="cc-tab-label" data-tab-label="tasks">Задачи и встречи</span></button>
     <button class="nav-pill" type="button" aria-controls="section-platforms" aria-pressed="false" data-group-sections="platforms documents media" data-group="projects" onclick="showGroup('projects')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-platforms"/></svg></span><span class="cc-tab-label" data-tab-label="projects">Проекты</span></button>
-    <button class="nav-pill" type="button" aria-controls="section-agents" aria-pressed="false" data-group-sections="agents machines rules decisions telephony architecture watchers" data-group="system" onclick="showGroup('system')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-agents"/></svg></span><span class="cc-tab-label" data-tab-label="system">Система</span></button>
+    <button class="nav-pill" type="button" aria-controls="section-agents" aria-pressed="false" data-group-sections="agents decisions machines telephony architecture rules" data-group="system" onclick="showGroup('system')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-agents"/></svg></span><span class="cc-tab-label" data-tab-label="system">Система</span></button>
   </nav>
   <!-- Mark 2026-11-06 «лучше на телефоне»: the phone bar shows four tabs and «Ещё», like a native app. -->
   <button type="button" class="cc-more-tab" id="cc-more-tab" aria-haspopup="dialog" aria-controls="cc-more-dialog"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" focusable="false"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></span><span class="cc-tab-label">Ещё</span></button>
@@ -8186,7 +8191,6 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
 
   <main class="cc-main">
   <div class="cc-subnav cc-group-subnav" id="cc-group-subnav" role="group" aria-label="Вкладки раздела"></div>
-  <button type="button" class="cc-group-back" id="cc-group-back" hidden><span aria-hidden="true">‹</span> <span></span></button>
   <!-- Mark 2026-12-07 «тут ужас сделай канбан как линеар»: one board with four columns (calls, to do, in progress,
        done), compact cards, details in a side window instead of long lists on the page. -->
   <section id="section-tasks" class="section" aria-labelledby="kb-title">
@@ -8943,14 +8947,15 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <header class="cc-page-head">
       <div>
         <h2 class="cc-page-title" id="rules-title">Настройки</h2>
+        <p class="cc-page-lede">Переключатели Mac mini и правила, по которым работают Джарвис и агенты.</p>
       </div>
     </header>
     <!-- Mark 2026-12-07 «распредели логично всё в вкладке система»: the switches lived on top of «Архитектура»;
          they are settings, so they sit here, above the rules. -->
+    <h3 class="cc-set-head">Переключатели</h3>
     <div class="cm-grid">
     <!-- Mark 2026-11-17: «переключатель bypass permission и выключить … вернётся наш расширенный список». Owner only. -->
     <div class="cm-card" id="claude-mode" data-mode="unknown" hidden>
-      <span class="rules-ico" aria-hidden="true">🛡️</span>
       <div>
         <h3 class="cm-title">Права Claude Code на Mac mini</h3>
         <p class="cm-line" id="claude-mode-line">Смотрю режим…</p>
@@ -8959,10 +8964,10 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <label class="cm-toggle"><span id="claude-mode-label">Bypass</span>
         <button type="button" class="cm-switch" id="claude-mode-switch" role="switch" aria-checked="false" aria-labelledby="claude-mode-label" disabled></button>
       </label>
+      <details class="cm-log"><summary>Журнал переключений</summary><ol id="claude-mode-log"></ol></details>
     </div>
     <!-- Mark 2026-12-04: «закинь его в команд центр» — Moscow route for .ru/.su/.рф sites. Owner only. -->
     <div class="cm-card" id="ru-vpn" data-mode="unknown" hidden>
-      <span class="rules-ico" aria-hidden="true">🌐</span>
       <div>
         <h3 class="cm-title">Российский VPN на Mac mini</h3>
         <p class="cm-line" id="ru-vpn-line">Смотрю маршрут…</p>
@@ -8971,10 +8976,10 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <label class="cm-toggle"><span id="ru-vpn-label">VPN</span>
         <button type="button" class="cm-switch" id="ru-vpn-switch" role="switch" aria-checked="false" aria-labelledby="ru-vpn-label" disabled></button>
       </label>
+      <details class="cm-log"><summary>Журнал переключений</summary><ol id="ru-vpn-log"></ol></details>
     </div>
     <!-- Max 2026-12-13 «сделай как на мак про»: one look of the site on every device. Owner only. -->
     <div class="cm-card" id="ui-sync" hidden>
-      <span class="rules-ico" aria-hidden="true">🖥️</span>
       <div>
         <h3 class="cm-title">Один вид на всех устройствах</h3>
         <p class="cm-line" id="ui-sync-line">Проверяю…</p>
@@ -8986,16 +8991,10 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       </div>
     </div>
     </div>
-    <h3 class="cc-set-head">Правила</h3>
     <p class="mm-notice" id="rules-state" role="status" aria-live="polite">Загружаю правила…</p>
     <!-- Mark 2026-12-07 «сделай лучше»: rules as cards like «Платформы»; a card opens the text in a window.
          File paths and dates stay behind «i» in that window. -->
     <div class="rules-cards" id="rules-cards" hidden></div>
-    <!-- Max 2026-12-15 «2а»: the two reference pages open from here, they are not tabs any more. -->
-    <div class="ag-chart ag-list">
-      <button type="button" class="ag-row" onclick="showSection('architecture')"><span class="rules-ico" aria-hidden="true">🏛️</span><span class="ag-text"><b>Архитектура</b><small>Кто чем управляет и куда уходит результат</small></span><time aria-hidden="true">›</time></button>
-      <button type="button" class="ag-row" onclick="showSection('watchers')"><span class="rules-ico" aria-hidden="true">👀</span><span class="ag-text"><b>Кто за чем следит</b><small>Помощники, которые работают сами</small></span><time aria-hidden="true">›</time></button>
-    </div>
     <dialog class="platform-archive-dialog rules-dialog" id="rules-dialog" aria-labelledby="rules-dialog-title">
       <header class="platform-archive-head">
         <span class="rules-ico" id="rules-dialog-ico" aria-hidden="true"></span>
@@ -9571,7 +9570,6 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <div class="platform-archive cc-machine-archive" id="machine-archive">
       <button class="platform-archive-open" id="machine-archive-open" type="button" aria-haspopup="dialog" aria-controls="machine-archive-dialog"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-archive"/></svg><span>Архив</span><b id="machine-archive-count" hidden>0</b></button>
     </div>
-    <button class="platform-archive-open" type="button" onclick="showSection('telephony')"><svg viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 1.8" aria-hidden="true" focusable="false"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6v5H9z"/></svg><span>SIM-карты</span></button>
     </div>
     <p class="cc-visually-hidden" id="machine-order-hint">Перетащите компьютер, чтобы поменять порядок, или на «Архив», чтобы убрать. На телефоне сначала подержите палец. С клавиатуры: Alt и стрелка.</p>
     <p class="cc-visually-hidden" id="machine-order-status" role="status" aria-live="polite"></p>
@@ -9809,8 +9807,10 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <section id="agents-decisions" aria-labelledby="decisions-title" lang="ru">
       <header class="cc-page-head">
         <div>
-          <h2 class="cc-page-title" id="decisions-title">История</h2>
+          <h2 class="cc-page-title" id="decisions-title">Решения</h2>
+          <p class="cc-page-lede">Всё, что происходит: что ждёт тебя, что в работе, что застряло и вся история сделанного.</p>
         </div>
+        <button class="cc-refresh" type="button" onclick="refreshOwnerDecisions(true); workBoardLoad(true)">Обновить</button>
       </header>
       <div class="decision-notice" id="decision-notice" role="status" aria-live="polite"></div>
       <div class="decision-state" id="decision-state" role="status">Загрузка решений…</div>
@@ -9822,28 +9822,11 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       </details>
       <div id="decision-list"></div>
       <!-- Mark 2026-12-07 «тут канбан доску сделай из того что происходит, вся история»: sessions + PRs. -->
-      <p class="wb-state" id="work-board-state" role="status" aria-live="polite">Собираю историю…</p>
-      <div id="work-board" hidden></div>
+      <p class="wb-state" id="work-board-state" role="status" aria-live="polite">Собираю доску…</p>
+      <div class="wb" id="work-board" hidden></div>
       <div class="decision-activity" id="decision-activity"></div>
     </section>
   </div>
-
-  <!-- Mark 2026-10-24: «кто зачем следит, какие агенты существуют» — the same kind of 3D map as Документы. -->
-  <section id="section-watchers" class="section" aria-labelledby="watchers-title">
-    <header class="cc-page-head"><h2 class="cc-page-title" id="watchers-title">Кто за чем следит</h2></header>
-    <p class="watch-lede">Эти помощники работают сами, днём и ночью, на Mac mini. Нажми на любого — расскажу, за чем он следит, что делает и зачем это тебе.</p>
-    <div class="watch-stage" id="watch-stage" hidden>
-      <div class="watch-stage-labels" id="watch-stage-labels"></div>
-      <button type="button" class="watch-stage-reset" id="watch-stage-reset">Вернуть вид</button>
-    </div>
-    <div class="watch-path" aria-label="Путь одного изменения">
-      <h3>Кто ведёт изменение до сайта</h3>
-      <span>Ты просишь</span><b>→</b><span>Claude или Codex делает PR</span><b>→</b><span>Проверки GitHub</span><b>→</b><span>Ты говоришь «го»</span><b>→</b><span>Автовыкладка ставит на сайт</span><b>→</b><span>Сборщик записывает в «Проекты»</span>
-      <p>PR — это готовое изменение, которое ждёт слияния. За каждым PR следит тот, кто его открыл: Claude или Codex сами чинят проверки и отвечают на замечания.</p>
-    </div>
-    <div id="watch-groups"></div>
-    <p class="watch-off">Старые помощники, которых ты выключил, здесь не показаны: они ни за чем не следят. <button type="button" class="cc-i" data-cc-info="watch-off" aria-label="Какие помощники выключены">i</button></p>
-  </section>
 
   <div id="section-agents" class="section" data-agents-view="day">
     <header class="cc-page-head">
@@ -9856,6 +9839,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <button type="button" aria-controls="agents-day" aria-pressed="true" onclick="showAgentsView('day')">День</button>
       <button type="button" aria-controls="agents-sessions" aria-pressed="false" onclick="showAgentsView('sessions')">Сейчас</button>
       <button type="button" aria-controls="agents-campus" aria-pressed="false" onclick="showAgentsView('campus')">Кампус</button>
+      <button type="button" aria-controls="agents-watchers" aria-pressed="false" onclick="showAgentsView('watchers')"><span class="ag-long">Кто за чем следит</span><span class="ag-short">Кто следит</span></button>
     </div>
     <!-- Mark 2026-10-25: every Claude Code and Codex session open on his Macs, in one place. -->
     <section id="agents-sessions" aria-label="Сейчас" hidden>
@@ -9864,8 +9848,23 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     </section>
     <section id="agents-day" aria-label="День">
       <div id="live-day"><p class="live-empty">Загружаю сессии…</p></div>
-      <div id="live-more"></div>
     </section>
+    <!-- Mark 2026-10-24: «кто зачем следит, какие агенты существуют» — the same kind of 3D map as Документы. -->
+    <section id="agents-watchers" aria-label="Кто за чем следит" hidden>
+      <p class="watch-lede">Эти помощники работают сами, днём и ночью, на Mac mini. Нажми на любого — расскажу, за чем он следит, что делает и зачем это тебе.</p>
+      <div class="watch-stage" id="watch-stage" hidden>
+        <div class="watch-stage-labels" id="watch-stage-labels"></div>
+        <button type="button" class="watch-stage-reset" id="watch-stage-reset">Вернуть вид</button>
+      </div>
+      <div class="watch-path" aria-label="Путь одного изменения">
+        <h3>Кто ведёт изменение до сайта</h3>
+        <span>Ты просишь</span><b>→</b><span>Claude или Codex делает PR</span><b>→</b><span>Проверки GitHub</span><b>→</b><span>Ты говоришь «го»</span><b>→</b><span>Автовыкладка ставит на сайт</span><b>→</b><span>Сборщик записывает в «Проекты»</span>
+        <p>PR — это готовое изменение, которое ждёт слияния. За каждым PR следит тот, кто его открыл: Claude или Codex сами чинят проверки и отвечают на замечания.</p>
+      </div>
+      <div id="watch-groups"></div>
+      <p class="watch-off">Старые помощники, которых ты выключил, здесь не показаны: они ни за чем не следят. <button type="button" class="cc-i" data-cc-info="watch-off" aria-label="Какие помощники выключены">i</button></p>
+    </section>
+
     <div id="agents-campus" hidden>
       <div class="pixel-agents-shell">
       <div class="pixel-agents-gamebar">
@@ -10206,11 +10205,10 @@ var LIVE_LOGOS = [[/offrys|job.?radar/i, 'Offrys', '#4a2fc0'], [/singularity|new
   [/dashboard|command.?cent|пульт|\bhq\b|штаб/i, 'hub', '#6b5410'], [/\bmedia\b|медиа(?![нтц])|grachev|studio/i, 'GRACHEV AI STUDIO', '#8f3d16'], [/jarvis|hermes/i, 'jarvis', '#1f5c86'],
   [/lexi|dictionary/i, 'dictionary', '#7a4a1d'], [/property/i, 'property', '#2f5f4d'], [/accountable/i, 'accountable', '#6a3b78'], [/pixel/i, 'pixel', '#3f4f9a'],
   [/health|здоров/i, 'health', '#8a2f4c'], [/sushi/i, 'sushi', '#8a3a2f']];
-var LIVE_TOOL_SIGNS = { claude: '<path d="M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3L6.3 17.7"/>', codex: '<path d="M7 8l4 4-4 4M13 16h5"/>', pr: '<circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="18" r="2.2"/><path d="M7 8.2v7.6M17 15.8V10a4 4 0 0 0-4-4h-2"/>' };
+var LIVE_TOOL_SIGNS = { claude: '<path d="M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3L6.3 17.7"/>', codex: '<path d="M7 8l4 4-4 4M13 16h5"/>' };
 
-// The title names the project better than a session's folder; a change on GitHub belongs to its repository.
 function liveLogoOf(session) {
-  for (const text of session.kind === 'pr' ? [session.project] : [session.title, session.project]) {
+  for (const text of [session.title, session.project]) {
     const found = LIVE_LOGOS.find(([pattern]) => pattern.test(text || ''));
     if (found) return found;
   }
@@ -10736,8 +10734,8 @@ let ownerDecisionSubmitting = false;
 const ownerDecisionDrafts = new Map();
 
 function showAgentsView(view) {
-  if (view === 'decisions' || view === 'watchers') { showSection(view); return; }
-  const views = ['sessions', 'day', 'campus'];
+  if (view === 'decisions') { showSection('decisions'); return; }
+  const views = ['sessions', 'day', 'campus', 'watchers'];
   if (!views.includes(view)) return;
   views.forEach(name => { document.getElementById(`agents-${name}`).hidden = name !== view; });
   document.getElementById('section-agents').dataset.agentsView = view;
@@ -10746,7 +10744,6 @@ function showAgentsView(view) {
   });
   if (view === 'campus') window.dispatchEvent(new Event('resize'));
   if (view === 'sessions' || view === 'day') { liveSessionsRender(liveSessionsData); liveSessionsLoad(); }
-  if (view === 'day' && ownerDecisionsReady) refreshOwnerDecisions();
 }
 
 function decisionNode(tag, className = '', text = '') {
@@ -10757,8 +10754,7 @@ function decisionNode(tag, className = '', text = '') {
 }
 
 function ownerDecisionsVisible() {
-  const shown = id => document.getElementById(id).classList.contains('active');
-  return !document.hidden && (shown('section-decisions') || (shown('section-agents') && !document.getElementById('agents-day').hidden));
+  return !document.hidden && document.getElementById('section-decisions').classList.contains('active');
 }
 
 function saveOwnerDecisionToken() {
@@ -10768,7 +10764,6 @@ function saveOwnerDecisionToken() {
   if (safeStorageSet(JARVIS_RUN_TOKEN_KEY, token)) {
     input.value = '';
     refreshOwnerDecisions(true);
-    workBoardLoad(true);
   } else {
     document.getElementById('decision-notice').textContent = 'Браузер не разрешил сохранить токен.';
   }
@@ -10911,7 +10906,7 @@ function renderOwnerDecision(decision, index) {
       } catch (error) {
         document.getElementById('decision-notice').textContent = error.message === 'owner_required'
           ? 'Нужен действующий токен владельца. Ответ пока не записан.'
-          : 'Не удалось подтвердить запись. Обнови страницу и попробуй ещё раз.';
+          : 'Не удалось подтвердить запись. Обнови решения перед повторной попыткой.';
         draft.reviewed = false;
         review.hidden = true;
       } finally {
@@ -10951,11 +10946,13 @@ function renderOwnerDecisions(payload) {
       if (!current.has(taskId)) ownerDecisionDrafts.delete(taskId);
     }
   }
-  liveMoreRender(decisions.length);
+  ccDecisionCountText = decisions.length ? String(decisions.length) : '';
+  const decisionCount = document.getElementById('decision-count');
+  if (decisionCount) decisionCount.textContent = ccDecisionCountText;
   const messages = {
     owner_required: 'Решения доступны владельцу. Открой «Доступ владельца» и введи токен.',
-    unavailable: 'Не удалось получить решения. Попробую ещё раз сам.',
-    stale: 'Свежих данных пока нет.',
+    unavailable: 'Не удалось получить решения. Попробуй обновить.',
+    stale: 'Свежих данных пока нет. Обнови решения позже.',
   };
   state.textContent = decisions.length ? '' : (messages[payload.state] || 'Сейчас твоих решений не требуется.');
   // Mark 2026-12-07: the kanban below shows what happens; an old «нет свежих данных» only hid it.
@@ -10977,12 +10974,11 @@ function renderOwnerDecisions(payload) {
   }
 }
 
-// ─── Агенты → История ─── every finished session and merged change, by day (Mark 2026-12-07 «вся история»).
+// ─── Решения → канбан ─── Mark 2026-12-07: every session and PR in four columns, «Готово» keeps the history.
 let workBoardBusy = false;
-let workBoardDays = 3;
-const WORK_PROJECT_NAMES = { hub: 'Командный центр и штаб', jarvis: 'Jarvis', dictionary: 'Lexi', property: 'Property OS', accountable: 'Accountable OS', pixel: 'Кампус', health: 'Здоровье', sushi: 'Sushi' };
+let workBoardDoneShown = 30;
 let workBoardLast = null;
-let workBoardAt = 0;
+const WORK_BOARD_ICONS = { wait: '🟡', work: '🔵', stuck: '🟠', done: '✅' };
 
 function workBoardWhen(iso) {
   const date = iso ? new Date(iso) : null;
@@ -11005,121 +11001,73 @@ function workBoardDay(iso) {
   return date.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-// Max 2026-12-15 «минимализм, упрости»: a day is one line per project; what was done there opens on a click.
-// A session that only checked somebody's work is not a result of its own; a merged change always is.
-const WORK_CHECK_RE = /^(?:(?:codex|claude(?: code)?)\s*[—–-]?\s*)?(?:независим\p{L}+ )?(?:(?:пере)?(?:ревью|проверка)(?!\p{L})|(?:review|QA)\b)/iu;
-const workBoardCards = (payload, id) => (payload?.state === 'ready' && payload.columns?.find(column => column.id === id)?.cards) || [];
-// One list for the line on «День» and for the page: whatever stopped, and the changes still open.
-const workBoardLeft = payload => [...workBoardCards(payload, 'stuck'), ...workBoardCards(payload, 'work').filter(card => card.kind === 'pr')];
-function workBoardProject(card) {
-  return liveLogoOf(card)?.[1] || 'Другое';
-}
-
-function workBoardGroup(key, title, cards, opened, logo) {
-  const fold = mmEl('details', 'wb-fold');
-  fold.dataset.part = key;
-  fold.open = opened.has(key);
-  const line = mmEl('summary', 'ag-row');
-  const text = mmEl('span', 'ag-text');
-  text.appendChild(mmEl('b', '', title));
-  line.append(logo, text, mmEl('time', '', String(cards.length)));
-  const list = mmEl('ul', 'wb-names');
-  cards.forEach(card => {
-    const item = mmEl('li');
-    const name = mmEl(card.url ? 'a' : 'span', '', card.title || 'Без названия');
-    if (card.url) { name.href = card.url; name.target = '_blank'; name.rel = 'noopener'; }
-    item.appendChild(name);
-    list.appendChild(item);
-  });
-  fold.append(line, list);
-  return fold;
-}
-
-// Max 2026-12-15 «ничего не понятно, и так много этих досок»: no boards. «День» ends with one line that opens
-// the history, and a second one only when a choice of his is needed.
-let liveMoreAsked = 0;
-function liveMoreRender(asked = liveMoreAsked) {
-  liveMoreAsked = asked;
-  const left = workBoardLeft(workBoardLast).length;
-  const row = (icon, title, small) => {
-    const node = mmEl('button', 'ag-row');
-    const text = mmEl('span', 'ag-text');
-    const sign = mmEl('span', 'rules-ico', icon);
-    const open = mmEl('time', '', '›');
-    [sign, open].forEach(part => part.setAttribute('aria-hidden', 'true'));
-    text.append(mmEl('b', '', title), mmEl('small', '', small));
-    node.type = 'button';
-    node.append(sign, text, open);
-    node.addEventListener('click', () => showSection('decisions'));
-    return node;
-  };
-  const card = mmEl('div', 'ag-chart ag-list');
-  if (asked) card.appendChild(row('🗳️', `${asked}\u00a0${{ one: 'решение ждёт', few: 'решения ждут' }[new Intl.PluralRules('ru').select(asked)] || 'решений ждут'} тебя`, 'Выбрать ответ'));
-  card.appendChild(row('📚', 'История', left ? `Что сделано, что не закончено: ${left}` : 'Что уже сделано'));
-  const host = document.getElementById('live-more');
-  if (host.innerHTML === card.outerHTML) return;
-  const held = host.contains(document.activeElement);
-  host.replaceChildren(card);
-  if (held) card.lastChild.focus({ preventScroll: true });
+function workBoardCard(card) {
+  const node = mmEl(card.url ? 'a' : 'article', 'wb-card');
+  node.dataset.kind = card.kind;
+  if (card.url) { node.href = card.url; node.target = '_blank'; node.rel = 'noopener'; }
+  const top = mmEl('div', 'wb-top');
+  top.appendChild(mmEl('span', 'wb-tag', card.tag || ''));
+  top.appendChild(mmEl('span', 'wb-when', workBoardWhen(card.at)));
+  node.appendChild(top);
+  node.appendChild(mmEl('b', 'wb-title', card.title || ''));
+  if (card.need) node.appendChild(mmEl('p', 'wb-need', card.need));
+  const meta = [card.project, card.where].filter(Boolean).join(' · ');
+  if (meta) node.appendChild(mmEl('p', 'wb-meta', meta));
+  return node;
 }
 
 function workBoardRender(payload) {
   workBoardLast = payload;
-  liveMoreRender();
   const state = document.getElementById('work-board-state');
   const board = document.getElementById('work-board');
   if (!payload || payload.state !== 'ready') {
     board.hidden = true;
     state.hidden = false;
-    state.textContent = payload?.state === 'owner_required' ? 'История видна только тебе, когда ты вошёл на сайт.' : 'Mac mini сейчас не отвечает. Попробую ещё раз через минуту.';
+    state.textContent = payload?.state === 'owner_required' ? 'Доска видна только тебе, когда ты вошёл на сайт.' : 'Mac mini сейчас не отвечает. Попробую ещё раз через минуту.';
     return;
   }
-  const done = workBoardCards(payload, 'done').filter(card => card.kind === 'pr' || !WORK_CHECK_RE.test(card.title || ''));
-  const left = workBoardLeft(payload);
+  const columns = payload.columns || [];
+  const total = columns.reduce((sum, column) => sum + column.cards.length, 0);
   const gaps = [];
-  if (!payload.sources?.github?.ok) gaps.push('изменения с GitHub сейчас не подтянулись');
+  if (!payload.sources?.github?.ok) gaps.push('PR с GitHub сейчас не подтянулись');
   const lost = (payload.sources?.sessions?.machines || []).filter(machine => !machine.fresh).map(machine => machine.label);
   if (lost.length) gaps.push(`нет связи с ${lost.join(', ')}`);
-  const total = done.length + left.length;
   state.hidden = !gaps.length && total > 0;
-  state.textContent = total ? `Не всё видно: ${gaps.join('; ')}.` : 'Пока ничего не сделано.';
+  state.textContent = total ? `Не всё видно: ${gaps.join('; ')}.` : 'Пока ни одной сессии и ни одного PR.';
   board.hidden = !total;
-  const opened = new Set([...board.querySelectorAll('details[open]')].map(node => node.dataset.part));
-  const focused = board.contains(document.activeElement) ? document.activeElement : null;
-  const held = focused?.closest('[data-part]')?.dataset.part;
-  const groups = (name, list) => {
-    const projects = new Map();
-    list.forEach(card => { const project = workBoardProject(card); projects.set(project, [...(projects.get(project) || []), card]); });
-    return [...projects]
-      .sort((a, b) => (a[0] === 'Другое') - (b[0] === 'Другое') || b[1].length - a[1].length)
-      .map(([project, items]) => workBoardGroup(`${name}·${project}`, WORK_PROJECT_NAMES[project] || project, items, opened, liveLogo({ ...items[0], tool: 'pr' })));
-  };
-  const days = new Map();
-  done.forEach(card => { const day = workBoardDay(card.at); days.set(day, [...(days.get(day) || []), card]); });
-  const part = ([name, list]) => {
-    const card = mmEl('div', 'ag-chart ag-list');
-    card.append(...groups(name, list));
-    return [mmEl('h3', 'cc-set-head', name), card];
-  };
-  board.replaceChildren(...[...days].slice(0, workBoardDays).flatMap(part));
-  if (days.size > workBoardDays) {
-    const more = mmEl('button', 'mc-btn ag-more', 'Показать раньше');
-    more.type = 'button';
-    more.dataset.part = 'more';
-    more.addEventListener('click', () => { workBoardDays += 7; workBoardRender(workBoardLast); });
-    board.appendChild(more);
-  }
-  if (left.length) board.append(...part(['Не закончено', left]));
-  if (!held) return;
-  // The keyboard returns to the same link, else to its row; after the last «Показать раньше» to the last row.
-  const rows = [...board.querySelectorAll('[data-part]')];
-  const again = rows.find(node => node.dataset.part === held) || rows[rows.length - 1];
-  const link = focused.href && [...again?.querySelectorAll('a') || []].find(node => node.href === focused.href);
-  (link || again?.querySelector('summary') || again)?.focus({ preventScroll: true });
+  board.replaceChildren(...columns.map(column => {
+    const col = mmEl('section', 'wb-col');
+    col.dataset.col = column.id;
+    const head = mmEl('h3', 'wb-head', `${WORK_BOARD_ICONS[column.id] || ''} ${column.title}`);
+    head.appendChild(mmEl('span', 'wb-count', String(column.cards.length)));
+    col.appendChild(head);
+    const list = mmEl('div', 'wb-list');
+    let cards = column.cards;
+    if (column.id === 'done') {
+      cards = cards.slice(0, workBoardDoneShown);
+      let lastDay = '';
+      cards.forEach(card => {
+        const day = workBoardDay(card.at);
+        if (day !== lastDay) { list.appendChild(mmEl('p', 'wb-day', day)); lastDay = day; }
+        list.appendChild(workBoardCard(card));
+      });
+      if (column.cards.length > cards.length) {
+        const more = mmEl('button', 'wb-more', `Показать ещё ${Math.min(30, column.cards.length - cards.length)} из ${column.cards.length - cards.length}`);
+        more.type = 'button';
+        more.addEventListener('click', () => { workBoardDoneShown += 30; workBoardRender(workBoardLast); });
+        list.appendChild(more);
+      }
+    } else {
+      cards.forEach(card => list.appendChild(workBoardCard(card)));
+      if (!cards.length) list.appendChild(mmEl('p', 'wb-empty', column.id === 'wait' ? 'Сейчас ничего не ждёт тебя.' : 'Пусто.'));
+    }
+    col.appendChild(list);
+    return col;
+  }));
 }
 
 async function workBoardLoad(force = false) {
-  if (workBoardBusy || (!force && (!ownerDecisionsVisible() || Date.now() - workBoardAt < 60000))) return;
+  if (workBoardBusy || (!force && !ownerDecisionsVisible())) return;
   if (!DASHBOARD_API) { workBoardRender({ state: 'unavailable' }); return; }
   workBoardBusy = true;
   try {
@@ -11129,7 +11077,6 @@ async function workBoardLoad(force = false) {
     workBoardRender({ state: 'unavailable' });
   } finally {
     workBoardBusy = false;
-    workBoardAt = Date.now();
   }
 }
 
@@ -13555,48 +13502,50 @@ const CC_GROUPS = Object.freeze([
   { id: 'overview', tabs: [['work', 'Сегодня'], ['weekly', 'Итоги недели'], ['growth', 'Точки роста'], ['money', 'Деньги']] },
   { id: 'tasks', tabs: [['tasks', 'Задачи'], ['context', 'Встречи и контекст']] },
   { id: 'projects', tabs: [['platforms', 'Платформы'], ['documents', 'Документы'], ['media', 'Медиа']] },
-  // Max 2026-12-15 «остальное три вкладки»: who works, the hardware, how it is set up. The pages under `inside`
-  // keep their links and open from a page of their tab, with a way back to it.
-  { id: 'system', tabs: [['agents', 'Агенты'], ['machines', 'Техника'], ['rules', 'Настройки']], inside: { decisions: 'agents', telephony: 'machines', architecture: 'rules', watchers: 'rules' } },
+  // Mark 2026-12-07 «распредели логично всё в вкладке система»: three pairs, a thin line between them:
+  // who works (Агенты, Решения) · the hardware (Техника, Телефония) · how it is set up (Архитектура, Настройки).
+  { id: 'system', tabs: [['agents', 'Агенты'], ['decisions', 'Решения'], '|', ['machines', 'Техника'], ['telephony', 'Телефония'], '|', ['architecture', 'Архитектура'], ['rules', 'Настройки']] },
 ]);
-// The tab that holds a page: itself, or the one it opens from.
-const ccTabOf = (group, section) => group.inside?.[section] || (group.tabs.some(([route]) => route === section) ? section : null);
+const ccGroupRoutes = group => group.tabs.filter(tab => Array.isArray(tab));
+var ccDecisionCountText; // var: the decisions loader may set it before this line runs.
 const ccGroupLast = {};
 
 function ccGroupOf(section) {
-  return CC_GROUPS.find(group => ccTabOf(group, section)) || null;
+  return CC_GROUPS.find(group => ccGroupRoutes(group).some(([route]) => route === section)) || null;
 }
 
 function showGroup(id) {
   const group = CC_GROUPS.find(item => item.id === id);
   if (!group) return;
-  showSection(ccGroupLast[id] || group.tabs[0][0]);
+  showSection(ccGroupLast[id] || ccGroupRoutes(group)[0][0]);
 }
 
-function renderGroupSubnav(group, section) {
+function renderGroupSubnav(group, active) {
   const bar = document.getElementById('cc-group-subnav');
   if (!bar) return;
-  const active = ccTabOf(group, section);
-  const held = bar.contains(document.activeElement);
-  const before = bar.dataset.section;
-  bar.dataset.section = section;
-  bar.replaceChildren(...group.tabs.map(([route, label]) => {
+  bar.hidden = ccGroupRoutes(group).length < 2;
+  bar.replaceChildren(...group.tabs.map(tab => {
+    if (!Array.isArray(tab)) {
+      const line = document.createElement('span');
+      line.className = 'cc-subnav-sep';
+      line.setAttribute('aria-hidden', 'true');
+      return line;
+    }
+    const [route, label] = tab;
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
+    if (route === 'decisions') {
+      const count = document.createElement('span');
+      count.id = 'decision-count';
+      count.textContent = ccDecisionCountText || '';
+      button.append(count);
+    }
     button.setAttribute('aria-controls', 'section-' + route);
     button.setAttribute('aria-pressed', route === active ? 'true' : 'false');
     button.addEventListener('click', () => showSection(route));
     return button;
   }));
-  const back = document.getElementById('cc-group-back');
-  back.hidden = section === active;
-  back.lastElementChild.textContent = group.tabs.find(([route]) => route === active)[1];
-  back.onclick = () => { showSection(active); document.querySelector('#cc-group-subnav [aria-pressed="true"]').focus(); };
-  if (!back.hidden && before && before !== section) window.scrollTo({ top: 0, behavior: 'instant' });
-  // The keyboard goes where the page went: to the tab pressed, or to the way back from a page inside.
-  if (held) bar.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
-  else if (!back.hidden && document.activeElement !== document.body && !document.activeElement.getClientRects().length) back.focus({ preventScroll: true });
 }
 
 function showSection(name) {
@@ -13623,7 +13572,7 @@ function showSection(name) {
   // Max 2026-11-25: the menu holds four sections; the open tab lights up the section that holds it.
   const group = ccGroupOf(parent);
   const trigger = group ? document.querySelector(`.cc-main-nav [data-group="${group.id}"]`) : null;
-  if (group) { ccGroupLast[group.id] = ccTabOf(group, parent); renderGroupSubnav(group, parent); }
+  if (group) { ccGroupLast[group.id] = parent; renderGroupSubnav(group, parent); }
   if (trigger) {
     trigger.classList.add('active');
     trigger.setAttribute('aria-pressed', 'true');
@@ -13636,7 +13585,7 @@ function showSection(name) {
     machineTrigger.classList.add('active');
     machineTrigger.setAttribute('aria-pressed', 'true');
   }
-  if (['decisions', 'agents'].includes(parent) && ownerDecisionsReady) refreshOwnerDecisions(true);
+  if (parent === 'decisions' && ownerDecisionsReady) refreshOwnerDecisions(true);
   // Deferred: ?tab=work calls showSection before the MAIN MANAGER block is initialised.
   if (name === 'work') setTimeout(openMainManager, 0);
   if (name === 'growth') setTimeout(loadGrowth, 0);
@@ -13660,7 +13609,7 @@ function showSection(name) {
 // «По дням» links (?tab=today) open MAIN MANAGER.
 const INITIAL_TAB = new URLSearchParams(window.location.search).get('tab');
 const INITIAL_SECTION = INITIAL_TAB === 'today' ? 'work' : INITIAL_TAB;
-if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules', 'money', 'telephony', 'decisions', 'watchers'].includes(INITIAL_SECTION)) {
+if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules', 'money', 'telephony', 'decisions'].includes(INITIAL_SECTION)) {
   showSection(INITIAL_SECTION);
   const agentsView = new URLSearchParams(window.location.search).get('view');
   if (INITIAL_SECTION === 'agents' && ['sessions', 'watchers', 'campus', 'decisions'].includes(agentsView)) showAgentsView(agentsView);
@@ -23778,7 +23727,7 @@ const HQ_NODES = [
   { id: 'research', floor: 'dept', icon: '🔎', name: 'Исследования', short: 'отчёты с источниками', state: 'on', what: 'Проверяет рынок, имена, конкурентов и законы. Каждый отчёт лежит в общем списке с датой и источниками.', from: 'Personal Corp 3, урок 3' },
   { id: 'media', floor: 'dept', icon: '📣', name: 'Медиа', short: 'посты в Telegram и LinkedIn', state: 'on', what: 'Готовит черновики постов по твоим правилам стиля. Публикуешь только ты.', from: 'Personal Corp 3, урок 4; Personal Corp 2, урок 6' },
   { id: 'family', floor: 'dept', icon: '🌳', name: 'Семья', short: 'генеалогия и семейная история', state: 'on', what: 'Собирает семейную историю: архивы, записи разговоров с бабушкой и дедушкой, дерево рода.', from: 'твой собственный отдел' },
-  { id: 'jobradar', floor: 'product', icon: '🎯', name: 'Offrys', short: 'главный проект, бывший Job Radar', state: 'on', what: 'Главный продукт. Задачи живут в GitHub Issues, релизы ставятся вручную на Mac mini. Приоритет номер один в штабе.', from: 'правила приоритета штаба' },
+  { id: 'jobradar', floor: 'product', icon: '🎯', name: 'Job Radar', short: 'главный проект, скоро Offrys', state: 'on', what: 'Главный продукт. Задачи живут в GitHub Issues, релизы ставятся вручную на Mac mini. Приоритет номер один в штабе.', from: 'правила приоритета штаба' },
   { id: 'property', floor: 'product', icon: '🏠', name: 'Property OS', short: 'аренда, объекты, деньги', state: 'on', what: 'Учёт недвижимости и аренды. Источник правды по деньгам и объектам.', from: 'таблица «где живёт правда»' },
   { id: 'news', floor: 'product', icon: '📰', name: 'Новости', short: 'канал и дайджест', state: 'on', what: 'Бот собирает новости, ведёт канал и утренний дайджест. Посты от твоего имени выходят из очереди медиаотдела.', from: 'Personal Corp 3, урок 4' },
   { id: 'github', floor: 'base', icon: '🗂', name: 'GitHub', short: 'код и список задач', state: 'on', what: 'Здесь лежит код продуктов и список задач по ним. Задача считается существующей, только если она записана здесь, а не в чате.', from: 'Personal Corp 2, урок 2: задачи' },
@@ -23792,7 +23741,7 @@ const HQ_STORY = [
   { at: 'jarvis', text: 'Просьба приходит через Jarvis в Telegram или через чат Claude.' },
   { at: 'hq', text: 'Агент начинает со штаба: читает правила и решает, чей это вопрос.' },
   { at: 'research', text: 'Отдел делает работу и записывает, что узнал. Например, Исследования.' },
-  { at: 'jobradar', text: 'Результат попадает в продукт. Например, в Offrys.' },
+  { at: 'jobradar', text: 'Результат попадает в продукт. Например, в Job Radar.' },
   { at: 'mac', text: 'Всё это лежит и работает на Mac mini: он включён круглые сутки.' },
   { at: 'center', text: 'Итог возвращается к тебе: сюда, в Командный центр, и в Telegram.' },
 ];
@@ -24495,6 +24444,20 @@ function renderClaudeMode(data) {
   }
   sub.textContent = parts.join(' · ');
   sub.classList.toggle('is-warn', Boolean(data.agent && data.agent !== 'ok'));
+  const log = document.getElementById('claude-mode-log');
+  log.replaceChildren(...(data.recent || []).map((entry) => {
+    const item = document.createElement('li');
+    const time = document.createElement('time');
+    time.dateTime = entry.at || '';
+    time.textContent = claudeModeTime(entry.at);
+    item.append(time, claudeModeEventText(entry));
+    return item;
+  }));
+  if (!(data.recent || []).length) {
+    const item = document.createElement('li');
+    item.textContent = 'Пока ни одного переключения.';
+    log.append(item);
+  }
 }
 
 async function claudeModeLoad() {
@@ -24602,6 +24565,20 @@ function renderRuVpn(data) {
   }
   sub.textContent = parts.join(' · ');
   sub.classList.toggle('is-warn', Boolean((data.agent && data.agent !== 'ok') || (data.state === 'on' && !exit.ok)));
+  const log = document.getElementById('ru-vpn-log');
+  log.replaceChildren(...(data.recent || []).map((entry) => {
+    const item = document.createElement('li');
+    const time = document.createElement('time');
+    time.dateTime = entry.at || '';
+    time.textContent = claudeModeTime(entry.at);
+    item.append(time, ruVpnEventText(entry));
+    return item;
+  }));
+  if (!(data.recent || []).length) {
+    const item = document.createElement('li');
+    item.textContent = 'Пока ни одного переключения.';
+    log.append(item);
+  }
 }
 
 async function ruVpnLoad() {
@@ -24882,7 +24859,7 @@ let rulesData = null;
 let rulesCurrent = null;
 // Which rule folders are open, kept between visits.
 const RULES_OPEN_KEY = 'cc.rules.open.v1';
-const rulesOpen = new Set((() => { try { return JSON.parse(localStorage.getItem(RULES_OPEN_KEY) || '[]'); } catch (_) { return []; } })());
+const rulesOpen = new Set((() => { try { return JSON.parse(localStorage.getItem(RULES_OPEN_KEY) || '["Проекты"]'); } catch (_) { return ['Проекты']; } })());
 
 function rulesWhen(iso) {
   const date = iso ? new Date(iso) : null;
@@ -28839,8 +28816,9 @@ ccInfoSources['watch-off'] = () => ({ title: 'Выключенные помощ�
 // pretends to be work in progress. Rendering pauses whenever this view is not on screen.
 (function ccWatch3d() {
   const stage = document.getElementById('watch-stage');
-  const section = document.getElementById('section-watchers');
-  if (!stage || !section || !/^https?:$/.test(window.location.protocol) || typeof window.WebGLRenderingContext === 'undefined') return;
+  const section = document.getElementById('section-agents');
+  const view = document.getElementById('agents-watchers');
+  if (!stage || !section || !view || !/^https?:$/.test(window.location.protocol) || typeof window.WebGLRenderingContext === 'undefined') return;
   try {
     const probe = document.createElement('canvas');
     if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) return;
@@ -28999,7 +28977,7 @@ ccInfoSources['watch-off'] = () => ({ title: 'Выключенные помощ�
 
     const projected = new THREE.Vector3();
     function frame(now) {
-      const visible = !document.hidden && section.classList.contains('active');
+      const visible = !document.hidden && section.classList.contains('active') && !view.hidden;
       if (!visible) { setTimeout(() => requestAnimationFrame(frame), 800); return; }
       const width = stage.clientWidth, height = stage.clientHeight;
       if (renderer.domElement.width !== Math.round(width * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(height * renderer.getPixelRatio())) {
@@ -29051,7 +29029,7 @@ document.addEventListener('visibilitychange',()=>{ if(ccDocxxVisible()) ccLoadDo
 /* ── «Спросить» (Max 2026-12-06): a chat about the Command Center. The server asks Claude on the Mac mini with the
    text of the open page; the model only answers. ── */
 const ASK_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/assistant`;
-const ASK_TABS = new Set(CC_GROUPS.flatMap(group => [...group.tabs.map(([route]) => route), ...Object.keys(group.inside || {})]));
+const ASK_TABS = new Set(CC_GROUPS.flatMap(group => ccGroupRoutes(group).map(([route]) => route)));
 const ASK_HINTS = ['Что показывает эта страница?', 'Что сейчас не работает или ждёт меня?', 'Как устроены агенты и кто чем управляет?'];
 const ASK_FAILED = {
   limit: 'Лимит Claude на Mac mini закончился. Спроси чуть позже.',
