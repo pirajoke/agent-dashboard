@@ -685,6 +685,280 @@ async function midnightRerender(browser) {
 """
 
 
+# Макс 15.12: «пишу не в строчку валюту», «лучше конвертить по запросу в валюту одну».
+# «Как есть» — каждая валюта своей строкой; «₽ · € · $» — итоги в одной валюте по курсу ЦБ на день операции.
+FX_SCRIPT = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { chromium } = require('playwright');
+
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const shots = process.env.MONEY_FX_SHOTS || '';
+const day = '2025-01-08';
+const op = (date, time, kind, amount, currency, merchant) => ({ date, time, kind, amount, currency, merchant });
+const ops = [
+  op(day, '12:00', 'purchase', 9800, 'RUB', 'Fixture Rub Shop'),
+  op(day, '11:00', 'purchase', 10, 'EUR', 'Fixture Euro Cafe'),
+  op(day, '10:00', 'refund', 5, 'USD', 'Fixture Usd Refund'),
+  op('2025-01-07', '09:00', 'purchase', 2000, 'RUB', 'Fixture Jan Seven'),
+  op('2025-01-06', '09:00', 'purchase', 300, 'RUB', 'Fixture No Rate Rub'),
+  op('2025-01-06', '08:00', 'purchase', 4, 'EUR', 'Fixture No Rate Eur'),
+];
+const sample = () => ({
+  state: 'ready',
+  spend: {
+    as_of: day, today: { RUB: 9800, EUR: 10, USD: -5 }, week: { RUB: 12100, EUR: 14, USD: -5 },
+    month: { RUB: 12100, EUR: 14, USD: -5 }, year: { RUB: 12100, EUR: 14, USD: -5 },
+    recent: ops, period_start: '2025-01-01', period_ops: ops, period_ops_capped: false,
+    internal_totals: { month: { RUB: 7600, EUR: 50 } },
+    fx: { source: 'ЦБ РФ', updated_at: '2025-01-08T09:00:00+01:00',
+      rates: { '2025-01-07': { EUR: 100, USD: 90 }, '2025-01-08': { EUR: 98, USD: 92 } } },
+    totals_fx: {
+      RUB: { today: 9450, week: 11750.5, month: 11750.5, year: null },
+      EUR: { today: 105.31, week: 128.37, month: 128.37, year: null },
+      USD: { today: 112.04, week: 136.6, month: 136.6, year: null },
+    },
+    internal_totals_fx: { EUR: { today: null, week: null, month: 126.5, year: null } },
+  },
+  finance: { updated_at: null, hidden: [] },
+  subscriptions: {},
+});
+
+async function until(check, message) {
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await check()) return;
+    await delay(20);
+  }
+  assert.fail(message);
+}
+const clean = texts => texts.map(text => text.replace(/\s+/g, ' '));
+
+async function check(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let payload = sample();
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== 'dashboard.test') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.pathname === '/api/money') return route.fulfill({ json: payload });
+    return route.fulfill({ status: 404, json: {} });
+  });
+  const list = page.locator('#money-spend-ops');
+  const total = page.locator('#money-period-total');
+  const note = total.locator('.money-internal-note');
+  const switcher = page.locator('#money-fx');
+  const pick = label => switcher.locator(`button[data-money-fx="${label}"]`).evaluate(button => { button.focus(); button.click(); });
+  const dayGroup = date => list.locator(':scope > .money-ops-day').filter({ has: page.locator(`time[datetime="${date}"]`) });
+  const headAmounts = date => dayGroup(date).locator('.money-ops-day-totals b').allTextContents().then(clean);
+  const row = merchant => list.locator('.money-day-ops > li').filter({ hasText: merchant });
+  const text = async locator => clean([await locator.textContent()])[0];
+  const stacked = locator => locator.evaluateAll(nodes => nodes.length > 1 && nodes.every((node, i) => !i
+    || node.getBoundingClientRect().top >= nodes[i - 1].getBoundingClientRect().bottom - 0.5));
+  const fits = () => page.evaluate(() => {
+    const card = document.querySelector('.money-activity').getBoundingClientRect();
+    const parts = document.querySelectorAll('.money-activity .money-seg, .money-ops-day-totals, .money-amt-cell, #money-period-total');
+    const inside = [...parts].every(node => {
+      const box = node.getBoundingClientRect();
+      return !box.width || (box.left >= card.left - 0.5 && box.right <= card.right + 0.5);
+    });
+    return inside && document.documentElement.scrollWidth <= window.innerWidth;
+  });
+  const open = async () => {
+    await page.goto('http://dashboard.test/?tab=money');
+    await until(async () => (await list.textContent()).includes('Fixture Rub Shop'), 'Money list did not render');
+  };
+  const shot = async name => {
+    if (!shots || width !== 390) return;
+    await page.evaluate(() => {
+      document.activeElement?.blur();
+      const top = document.querySelector('.money-activity').getBoundingClientRect().top + window.scrollY;
+      window.scrollTo(0, Math.max(0, top - 70));
+    });
+    await page.screenshot({ path: path.join(shots, `money-fx-${name}-390.png`) });
+  };
+
+  try {
+    await page.clock.install({ time: new Date('2025-01-08T12:00:00Z') });
+    await open();
+
+    // «Как есть»: каждая валюта — своя строка, и в итоге периода, и в шапке дня
+    assert.equal(await switcher.isVisible(), true);
+    assert.deepEqual(await switcher.locator('button').allTextContents(), ['Как есть', '₽', '€', '$']);
+    assert.deepEqual(await switcher.locator('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-pressed'))),
+      ['true', 'false', 'false', 'false']);
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['12 100 ₽', '14 €', '+5 $']);
+    assert.equal(await stacked(total.locator('.money-summary-line').first().locator('b')), true, `Total stacked at ${width}px`);
+    assert.deepEqual(await headAmounts(day), ['9 800 ₽', '10 €', '+5 $']);
+    assert.equal(await stacked(dayGroup(day).locator('.money-ops-day-totals .money-summary-line').first().locator('b')), true,
+      `Day head stacked at ${width}px`);
+    assert.equal(await text(note), 'Не в расходах: переводы между своими 7 600 ₽50 €');
+    assert.equal(await stacked(note.locator('span')), true);
+    assert.equal(await total.locator('.money-fx-note').count(), 0);
+    assert.equal(await list.locator('.money-amt-fx').count(), 0);
+    assert.equal(await fits(), true, `As-is layout at ${width}px`);
+    await shot('as-is');
+
+    // «€»: итог из totals_fx, шапки дней по курсу дня, строки — в своей валюте с подсказкой
+    await pick('EUR');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 128,37 €']);
+    assert.equal(await total.locator('.money-fx-note').textContent(), 'по курсу ЦБ РФ на день операции');
+    assert.equal(await text(note), 'Не в расходах: переводы между своими ≈ 126,5 €');
+    assert.deepEqual(await headAmounts(day), ['≈ 110 €', '≈ +4,69 €']);  // 9800 / 98 + 10; 5 × 92 / 98
+    assert.deepEqual(await headAmounts('2025-01-07'), ['≈ 20 €']);  // 2000 / 100
+    assert.deepEqual(await headAmounts('2025-01-06'), ['300 ₽', '4 €']);  // курса на 6-е нет — день как есть
+    assert.equal(await text(row('Fixture Rub Shop').locator('.money-amt')), '−9 800 ₽');
+    assert.equal(await text(row('Fixture Rub Shop').locator('.money-amt-fx')), '≈ 100 €');
+    assert.equal(await row('Fixture Euro Cafe').locator('.money-amt-fx').count(), 0);
+    assert.equal(await text(row('Fixture Usd Refund').locator('.money-amt-fx')), '≈ 4,69 €');
+    assert.equal(await row('Fixture No Rate Rub').locator('.money-amt-fx').count(), 0);
+    const pressed = switcher.locator('button[aria-pressed="true"]');
+    assert.equal(await pressed.textContent(), '€');
+    assert.equal(await pressed.evaluate(button => document.activeElement === button), true);
+    assert.equal(await page.evaluate(() => localStorage.getItem('money-fx-currency')), 'EUR');
+    assert.equal(await fits(), true, `Euro layout at ${width}px`);
+    await shot('eur');
+
+    // В рублях рублёвый день точный, без «≈»; итога переводов в рублях нет — переводы как есть
+    await pick('RUB');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 11 750,5 ₽']);
+    assert.deepEqual(await headAmounts('2025-01-07'), ['2 000 ₽']);
+    assert.equal(await text(note), 'Не в расходах: переводы между своими 7 600 ₽50 €');
+
+    // Год: у части операций нет курса — подсказка и итог «как есть»
+    await pick('EUR');
+    await page.locator('#money-periods [data-money-period="year"]').evaluate(button => button.click());
+    assert.equal(await total.locator('.money-fx-note').textContent(), 'нет курса для части операций');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['12 100 ₽', '14 €', '+5 $']);
+
+    // Выбор переживает перезагрузку; «Как есть» его снимает
+    await open();
+    assert.equal(await pressed.textContent(), '€');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 128,37 €']);
+    await pick('');
+    assert.equal(await page.evaluate(() => localStorage.getItem('money-fx-currency')), null);
+    await open();
+    assert.equal(await pressed.textContent(), 'Как есть');
+
+    // Без курсов от Jarvis переключателя нет, даже если в памяти «€»
+    await page.evaluate(() => localStorage.setItem('money-fx-currency', 'EUR'));
+    payload = sample();
+    delete payload.spend.fx;
+    await open();
+    assert.equal(await switcher.isVisible(), false);
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['12 100 ₽', '14 €', '+5 $']);
+    assert.equal(await list.locator('.money-amt-fx').count(), 0);
+    assert.equal(await total.locator('.money-fx-note').count(), 0);
+    payload = sample();
+    delete payload.spend.totals_fx;
+    await open();
+    assert.equal(await switcher.isVisible(), false);
+    assert.equal(await fits(), true, `No-fx layout at ${width}px`);
+    // Одна покупка — одна сумма в итоге периода, шапке дня и подсказке строки (курс без округления, половина копейки вверх)
+    for (const [amount, currency, rate, expected] of [[1, 'EUR', 98.125, '≈ 98,13 ₽'], [1000000, 'VND', 0.00345678, '≈ 3 456,78 ₽'],
+                                                      [1, 'EUR', 98.115, '≈ 98,12 ₽']]) {
+      const one = [op(day, '12:00', 'purchase', amount, currency, 'Fixture One Buy')];
+      payload = sample();
+      Object.assign(payload.spend, { today: { [currency]: amount }, week: { [currency]: amount }, month: { [currency]: amount },
+        year: { [currency]: amount }, recent: one, period_ops: one, internal_totals: {},
+        fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { [currency]: rate } } },
+        totals_fx: { RUB: { today: Number(expected.replace(/[^0-9,]/g, '').replace(',', '.')), week: null, month: Number(expected.replace(/[^0-9,]/g, '').replace(',', '.')), year: null } },
+        internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture One Buy'), 'One-buy list did not render');
+      assert.deepEqual(clean(await total.locator('b').allTextContents()), [expected], `period ${currency}`);
+      assert.deepEqual(await headAmounts(day), [expected], `day head ${currency}`);
+      assert.equal(await text(row('Fixture One Buy').locator('.money-amt-fx')), expected, `row hint ${currency}`);
+    }
+    // Две покупки за день: каждая округляется отдельно (4,93 + 9,85), шапка дня = итог периода = сумма подсказок
+    {
+      const two = [op(day, '12:00', 'purchase', 0.05, 'EUR', 'Fixture Small One'), op(day, '11:00', 'purchase', 0.1, 'EUR', 'Fixture Small Two')];
+      payload = sample();
+      Object.assign(payload.spend, { today: { EUR: 0.15 }, week: { EUR: 0.15 }, month: { EUR: 0.15 }, year: { EUR: 0.15 },
+        recent: two, period_ops: two, internal_totals: {}, fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { EUR: 98.5 } } },
+        totals_fx: { RUB: { today: 14.78, week: null, month: 14.78, year: null } }, internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture Small Two'), 'Two-buy list did not render');
+      assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 14,78 ₽']);
+      assert.deepEqual(await headAmounts(day), ['≈ 14,78 ₽']);
+      assert.equal(await text(row('Fixture Small One').locator('.money-amt-fx')), '≈ 4,93 ₽');
+      assert.equal(await text(row('Fixture Small Two').locator('.money-amt-fx')), '≈ 9,85 ₽');
+      assert.deepEqual(await page.evaluate(() => [98.115, 4.925000000000001, 1.005, 0.1, 1e21, -2.675].map(moneyCents)),
+        [9812, 493, 101, 10, 1e23, -268]);
+    }
+    // Сумма дня за пределом 10 трлн или пересчёт в inf — день как есть, без «≈» и без подсказок (у Jarvis тогда null);
+    // сумма за пределом в шапке — «—»
+    for (const [items, rate, head, hints] of [
+      [[[5e13, 'RUB'], [5e13, 'RUB'], [0.01, 'EUR']], 1, ['0,01 €', '100 000 000 000 000 ₽'], []],
+      [[[2, 'EUR']], 1e308, ['2 €'], []],
+    ]) {
+      const many = items.map(([amount, currency], i) => op(day, `1${i}:00`, 'purchase', amount, currency, `Fixture Edge ${i}`));
+      payload = sample();
+      Object.assign(payload.spend, { today: {}, week: {}, month: {}, year: {}, recent: many, period_ops: many, internal_totals: {},
+        fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { EUR: rate } } },
+        totals_fx: { RUB: { today: null, week: null, month: null, year: null } }, internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture Edge 0'), 'Edge list did not render');
+      assert.deepEqual(await headAmounts(day), head);
+      assert.deepEqual(clean(await list.locator('.money-amt-fx').allTextContents()), hints);
+      assert.deepEqual(clean(await total.locator('b').allTextContents()).length > 0, true);
+    }
+    // EUR и CHF за день, курс только EUR: шапка как есть — и строки без «≈»; 1e308 как есть — «—», не «∞»
+    {
+      const mixed = [op(day, '12:00', 'purchase', 1, 'EUR', 'Fixture Mix Eur'), op(day, '11:00', 'purchase', 1, 'CHF', 'Fixture Mix Chf')];
+      payload = sample();
+      Object.assign(payload.spend, { today: {}, week: {}, month: {}, year: {}, recent: mixed, period_ops: mixed, internal_totals: {},
+        fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { EUR: 100 } } },
+        totals_fx: { RUB: { today: null, week: null, month: null, year: null } }, internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture Mix Chf'), 'Mixed list did not render');
+      assert.deepEqual(await headAmounts(day), ['1 €', '1 CHF']);
+      assert.equal(await list.locator('.money-amt-fx').count(), 0);
+      const huge = [op(day, '12:00', 'purchase', 1e308, 'EUR', 'Fixture Huge')];
+      Object.assign(payload.spend, { recent: huge, period_ops: huge });
+      await page.evaluate(() => localStorage.removeItem('money-fx-currency'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture Huge'), 'Huge list did not render');
+      assert.equal((await headAmounts(day)).some(text => text.includes('∞')), false);
+    }
+    // Входящая часть перевода между своими без курса — весь день как есть, без «≈»
+    {
+      const ownDay = [op(day, '12:00', 'purchase', 1, 'EUR', 'Fixture Own Buy'),
+        { ...op(day, '11:00', 'income', 5, 'CHF', 'Fixture Own In'), internal: true }];
+      payload = sample();
+      Object.assign(payload.spend, { today: { EUR: 1 }, week: { EUR: 1 }, month: { EUR: 1 }, year: { EUR: 1 }, recent: ownDay,
+        period_ops: ownDay, internal_totals: {}, fx: { source: 'ЦБ РФ', updated_at: null, rates: { [day]: { EUR: 100 } } },
+        totals_fx: { RUB: { today: 100, week: null, month: 100, year: null } }, internal_totals_fx: {} });
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await page.goto('http://dashboard.test/?tab=money');
+      await until(async () => (await list.textContent()).includes('Fixture Own Buy'), 'Own list did not render');
+      assert.deepEqual(await headAmounts(day), ['1 €']);
+      assert.equal(await list.locator('.money-amt-fx').count(), 0);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1440, 390, 320]) await check(browser, width);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+
+
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Money")
 class MoneyRefreshTest(unittest.TestCase):
     def test_owner_panel_refreshes_only_while_visible(self):
@@ -711,5 +985,14 @@ class MoneyRefreshTest(unittest.TestCase):
             script.write_text(DAY_SCRIPT, encoding="utf-8")
             result = subprocess.run(
                 ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=60
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_currency_lines_and_one_currency_switch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "money-fx.cjs"
+            script.write_text(FX_SCRIPT, encoding="utf-8")
+            result = subprocess.run(
+                ["node", str(script), str(PAGE)], capture_output=True, text=True, timeout=90
             )
         self.assertEqual(result.returncode, 0, result.stderr)

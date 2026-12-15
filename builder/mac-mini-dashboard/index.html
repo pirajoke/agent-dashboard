@@ -5029,9 +5029,11 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   gap: 8px 18px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--g-line); border-radius: 12px; }
 .money-activity-total { display: grid; min-width: 0; gap: 4px; }
 .money-summary-line { display: inline-flex; min-width: 0; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
+/* Макс 15.12 «пишу не в строчку валюту»: каждая валюта — своя строка, две валюты рядом не стоят */
+.money-summary-amounts { display: grid; min-width: 0; justify-items: start; gap: 2px; }
 .money-summary-line b { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .money-summary-line[data-credit] b { color: var(--mm-success); }
-.money-activity-total .money-summary-line { gap: 4px 14px; }
+.money-activity-total .money-summary-line { display: grid; gap: 2px; }
 .money-activity-total b { font-size: clamp(20px, 2.4vw, 28px); font-weight: 650; font-variant-numeric: tabular-nums; }
 .money-activity .money-access { margin: 0 0 10px; }
 .money-archive > summary { cursor: pointer; font-size: 16px; font-weight: 650; padding-block: 4px; }
@@ -5075,7 +5077,10 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-ops-day-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px;
   padding: 7px 10px; border-radius: 9px; background: var(--g-soft); }
 .money-ops-day-head h4 { font-size: 13px; font-weight: 650; margin: 0; }
-.money-ops-day-totals { display: flex; flex-wrap: wrap; min-width: 0; gap: 2px 12px; }
+.money-ops-day-totals { display: grid; grid-template-columns: auto minmax(0, auto); justify-content: end; align-items: baseline;
+  min-width: 0; gap: 2px 10px; }
+.money-ops-day-totals .money-summary-line { display: contents; }
+.money-ops-day-totals .money-summary-amounts { justify-items: end; }
 .money-ops-day-totals b { font-size: 13px; font-weight: 650; }
 .money-ops-day-note { margin: 4px 0 0; color: var(--g-muted); font-size: 12px; }
 .money-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--g-soft); border: 1px solid var(--g-line); }
@@ -5092,7 +5097,12 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-total-jump { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 8px;
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .money-total-jump:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 3px; }
-.money-internal-note { margin: 0; color: var(--g-muted); font-size: 12px; overflow-wrap: anywhere; }
+.money-internal-note, .money-fx-note { margin: 0; color: var(--g-muted); font-size: 12px; overflow-wrap: anywhere; }
+.money-internal-note span { white-space: nowrap; }
+.money-internal-note[data-multi] span { display: block; }
+.money-filters { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.money-amt-cell { display: grid; justify-items: end; gap: 1px; }
+.money-amt-fx { color: var(--g-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .money-ops:focus { outline: none; }
 .money-ops:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 4px; border-radius: 8px; }
 .money-sources { margin: -4px 0 10px; color: var(--g-muted); font-size: 12px; overflow-wrap: anywhere; }
@@ -5137,7 +5147,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 @media (max-width: 560px) { .money-stage { padding: 14px; border-radius: 18px; }
   .money-card { padding: 14px; border-radius: 16px; }
   .money-activity-total .money-summary-line > .money-muted { flex-basis: 100%; }
-  .money-ops-day-totals { flex-basis: 100%; }
+  .money-ops-day-totals { flex-basis: 100%; justify-content: start; }
+  .money-ops-day-totals .money-summary-amounts { justify-items: start; }
   .money-subs-list .money-pill { grid-column: 2 / -1; justify-self: start; }
   .money-subs-list li { grid-template-columns: 30px minmax(0, 1fr); }
   .money-donut-wrap { grid-template-columns: 1fr; justify-items: center; } .money-legend { width: 100%; } }
@@ -9145,11 +9156,14 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <article class="money-card money-activity" aria-labelledby="money-ops-title">
           <header class="money-card-head">
             <h3 id="money-ops-title">Операции по дням</h3>
-            <div class="money-seg" role="group" aria-label="Период расходов" id="money-periods">
-              <button type="button" data-money-period="today" aria-pressed="false">День</button>
-              <button type="button" data-money-period="week" aria-pressed="false">Неделя</button>
-              <button type="button" data-money-period="month" aria-pressed="true">Месяц</button>
-              <button type="button" data-money-period="year" aria-pressed="false">Год</button>
+            <div class="money-filters">
+              <div class="money-seg" role="group" aria-label="Период расходов" id="money-periods">
+                <button type="button" data-money-period="today" aria-pressed="false">День</button>
+                <button type="button" data-money-period="week" aria-pressed="false">Неделя</button>
+                <button type="button" data-money-period="month" aria-pressed="true">Месяц</button>
+                <button type="button" data-money-period="year" aria-pressed="false">Год</button>
+              </div>
+              <div class="money-seg" role="group" aria-label="Валюта итогов" id="money-fx" hidden></div>
             </div>
           </header>
           <p class="money-sources" id="money-sources" hidden></p>
@@ -16696,11 +16710,74 @@ function moneyValidDay(value) {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : '';
 }
-function moneySummaryLine(label, values, credit = false, internal = false) {
+// Каждая валюта — своя строка (Макс 15.12: «пишу не в строчку валюту»). approx — сумма пересчитана по курсу.
+function moneySummaryLine(label, values, credit = false, internal = false, approx = false) {
   if (!values.length) return '';
   return `<span class="money-summary-line"${credit ? ' data-credit' : ''}${internal ? ' data-internal' : ''}><span class="money-muted">${mediaEsc(label)}</span>`
-    + values.map(([currency, value]) => `<b>${credit ? '+' : ''}${mediaEsc(moneyFmt(value, currency))}</b>`).join('')
-    + '</span>';
+    + '<span class="money-summary-amounts">'
+    + values.map(([currency, value]) => `<b>${approx ? '≈\u00a0' : ''}${credit ? '+' : ''}${mediaEsc(moneyFmt(value, currency))}</b>`).join('')
+    + '</span></span>';
+}
+// Макс 15.12 «лучше конвертить по запросу в валюту одну»: «Как есть · ₽ · € · $». Курсы ЦБ по дням и итоги в одной
+// валюте считает Jarvis (spend.fx, totals_fx, internal_totals_fx); без них переключателя нет. Выбор живёт в localStorage.
+const MONEY_FX_KEY = 'money-fx-currency';
+const MONEY_FX_TARGETS = ['RUB', 'EUR', 'USD'];
+const MONEY_FX_NAME = { RUB: 'В рублях', EUR: 'В евро', USD: 'В долларах' };
+let moneyFxCur = (() => {
+  try {
+    const saved = localStorage.getItem(MONEY_FX_KEY);
+    return MONEY_FX_TARGETS.includes(saved) ? saved : '';
+  } catch (_) { return ''; }
+})();
+function moneyFxTargets(spend) {
+  const rates = spend.fx && spend.fx.rates;
+  const totals = spend.totals_fx;
+  if (!rates || typeof rates !== 'object' || !totals || typeof totals !== 'object') return [];
+  return MONEY_FX_TARGETS.filter(currency => totals[currency] && typeof totals[currency] === 'object');
+}
+// Пересчёт суммы тем же выражением, что у Jarvis (amount × курс from ÷ курс to). Каждая операция округляется
+// до копейки (moneyCents), потом копейки складываются — как fx.convert_sum у Jarvis: итог периода, шапка дня
+// и подсказки строк сходятся до копейки и не зависят от порядка операций (ревью #357).
+// Копейки по кратчайшей записи числа (String(x) — та же запись, что repr у Jarvis), половина — от нуля.
+function moneyCents(value) {
+  const text = String(Math.abs(value));
+  if (!/^\d+(\.\d+)?$/.test(text)) return Math.sign(value) * Math.round(Math.abs(value) * 100);
+  const [whole, frac = ''] = text.split('.');
+  const cents = Number(whole) * 100 + Number((frac + '00').slice(0, 2)) + (frac.length > 2 && frac[2] >= '5' ? 1 : 0);
+  return value < 0 ? -cents : cents;
+}
+// Пересчёт операции в копейках или null: нет курса, не число или сумма за пределом — тот же предел, что MAX_CENTS
+// у Jarvis (до 15 значащих цифр число из JSON читается точно). Тогда день показывается как есть, без «≈».
+const MONEY_MAX_CENTS = 1e15 - 1;
+function moneyFxCents(rates, day, amount, from, to) {
+  const own = moneyCents(amount);
+  if (!Number.isFinite(own) || Math.abs(own) > MONEY_MAX_CENTS) return null;
+  const value = moneyFxConvert(rates, day, own / 100, from, to);
+  const cents = value === null ? null : moneyCents(value);
+  return cents !== null && Number.isFinite(cents) && Math.abs(cents) <= MONEY_MAX_CENTS ? cents : null;
+}
+function moneyFxConvert(rates, day, amount, from, to) {
+  if (from === to) return amount;
+  const row = rates[day];
+  const rate = currency => currency === 'RUB' ? 1
+    : row && typeof row === 'object' && typeof row[currency] === 'number' && row[currency] > 0 ? row[currency] : NaN;
+  const value = amount * rate(from) / rate(to);
+  return Number.isFinite(value) ? value : null;
+}
+function moneyRenderFx(targets) {
+  const box = document.getElementById('money-fx');
+  const key = targets.join(',');
+  if (box.dataset.targets !== key) {
+    const focused = box.contains(document.activeElement) ? document.activeElement.dataset.moneyFx : null;
+    box.innerHTML = targets.length ? ['', ...targets].map(currency => `<button type="button" data-money-fx="${currency}" aria-pressed="false"`
+      + `${currency ? ` aria-label="${MONEY_FX_NAME[currency]}"` : ''}>${currency ? MONEY_SYM[currency] : 'Как есть'}</button>`).join('') : '';
+    box.dataset.targets = key;
+    if (focused !== null) Array.from(box.children).find(button => button.dataset.moneyFx === focused)?.focus({ preventScroll: true });
+  }
+  box.hidden = !targets.length;
+  const active = targets.includes(moneyFxCur) ? moneyFxCur : '';
+  for (const button of box.children) button.setAttribute('aria-pressed', String(button.dataset.moneyFx === active));
+  return active;
 }
 function moneyNetSummary(totals, label) {
   const entries = moneyCurrencies(totals).map(currency => [currency, totals[currency]]);
@@ -16780,13 +16857,29 @@ function moneyRenderOperations(spend, now) {
   const totals = asOf ? spend[moneyPeriod] : null;
   const netLabel = `${MONEY_PERIOD_LABEL[moneyPeriod]} с учётом возвратов`;
   const totalBox = document.getElementById('money-period-total');
-  const summary = totals ? moneyNetSummary(totals, netLabel)
-    : `<span class="money-muted">${netLabel}</span><span>Итог пока недоступен</span>`;
+  const fxCur = moneyRenderFx(moneyFxTargets(spend));
+  const rates = fxCur ? spend.fx.rates : null;
+  const fxTotal = fxCur && asOf ? spend.totals_fx[fxCur][moneyPeriod] : null;
+  let summary, fxNote = '';
+  if (typeof fxTotal === 'number') {
+    summary = fxTotal >= 0 ? moneySummaryLine(netLabel, [[fxCur, fxTotal]], false, false, true)
+      : moneySummaryLine('Возвраты сверх расходов', [[fxCur, -fxTotal]], true, false, true);
+    const source = typeof spend.fx.source === 'string' && spend.fx.source ? `${spend.fx.source} ` : '';
+    fxNote = `по курсу ${source}на день операции`;
+  } else {
+    summary = totals ? moneyNetSummary(totals, netLabel)
+      : `<span class="money-muted">${netLabel}</span><span>Итог пока недоступен</span>`;
+    if (fxCur && asOf) fxNote = 'нет курса для части операций';
+  }
   // Нажатие на итог ведёт к операциям, из которых он сложился
   const internal = asOf ? (spend.internal_totals || {})[moneyPeriod] || {} : {};
-  const internalValues = moneyCurrencies(internal).filter(c => internal[c] > 0).map(c => moneyFmt(internal[c], c));
+  const internalFx = fxCur && asOf ? ((spend.internal_totals_fx || {})[fxCur] || {})[moneyPeriod] : null;
+  const internalValues = typeof internalFx === 'number' ? (internalFx > 0 ? [`≈\u00a0${moneyFmt(internalFx, fxCur)}`] : [])
+    : moneyCurrencies(internal).filter(c => internal[c] > 0).map(c => moneyFmt(internal[c], c));
   const totalText = (days.length ? `<button type="button" class="money-total-jump" data-money-jump aria-controls="money-spend-ops">${summary}</button>` : summary)
-    + (internalValues.length ? `<p class="money-internal-note">Не в расходах: переводы между своими ${mediaEsc(internalValues.join(' · '))}</p>` : '');
+    + (fxNote ? `<p class="money-fx-note">${mediaEsc(fxNote)}</p>` : '')
+    + (internalValues.length ? `<p class="money-internal-note"${internalValues.length > 1 ? ' data-multi' : ''}>Не в расходах: переводы между своими `
+      + `${internalValues.map(value => `<span>${mediaEsc(value)}</span>`).join('')}</p>` : '');
   if (totalBox.innerHTML !== totalText) {
     const jumpFocused = document.activeElement?.matches?.('#money-period-total [data-money-jump]');
     totalBox.innerHTML = totalText;
@@ -16816,6 +16909,8 @@ function moneyRenderOperations(spend, now) {
       ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) });
     const heading = `<time datetime="${day}">${day === today ? 'Сегодня, ' : day === yesterday ? 'Вчера, ' : ''}${mediaEsc(label)}</time>`;
     const spent = new Map(), refunds = new Map(), income = new Map(), own = new Map();
+    const opsOf = new Map([[spent, []], [refunds, []], [income, []], [own, []]]);  // для пересчёта каждой операции
+    const uncounted = [];  // входящие части переводов между своими: в суммы не идут, но курс нужен и им (ревью #357)
     const sorted = groups.get(day).sort((a, b) => moneyOpMinutes(b.time) - moneyOpMinutes(a.time));
     // Итоги дня — по всем операциям дня, даже если часть строк ещё за «Показать ещё»
     for (const o of sorted) {
@@ -16824,18 +16919,40 @@ function moneyRenderOperations(spend, now) {
         : o.kind === 'refund' ? refunds : o.kind === 'income' ? income : spent;
       if (cents && Number.isFinite(o.amount)) {
         const currency = o.currency || 'без валюты';
-        cents.set(currency, (cents.get(currency) || 0) + Math.round(Math.abs(o.amount) * 100));
-      }
+        cents.set(currency, (cents.get(currency) || 0) + moneyCents(Math.abs(o.amount)));
+        opsOf.get(cents).push([currency, Math.abs(o.amount)]);
+      } else if (Number.isFinite(o.amount)) uncounted.push([o.currency || 'без валюты', Math.abs(o.amount)]);
     }
+    // Каждая операция — в копейках по курсу дня; хоть одна без пересчёта или сумма за пределом — день как есть
+    const fxSums = new Map();
+    let convert = Boolean(rates);
+    for (const [cents, list] of opsOf) {
+      if (!convert) break;
+      let sum = 0;
+      for (const [currency, value] of list) {
+        const part = moneyFxCents(rates, day, value, currency, fxCur);
+        sum += part === null ? NaN : part;
+        if (!(Math.abs(sum) <= MONEY_MAX_CENTS)) { convert = false; break; }
+      }
+      fxSums.set(cents, sum);
+    }
+    if (convert && uncounted.some(([currency, value]) => moneyFxCents(rates, day, value, currency, fxCur) === null)) convert = false;
     const visible = sorted.slice(0, budget);
     budget -= visible.length;
     shown += visible.length;
+    // В выбранной валюте строка остаётся в своей валюте, под суммой — «≈ N €» по курсу дня операции
+    const withFx = (o, html) => {
+      // День «как есть» (нет курса для части операций) — и строки без «≈», как шапка (ревью #357)
+      const converted = convert && o.currency && o.currency !== fxCur && Number.isFinite(o.amount) ? moneyFxCents(rates, day, Math.abs(o.amount), o.currency, fxCur) : null;
+      return converted === null ? html
+        : `<span class="money-amt-cell">${html}<span class="money-amt-fx">≈\u00a0${mediaEsc(moneyFmt(converted / 100, fxCur))}</span></span>`;
+    };
     const rows = visible.map(o => {
       const amount = mediaEsc(moneyFmt(Math.abs(o.amount), o.currency));
       if (o.internal === true) {
         const where = [o.merchant, o.time, o.bank].filter(Boolean).join(' · ');
         return `<li data-internal>${moneyIcon('own')}<div class="money-op-main"><b>Между своими</b>`
-          + `<span>${mediaEsc(where)}</span></div><span class="money-amt" data-sign="=">${amount}</span></li>`;
+          + `<span>${mediaEsc(where)}</span></div>${withFx(o, `<span class="money-amt" data-sign="=">${amount}</span>`)}</li>`;
       }
       const plus = o.kind === 'refund' || o.kind === 'income';
       const icon = plus ? o.kind : o.source === 'applepay' ? 'apple' : o.source === 'mail' ? 'mail' : o.kind;
@@ -16843,13 +16960,18 @@ function moneyRenderOperations(spend, now) {
         .filter(Boolean).join(' · ');
       return `<li>${moneyIcon(icon)}<div class="money-op-main"><b>${mediaEsc(o.merchant || MONEY_KIND[o.kind] || o.kind)}</b>`
         + `<span>${mediaEsc(where)}</span></div>`
-        + `<span class="money-amt" data-sign="${plus ? '+' : '−'}">${plus ? '+' : '−'}${amount}</span></li>`;
+        + withFx(o, `<span class="money-amt" data-sign="${plus ? '+' : '−'}">${plus ? '+' : '−'}${amount}</span>`) + '</li>';
     }).join('');
-    const amounts = cents => Array.from(cents, ([currency, value]) => [currency, value / 100]);
-    const dayTotals = moneySummaryLine('Расходы', amounts(spent))
-      + moneySummaryLine('Возвраты', amounts(refunds), true)
-      + moneySummaryLine('Поступления', amounts(income), true)
-      + moneySummaryLine('Между своими', amounts(own), false, true);
+    // Итоги дня в выбранной валюте — по курсу этого дня; нет курса хотя бы для одной валюты дня — день «как есть»
+    const dayCurrencies = new Set([...spent.keys(), ...refunds.keys(), ...income.keys(), ...own.keys()]);
+    const approx = convert && [...dayCurrencies].some(currency => currency !== fxCur);
+    // «Как есть» — настоящая сумма, как итог периода у Jarvis; не число (мусор разбора) — «—», а не «∞»
+    const amounts = cents => !convert ? Array.from(cents, ([currency, value]) => [currency, Number.isFinite(value) ? value / 100 : null])
+      : cents.size ? [[fxCur, fxSums.get(cents) / 100]] : [];
+    const dayTotals = moneySummaryLine('Расходы', amounts(spent), false, false, approx)
+      + moneySummaryLine('Возвраты', amounts(refunds), true, false, approx)
+      + moneySummaryLine('Поступления', amounts(income), true, false, approx)
+      + moneySummaryLine('Между своими', amounts(own), false, true, approx);
     // Один признак capped на весь список: если обрезка пришлась ровно на выбранный день, подсказка может быть лишней —
     // при 1500+ операциях в день это нереально, и лучше перестраховаться (решение координатора, ревью #351, п. 5).
     const dayNote = day === oldest && capped ? '<p class="money-ops-day-note">Лента может показывать часть операций за этот день.</p>' : '';
@@ -16979,6 +17101,17 @@ document.addEventListener('click', event => {
     const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     list.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
     list.focus({ preventScroll: true });
+    return;
+  }
+  const fx = event.target.closest('#money-fx button[data-money-fx]');
+  if (fx && moneyData) {
+    moneyFxCur = fx.dataset.moneyFx;
+    try {
+      if (moneyFxCur) localStorage.setItem(MONEY_FX_KEY, moneyFxCur);
+      else localStorage.removeItem(MONEY_FX_KEY);
+    } catch (_) { /* приватный режим: выбор живёт до перезагрузки */ }
+    moneyRenderOperations(moneyData.spend || {}, new Date());
+    moneyFoldAll();
     return;
   }
   const period = event.target.closest('#money-periods button[data-money-period]');

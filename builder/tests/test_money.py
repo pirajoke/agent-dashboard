@@ -137,6 +137,84 @@ class OverviewTests(unittest.TestCase):
         })
         json.dumps(spend, allow_nan=False)
 
+    def test_fx_absent_or_broken_hides_switch(self):
+        path = self.base / "spend-sms.json"
+        path.write_text(json.dumps({"recent": []}))
+        spend = money.spend(self.base)
+        self.assertEqual((spend["fx"], spend["totals_fx"], spend["internal_totals_fx"]), (None, {}, {}))
+        for broken in ("x", [], {"rates": []}, {"rates": {}}, {"rates": {"2026-02-31": {"EUR": 98}, "вчера": {"EUR": 1}}},
+                       {"rates": {"2026-12-15": {"EUR": -1, "USD": 0, "GBP": "98", "KZT": float("inf"), "RUB": 1}}}):
+            path.write_text(json.dumps({"fx": broken, "totals_fx": "x", "internal_totals_fx": [1]}))
+            spend = money.spend(self.base)
+            self.assertEqual((spend["fx"], spend["totals_fx"], spend["internal_totals_fx"]), (None, {}, {}), broken)
+
+    def test_fx_rates_and_totals_sanitized(self):
+        rates = {f"{y}-{m:02d}-{d:02d}": {"EUR": 98.123456789, "usd": 90.5} for y in (2024, 2025) for m in range(1, 13) for d in range(1, 29)}
+        rates["2026-12-15"] = {"EUR": 99, "USD": 91, "RUB": 1, "ЕВР": 5, "EURO": 1, "GBP": True, "JPY": 0.61,
+                               **{c: 1.5 for c in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")}}
+        rates["2026-12-14"] = "x"
+        (self.base / "spend-sms.json").write_text(json.dumps({
+            "fx": {"source": {"evil": 1}, "updated_at": "2026-12-15T09:00:00+01:00", "rates": rates, "extra": "x"},
+            "totals_fx": {"EUR": {"today": 9.456, "week": None, "month": "12", "year": 1e400, "decade": 1},
+                          "usd": {"today": 1}, "GBP": {"today": 1}, "RUB": "x", "USD": {"month": -5}},
+            "internal_totals_fx": {"RUB": {"today": 7600, "week": None}},
+        }))
+        spend = money.spend(self.base)
+        fx = spend["fx"]
+        self.assertEqual((fx["source"], fx["updated_at"]), ("", "2026-12-15T09:00:00+01:00"))
+        self.assertEqual(len(fx["rates"]), money.MAX_FX_DATES)  # последние 400 дат
+        self.assertEqual(max(fx["rates"]), "2026-12-15")
+        self.assertNotIn("2026-12-14", fx["rates"])
+        self.assertEqual(fx["rates"]["2025-12-28"], {"EUR": 98.123456789, "USD": 90.5})  # курс без округления
+        today = fx["rates"]["2026-12-15"]
+        self.assertEqual(len(today), money.MAX_FX_CURRENCIES)
+        self.assertEqual(list(today)[:3], ["EUR", "USD", "JPY"])
+        self.assertNotIn("RUB", today)
+        self.assertNotIn("GBP", today)
+        self.assertEqual(spend["totals_fx"], {
+            "EUR": {"today": 9.46, "week": None, "month": None, "year": None},
+            "USD": {"today": None, "week": None, "month": -5.0, "year": None},
+        })
+        self.assertEqual(spend["internal_totals_fx"], {"RUB": {"today": 7600.0, "week": None, "month": None, "year": None}})
+        (self.base / "spend-sms.json").write_text(json.dumps({"fx": {"source": "ЦБ РФ", "updated_at": "вчера",
+                                                                      "rates": {"2026-12-15": {"EUR": 99}}}}))
+        fx = money.spend(self.base)["fx"]
+        self.assertEqual(fx, {"source": "ЦБ РФ", "updated_at": None, "rates": {"2026-12-15": {"EUR": 99.0}}})
+        json.dumps(spend, allow_nan=False)
+
+    def test_fx_keeps_currencies_of_ops_and_amount_cents(self):
+        row = {c: 1.5 for c in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG")}
+        row.update({"EUR": 98, "USD": 92, "VND": 2})  # VND — десятой, но по ней есть операция
+        ops = [{"date": "2026-12-15", "kind": "purchase", "amount": 1, "currency": "VND"},
+               {"date": "2026-12-15", "kind": "purchase", "amount": 1.005, "currency": "EUR"}]
+        (self.base / "spend-sms.json").write_text(json.dumps({"period_ops": ops, "fx": {"rates": {"2026-12-15": row}}}))
+        spend = money.spend(self.base)
+        today = spend["fx"]["rates"]["2026-12-15"]
+        self.assertEqual(today["VND"], 2.0)
+        self.assertEqual(list(today)[:3], ["EUR", "USD", "VND"])
+        self.assertEqual(len(today), money.MAX_FX_CURRENCIES)
+        self.assertEqual([o["amount"] for o in spend["period_ops"]], [1.0, 1.01])  # как fx.cents у Jarvis, не round()
+
+    def test_fx_keeps_currencies_used_on_that_date(self):
+        curs = [f"Q{chr(65 + i // 26)}{chr(65 + i % 26)}" for i in range(40)]  # 40 синтетических валют за период
+        ops = [{"date": "2026-12-14", "kind": "purchase", "amount": 1, "currency": c} for c in curs]
+        ops.append({"date": "2026-12-15", "kind": "purchase", "amount": 1, "currency": "VND"})
+        rates = {"2026-12-14": {c: 2 for c in curs}, "2026-12-15": {**{c: 2 for c in curs}, "VND": 2}}
+        (self.base / "spend-sms.json").write_text(json.dumps({"period_ops": ops, "fx": {"rates": rates}}))
+        fx = money.spend(self.base)["fx"]["rates"]
+        self.assertEqual(list(fx["2026-12-15"])[0], "VND")  # единственная валюта операций этого дня — первой
+        self.assertEqual(len(fx["2026-12-15"]), money.MAX_FX_CURRENCIES)
+        self.assertEqual(len(fx["2026-12-14"]), money.MAX_FX_USED)
+
+    def test_fx_limit_keeps_eur_and_usd(self):
+        row = {c: 1.5 for c in ("AAA", "BBB", "CCC", "DDD", "EEE", "FFF", "GGG", "HHH")}
+        row.update({"USD": 92, "EUR": 98})  # девятой и десятой — после восьми других
+        (self.base / "spend-sms.json").write_text(json.dumps({"fx": {"rates": {"2026-12-15": row}}}))
+        today = money.spend(self.base)["fx"]["rates"]["2026-12-15"]
+        self.assertEqual(len(today), money.MAX_FX_CURRENCIES)
+        self.assertEqual(list(today)[:2], ["EUR", "USD"])
+        self.assertEqual((today["EUR"], today["USD"]), (98.0, 92.0))
+
     def test_period_ops_cap(self):
         path = self.base / "spend-sms.json"
         row = {"date": "2026-12-15", "kind": "purchase", "amount": 1, "currency": "EUR"}
