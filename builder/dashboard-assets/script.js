@@ -2372,14 +2372,26 @@
         }
         // In a crowd the names may touch. A finger on readable letters opens that name; elsewhere on the plates
         // the click goes to the one whose middle is nearest to the finger, whichever of them lies on top.
+        // A click is told in whole pixels, the finger that made it in parts of one: the place it really touched is kept.
+        // The campus takes the pointer while it may turn, so the finger is heard on the window.
+        let pressedAt = null;
+        const press = (event) => {
+            pressedAt = event.isTrusted ? {x: event.clientX, y: event.clientY} : null;
+        };
+        window.addEventListener('pointerdown', press, true);
+        window.addEventListener('pointerup', press, true);
         labelsEl.addEventListener('click', (event) => {
             if (!event.isTrusted) return;
+            const exact = pressedAt && Math.abs(pressedAt.x - event.clientX) <= 1 && Math.abs(pressedAt.y - event.clientY) <= 1;
+            const fingerX = exact ? pressedAt.x : event.clientX;
+            const fingerY = exact ? pressedAt.y : event.clientY;
+            pressedAt = null;
             // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
             const reach = ({el}) => {
                 if (el.hidden || !el.dataset.clickable) return Infinity;
                 const box = el.getBoundingClientRect();
-                const dx = event.clientX - box.left - box.width / 2;
-                const dy = event.clientY - box.top - box.height / 2;
+                const dx = fingerX - box.left - box.width / 2;
+                const dy = fingerY - box.top - box.height / 2;
                 if (Math.abs(dx) > box.width / 2 || Math.abs(dy) > box.height / 2) return Infinity;
                 return Math.hypot(dx, dy);
             };
@@ -2390,9 +2402,7 @@
                 // Only what is shown counts: letters cut off at the edge of their line are not there to read.
                 const onLetters = [...shown.querySelectorAll('strong, small')].some((part) => {
                     const clip = part.getBoundingClientRect();
-                    // A finger is told in whole pixels: the edge of a letter is still the letter.
-                    if (event.clientX < clip.left - 1 || event.clientX > clip.right + 1
-                        || event.clientY < clip.top - 1 || event.clientY > clip.bottom + 1) return false;
+                    if (fingerX < clip.left || fingerX > clip.right || fingerY < clip.top || fingerY > clip.bottom) return false;
                     range.selectNodeContents(part);
                     // The mark drawn before the title (✋) is no text to a range, but it stands at the start of its first line.
                     // Nor is the ellipsis of a cut title: when the text runs past its box, its last shown line goes to the edge.
@@ -2411,8 +2421,8 @@
                         lines.push({left: clip.left, right: clip.left + pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width,
                             top: clip.top, bottom: clip.top + tall});
                     }
-                    return lines.some((line) => event.clientX >= line.left - 1
-                        && event.clientX <= line.right + 1 && event.clientY >= line.top - 1 && event.clientY <= line.bottom + 1);
+                    return lines.some((line) => fingerX >= line.left - 1
+                        && fingerX <= line.right + 1 && fingerY >= line.top - 1 && fingerY <= line.bottom + 1);
                 });
                 if (onLetters) return;
             }
