@@ -3375,7 +3375,9 @@
                     projected.copy(label.anchor);
                 }
                 projected.project(camera);
-                const offscreen = projected.z > 1 || Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2;
+                // A sign far past the edge may still name a room in sight: its room decides below.
+                const offscreen = projected.z > 1
+                    || (!(tidy && label.roomId) && (Math.abs(projected.x) > 1.2 || Math.abs(projected.y) > 1.2));
                 label.el.hidden = offscreen;
                 if (offscreen) {
                     label.shift = null;
@@ -3425,9 +3427,12 @@
                     // A room in sight keeps its sign, wherever the corner it hangs on went.
                     const room = item.label.roomId && rooms.find((one) => one.id === item.label.roomId);
                     if (room) item.away = !room.corners.some(seen) && !seen([item.x, item.y]);
-                    const own = people.find((one) => one.actor === item.label.actor);
                     // A figure in sight keeps its name whole, even when its feet or its head are past the edge.
-                    if (own) item.away = own.x < 0 || own.x > width || own.y < 0 || own.y > height;
+                    // In sight is where it really is, not the place it paces around.
+                    const actor = item.label.actor;
+                    if (actor && people.some((one) => one.actor === actor)) {
+                        item.away = !seen(onStage(actor.position.x, 1.2, actor.position.z, width, height));
+                    }
                     // A bubble above the edge stays there: pulled down, it would lie on the names.
                     if (item.label.spares && item.top < 0) item.away = true;
                 });
