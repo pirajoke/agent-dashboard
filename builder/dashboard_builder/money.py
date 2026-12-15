@@ -35,6 +35,9 @@ MAX_PERIOD_OPS = 1500  # все операции выбранного перио
 PERIODS = ("today", "week", "month", "year")
 FRESH_SOURCES = ("sms", "applepay", "bank", "mail")  # свежесть источников под фильтром периода
 FRESH_STATES = {"ok", "stale", "no_access", "never", "off"}
+FX_TARGETS = ("RUB", "EUR", "USD")  # переключатель «Как есть · ₽ · € · $» (Макс 15.12: «конвертить по запросу в валюту одну»)
+MAX_FX_DATES = 400  # год с запасом: курсы с period_start по as_of
+MAX_FX_CURRENCIES = 8
 
 
 def _base() -> Path:
@@ -227,7 +230,9 @@ def spend(base: Path | None = None) -> dict:
             "period_ops_capped": period_ops is not None and (
                 raw.get("period_ops_capped") is True or len(raw_period) > MAX_PERIOD_OPS),
             "internal_totals": _internal_totals(raw.get("internal_totals")),
-            "sources": _fresh_sources(raw.get("sources"))}
+            "sources": _fresh_sources(raw.get("sources")),
+            "fx": _fx(raw.get("fx")), "totals_fx": _totals_fx(raw.get("totals_fx")),
+            "internal_totals_fx": _totals_fx(raw.get("internal_totals_fx"))}
 
 
 def _ops(value: Any, limit: int) -> list:
@@ -254,6 +259,56 @@ def _internal_totals(value: Any) -> dict:
         totals = {cur: amount for cur, amount in _totals(value.get(period)).items() if amount > 0}
         if totals:
             out[period] = totals
+    return out
+
+
+def _rate(value: Any) -> float | None:
+    """Курс: рублей за 1 единицу валюты, только положительное конечное число."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return round(number, 6) if math.isfinite(number) and number > 0 else None
+
+
+def _fx(value: Any) -> dict | None:
+    """Курсы ЦБ по дням от Jarvis: ``{"source", "updated_at", "rates": {"YYYY-MM-DD": {"EUR": 98.12}}}``.
+    Рубль — всегда 1 и в таблицу не попадает. Без единого настоящего курса — None, переключатель не показывается."""
+    if not isinstance(value, dict) or not isinstance(value.get("rates"), dict):
+        return None
+    rates = {}
+    for day in sorted((day for day in value["rates"] if _day(day)), reverse=True):  # последние даты важнее
+        row = value["rates"][day]
+        if len(rates) >= MAX_FX_DATES:
+            break
+        if not isinstance(row, dict):
+            continue
+        clean = {}
+        for key, rate in row.items():
+            cur = _cur(key)
+            if cur.isascii() and cur and cur != "RUB" and cur not in clean and _rate(rate) is not None:
+                clean[cur] = _rate(rate)
+                if len(clean) >= MAX_FX_CURRENCIES:
+                    break
+        if clean:
+            rates[day] = clean
+    if not rates:
+        return None
+    return {"source": _text(value.get("source"), 40), "updated_at": _stamp(value.get("updated_at")),
+            "rates": dict(sorted(rates.items()))}
+
+
+def _totals_fx(value: Any) -> dict:
+    """Итоги периода в одной валюте: ``{"EUR": {"today": 9.5, "week": null, ...}}``. null — у части операций нет курса."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for cur in FX_TARGETS:
+        row = value.get(cur)
+        if isinstance(row, dict):
+            out[cur] = {period: _num(row.get(period)) for period in PERIODS}
     return out
 
 
