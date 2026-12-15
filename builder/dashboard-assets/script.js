@@ -3213,20 +3213,26 @@
                         return {actor, x, y, room: homeOf(actor), share: 1 / walk.length};
                     });
                 });
+                const rooms = Object.values(ROOMS).map((room) => ({
+                    id: room.id,
+                    corners: [[-1, room.farZ], [1, room.farZ], [1, room.nearZ], [-1, room.nearZ]]
+                        .map(([side, z]) => onStage(room.x + side * room.w / 2, 0, z, width, height)),
+                }));
+                const seen = ([x, y]) => x > 0 && x < width && y > 0 && y < height;
                 placed.forEach((item) => {
+                    // A room in sight keeps its sign, wherever the corner it hangs on went.
+                    const room = item.label.roomId && rooms.find((one) => one.id === item.label.roomId);
+                    if (room) item.away = !room.corners.some(seen) && !seen([item.x, item.y]);
                     const own = people.find((one) => one.actor === item.label.actor);
                     // A figure in sight keeps its name whole, even when its feet or its head are past the edge.
                     if (own) item.away = own.x < 0 || own.x > width || own.y < 0 || own.y > height;
                     // A bubble above the edge stays there: pulled down, it would lie on the names.
                     if (item.label.spares && item.top < 0) item.away = true;
                 });
-                const rooms = Object.values(ROOMS).map((room) => ({
-                    id: room.id,
-                    corners: [[-1, room.farZ], [1, room.farZ], [1, room.nearZ], [-1, room.nearZ]]
-                        .map(([side, z]) => onStage(room.x + side * room.w / 2, 0, z, width, height)),
-                }));
                 tidyLabels(placed, width, height, people, rooms);
                 placed.forEach((item) => {
+                    // Whoever has left the stage takes the name along: half a name at the edge says nothing.
+                    item.label.el.hidden = Boolean(item.away);
                     item.label.el.style.transform = `translate(${item.left.toFixed(1)}px, ${(item.top - item.lift).toFixed(1)}px)`;
                 });
             }
