@@ -83,6 +83,7 @@ class CampusThreeDimensionalSceneTests(unittest.TestCase):
         script = """
 import * as THREE from './three.module.min.js';
 import assert from 'node:assert/strict';
+const scene = {fog: new THREE.Fog(0xd3dfed, 46, 90)};
 const labelsEl = {classList: {toggle() {}}}, stage = {}, motto = {}, portraitMotto = {};
 let narrowStage, smallStage;
 """ + rooms + camera + update + """
@@ -90,7 +91,7 @@ for (const room of Object.values(ROOMS)) {
     room.nearZ = room.z + room.d / 2;
     room.farZ = room.z - room.d / 2;
 }
-for (const [width, height] of [[390, 487], [320, 420], [1280, 720], [844, 520]]) {
+for (const [width, height] of [[280, 420], [390, 487], [320, 420], [1280, 720], [844, 520]]) {
     stage.clientWidth = width;
     stage.clientHeight = height;
     for (const angle of [-0.75, -0.36, 0, 0.36, 0.75]) {
@@ -102,7 +103,10 @@ for (const [width, height] of [[390, 487], [320, 420], [1280, 720], [844, 520]])
         for (const room of Object.values(ROOMS)) {
             for (const side of [-1, 1]) {
                 for (const z of [room.farZ + 2.7, room.nearZ - 0.7]) {
-                    const point = new THREE.Vector3(room.x + side * room.w * 0.27, 1.2, z).project(camera);
+                    const point = new THREE.Vector3(room.x + side * room.w * 0.27, 1.2, z);
+                    const depth = -point.clone().applyMatrix4(camera.matrixWorldInverse).z;
+                    assert.ok(THREE.MathUtils.smoothstep(depth, scene.fog.near, scene.fog.far) < 0.1);
+                    point.project(camera);
                     assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1, JSON.stringify({room, angle, width}));
                 }
             }

@@ -3583,6 +3583,9 @@
                     }
                 }
             }
+            // The camera backs away on a narrow screen. Keep the haze beyond the desks.
+            scene.fog.near = Math.max(46, distance + 8);
+            scene.fog.far = scene.fog.near + 44;
             camera.aspect = aspect;
             const planar = Math.cos(elevation) * distance;
             camera.position.set(
