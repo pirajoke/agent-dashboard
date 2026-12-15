@@ -5000,17 +5000,17 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-factory-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 /* Деньги (Max 2026-12-15): пульт как в «Медиа» — тёмно-синее стекло, крупная сумма, фон без картинок.
    Внутри карточек всегда белый текст на стекле rgb(18 34 56 / .72); фон вкладки — только CSS-градиенты. */
-#section-money { --g-card: rgb(18 34 56 / .72); --g-border: rgb(255 255 255 / .3); --g-line: rgb(255 255 255 / .17); --g-ink: #fff;
+#section-money { --g-card: rgb(18 34 56 / .88); --g-border: rgb(255 255 255 / .3); --g-line: rgb(255 255 255 / .17); --g-ink: #fff;
   --g-muted: rgb(255 255 255 / .84); --g-soft: rgb(255 255 255 / .1); --g-press: #fff; --g-press-ink: #12263f;
   --g-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 18px 40px -18px rgb(0 10 30 / .6);
   --g-line-chart: #7eeac0; --g-fill-chart: rgb(126 234 192 / .16);
   --g-page-ink: #0d2440; --g-page-muted: #2f4a66;
   --g-bg: radial-gradient(60% 55% at 12% 6%, rgb(16 185 129 / .30), transparent 70%), radial-gradient(55% 50% at 92% 0%, rgb(59 130 246 / .24), transparent 70%),
     radial-gradient(70% 60% at 78% 100%, rgb(20 184 166 / .22), transparent 72%), linear-gradient(165deg, #e6f0f7 0%, #dcebe8 55%, #e3ecf4 100%); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #section-money { --g-page-ink: #fff; --g-page-muted: rgb(255 255 255 / .8);
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #section-money { --g-card: rgb(18 34 56 / .72); --g-page-ink: #fff; --g-page-muted: rgb(255 255 255 / .8);
   --g-bg: radial-gradient(55% 50% at 10% 4%, rgb(16 185 129 / .34), transparent 70%), radial-gradient(50% 45% at 95% 0%, rgb(37 99 235 / .30), transparent 70%),
     radial-gradient(65% 55% at 80% 100%, rgb(5 150 105 / .26), transparent 72%), linear-gradient(165deg, #0b1d36 0%, #071426 55%, #04101c 100%); } }
-:root[data-theme="dark"] #section-money { --g-page-ink: #fff; --g-page-muted: rgb(255 255 255 / .8);
+:root[data-theme="dark"] #section-money { --g-card: rgb(18 34 56 / .72); --g-page-ink: #fff; --g-page-muted: rgb(255 255 255 / .8);
   --g-bg: radial-gradient(55% 50% at 10% 4%, rgb(16 185 129 / .34), transparent 70%), radial-gradient(50% 45% at 95% 0%, rgb(37 99 235 / .30), transparent 70%),
     radial-gradient(65% 55% at 80% 100%, rgb(5 150 105 / .26), transparent 72%), linear-gradient(165deg, #0b1d36 0%, #071426 55%, #04101c 100%); }
 #section-money::before { content: ''; position: fixed; inset: 0; z-index: -1; background: var(--g-bg); }
@@ -5127,6 +5127,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-donut-wrap { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 18px; }
 .money-donut { width: 112px; height: 112px; }
 .money-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 14px; }
+.money-legend li > :only-child { grid-column: 1 / -1; white-space: normal; }
 .money-legend i { width: 10px; height: 10px; border-radius: 3px; }
 .money-legend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .money-legend b { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -5155,7 +5156,9 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-bar { height: 8px; border-radius: 999px; background: var(--g-soft); overflow: hidden; border: 1px solid var(--g-line); }
 .money-bar i { display: block; height: 100%; border-radius: 999px; background: var(--g-line-chart); }
 .money-bar i[data-over="1"] { background: var(--mm-danger); }
-.money-subs-list li[data-status="canceled"], .money-subs-list li[data-status="stale"] { opacity: .55; }
+.money-subs-list li:is([data-status="canceled"], [data-status="stale"]) { color: var(--g-muted); }
+.money-subs-list li:is([data-status="canceled"], [data-status="stale"]) .money-ico { opacity: .6; }
+.money-subs-list li:is([data-status="canceled"], [data-status="stale"]) b { font-weight: 500; }
 .money-pill { justify-self: end; font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--g-soft); border: 1px solid var(--g-line); white-space: nowrap; }
 .money-pill[data-status="failed"] { color: var(--mm-danger); }
 .money-pill[data-status="trial"] { color: var(--mm-warning); }
@@ -5168,14 +5171,16 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 }
 @media (max-width: 560px), (pointer: coarse) {
   .money-seg button, .money-due-acts button, #money-body .td-fold, .money-total-jump { min-height: 44px; }
+  .money-hidden > summary { display: flex; align-items: center; min-height: 44px; }
 }
 @media (max-width: 560px) {
   .money-body { gap: 14px; }
   .money-card { padding: 16px; border-radius: 22px; }
   .money-hero { padding: 18px 16px; }
   .money-hero .money-filters { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .money-hero .money-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .money-hero .money-seg button { padding: 0 6px; }
+  .money-hero .money-filters .money-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .money-flow-tools .money-seg button { min-width: 48px; padding: 0 12px; }  /* сколько угодно валют: переносятся строкой ниже, не сжимаются */
+  .money-hero .money-filters .money-seg button { padding: 0 6px; }
   .money-activity-total .money-summary-line > .money-muted { flex-basis: 100%; }
   .money-ops-day-totals { flex-basis: 100%; justify-content: start; }
   .money-ops-day-totals .money-summary-amounts { justify-items: start; }
