@@ -618,7 +618,7 @@ UNAVAILABLE_REASONS = ("waiting_provider", "editorial_filter_unavailable")
 
 def _refused(reason: str) -> bool:
     """Buffer itself said no: wrong or locked channel, no access, a limit, or slides it never takes."""
-    return (reason in ("provider_refused", "invalid_carousel_images") or reason.startswith("buffer_channel_")
+    return (reason in ("provider_refused", "invalid_carousel_images", *media_buffer.CHANNEL_PROBLEMS)
             or media_buffer.REFUSED.fullmatch(reason) is not None)
 
 

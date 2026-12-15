@@ -132,6 +132,11 @@ def validate_config(raw: object) -> dict:
     return {"api_key": key, "organization_id": organization, "channels": dict(channels)}
 
 
+# Every answer of channel_problem: Buffer's channel itself cannot take this post.
+CHANNEL_PROBLEMS = ("buffer_channel_mismatch", "buffer_channel_disconnected",
+                    "buffer_instagram_needs_professional_account")
+
+
 def channel_problem(channel: object, *, platform: str, account: str) -> str | None:
     """Explain why a Buffer channel cannot publish for this account on its own."""
     if not isinstance(channel, dict) or channel.get("service") != SERVICES[platform]:
@@ -204,6 +209,9 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
         guard()
     except (NotSent, Rejected):
         raise
+    except GraphQLFailure as exc:
+        # Buffer turned the request down (no access, a limit): the same as a refused create.
+        raise NotSent("provider_refused" if exc.codes and exc.codes <= REFUSED_CODES else str(exc)) from None
     except PublishError as exc:
         raise NotSent(str(exc)) from None
 

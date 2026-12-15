@@ -331,10 +331,12 @@ class MediaScheduleTests(unittest.TestCase):
             row, = self.dispatch(hiccup, utc(row['due_at']))
             self.assertEqual((row['status'], row['reason']), ('queued', 'send_failed'))
         self.assertEqual(hiccup.call_count, 3)
-        for reason in ('provider_refused', 'provider_http_401', 'buffer_channel_disconnected'):
+        for reason in ('provider_refused', 'provider_http_401', 'buffer_channel_disconnected',
+                       'buffer_channel_mismatch', 'buffer_instagram_needs_professional_account'):
             with self.subTest(reason=reason):
                 self.assertTrue(media_schedule._refused(reason))
-        for reason in ('provider_http_503', 'provider_response_unavailable', 'buffer_asset_not_ready'):
+        for reason in ('provider_http_503', 'provider_response_unavailable', 'buffer_asset_not_ready',
+                       'provider_graphql_error'):
             with self.subTest(reason=reason):
                 self.assertFalse(media_schedule._refused(reason))
 
