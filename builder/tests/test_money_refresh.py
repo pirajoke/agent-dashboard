@@ -335,7 +335,7 @@ async function check(browser, width) {
     assert.equal(await dayGroups.last().locator('.money-ops-day-note').isVisible(), true);
     assert.equal(await dayGroups.locator('.money-ops-day-note').count(), 1);
     assert.match(await page.locator('#money-ops-note').textContent(), /30 последних/);
-    assert.deepEqual(await periodTotal.locator('.money-muted').allTextContents(), ['Расходы за месяц с учётом возвратов', 'Возвраты сверх расходов']);
+    assert.deepEqual(await periodTotal.locator('.cc-visually-hidden').allTextContents(), ['Расходы за месяц с учётом возвратов', 'Возвраты сверх расходов']);
     assert.deepEqual((await totals()).map(text => text.replace(/\s+/g, ' ')), ['150,25 €', '6 $', '+2 450 ₽']);
     assert.match(await archive.locator('#money-hero-amount [data-credit] b').textContent(), /^\+2\s450 ₽$/);
     await selectPeriod('year');
@@ -356,7 +356,7 @@ async function check(browser, width) {
     await pending[14].fulfill({ json: later });
     await render('Fixture Uncapped');
     assert.equal(await period('year').getAttribute('aria-pressed'), 'true');
-    assert.deepEqual(await periodTotal.locator('.money-muted').allTextContents(), ['Возвраты сверх расходов']);
+    assert.deepEqual(await periodTotal.locator('.cc-visually-hidden').allTextContents(), ['Возвраты сверх расходов']);
     assert.match(await periodTotal.locator('b').textContent(), /^\+2\s450 ₽$/);
     const archiveAmounts = archive.locator('#money-today b, #money-week b');
     assert.deepEqual((await archiveAmounts.allTextContents()).map(text => text.replace(/\s+/g, ' ')),
@@ -475,7 +475,10 @@ async function check(browser, width) {
   const more = page.locator('#money-ops-more');
   const sources = page.locator('#money-sources');
   const periodTotal = page.locator('#money-period-total');
+  const internalNote = page.locator('#money-internal-note');
+  const warning = page.locator('#money-access');
   const rows = ops.locator('.money-day-ops > li');
+  const cardOf = locator => locator.evaluate(node => node.closest('.money-card')?.getAttribute('aria-labelledby') || node.closest('.money-card')?.id);
   const selectPeriod = key => page.locator(`#money-periods [data-money-period="${key}"]`).evaluate(button => button.click());
   const calls = expected => until(() => pending.length >= expected, `Expected ${expected} requests`);
   const serve = async (n, json, marker) => {
@@ -512,8 +515,12 @@ async function check(browser, width) {
     const spentToday = many.filter(o => o.date === day).reduce((sum, o) => sum + o.amount, 0);
     const headTotals = (await today.locator('.money-ops-day-totals b').allTextContents()).map(text => text.replace(/\s+/g, ' '));
     assert.deepEqual(headTotals, [`${spentToday.toLocaleString('ru-RU').replace(/\s/g, ' ')} ₽`, '7 600 ₽']);  // зачисление того же перевода в сумму дня не входит
-    assert.equal(await page.locator('#money-period-total .money-internal-note').textContent(),
-      'Не в расходах: переводы между своими 7 600 ₽'.replace(' 600', ' 600'));
+    // Макс 15.12 «нужна просто цифра общая»: «не в расходах» и даты периода — в карточке «Операции по дням», не в hero
+    assert.equal((await internalNote.textContent()).replace(/\s+/g, ' '), 'Не в расходах: переводы между своими 7 600 ₽');
+    assert.equal(await cardOf(internalNote), 'money-ops-title');
+    assert.equal(await cardOf(page.locator('#money-period-dates')), 'money-ops-title');
+    assert.match(await page.locator('#money-period-dates').textContent(), /^1 янв.* — 8 янв/);
+    assert.equal(await periodTotal.locator('.money-internal-note, .money-fx-note').count(), 0);
 
     // Все операции месяца порциями: 122 строки → 50, кнопка «Показать ещё»
     assert.equal(await rows.count(), 50);
@@ -531,7 +538,7 @@ async function check(browser, width) {
     await selectPeriod('week');
     assert.equal(await rows.count(), [own, ownIn, ...many].filter(o => o.date >= '2025-01-06').length);
     assert.equal(await more.count(), 0);
-    assert.equal(await page.locator('#money-period-total .money-internal-note').count(), 0);  // за неделю переводов нет в итогах
+    assert.equal(await internalNote.isVisible(), false);  // за неделю переводов нет в итогах
     await selectPeriod('month');
     assert.equal(await rows.count(), 50);
     assert.equal(await more.textContent(), 'Показать ещё 50 из 72');
@@ -540,7 +547,16 @@ async function check(browser, width) {
     await page.locator('#money-period-total [data-money-jump]').evaluate(button => button.click());
     assert.equal(await ops.evaluate(list => document.activeElement === list), true);
 
-    // Свежесть источников
+    // Свежесть источников — в карточке «Источники данных»; в hero только короткое предупреждение об устаревшем
+    assert.equal(await cardOf(sources), 'money-sources-title');
+    assert.equal(await warning.textContent(), 'Не обновлялось: Apple Pay');
+    assert.equal(await warning.evaluate(node => Boolean(node.closest('.money-hero'))), true);
+    assert.equal(await warning.isVisible(), true);
+    assert.match(await warning.getAttribute('aria-label'), /^Итог может быть неполным/);
+    assert.equal(await inside(warning), true, `Warning at ${width}px`);
+    if (width >= 390) assert.equal(await warning.evaluate(node => node.getClientRects().length === 1
+      && node.getBoundingClientRect().height < parseFloat(getComputedStyle(node).fontSize) * 2), true, `Warning is one line at ${width}px`);
+    assert.equal(await page.locator('.money-hero #money-sources, .money-hero #money-period-dates').count(), 0);
     const parts = await sources.locator('span').evaluateAll(nodes => nodes.map(node => [node.dataset.source, node.dataset.state, node.textContent]));
     assert.deepEqual(parts, [['sms', 'ok', 'SMS — 11:10'], ['applepay', 'stale', 'Apple Pay — не обновлялось'], ['bank', 'ok', 'Банк — вчера']]);
     const [okColor, staleColor] = await sources.locator('span').evaluateAll(nodes => nodes.slice(0, 2).map(node => getComputedStyle(node).color));
@@ -567,16 +583,30 @@ async function check(browser, width) {
     noAccess.spend.period_ops = noAccess.spend.recent;
     await serve(2, noAccess, 'Fixture No Access');
     assert.deepEqual(await sources.locator('span').allTextContents(), ['SMS — нет доступа']);
+    assert.equal(await warning.textContent(), 'Нет доступа: SMS');
+
+    // Всё свежо — в hero ничего, кроме цифры и переключателей
+    const fresh = sample();
+    fresh.spend.sources = { sms: { state: 'ok', checked_at: '2025-01-08T11:10:00+01:00', last_op: null } };
+    fresh.spend.recent = [op(day, '09:00', 'purchase', 5, 'RUB', 'Fixture All Fresh')];
+    fresh.spend.period_ops = fresh.spend.recent;
+    await serve(3, fresh, 'Fixture All Fresh');
+    assert.equal(await warning.isVisible(), false);
 
     // Без новых полей — как раньше: последние 30, старая подсказка, свежести нет
     const legacy = sample();
     for (const key of ['period_start', 'period_ops', 'period_ops_capped', 'internal_totals', 'sources']) delete legacy.spend[key];
     legacy.spend.recent = many.slice(0, 30).map(o => ({ ...o, merchant: `${o.merchant} Legacy` }));
-    await serve(3, legacy, 'Legacy');
+    legacy.spend.access = 'no_access';
+    await serve(4, legacy, 'Legacy');
     assert.equal(await sources.isVisible(), false);
+    // старое поле access без sources — то же короткое предупреждение в hero, подробности — в «Источниках»
+    assert.equal(await warning.textContent(), 'Нет доступа: SMS');
+    assert.match(await page.locator('#money-access-detail').textContent(), /Полный доступ к диску/);
+    assert.equal(await cardOf(page.locator('#money-access-detail')), 'money-sources-title');
     assert.equal(await more.count(), 0);
     assert.match(await note.textContent(), /30 последних/);
-    assert.equal(await page.locator('#money-period-total .money-internal-note').count(), 0);
+    assert.equal(await internalNote.isVisible(), false);
     assert.equal(await page.locator('[data-money-fold="money-spend-ops"]').count(), 1);
 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
@@ -702,8 +732,9 @@ async function midnightRerender(browser) {
 """
 
 
-# Макс 15.12: «пишу не в строчку валюту», «лучше конвертить по запросу в валюту одну».
-# «Как есть» — каждая валюта своей строкой; «₽ · € · $» — итоги в одной валюте по курсу ЦБ на день операции.
+# Макс 15.12: «пишу не в строчку валюту», «лучше конвертить по запросу в валюту одну», затем
+# «много инфы нужна просто цифра общая» — по умолчанию в рублях. «₽ · € · $» без «Как есть»: в hero одна цифра
+# по курсу ЦБ на день операции; без курса — суммы по валютам, каждая своей строкой.
 FX_SCRIPT = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -766,8 +797,15 @@ async function check(browser, width) {
   });
   const list = page.locator('#money-spend-ops');
   const total = page.locator('#money-period-total');
-  const note = total.locator('.money-internal-note');
+  const note = page.locator('#money-internal-note');
+  const fxNote = page.locator('#money-fx-note');
   const switcher = page.locator('#money-fx');
+  // Что видно в hero глазами, без переключателей и графика
+  const heroText = () => page.evaluate(() => {
+    const hero = document.querySelector('.money-hero').cloneNode(true);
+    hero.querySelectorAll('.money-filters, .money-flow, .cc-visually-hidden, [hidden]').forEach(node => node.remove());
+    return hero.textContent.replace(/\s+/g, ' ').trim();
+  });
   const pick = label => switcher.locator(`button[data-money-fx="${label}"]`).evaluate(button => { button.focus(); button.click(); });
   const dayGroup = date => list.locator(':scope > .money-ops-day').filter({ has: page.locator(`time[datetime="${date}"]`) });
   const headAmounts = date => dayGroup(date).locator('.money-ops-day-totals b').allTextContents().then(clean);
@@ -802,31 +840,39 @@ async function check(browser, width) {
     await page.clock.install({ time: new Date('2025-01-08T12:00:00Z') });
     await open();
 
-    // «Как есть»: каждая валюта — своя строка, и в итоге периода, и в шапке дня
+    // По умолчанию ₽: в hero одна цифра без «≈» и без подписей; подпись — только для экранных читалок
     assert.equal(await switcher.isVisible(), true);
-    assert.deepEqual(await switcher.locator('button').allTextContents(), ['Как есть', '₽', '€', '$']);
+    assert.deepEqual(await switcher.locator('button').allTextContents(), ['₽', '€', '$']);
     assert.deepEqual(await switcher.locator('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-pressed'))),
-      ['true', 'false', 'false', 'false']);
-    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['12 100 ₽', '14 €', '+5 $']);
-    assert.equal(await stacked(total.locator('.money-summary-line').first().locator('b')), true, `Total stacked at ${width}px`);
-    assert.deepEqual(await headAmounts(day), ['9 800 ₽', '10 €', '+5 $']);
-    assert.equal(await stacked(dayGroup(day).locator('.money-ops-day-totals .money-summary-line').first().locator('b')), true,
-      `Day head stacked at ${width}px`);
-    assert.equal(await text(note), 'Не в расходах: переводы между своими 7 600 ₽50 €');
+      ['true', 'false', 'false']);
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,5 ₽']);
+    assert.equal(await heroText(), '11 750,5 ₽');
+    assert.match(await total.locator('.cc-visually-hidden').first().textContent(), /^Расходы за месяц с учётом возвратов, примерно, по курсу ЦБ РФ/);
+    assert.equal(await total.getAttribute('title'), '≈ по курсу ЦБ РФ на день операции');
+    assert.equal(await page.evaluate(() => localStorage.getItem('money-fx-currency')), null);
+    // Курс, «не в расходах» и даты — в карточках ниже
+    assert.equal(await fxNote.textContent(), 'Итог в ₽ — по курсу ЦБ РФ на день операции');
+    assert.equal(await fxNote.evaluate(node => Boolean(node.closest('.money-src'))), true);
+    assert.equal(await text(note), 'Не в расходах: переводы между своими 7 600 ₽50 €');  // итога переводов в рублях нет — как есть
     assert.equal(await stacked(note.locator('span')), true);
-    assert.equal(await total.locator('.money-fx-note').count(), 0);
-    assert.equal(await list.locator('.money-amt-fx').count(), 0);
-    assert.equal(await fits(), true, `As-is layout at ${width}px`);
-    await shot('as-is');
+    assert.deepEqual(await headAmounts(day), ['≈ 10 780 ₽', '≈ +460 ₽']);  // 9800 + 10 × 98; 5 × 92
+    assert.deepEqual(await headAmounts('2025-01-07'), ['2 000 ₽']);  // рублёвый день точный, без «≈»
+    assert.deepEqual(await headAmounts('2025-01-06'), ['300 ₽', '4 €']);  // курса на 6-е нет — день как есть
+    assert.equal(await text(row('Fixture Euro Cafe').locator('.money-amt')), '−10 €');
+    assert.equal(await text(row('Fixture Euro Cafe').locator('.money-amt-fx')), '≈ 980 ₽');
+    assert.equal(await row('Fixture Rub Shop').locator('.money-amt-fx').count(), 0);
+    assert.equal(await fits(), true, `Rouble layout at ${width}px`);
+    await shot('rub');
 
     // «€»: итог из totals_fx, шапки дней по курсу дня, строки — в своей валюте с подсказкой
     await pick('EUR');
-    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 128,37 €']);
-    assert.equal(await total.locator('.money-fx-note').textContent(), 'по курсу ЦБ РФ на день операции');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['128,37 €']);
+    assert.equal(await heroText(), '128,37 €');
+    assert.equal(await fxNote.textContent(), 'Итог в € — по курсу ЦБ РФ на день операции');
     assert.equal(await text(note), 'Не в расходах: переводы между своими ≈ 126,5 €');
     assert.deepEqual(await headAmounts(day), ['≈ 110 €', '≈ +4,69 €']);  // 9800 / 98 + 10; 5 × 92 / 98
     assert.deepEqual(await headAmounts('2025-01-07'), ['≈ 20 €']);  // 2000 / 100
-    assert.deepEqual(await headAmounts('2025-01-06'), ['300 ₽', '4 €']);  // курса на 6-е нет — день как есть
+    assert.deepEqual(await headAmounts('2025-01-06'), ['300 ₽', '4 €']);
     assert.equal(await text(row('Fixture Rub Shop').locator('.money-amt')), '−9 800 ₽');
     assert.equal(await text(row('Fixture Rub Shop').locator('.money-amt-fx')), '≈ 100 €');
     assert.equal(await row('Fixture Euro Cafe').locator('.money-amt-fx').count(), 0);
@@ -839,26 +885,40 @@ async function check(browser, width) {
     assert.equal(await fits(), true, `Euro layout at ${width}px`);
     await shot('eur');
 
-    // В рублях рублёвый день точный, без «≈»; итога переводов в рублях нет — переводы как есть
     await pick('RUB');
-    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 11 750,5 ₽']);
-    assert.deepEqual(await headAmounts('2025-01-07'), ['2 000 ₽']);
-    assert.equal(await text(note), 'Не в расходах: переводы между своими 7 600 ₽50 €');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,5 ₽']);
+    assert.equal(await page.evaluate(() => localStorage.getItem('money-fx-currency')), 'RUB');
 
-    // Год: у части операций нет курса — подсказка и итог «как есть»
+    // Год: у части операций нет курса — суммы по валютам, каждая своей строкой; цифру не выдумываем
     await pick('EUR');
     await page.locator('#money-periods [data-money-period="year"]').evaluate(button => button.click());
-    assert.equal(await total.locator('.money-fx-note').textContent(), 'нет курса для части операций');
+    assert.equal(await fxNote.textContent(), 'Итог по валютам: нет курса для части операций');
     assert.deepEqual(clean(await total.locator('b').allTextContents()), ['12 100 ₽', '14 €', '+5 $']);
+    assert.equal(await stacked(total.locator('.money-summary-line').first().locator('b')), true, `Total stacked at ${width}px`);
+    assert.equal(await total.getAttribute('title'), 'Нет курса для части операций — суммы по валютам');
+    assert.equal(await heroText(), '12 100 ₽14 €+5 $');
+    assert.equal(await fits(), true, `As-is layout at ${width}px`);
 
-    // Выбор переживает перезагрузку; «Как есть» его снимает
+    // Выбор переживает перезагрузку; сохранённое «» (бывшее «Как есть») и пустая память — это ₽
     await open();
     assert.equal(await pressed.textContent(), '€');
-    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 128,37 €']);
-    await pick('');
-    assert.equal(await page.evaluate(() => localStorage.getItem('money-fx-currency')), null);
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['128,37 €']);
+    await page.evaluate(() => localStorage.setItem('money-fx-currency', ''));
     await open();
-    assert.equal(await pressed.textContent(), 'Как есть');
+    assert.equal(await pressed.textContent(), '₽');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,5 ₽']);
+    await page.evaluate(() => localStorage.removeItem('money-fx-currency'));
+    await open();
+    assert.equal(await pressed.textContent(), '₽');
+
+    // Только € в totals_fx — нажатым становится €, не пустота
+    payload = sample();
+    delete payload.spend.totals_fx.RUB;
+    delete payload.spend.totals_fx.USD;
+    await open();
+    assert.deepEqual(await switcher.locator('button').allTextContents(), ['€']);
+    assert.equal(await pressed.textContent(), '€');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['128,37 €']);
 
     // Без курсов от Jarvis переключателя нет, даже если в памяти «€»
     await page.evaluate(() => localStorage.setItem('money-fx-currency', 'EUR'));
@@ -868,7 +928,8 @@ async function check(browser, width) {
     assert.equal(await switcher.isVisible(), false);
     assert.deepEqual(clean(await total.locator('b').allTextContents()), ['12 100 ₽', '14 €', '+5 $']);
     assert.equal(await list.locator('.money-amt-fx').count(), 0);
-    assert.equal(await total.locator('.money-fx-note').count(), 0);
+    assert.equal(await fxNote.isVisible(), false);
+    assert.equal(await total.getAttribute('title'), null);
     payload = sample();
     delete payload.spend.totals_fx;
     await open();
@@ -887,7 +948,7 @@ async function check(browser, width) {
       await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
       await page.goto('http://dashboard.test/?tab=money');
       await until(async () => (await list.textContent()).includes('Fixture One Buy'), 'One-buy list did not render');
-      assert.deepEqual(clean(await total.locator('b').allTextContents()), [expected], `period ${currency}`);
+      assert.deepEqual(clean(await total.locator('b').allTextContents()), [expected.replace('≈ ', '')], `period ${currency}`);
       assert.deepEqual(await headAmounts(day), [expected], `day head ${currency}`);
       assert.equal(await text(row('Fixture One Buy').locator('.money-amt-fx')), expected, `row hint ${currency}`);
     }
@@ -901,7 +962,7 @@ async function check(browser, width) {
       await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
       await page.goto('http://dashboard.test/?tab=money');
       await until(async () => (await list.textContent()).includes('Fixture Small Two'), 'Two-buy list did not render');
-      assert.deepEqual(clean(await total.locator('b').allTextContents()), ['≈ 14,78 ₽']);
+      assert.deepEqual(clean(await total.locator('b').allTextContents()), ['14,78 ₽']);
       assert.deepEqual(await headAmounts(day), ['≈ 14,78 ₽']);
       assert.equal(await text(row('Fixture Small One').locator('.money-amt-fx')), '≈ 4,93 ₽');
       assert.equal(await text(row('Fixture Small Two').locator('.money-amt-fx')), '≈ 9,85 ₽');
@@ -944,6 +1005,26 @@ async function check(browser, width) {
       await page.goto('http://dashboard.test/?tab=money');
       await until(async () => (await list.textContent()).includes('Fixture Huge'), 'Huge list did not render');
       assert.equal((await headAmounts(day)).some(text => text.includes('∞')), false);
+    }
+    // Крупная цифра до 9 999 999,99 ₽ — одной строкой и внутри hero (на 390 и шире)
+    {
+      payload = sample();
+      payload.spend.totals_fx.RUB.month = 9999999.99;
+      await page.evaluate(() => localStorage.setItem('money-fx-currency', 'RUB'));
+      await open();
+      const big = total.locator('b').first();
+      assert.equal(await text(big), '9 999 999,99 ₽');
+      const box = await big.evaluate(node => {
+        const hero = node.closest('.money-hero').getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        const size = parseFloat(getComputedStyle(node).fontSize);
+        return { lines: Math.round(rect.height / (size * 1.0)), inside: rect.left >= hero.left && rect.right <= hero.right, size };
+      });
+      if (width >= 390) {
+        assert.equal(box.lines, 1, `Big number wraps at ${width}px (${box.size}px)`);
+        assert.equal(box.inside, true, `Big number overflows at ${width}px`);
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     }
     // Входящая часть перевода между своими без курса — весь день как есть, без «≈»
     {
