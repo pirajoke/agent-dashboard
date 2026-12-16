@@ -20075,6 +20075,7 @@ const MC_WHY = {
   editorial_topic_blocked: 'Фильтр тем остановил пост: похоже на политику или оружие.',
   x_text_too_long: 'Текст длиннее лимита X. Сократи его и верни в план.',
   delivery_failed: 'Соцсеть не приняла пост. Повторить его можно только в Buffer.',
+  restriction_edited: 'Текст изменён. Пост можно вернуть в план.',
   reconciliation_required: 'Неясно, вышел ли пост. Проверь аккаунт: второй раз сам он не уйдёт.',
   no_free_slot: 'Для поста не нашлось свободного времени.',
   draft_unavailable: 'У поста не осталось картинок, отправить его нельзя.',
@@ -20083,12 +20084,15 @@ const MC_MOVED = {
   waiting_provider: 'перенесён: не было доступа к Buffer', editorial_filter_unavailable: 'перенесён: не работала проверка тем',
   slot_missed: 'перенесён: прошлое время пропущено', send_failed: 'перенесён: не удалось отправить, попробуем снова',
   delivery_retry: 'сбой Buffer. Повторим один раз.',
+  paused_restriction: 'перенесён на время после паузы',
 };
 const MC_ERRORS = {
   duplicate_post: 'Пост с таким текстом уже в плане или вышел.',
   slot_unavailable: 'Это время уже занято или прошло. Выбери другое.',
   no_free_slot: 'Свободного времени на ближайшие недели нет.',
   job_already_claimed: 'Пост уже отправляется или вышел, изменить его нельзя.',
+  paused_restriction: 'Instagram временно ограничил публикации. Пост остаётся в плане.',
+  restriction_edit_text: 'Измени текст поста, чтобы вернуть его в план.',
   job_not_found: 'Этот пост уже изменился. Показываю свежий список.',
   sender_unavailable: 'Отправка сейчас не работает, пост остался в плане на своё время.',
   x_text_too_long: 'Текст длиннее лимита X для этого аккаунта.',
@@ -20127,6 +20131,7 @@ function mcUnseen() {
 const mcIcon = name => `<svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true">${MC_ICONS[name]}</svg>`;
 const mcNet = net => `<span class="mc-net is-${net}" role="img" aria-label="${MC_NETS[net][0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${MC_NETS[net][1]}</svg></span>`;
 const mcClock = at => mediaParis(new Date(at), { hour: '2-digit', minute: '2-digit' });
+const mcPaused = lane => Date.parse(mediaScheduleData[lane]?.paused_until) > Date.now();
 const mcPlain = text => String(text || '').replace(/\s+/g, ' ').trim();
 const mcTitle = text => mcPlain(text).replace(/^Art Euphoria(?: Club)? · /, '') || 'Пост';
 const mcCount = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many}`;
@@ -20201,7 +20206,7 @@ function mcCollect() {
     const data = mediaScheduleData[platform];
     if (data?.state !== 'ready') continue;
     for (const row of data.queue) {
-      const actions = row.actions || [];
+      const actions = (row.actions || []).filter(action => action !== 'now' || !mcPaused(platform));
       const item = { key: `queue:${row.id}`, net: MC_LANES[platform].net, account: MC_LANES[platform].name, handle: data.account, platform, row,
         title: mcTitle(row.title), text: row.text || '', at: row.due_at, url: mediaSafeUrl(row.url), actions,
         image: row.has_cover ? `queue|${platform}|${row.id}|0` : '' };
@@ -20213,7 +20218,12 @@ function mcCollect() {
       } else if (row.status === 'cancelled') {
         if (mcGone(row)) continue;
         item.state = 'stopped';
-      } else Object.assign(item, { state: 'decide', why: MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.' });
+      } else {
+        const why = row.reason === 'provider_restricted'
+          ? `Instagram посчитал пост спамом. ${mcPaused(platform) ? 'Канал на паузе 24 часа' : 'Пауза канала закончилась'}${actions.includes('edit') ? '; пост можно поправить и вернуть.' : '.'}`
+          : MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.';
+        Object.assign(item, { state: 'decide', why });
+      }
       items.push(item);
     }
   }
@@ -20546,6 +20556,12 @@ function mcAlert() {
     if (why) down.set(why, [...(down.get(why) || []), lane]);
   }
   const lines = [...down].map(([why, lanes]) => alert(`${mcPlaces(lanes)} сейчас не выходит: ${why}. Посты ждут следующего времени.`));
+  for (const lane of mcLanes(mcOnly).filter(mcPaused)) {
+    const until = mediaScheduleData[lane].paused_until;
+    const day = mediaDayName(until);
+    const time = `${mcClock(until)}${day === 'Сегодня' ? '' : ` ${day.toLowerCase()}`}`;
+    lines.push(alert(`Instagram ограничил публикации — пауза до ${mediaEsc(time)} · ${MC_LANES[lane].name}`));
+  }
   // Not seeing the plan is not the same as posts being held back.
   const unseen = mcUnseen();
   const plans = [...(unseen.queues.length ? [mcPlaces(unseen.queues)] : []), ...(unseen.news ? ['LinkedIn и Telegram'] : []), ...(unseen.digests ? ['дайджест дня'] : [])];

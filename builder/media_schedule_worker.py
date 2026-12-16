@@ -88,18 +88,28 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     def record(row: dict) -> dict:
         return media_factory.create_publication({**row, "platform": lane.publication}, db_path=db)
 
-    def publish(manifest: dict, *, delivery_retry: str | None = None, compacted: bool = False) -> dict:
+    def journal_path(job_id: str) -> Path:
+        return db.parent / "direct-publisher" / f"{job_id}.json"
+
+    def check_restriction(job_id: str) -> bool:
+        return media_buffer.check_restriction(journal_path(job_id), lane.network, buffer,
+                                              media_buffer.Client(buffer["api_key"]))
+
+    def publish(manifest: dict, *, delivery_retry: str | None = None, compacted: bool = False,
+                check_only: bool = False) -> dict:
         text = manifest["text"] if is_x else manifest["caption"]
 
         def topic_guard() -> None:
             if blocked_topic(manifest["title"], text):
                 raise media_direct_publish.Rejected("editorial_topic_blocked")
 
-        journal = db.parent / "direct-publisher" / f'{manifest["id"]}.json'
+        journal = journal_path(manifest["id"])
         deadline = media_direct_publish.parse_timestamp(manifest["publish_at"]) + media_schedule.GRACE
 
         def buffer_guard() -> None:
             # Runs right before the one send. A later look for the link must not refuse a post that is already out.
+            if media_schedule.lane_paused(schedule, db_path=db):
+                raise media_direct_publish.NotSent("paused_restriction")
             topic_guard()
             if datetime.now(timezone.utc) > deadline:
                 raise media_direct_publish.NotSent("slot_expired")
@@ -110,7 +120,7 @@ def _process_schedule(platform: str, schedule: dict) -> int:
             try:
                 return media_buffer.publish(manifest, journal, buffer, media_buffer.Client(buffer["api_key"]),
                                             record, guard=buffer_guard, delivery_retry=delivery_retry,
-                                            compacted=compacted)
+                                            compacted=compacted, check_only=check_only)
             except media_direct_publish.PublishError as error:
                 # Reason codes are fixed strings without post text or credentials.
                 if str(error) != "awaiting_confirmation":
@@ -151,7 +161,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     # can prove it works and clear the refusal streak with a verified publication.
     media_schedule.dispatch_due(schedule, publish, db_path=db, provider_configured=True,
                                 resumable=buffer is not None, recover_delivery=buffer is not None,
-                                per_day=per_day, on_provider_outcome=record_outcome)
+                                per_day=per_day, on_provider_outcome=record_outcome,
+                                check_restriction=check_restriction if buffer is not None and not is_x else None)
     return 0
 
 
