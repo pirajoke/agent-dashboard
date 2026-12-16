@@ -4677,6 +4677,9 @@ def _github_commit(token, repo, path, message, data):
 
 class DashboardHTTPServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
+    # Очередь подключений: страница при открытии шлёт пачку из ~50 запросов, а очередь Python по умолчанию — 5;
+    # под нагрузкой лишние подключения сбрасывались и страница не грузилась. 128 = kern.ipc.somaxconn на macOS.
+    request_queue_size = 128
 
 
 if __name__ == '__main__':

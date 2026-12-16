@@ -147,6 +147,38 @@ if __name__ == "__main__":
 class ServerIndexTests(unittest.TestCase):
     """The real server: page from memory, gzip, 304 for an unchanged page."""
 
+    def test_burst_of_connections_is_not_reset(self):
+        # Страница шлёт пачку из ~50 запросов; при очереди 5 и занятом сервере лишние подключения сбрасывались.
+        # Сервер слушает, но пока не принимает: все 60 подключений должны встать в очередь и потом получить ответ.
+        import http.client
+        import importlib.util
+        import socket
+        spec = importlib.util.spec_from_file_location(
+            "dashboard_server_burst", Path(__file__).resolve().parents[1] / "dashboard-server-m4.py")
+        server_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server_module)
+        self.assertGreaterEqual(server_module.DashboardHTTPServer.request_queue_size, 64)
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "index.html"
+            page.write_text("<!doctype html><p>Командный центр</p>", encoding="utf-8")
+            server_module.INDEX_PAGE = StaticFile(page)
+            httpd = server_module.DashboardHTTPServer(("127.0.0.1", 0), server_module.Handler)
+            self.addCleanup(httpd.server_close)
+            port = httpd.server_address[1]
+            socks = []
+            for _ in range(60):
+                sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+                self.addCleanup(sock.close)
+                sock.sendall(b"GET /?tab=tasks HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                socks.append(sock)
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            self.addCleanup(httpd.shutdown)
+            for sock in socks:
+                response = http.client.HTTPResponse(sock)
+                response.begin()
+                self.assertEqual(response.status, 200)
+                response.read()
+
     def test_index_gzip_etag_and_304(self):
         import http.client
         import importlib.util
