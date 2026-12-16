@@ -259,6 +259,60 @@ async function check(browser, width, scheme) {
     assert.ok(allNeg.gaps.length >= 1 && allNeg.gaps.every(g => g >= 16), `Tick labels apart: ${allNeg.gaps}`);
     assert.ok(allNeg.partial > 0, 'Partial −1 kopeck bar has height');
 
+    // Ревью #364, круг 3: крошечный столбик (±1 коп.) растёт от нуля в свою сторону и за ноль не заходит
+    const bars = async () => page.evaluate(() => {
+      const zero = [...document.querySelectorAll('#money-stats-chart svg > text[text-anchor="end"]')].find(t => t.textContent.trim() === '0 ₽');
+      return { zero: zero ? +zero.getAttribute('y') - 4 : null,
+        rects: [...document.querySelectorAll('#money-stats-chart svg rect')].map(r => ({ y: +r.getAttribute('y'), h: +r.getAttribute('height') })) };
+    });
+    const labels = async () => (await page.locator('#money-stats-chart svg > text[text-anchor="end"]').allTextContents())
+      .map(t => clean(t).replace(/−/g, '-'));
+    payload = base();
+    payload.stats.months = [month('2024-11', 4050), month('2024-12', 1), month('2025-01', 1, false, 8)];
+    payload.stats.average_month_cents = 2025;
+    await open();
+    let tiny = await bars();
+    assert.ok(tiny.zero !== null, 'Zero tick present');
+    for (const r of tiny.rects.slice(1)) {
+      assert.ok(r.h > 0, `Tiny positive bar visible: ${JSON.stringify(r)}`);
+      assert.ok(r.y + r.h <= tiny.zero + 0.05, `Tiny positive bar stays above zero: ${JSON.stringify(r)} zero ${tiny.zero}`);
+      assert.ok(r.y < tiny.zero, 'Tiny positive bar grows up');
+    }
+    payload = base();
+    payload.stats.months = [month('2024-11', -4050), month('2024-12', -1), month('2025-01', -1, false, 8)];
+    payload.stats.average_month_cents = -2025;
+    await open();
+    tiny = await bars();
+    for (const r of tiny.rects.slice(1)) {
+      assert.ok(r.h > 0 && r.y >= tiny.zero - 0.05, `Tiny negative bar starts at zero and goes down: ${JSON.stringify(r)} zero ${tiny.zero}`);
+    }
+    // Подписи шкалы на диапазоне меньше рубля — с копейками, без «−0 ₽» и без повторов
+    payload = base();
+    payload.stats.months = [month('2024-11', 40), month('2024-12', -30), month('2025-01', 5, false, 8)];
+    payload.stats.average_month_cents = 5;
+    await open();
+    let ticks = await labels();
+    assert.deepEqual([...ticks].sort(), ['-0,5 ₽', '0 ₽', '0,5 ₽'], `Sub-ruble ticks: ${ticks}`);
+    payload = base();
+    payload.stats.months = [month('2024-12', 1), month('2025-01', 2)];
+    payload.stats.average_month_cents = 1;
+    await open();
+    ticks = await labels();
+    assert.deepEqual([...ticks].sort(), ['0 ₽', '0,01 ₽', '0,02 ₽'], `Kopeck ticks: ${ticks}`);
+    payload = base();
+    payload.stats.months = [month('2024-12', -1), month('2025-01', -1)];
+    payload.stats.average_month_cents = -1;
+    await open();
+    ticks = await labels();
+    assert.deepEqual([...ticks].sort(), ['-0,01 ₽', '0 ₽'], `No «−0 ₽»: ${ticks}`);
+    payload = base();
+    payload.stats.months = [month('2024-12', 450000), month('2025-01', 520000)];
+    payload.stats.average_month_cents = 485000;
+    await open();
+    ticks = await labels();
+    assert.equal(new Set(ticks).size, ticks.length, `Ticks unique: ${ticks}`);
+    assert.ok(ticks.every(t => !/,/.test(t)), `Whole roubles on a large range: ${ticks}`);
+
     // Нет файла статистики — карточки нет
     payload = base();
     payload.stats = null;
