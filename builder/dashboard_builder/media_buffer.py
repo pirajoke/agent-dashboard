@@ -31,6 +31,8 @@ REFUSED = re.compile(r"provider_http_(?:401|403|429)")
 BAD_FILE = re.compile(r"provider_http_(?:413|415|422)")
 REFUSED_CODES = {"UNAUTHORIZED", "FORBIDDEN", "RATE_LIMIT_EXCEEDED"}
 RATE_LIMIT_WAIT = 15 * 60  # Buffer's shortest window, used when it names no time or fails
+DELIVERY_CLOCK_SKEW = timedelta(minutes=10)
+DELIVERY_CREATION_MARGIN = timedelta(minutes=10)
 REFUSED_TYPES = {"UnauthorizedError", "NotFoundError", "LimitReachedError"}
 MAX_REPLY = 1024 * 1024
 ASSET_LIFE = timedelta(days=6)  # Buffer deletes files that no post uses after seven days
@@ -52,7 +54,7 @@ _POST_ASSETS = ("query($id: PostId!) { post(input: {id: $id}) { id channelId ass
 _RECENT = ("query($input: PostsInput!) { posts(first: 50, input: $input) "
            "{ edges { node { id text channelId assets { id } } } } }")
 _SENT = ("query($input: PostsInput!, $after: String) { posts(first: 50, input: $input, after: $after) "
-         "{ edges { node { id status text channelId externalLink sentAt assets { id source } } } "
+         "{ edges { node { id status text channelId externalLink createdAt sentAt assets { id source } } } "
          "pageInfo { hasNextPage endCursor } } }")
 _TRANSIENT = re.compile(
     r"\b(?:unknown error|please retry|try again|temporar(?:y|ily)|transient|"
@@ -420,15 +422,13 @@ def _delivery_assets(manifest, journal, client, post_id, channel_id, compacted) 
 
 def _matching_assets(expected: list, attached: object) -> bool:
     if not isinstance(attached, list) or not all(isinstance(asset, dict) for asset in attached):
-        raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+        return False
     if len(expected) != len(attached):
         return False
     for asset, actual in zip(expected, attached):
         expected_asset = next(iter(asset.values()))
         key, field = ("id", "id") if "id" in expected_asset else ("url", "source")
         value = actual.get(field)
-        if not isinstance(value, str) or not value:
-            raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
         if expected_asset[key] != value:
             return False
     return True
@@ -440,21 +440,30 @@ def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | 
                            "filter": {"channelIds": [channel_id], "status": ["sent"]},
                            "sort": [{"field": "createdAt", "direction": "desc"}]}}
     cursors = set()
-    # Buffer filters on creation and scheduled time, not sentAt. A post created before this
-    # attempt can have gone out after it, so check sentAt while paging the channel history.
+    # These are immediate sends. Search by sentAt within pages, allowing creation to
+    # precede the attempt, and use Buffer's creation order to stop paging older history.
+    cutoff = since - DELIVERY_CREATION_MARGIN
     while True:
         found = _read(client, _SENT, variables).get("posts")
         edges = found.get("edges") if isinstance(found, dict) else None
         page = found.get("pageInfo") if isinstance(found, dict) else None
         if not isinstance(edges, list) or not isinstance(page, dict):
             raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+        older_history = False
         for edge in edges:
             node = edge.get("node") if isinstance(edge, dict) else None
-            if (not isinstance(node, dict) or not isinstance(node.get("text"), str)
-                    or not isinstance(node.get("channelId"), str) or not isinstance(node.get("status"), str)):
-                raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+            if not isinstance(node, dict):
+                continue
+            try:
+                created = media_direct_publish.parse_timestamp(node.get("createdAt"))
+            except ValueError:
+                pass  # Only a valid provider timestamp can bound pagination.
+            else:
+                if created.tzinfo is not None and created < cutoff:
+                    older_history = True
             if (node.get("channelId") != channel_id or node.get("status") != "sent"
-                    or _lines(node["text"]) != text):
+                    or not isinstance(node.get("text"), str) or _lines(node["text"]) != text
+                    or not _matching_assets(assets, node.get("assets"))):
                 continue
             try:
                 when = media_direct_publish.parse_timestamp(node.get("sentAt"))
@@ -462,7 +471,7 @@ def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | 
                     raise ValueError
             except ValueError:
                 raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT) from None
-            if when >= since and _matching_assets(assets, node.get("assets")):
+            if when >= since:
                 published = _receipt_details(manifest, node)
                 if published is None:
                     raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
@@ -472,6 +481,8 @@ def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | 
         cursor = page.get("endCursor")
         if page.get("hasNextPage") is not True or not isinstance(cursor, str) or not cursor or cursor in cursors:
             raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+        if older_history:
+            return None
         cursors.add(cursor)
         variables["after"] = cursor
 
@@ -490,7 +501,7 @@ def _recover_delivery(manifest, settings, journal, client, post, channel_id, com
             raise ValueError
     except ValueError:
         raise Rejected("delivery_failed") from None
-    published = _find_sent(manifest, settings, client, channel_id, since, attempt["assets"])
+    published = _find_sent(manifest, settings, client, channel_id, since - DELIVERY_CLOCK_SKEW, attempt["assets"])
     if published is None and previous is None:
         # If the queue transaction is interrupted, the original claim still cannot send again.
         journal.save(previous_buffer_post=attempt, buffer_post=None, pending=None, pending_at=None)

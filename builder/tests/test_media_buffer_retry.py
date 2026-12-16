@@ -9,7 +9,7 @@ from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
-from dashboard_builder import media_buffer, media_schedule
+from dashboard_builder import media_buffer, media_direct_publish, media_schedule
 from test_media_art_x_schedule import image
 from test_media_buffer import FakeBuffer, PublishError, SETTINGS
 from test_media_schedule import config_input
@@ -74,11 +74,17 @@ class MediaBufferRetryTest(unittest.TestCase):
         }, db_path=self.db, now=NOW)
 
     def tick(self, at=None, *, enabled=True, per_day=None):
-        def publish(manifest, **options):
-            return media_buffer.publish(manifest, self.journal, SETTINGS, self.buffer, self.record,
-                                        sleep=lambda _: None, **options)
+        now = at or self.due
 
-        return media_schedule.dispatch_due(self.schedule, publish, db_path=self.db, now=at or self.due,
+        def publish(manifest, **options):
+            def guard():
+                if now > datetime.fromisoformat(manifest["publish_at"]) + media_schedule.GRACE:
+                    raise media_direct_publish.NotSent("slot_expired")
+
+            return media_buffer.publish(manifest, self.journal, SETTINGS, self.buffer, self.record,
+                                        guard=guard, sleep=lambda _: None, **options)
+
+        return media_schedule.dispatch_due(self.schedule, publish, db_path=self.db, now=now,
                                            provider_configured=True, resumable=True, recover_delivery=enabled,
                                            per_day=per_day)
 
@@ -129,6 +135,30 @@ class MediaBufferRetryTest(unittest.TestCase):
         self.assertNotIn("previous_buffer_post", self.attempt())
         self.assertEqual([query.get("after") for query in self.buffer.sent_checks], [None, "more"])
 
+    def test_sent_history_skips_rows_without_text_or_assets(self):
+        self.buffer.sent_pages = {None: ([None, self.sent(text=None), self.sent(assets=None),
+                                         self.sent(assets=[{}, {}]), self.sent()], None)}
+        [published] = self.tick()
+        self.assertEqual(published["status"], "published")
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_sent_history_stops_paging_at_old_creation_time(self):
+        self.buffer.sent_pages = {
+            None: ([self.sent(text="Old post.", createdAt="2020-01-01T00:00:00Z")], "older"),
+        }
+        [moved] = self.tick()
+        self.assertEqual(moved["reason"], "delivery_retry")
+        self.assertEqual([query.get("after") for query in self.buffer.sent_checks], [None])
+
+    def test_sent_history_accepts_provider_clock_behind_ours(self):
+        self.tick(enabled=False)
+        attempted_at = media_direct_publish.parse_timestamp(self.attempt()["pending_at"])
+        earlier = (attempted_at - timedelta(minutes=5)).isoformat()
+        self.buffer.sent_pages = {None: ([self.sent(createdAt=earlier, sentAt=earlier)], None)}
+        [published] = self.tick()
+        self.assertEqual(published["status"], "published")
+        self.assertEqual(len(self.buffer.created), 1)
+
     def test_uncertain_absence_is_rechecked_without_archiving_or_sending(self):
         self.buffer.sent_error = PublishError("provider_response_unavailable")
         [waiting] = self.tick()
@@ -160,6 +190,60 @@ class MediaBufferRetryTest(unittest.TestCase):
         self.assertEqual(len(self.buffer.created), 2)
         self.assertEqual(len(self.buffer.sent_checks), 2)
 
+    def test_delayed_retry_check_moves_an_expired_slot_without_sending(self):
+        [moved] = self.tick()
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        self.buffer.sent_error = media_buffer.RateLimited("900")
+        [waiting] = self.tick(retry_at)
+        self.assertEqual((waiting["status"], waiting["reason"]), ("sending", "awaiting_confirmation"))
+        self.buffer.sent_error = None
+        [rescheduled] = self.tick(retry_at + timedelta(minutes=15))
+        self.assertEqual((rescheduled["status"], rescheduled["reason"]), ("queued", "delivery_retry"))
+        self.assertGreater(rescheduled["due_at"], moved["due_at"])
+        self.assertEqual(self.enqueue("same-edition")["id"], moved["id"])
+        self.assertEqual(len(self.buffer.created), 1)
+        [published] = self.tick(datetime.fromisoformat(rescheduled["due_at"]))
+        self.assertEqual(published["status"], "published")
+        self.assertEqual(len(self.buffer.created), 2)
+
+    def test_expired_retry_with_no_free_slot_keeps_duplicate_protection(self):
+        [moved] = self.tick()
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        self.buffer.sent_error = media_buffer.RateLimited("900")
+        self.tick(retry_at)
+        self.buffer.sent_error = None
+        [blocked] = self.tick(retry_at + timedelta(minutes=15), per_day=0)
+        self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "delivery_failed"))
+        self.assertEqual(self.enqueue("same-edition")["id"], moved["id"])
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_roll_forward_keeps_duplicate_protection_after_account_rename(self):
+        [moved] = self.tick()
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        self.assertEqual(self.tick(retry_at + media_schedule.GRACE + timedelta(seconds=1)), [])
+        rescheduled = self.enqueue("same-edition")
+        self.assertEqual((rescheduled["id"], rescheduled["reason"]), (moved["id"], "delivery_retry"))
+        self.assertGreater(rescheduled["due_at"], moved["due_at"])
+        self.schedule = {**self.schedule, "account": "renamed"}
+        self.assertEqual(self.enqueue("after-rename")["id"], moved["id"])
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_owner_cancelled_retry_cannot_be_edited_or_enqueued_again(self):
+        [moved] = self.tick()
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        cancelled = media_schedule.cancel(self.schedule, moved["id"], db_path=self.db, now=retry_at)
+        self.assertEqual((cancelled["status"], cancelled["reason"], cancelled["actions"]),
+                         ("cancelled", "owner_cancelled", ["restore"]))
+        with self.assertRaisesRegex(media_schedule.ScheduleError, "job_already_claimed"):
+            media_schedule.edit(self.schedule, moved["id"], "New title", "New caption.", db_path=self.db, now=retry_at)
+        self.assertEqual(self.enqueue("same-edition")["id"], moved["id"])
+        with patch.object(media_schedule, "COMPACT_ABOVE", 100):
+            self.assertEqual(self.tick(retry_at + timedelta(days=8)), [])
+        compacted = self.enqueue("same-edition-after-compaction")
+        self.assertEqual(compacted["id"], moved["id"])
+        self.assertFalse(compacted["has_draft"])
+        self.assertEqual(len(self.buffer.created), 1)
+
     def test_compacted_failure_from_an_older_worker_is_recovered_in_a_later_week(self):
         with patch.object(media_schedule, "COMPACT_ABOVE", 100):
             [blocked] = self.tick(enabled=False)
@@ -184,6 +268,26 @@ class MediaBufferRetryTest(unittest.TestCase):
         [moved] = self.tick(self.due + timedelta(minutes=15))
         self.assertEqual(moved["reason"], "delivery_retry")
         self.assertEqual(len(self.buffer.created), 1)
+
+    def test_legacy_sweep_gives_up_after_one_day_of_unavailable_checks(self):
+        self.tick(enabled=False)
+        start = self.due + timedelta(days=8)
+        self.buffer.sent_error = media_buffer.RateLimited("900")
+        [waiting] = self.tick(start)
+        self.assertEqual(waiting["reason"], "delivery_failed")
+        [blocked] = self.tick(start + media_schedule.CHECK_PATIENCE)
+        self.assertEqual((blocked["status"], blocked["reason"], blocked["actions"]),
+                         ("blocked", "delivery_failed", ["cancel"]))
+        self.buffer.sent_error = None
+        self.assertEqual(self.tick(start + media_schedule.CHECK_PATIENCE + timedelta(minutes=15)), [])
+        self.assertEqual(len(self.buffer.sent_checks), 2)
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_legacy_sweep_does_not_read_attempts_over_fourteen_days_old(self):
+        self.tick(enabled=False)
+        self.assertEqual(self.tick(self.due + timedelta(days=14, seconds=1)), [])
+        self.assertEqual(self.buffer.sent_checks, [])
+        self.assertEqual(self.enqueue("same-edition")["id"], self.row["id"])
 
     def test_compacted_linked_slides_match_by_ordered_source_urls(self):
         media_schedule.cancel(self.schedule, self.row["id"], db_path=self.db, now=NOW)
