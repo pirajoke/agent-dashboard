@@ -170,9 +170,18 @@ class ScrubTests(unittest.TestCase):
                 for leak in ("tail-leak", "more-leak", "fixture"):
                     self.assertNotIn(leak, cleaned)
                 self.assertTrue(cleaned.endswith(tail), cleaned)
-        # Незакрытая кавычка: маска не дальше 4000 знаков, остальной текст не теряется целиком
-        long = 'password: "fixture ' + "x" * 5000 + "\nвидимый хвост"
-        self.assertNotIn("fixture", scrubber.scrub(long))
+        # Круг 5: длинное значение в кавычках скрыто до закрывающей кавычки, сколько бы ни было знаков
+        long = 'password: "fixture ' + "x" * 11000 + ' tail-leak"\nвидимый хвост'
+        cleaned = scrubber.scrub(long)
+        for leak in ("fixture", "tail-leak", "xxxx"):
+            self.assertNotIn(leak, cleaned)
+        self.assertTrue(cleaned.endswith("видимый хвост"), cleaned[-40:])
+        # Незакрытая кавычка — до конца входного блока, без долгого перебора
+        import time
+        started = time.monotonic()
+        cleaned = scrubber.scrub('password: "fixture ' + "x\n" * 300000)
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertNotIn("fixture", cleaned)
 
     def test_digit_groups_are_amounts_only_next_to_a_currency(self):
         # Ревью #367, круг 3: «Телефон 916 000 000» — номер; сумма — только с валютой рядом и без метки телефона.
