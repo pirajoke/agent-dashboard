@@ -302,6 +302,18 @@ class ViewAndTaskTests(Tmp):
         self.assertIn('Позвонить юристу', steps[0])     # the ticked step is not offered to the model as open
         self.assertEqual(cc.load_tasks(self.dir / 'nope'), [])
 
+    def test_the_chat_sees_every_call_not_only_the_tab_limits(self):
+        built = datetime(2026, 12, 16, 15, 0, tzinfo=timezone.utc)
+        calls = [{'card': f'2026-12-{i % 28 + 1:02d}-c{i}.md', 'meeting_id': f'{i:032x}', 'steps': []} for i in range(320)]
+        calls[-1]['steps'] = [{'id': f'{n:012x}', 'text': f'шаг {n}', 'done': False} for n in range(80)]
+        (self.dir / 'tasks.json').write_text(json.dumps({'schema': 1, 'generated_at': iso(built), 'calls': calls}))
+        loaded = cc.load_tasks(self.dir)
+        self.assertEqual(len(loaded), 320)
+        self.assertEqual(cc.card_for(loaded, f'{319:032x}'), '2026-12-12-c319.md')
+        self.assertEqual(len(loaded[-1]['steps']), 80)
+        (self.dir / 'tasks.json').write_text('{"calls": "x"}')
+        self.assertEqual(cc.load_tasks(self.dir), [])
+
     def test_the_home_chat_keeps_its_history(self):
         chat = cc.CallChat(lambda *a: 'Кипр — 1800 евро', lambda: self.dir, spawn=lambda work: work())
         first = cc.parse_request({'question': 'Сколько стоит Кипр?', 'scope': 'all'})
@@ -362,16 +374,31 @@ global.fetch = async (url, opts) => {
     if (global.__hold && !done[url.split('id=')[1]]) return { ok: true, json: async () => ({ state: 'thinking' }) };
     return { ok: true, json: async () => ({ state: 'done', answer: '**Он предложил** <b>500</b>' }) };
   }
+  if (global.__slowGet) { const gate = global.__slowGet; global.__slowGet = null; await gate; }
   return { ok: true, json: async () => (DATA2 || DATA) };
 };
+let openGet = null;
+if (search.includes('early')) global.__slowGet = new Promise(r => { openGet = r; });
 const tick = () => new Promise(r => setImmediate(r));
+let out_early = null;
 const click = (button) => handlers['doc:click']({ target: { closest: s => s === 'button' ? button : null } });
 const askNow = async (q) => { el('q').value = q; handlers['composer:submit']({ preventDefault() {} }); for (let i = 0; i < 6; i++) await tick(); };
 (async () => {
   // The page's own inline script (from call_page.PAGE in this repo), run so the test checks real behaviour.
   eval(script);
+  if (search.includes('early')) {               // a question typed before the saved chat has loaded
+    global.__runTimers = true;
+    el('q').value = 'Рано'; handlers['q:input']({});
+    handlers['composer:submit']({ preventDefault() {} });
+    out_early = { posts: posts.length, kept: el('q').value, disabled: el('send').disabled };
+    openGet();
+  }
   await tick(); await tick();
-  const out = { main: el('main').innerHTML, model: el('model-btn').textContent, sugg: el('sugg').innerHTML };
+  const out = { main: el('main').innerHTML, model: el('model-btn').textContent, sugg: el('sugg').innerHTML, early: out_early };
+  if (search.includes('early')) {
+    await askNow('Сколько стоит Кипр в год?');
+    out.posts = posts; out.log = el('log').innerHTML;
+  }
   if (search === '?live=1') {
     click({ id: 'freeze', dataset: {} });
     out.frozenMain = el('main').innerHTML;
@@ -519,6 +546,17 @@ class PageTests(unittest.TestCase):
         self.assertTrue(out['formA'])
         self.assertNotIn('a1', out['afterSwitch'])     # call A's answers and task form are gone
         self.assertEqual(out['posts'], [])             # the stale button sends nothing, least of all to call B
+
+    def test_no_question_before_the_saved_chat_is_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cc.append_turns(Path(tmp), cc.HOME_KEY, [{'role': 'user', 'text': 'Прошлый вопрос', 'id': 'h1'},
+                                                     {'role': 'assistant', 'text': 'Прошлый ответ', 'id': 'h1', 'model': 'haiku'}])
+            data = cc.view({'home': '1'}, meetings=[], live=None, chats=Path(tmp))
+        out = self.run_page('?early', data)
+        self.assertEqual(out['early'], {'posts': 0, 'kept': 'Рано', 'disabled': True})   # not sent, not lost
+        self.assertEqual([p['body']['question'] for p in out['posts']], ['Сколько стоит Кипр в год?'])
+        for text in ('Прошлый вопрос', 'Прошлый ответ', 'Сколько стоит Кипр в год?', 'Он предложил'):
+            self.assertIn(text, out['log'])
 
     def test_reduced_motion_stops_the_pulsing(self):
         css = PAGE.decode('utf-8')

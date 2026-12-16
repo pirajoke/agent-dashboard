@@ -155,7 +155,7 @@ _HTML = r"""<!doctype html>
   const $ = id => document.getElementById(id);
   const P = new URLSearchParams(location.search);
   const VIEW = P.get('live') ? 'live' : (/^[a-f0-9]{32}$/.test(P.get('id') || '') ? 'meeting' : 'home');
-  const S = { meeting: null, live: null, turns: [], models: [], model: 'auto', frozen: null, tab: 'notes', open: true, busy: false, req: 0, liveMeeting: null };
+  const S = { meeting: null, live: null, turns: [], models: [], model: 'auto', frozen: null, tab: 'notes', open: true, busy: false, req: 0, ready: false, liveMeeting: null };
   try { S.model = localStorage.getItem('orange-ask.model') || 'auto'; } catch (e) {}
   const FAIL = { limit: 'Лимит Claude закончился. Попробуй позже или другую модель.', auth: 'Claude на Mac mini не вошёл в аккаунт.',
     timeout: 'Модель думала слишком долго. Спроси короче.', no_cli: 'Claude Code на Mac mini не найден.', busy: 'Слишком много вопросов сразу. Подожди минуту.',
@@ -290,7 +290,8 @@ _HTML = r"""<!doctype html>
   }
   async function ask(question) {
     const t = target();
-    if (!t || S.busy) return;
+    // Not before the saved chat is loaded: it would replace the turns of this question (review #376 r5).
+    if (!t || S.busy || !S.ready) return;
     // Only the newest request may end «busy»: an answer of call A that lands after the switch to B must not
     // unlock the composer while B's question still runs (review #376 r2).
     const req = ++S.req;
@@ -329,7 +330,7 @@ _HTML = r"""<!doctype html>
     catch (e) { turn.taskFailed = true; }
     renderChat();
   }
-  function updateSend() { $('send').disabled = S.busy || !$('q').value.trim(); }
+  function updateSend() { $('send').disabled = !S.ready || S.busy || !$('q').value.trim(); }
 
   // ---------- data ----------
   function absorbTurns(turns, sid) { S.turns = (turns || []).map(t => Object.assign({}, t, sid ? { sid } : {})); }
@@ -341,10 +342,11 @@ _HTML = r"""<!doctype html>
         S.models = d.models || []; if (!d.meeting) { $('main').innerHTML = top() + '<h1>Встреча не найдена</h1>'; return; }
         S.meeting = d.meeting; absorbTurns(d.turns); document.title = d.meeting.title + ' · Orange Audio'; render();
       } else { await pollLive(true); }
+      S.ready = true;
     } catch (e) {
       $('main').innerHTML = top() + `<h1>Нет доступа</h1><p class="empty">${e.status === 401 ? 'Страница видна только владельцу: открой её из Командного центра, где ты вошёл.' : 'Командный центр не ответил. Обнови страницу.'}</p>`;
     }
-    renderModels(); renderChat();
+    renderModels(); renderChat(); updateSend();
   }
   let liveTimer = null;
   async function pollLive(first) {
@@ -380,7 +382,7 @@ _HTML = r"""<!doctype html>
     $('composer').classList.toggle('multi', q.scrollHeight > 40); updateSend(); });
   $('q').addEventListener('focus', () => { if (S.turns.length && !S.open) { S.open = true; renderChat(); } });
   $('q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit(); } });
-  $('composer').addEventListener('submit', e => { e.preventDefault(); const q = $('q').value.trim(); if (!q || S.busy) return;
+  $('composer').addEventListener('submit', e => { e.preventDefault(); const q = $('q').value.trim(); if (!q || S.busy || !S.ready) return;
     $('q').value = ''; $('q').dispatchEvent(new Event('input')); ask(q); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('model-menu').hidden = true; } });
   window.__orangeAsk = { md, firstLine, S, pollLive };  // for the Node tests of this page

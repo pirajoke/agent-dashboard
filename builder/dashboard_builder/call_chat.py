@@ -391,9 +391,31 @@ def _meeting_transcript(meeting: dict) -> list[dict]:
 
 
 def load_tasks(directory: Path) -> list[dict]:
-    """The calls with their steps as the «Задачи» tab shows them: a tick made in the Command Center counts at once,
-    before call_tasks.py writes it into the card and rebuilds tasks.json (review #376)."""
-    return task_view.call_tasks_projection(Path(directory), owner=True)['calls']
+    """All calls of tasks.json (no display limits: the chat needs every card), with a tick made in the Command
+    Center counted at once, before call_tasks.py writes it into the card and rebuilds tasks.json — the same rule as
+    the «Задачи» tab (review #376)."""
+    try:
+        data = json.loads(_read_small(Path(directory) / 'tasks.json', 8 * 1024 * 1024))
+    except (OSError, ValueError, UnicodeError):
+        return []
+    calls = data.get('calls') if isinstance(data, dict) else None
+    if not isinstance(calls, list):
+        return []
+    generated = task_view.parse_date(data.get('generated_at'))
+    marks = task_view.latest_marks(Path(directory))
+    out = []
+    for call in calls:
+        if not isinstance(call, dict):
+            continue
+        steps = []
+        for step in call.get('steps') if isinstance(call.get('steps'), list) else []:
+            mark = marks.get(step.get('id')) if isinstance(step, dict) and isinstance(step.get('id'), str) else None
+            mark_at = task_view.parse_date(mark.get('at')) if mark else None
+            if mark and mark_at and (not generated or mark_at > generated):
+                step = dict(step, done=mark['done'])
+            steps.append(step)
+        out.append(dict(call, steps=steps))
+    return out
 
 
 def related(meetings: list[dict], meeting: dict | None, calls: list[dict]) -> tuple[list[dict], list[str]]:
