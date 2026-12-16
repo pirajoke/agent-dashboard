@@ -420,15 +420,18 @@ def _delivery_assets(manifest, journal, client, post_id, channel_id, compacted) 
     return assets
 
 
-def _matching_assets(expected: list, attached: object) -> bool:
+def _matching_assets(expected: list, attached: object):
+    """True or False when the attachments can be compared, None when Buffer did not return them readably."""
     if not isinstance(attached, list) or not all(isinstance(asset, dict) for asset in attached):
-        return False
+        return None
     if len(expected) != len(attached):
         return False
     for asset, actual in zip(expected, attached):
         expected_asset = next(iter(asset.values()))
         key, field = ("id", "id") if "id" in expected_asset else ("url", "source")
         value = actual.get(field)
+        if not isinstance(value, str) or not value:
+            return None
         if expected_asset[key] != value:
             return False
     return True
@@ -443,13 +446,16 @@ def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | 
     # These are immediate sends. Search by sentAt within pages, allowing creation to
     # precede the attempt, and use Buffer's creation order to stop paging older history.
     cutoff = since - DELIVERY_CREATION_MARGIN
+    # A sent post with our text whose attachments Buffer did not return readably may be ours:
+    # it makes the answer unknown, never "not sent", so it can't lead to a second post.
+    uncertain = False
     while True:
         found = _read(client, _SENT, variables).get("posts")
         edges = found.get("edges") if isinstance(found, dict) else None
         page = found.get("pageInfo") if isinstance(found, dict) else None
         if not isinstance(edges, list) or not isinstance(page, dict):
             raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
-        older_history = False
+        older_history, newest_first, previous = False, True, None
         for edge in edges:
             node = edge.get("node") if isinstance(edge, dict) else None
             if not isinstance(node, dict):
@@ -459,11 +465,17 @@ def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | 
             except ValueError:
                 pass  # Only a valid provider timestamp can bound pagination.
             else:
-                if created.tzinfo is not None and created < cutoff:
-                    older_history = True
+                if created.tzinfo is not None:
+                    # Stopping early is only safe while Buffer really returns the newest posts first.
+                    newest_first = newest_first and (previous is None or created <= previous)
+                    previous = created
+                    if created < cutoff:
+                        older_history = True
             if (node.get("channelId") != channel_id or node.get("status") != "sent"
-                    or not isinstance(node.get("text"), str) or _lines(node["text"]) != text
-                    or not _matching_assets(assets, node.get("assets"))):
+                    or not isinstance(node.get("text"), str) or _lines(node["text"]) != text):
+                continue
+            matched = _matching_assets(assets, node.get("assets"))
+            if matched is False:
                 continue
             try:
                 when = media_direct_publish.parse_timestamp(node.get("sentAt"))
@@ -471,17 +483,20 @@ def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | 
                     raise ValueError
             except ValueError:
                 raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT) from None
-            if when >= since:
+            if when >= since and matched is None:
+                uncertain = True
+            elif when >= since:
                 published = _receipt_details(manifest, node)
                 if published is None:
                     raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
                 return published
-        if page.get("hasNextPage") is False:
-            return None
         cursor = page.get("endCursor")
-        if page.get("hasNextPage") is not True or not isinstance(cursor, str) or not cursor or cursor in cursors:
+        if page.get("hasNextPage") is not False and (
+                page.get("hasNextPage") is not True or not isinstance(cursor, str) or not cursor or cursor in cursors):
             raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
-        if older_history:
+        if page.get("hasNextPage") is False or (older_history and newest_first):
+            if uncertain:
+                raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
             return None
         cursors.add(cursor)
         variables["after"] = cursor

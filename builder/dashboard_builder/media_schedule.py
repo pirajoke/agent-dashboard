@@ -644,8 +644,16 @@ def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, rea
     original_day = datetime.fromisoformat(row["due_at"]).astimezone(zone).date()
     # Weekly planning starts on Sunday. A late worker must not displace the next week's posts.
     end = original_day + timedelta(days=7 - (original_day.weekday() + 1) % 7)
+    retry_until = None
     if reason == "delivery_retry":
         end = today + timedelta(days=35)  # A provider failure can be discovered after its planning week.
+        # Moves that don't spend the retry are bounded: two weeks after the failure, the owner decides.
+        started = conn.execute("SELECT delivery_check_started_at FROM media_schedule_queue WHERE id = ?",
+                               (row["id"],)).fetchone()
+        started = started["delivery_check_started_at"] if started is not None else None
+        retry_until = (datetime.fromisoformat(started) if started else now) + DELIVERY_SWEEP_MAX_AGE
+        if retry_until <= now:
+            end = today
     days = max(0, (end - today).days)
     occupied, filled = set(), Counter()
     if days and per_day:
@@ -660,6 +668,8 @@ def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, rea
                 day = datetime.fromisoformat(slot["due_at"]).astimezone(zone).date()
                 filled[day.isoformat()] += 1
         for due, slot in _calendar(config, now, days):
+            if retry_until is not None and due > retry_until:
+                break
             if due > now and slot["due_at"] not in occupied and filled[slot["date"]] < per_day:
                 conn.execute("""
                     UPDATE media_schedule_queue
@@ -837,6 +847,10 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             "SELECT 1 FROM media_schedule_queue WHERE id = ? AND status = ? AND lease_until = ?",
             (row["id"], "blocked" if sweep else "sending", lease)).fetchone()
         if owned and move_retry:
+            conn.execute("""
+                UPDATE media_schedule_queue SET delivery_check_started_at = COALESCE(delivery_check_started_at, ?)
+                WHERE id = ?
+            """, (_stamp(now), row["id"]))
             if _same_post(conn, config, row["edition"], row["payload"], row["id"]):
                 conn.execute("""
                     UPDATE media_schedule_queue SET status = 'blocked', reason = 'delivery_failed',

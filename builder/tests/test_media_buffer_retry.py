@@ -142,6 +142,43 @@ class MediaBufferRetryTest(unittest.TestCase):
         self.assertEqual(published["status"], "published")
         self.assertEqual(len(self.buffer.created), 1)
 
+    def test_our_text_with_unreadable_attachments_is_unknown_not_absent(self):
+        for assets in (None, [{"id": None}, {"id": None}], "broken"):
+            with self.subTest(assets=assets):
+                self.setUp()  # a fresh queue and journal for each case
+                self.buffer.sent_pages = {None: ([self.sent(assets=assets)], None)}
+                [waiting] = self.tick()
+                self.assertEqual((waiting["status"], waiting["reason"]), ("sending", "awaiting_confirmation"))
+                self.assertEqual(len(self.buffer.created), 1)
+                self.assertNotIn("previous_buffer_post", self.attempt())
+
+    def test_out_of_order_history_is_not_cut_short(self):
+        old = (NOW - timedelta(days=30)).isoformat().replace("+00:00", "Z")
+        new = (datetime.now(timezone.utc) + timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
+        self.buffer.sent_pages = {
+            None: ([self.sent(id="unrelated00001", text="Other.", createdAt=old),
+                    self.sent(id="unrelated00002", text="Other.", createdAt=new)], "more"),
+            "more": ([self.sent(createdAt=new)], None),
+        }
+        [published] = self.tick()
+        self.assertEqual(published["status"], "published")
+        self.assertEqual([query.get("after") for query in self.buffer.sent_checks], [None, "more"])
+
+    def test_moves_that_keep_the_retry_stop_after_two_weeks(self):
+        [row] = self.tick()
+        for _ in range(200):
+            if row["status"] != "queued":
+                break
+            at = datetime.fromisoformat(row["due_at"])
+            self.buffer.sent_error = media_buffer.RateLimited("900")
+            self.tick(at)
+            self.buffer.sent_error = None
+            [row] = self.tick(at + timedelta(minutes=15))
+        self.assertEqual((row["status"], row["reason"]), ("blocked", "delivery_failed"))
+        self.assertLessEqual(datetime.fromisoformat(row["due_at"]), self.due + timedelta(days=15))
+        self.assertEqual(len(self.buffer.created), 1)
+        self.assertEqual(self.enqueue("same-edition")["id"], self.row["id"])
+
     def test_sent_history_stops_paging_at_old_creation_time(self):
         self.buffer.sent_pages = {
             None: ([self.sent(text="Old post.", createdAt="2020-01-01T00:00:00Z")], "older"),
