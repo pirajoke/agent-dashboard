@@ -1749,6 +1749,7 @@
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.domElement.className = 'campus-3d-canvas';
+        renderer.domElement.setAttribute('aria-hidden', 'true');
         stage.prepend(renderer.domElement);
 
         const scene = new THREE.Scene();
@@ -2375,28 +2376,37 @@
         // A click is told in whole pixels and may be moved onto a name near the finger; the release of the finger
         // tells where it really left the glass, in parts of a pixel. Only one finger counts at a time: the gesture
         // begins when it touches, a release of another button ends it with nothing, and every click anywhere uses it up.
-        // WebKit may give the click another pointer number than the finger had, so the gesture joins them, not the number.
-        // The campus takes the pointer while it may turn, so the finger is heard on the window.
-        let gesture = null;
+        // Each pointer has its own gesture: a mouse pressed elsewhere while a finger is down does not take the finger's place.
+        // WebKit may give the click another pointer number than the finger had: then the latest release of the same kind
+        // of pointer is the click's. The campus takes the pointer while it may turn, so the finger is heard on the window.
+        const gestures = new Map();
         let finger = null;
         window.addEventListener('pointerdown', (event) => {
-            if (event.isTrusted && event.isPrimary) gesture = {id: event.pointerId, up: null};
+            if (event.isTrusted && event.isPrimary) gestures.set(event.pointerId, {kind: event.pointerType, up: null});
         }, true);
         window.addEventListener('pointerup', (event) => {
-            if (!event.isTrusted || !gesture || event.pointerId !== gesture.id) return;
-            gesture.up = event.button === 0 ? {x: event.clientX, y: event.clientY, at: event.timeStamp} : null;
+            const gesture = event.isTrusted && gestures.get(event.pointerId);
+            if (!gesture) return;
+            if (event.button === 0) gesture.up = {x: event.clientX, y: event.clientY, at: event.timeStamp};
+            else gestures.delete(event.pointerId);
         }, true);
-        window.addEventListener('pointercancel', (event) => {
-            if (gesture && event.pointerId === gesture.id) gesture = null;
-        }, true);
+        window.addEventListener('pointercancel', (event) => gestures.delete(event.pointerId), true);
         // A click made by a script (a card closing itself, say) may come between the release and its own click: it is no finger's.
         window.addEventListener('click', (event) => {
             if (!event.isTrusted) return;
-            const up = gesture?.up;
-            gesture = null;
+            let id = gestures.get(event.pointerId)?.up ? event.pointerId : null;
+            if (id === null) {
+                for (const [other, gesture] of gestures) {
+                    if (!gesture.up || (event.pointerType && gesture.kind !== event.pointerType)) continue;
+                    if (id === null || gesture.up.at > gestures.get(id).up.at) id = other;
+                }
+            }
+            const up = id === null ? null : gestures.get(id).up;
+            if (id !== null) gestures.delete(id);
+            for (const [other, gesture] of gestures) if (gesture.up && event.timeStamp - gesture.up.at > 1000) gestures.delete(other);
             finger = event.detail > 0 && up && event.timeStamp - up.at < 1000 ? {event, x: up.x, y: up.y} : null;
         }, true);
-        // Edges are half open, as the browser's own: a finger told as 164 is left of an edge at 164, never on it.
+        // Edges are half open, as the browser's own: a box from 100 to 164 holds 100 and 163.9, not 164.
         const holds = (box, x, y) => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
         labelsEl.addEventListener('click', (event) => {
             // A key or a script clicks a name on purpose; only a finger or a mouse can miss.
@@ -2434,17 +2444,23 @@
                     if (marked && lines.length) {
                         if (rtl) lines[0].right = clip.right; else lines[0].left = clip.left;
                     }
-                    // Nor is the ellipsis of a cut title: when the text runs past its box, its last shown line goes to the end.
-                    if (lines.length && (part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1)) {
+                    // Text measured by the pen is in the page's own pixels; the boxes are on the screen, with any zoom.
+                    const scale = part.offsetWidth ? clip.width / part.offsetWidth : 1;
+                    const pen = (labelsEl.markPen ||= document.createElement('canvas').getContext('2d'));
+                    const style = getComputedStyle(part);
+                    // Nor is the ellipsis of a title cut below its last shown line: it stands right after that line's
+                    // letters. A word too wide for its line needs nothing more, its line already reaches the edge.
+                    if (lines.length && part.scrollHeight > part.clientHeight + 1) {
+                        pen.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                        const dots = pen.measureText('…').width * scale;
                         const last = lines[lines.length - 1];
-                        if (rtl) last.left = clip.left; else last.right = clip.right;
+                        if (rtl) last.left = Math.max(clip.left, last.left - dots); else last.right = Math.min(clip.right, last.right + dots);
                     }
                     // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
                     if (marked) {
-                        const pen = (labelsEl.markPen ||= document.createElement('canvas').getContext('2d'));
                         pen.font = mark.font || `${mark.fontWeight} ${mark.fontSize} ${mark.fontFamily}`;
-                        const tall = parseFloat(mark.lineHeight) || parseFloat(mark.fontSize) * 1.25;
-                        const wide = pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width;
+                        const tall = (parseFloat(mark.lineHeight) || parseFloat(mark.fontSize) * 1.25) * scale;
+                        const wide = pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width * scale;
                         lines.push({left: rtl ? clip.right - wide : clip.left, right: rtl ? clip.right : clip.left + wide,
                             top: clip.top, bottom: clip.top + tall});
                     }
@@ -2454,10 +2470,14 @@
                 if (onLetters) return;
             }
             const nearest = labels.map((label) => ({label, reach: reach(label)})).sort((a, b) => a.reach - b.reach)[0];
-            // The finger missed every name: the browser may have moved the click onto one, but nothing opens.
+            // The finger missed every name: the browser moved the whole tap onto one. What is under the finger opens:
+            // a figure on the stage if there is one, else nothing.
             if (!nearest || nearest.reach === Infinity) {
                 event.preventDefault();
                 event.stopPropagation();
+                const board = renderer.domElement.getBoundingClientRect();
+                const onStage = holds(shownArea, fingerX, fingerY) && holds(board, fingerX, fingerY);
+                (onStage ? pickAt(fingerX, fingerY) : null)?.click();
                 return;
             }
             if (nearest.label.el.contains(event.target)) return;
