@@ -148,7 +148,7 @@ class ServerIndexTests(unittest.TestCase):
     """The real server: page from memory, gzip, 304 for an unchanged page."""
 
     def test_burst_of_connections_is_not_reset(self):
-        # Макс 17.12: страница шлёт ~50 запросов разом; при очереди 5 и занятом сервере лишние подключения сбрасывались.
+        # Страница шлёт пачку из ~50 запросов; при очереди 5 и занятом сервере лишние подключения сбрасывались.
         # Сервер слушает, но пока не принимает: все 60 подключений должны встать в очередь и потом получить ответ.
         import http.client
         import importlib.util
@@ -168,6 +168,7 @@ class ServerIndexTests(unittest.TestCase):
             socks = []
             for _ in range(60):
                 sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+                self.addCleanup(sock.close)
                 sock.sendall(b"GET /?tab=tasks HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
                 socks.append(sock)
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -177,7 +178,6 @@ class ServerIndexTests(unittest.TestCase):
                 response.begin()
                 self.assertEqual(response.status, 200)
                 response.read()
-                sock.close()
 
     def test_index_gzip_etag_and_304(self):
         import http.client

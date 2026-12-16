@@ -4677,9 +4677,8 @@ def _github_commit(token, repo, path, message, data):
 
 class DashboardHTTPServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
-    # Очередь подключений (Макс 17.12, «Командный центр завис, не работает»): страница при открытии шлёт ~50 запросов
-    # разом, а очередь Python по умолчанию — 5. Под нагрузкой Mac mini лишние подключения сбрасывались
-    # (cloudflared: «dial tcp 127.0.0.1:7777: connection reset»), и страница не грузилась. 128 = kern.ipc.somaxconn.
+    # Очередь подключений: страница при открытии шлёт пачку из ~50 запросов, а очередь Python по умолчанию — 5;
+    # под нагрузкой лишние подключения сбрасывались и страница не грузилась. 128 = kern.ipc.somaxconn на macOS.
     request_queue_size = 128
 
 
