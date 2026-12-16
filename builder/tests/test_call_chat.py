@@ -96,7 +96,7 @@ class LiveTests(Tmp):
 class RequestTests(unittest.TestCase):
     def test_targets(self):
         self.assertEqual(cc.parse_request({'question': ' Что? ', 'meeting': MID_A})['key'], MID_A)
-        live = cc.parse_request({'question': 'Что?', 'live': '2026-12-16T14:50:00Z', 'upto': 3, 'upto_len': 5, 'model': 'opus'})
+        live = cc.parse_request({'question': 'Что?', 'live': '2026-12-16T14:50:00Z', 'upto': 3, 'upto_len': 5, 'unit': 'cp', 'model': 'opus'})
         self.assertEqual((live['kind'], live['key'], live['upto'], live['model']), ('live', 'live-20261216T145000Z', 3, 'opus'))
         self.assertEqual(cc.parse_request({'question': 'Что?', 'scope': 'all', 'model': 'gpt'})['model'], 'auto')
         for bad in ({'question': '', 'meeting': MID_A}, {'question': 'Что?'}, {'question': 'Что?', 'meeting': '../x'},
@@ -112,7 +112,7 @@ class PromptTests(Tmp):
     def test_freeze_cuts_the_call_at_the_frozen_line(self):
         live = {'session': '2026-12-16T14:50:00Z', 'key': 'live-20261216T145000Z', 'app': 'Telegram', 'recording': True,
                 'lines': self.lines(5)}
-        request = cc.parse_request({'question': 'Что он сказал?', 'live': live['session'], 'upto': 2, 'upto_len': 7})
+        request = cc.parse_request({'question': 'Что он сказал?', 'live': live['session'], 'upto': 2, 'upto_len': 7, 'unit': 'cp'})
         prompt, is_live = cc.prompt_for(request, meetings=[], live=live, calls=[], chats=self.dir, now='сейчас')
         self.assertTrue(is_live)
         self.assertIn('[00:00] Собеседник: фраза 0', prompt)
@@ -131,7 +131,7 @@ class PromptTests(Tmp):
         late = cc.parse_request({'question': 'А директор?', 'live': session})
         prompt, _ = cc.prompt_for(late, meetings=[], live=live, calls=[], chats=self.dir, now='x')
         chat.ask(late, prompt, True)
-        early = cc.parse_request({'question': 'Цена?', 'live': session, 'upto': 1, 'upto_len': 4})
+        early = cc.parse_request({'question': 'Цена?', 'live': session, 'upto': 1, 'upto_len': 4, 'unit': 'cp'})
         cc.append_turns(self.dir, early['key'], [{'role': 'user', 'text': 'раньше', 'id': 'e1', 'seen': [1, 3]},
                                                  {'role': 'assistant', 'text': 'Ответ раньше', 'id': 'e1'},
                                                  {'role': 'user', 'text': 'старый без seen', 'id': 'o1'},
@@ -146,14 +146,18 @@ class PromptTests(Tmp):
 
     def test_a_broken_freeze_is_refused_not_dropped(self):
         session = '2026-12-16T14:50:00Z'
-        ok = cc.parse_request({'question': 'q', 'live': session, 'upto': 0, 'upto_len': 0})
+        ok = cc.parse_request({'question': 'q', 'live': session, 'upto': 0, 'upto_len': 0, 'unit': 'cp'})
         self.assertEqual((ok['upto'], ok['upto_len']), (0, 0))
         self.assertIsNone(cc.parse_request({'question': 'q', 'live': session})['upto'])
         for bad in ({'upto': True, 'upto_len': 1}, {'upto': 2}, {'upto': 2, 'upto_len': True}, {'upto': 2, 'upto_len': -1},
                     {'upto': 2, 'upto_len': 2001}, {'upto_len': 3}, {'upto': -1, 'upto_len': 0}, {'upto': 0, 'upto_len': 4},
                     {'upto': '2', 'upto_len': 1}):
             with self.assertRaises(ValueError, msg=bad):
-                cc.parse_request({'question': 'q', 'live': session, **bad})
+                cc.parse_request({'question': 'q', 'live': session, 'unit': 'cp', **bad})
+        # a tab opened before the code-point fix counted «👍» as 2: its freeze is refused, not trusted (review #376 r3)
+        for unit in (None, 'utf16', True):
+            with self.assertRaises(ValueError):
+                cc.parse_request({'question': 'q', 'live': session, 'upto': 1, 'upto_len': 2, **({'unit': unit} if unit else {})})
 
     def test_broken_chat_history_is_skipped_not_fatal(self):
         history = [{'role': 'user', 'text': 'a', 'id': [], 'seen': [1, 1]},
@@ -204,7 +208,7 @@ class ChatTests(Tmp):
         calls = []
         chat = cc.CallChat(lambda system, prompt, model: calls.append(model) or '**Да**, [ссылка](https://x.example)',
                            lambda: self.dir, clock=lambda: NOW.timestamp(), spawn=lambda work: work())
-        request = cc.parse_request({'question': 'Что он сказал?', 'live': '2026-12-16T14:50:00Z', 'upto': 1, 'upto_len': 6})
+        request = cc.parse_request({'question': 'Что он сказал?', 'live': '2026-12-16T14:50:00Z', 'upto': 1, 'upto_len': 6, 'unit': 'cp'})
         job = chat.ask(request, 'prompt', True)
         self.assertEqual((job['model'], calls), ('haiku', ['claude-haiku-5-5']))
         self.assertEqual(chat.get(job['id'])['answer'], '**Да**, ссылка')
@@ -433,7 +437,7 @@ class PageTests(unittest.TestCase):
         self.assertIn('▶ К живому', out['frozenMain'])
         self.assertEqual(out['posts'][0]['url'], '/api/call-chat')
         self.assertEqual(out['posts'][0]['body'], {'question': 'Что он предложил?', 'model': 'auto', 'live': live['session'],
-                                                   'upto': 3, 'upto_len': len('фраза 2')})
+                                                   'upto': 3, 'upto_len': len('фраза 2'), 'unit': 'cp'})
         self.assertIn('<b>Он предложил</b> &lt;b&gt;500&lt;/b&gt;', out['log'])
         self.assertIn('Авто → Haiku', out['log'])
         self.assertIn('→ задача', out['log'])
@@ -578,6 +582,8 @@ class RouteTests(Tmp):
         self.assertEqual(self.call('POST', '/api/call-chat', {'question': '', 'meeting': MID_A})['status'], 400)
         self.assertEqual(self.call('POST', '/api/call-chat', {'question': 'q', 'meeting': 'f' * 32})['status'], 404)
         self.assertEqual(self.call('POST', '/api/call-chat', {'question': 'q', 'live': '2026-12-16T14:50:00Z'})['status'], 404)
+        old_tab = {'question': 'q', 'live': '2026-12-16T14:50:00Z', 'upto': 1, 'upto_len': 2}   # UTF-16 page, no unit
+        self.assertEqual(self.call('POST', '/api/call-chat', old_tab)['status'], 400)
         queued = self.call('POST', '/api/call-chat/task', {'text': 'Скинуть договор', 'meeting': MID_A})
         self.assertEqual(queued, {'status': 200, 'payload': {'queued': True, 'card': True}})
         line = json.loads((self.dir / 'tasks' / 'adds.jsonl').read_text())

@@ -300,7 +300,7 @@ _HTML = r"""<!doctype html>
     renderChat(); updateSend();
     try {
       const body = Object.assign({ question, model: S.model }, t);
-      if (body.upto == null) { delete body.upto; delete body.upto_len; }
+      if (body.upto == null) { delete body.upto; delete body.upto_len; } else body.unit = 'cp';
       const job = await api('POST', '/api/call-chat', body);
       answer.model = job.model; answer.live = VIEW === 'live'; answer.id = job.id;
       const until = Date.now() + (job.wait_s || 360) * 1000;

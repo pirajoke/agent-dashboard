@@ -301,10 +301,13 @@ def _count(value: Any, top: int) -> bool:
 
 def _freeze(body: dict) -> dict:
     """The «стоп-кадр» bounds: both or neither. A half or broken pair is a 400, never a silent «no freeze» that
-    would hand the model the words said after the pause (review #376 r2). Lengths count code points on both sides."""
+    would hand the model the words said after the pause (review #376 r2). Lengths count code points on both sides;
+    `unit: "cp"` says so — a page from before that counted UTF-16 units and is refused, it must be reloaded (r3)."""
     upto, upto_len = body.get('upto'), body.get('upto_len')
     if upto is None and upto_len is None:
         return {'upto': None, 'upto_len': None}
+    if body.get('unit') != 'cp':
+        raise ValueError('reload')
     if not (_count(upto, LIVE_MAX_LINES) and _count(upto_len, LINE_LIMIT)) or (upto == 0 and upto_len != 0):
         raise ValueError('freeze')
     return {'upto': upto, 'upto_len': upto_len}
