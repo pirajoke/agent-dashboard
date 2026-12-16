@@ -24,6 +24,9 @@ class FakeDigest:
     def extra(self, name):
         return {"available": False} if name == "architecture" else None
 
+    def extra_note(self, name):
+        return ""
+
     def text(self):
         return "### Деньги (?tab=money)\nFixture digest"
 

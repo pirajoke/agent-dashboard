@@ -121,17 +121,20 @@ def _data(text: str) -> str:
     return fence(scrub(text))
 
 
-def build_prompt(request: dict, architecture: dict | None, now: str, digest: str = "") -> str:
+def build_prompt(request: dict, architecture: dict | None, now: str, digest: str = "", architecture_note: str = "") -> str:
     """The model's prompt. Every data block is scrubbed and fenced here, whatever its source already did."""
     site = "\n".join(f"- ?tab={key}: {label}" for key, label in TABS.items())
     open_tab = TABS.get(request["page"], "неизвестно")
     page_text = PRIVATE_PAGES.get(request["page"]) or request["page_text"] or "—"
     history = "\n".join(("Макс: " if t["role"] == "user" else "Ты: ") + t["text"] for t in request["history"]) or "—"
+    arch = _architecture_brief(architecture)
+    if architecture_note and arch != "нет данных":
+        arch += "\n" + architecture_note  # старый снимок: модель видит, на какое время он (ревью #367, круг 3)
     prompt = (f"Сейчас: {now}.\n\n## Карта сайта\n{site}\n\n"
               f"## Сводка всех вкладок (данные сайта)\n<digest>\n{_data(digest.strip() or 'нет данных')}\n</digest>\n\n"
               f"## Открыта вкладка\n{open_tab}\n\n"
               f"## Текст открытой страницы (то, что Макс видит)\n<page>\n{_data(page_text)}\n</page>\n\n"
-              f"## Схема архитектуры (данные сайта)\n<architecture>\n{_data(_architecture_brief(architecture))}\n</architecture>\n\n"
+              f"## Схема архитектуры (данные сайта)\n<architecture>\n{_data(arch)}\n</architecture>\n\n"
               f"## Прошлые реплики\n<history>\n{_data(history)}\n</history>\n\n## Вопрос Макса\n{_data(request['question'])}")
     return scrub(prompt)
 

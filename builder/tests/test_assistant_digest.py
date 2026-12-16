@@ -139,6 +139,39 @@ class ScrubTests(unittest.TestCase):
         for phone in ("+7 916 000-00-00", "06 00 00 00 06", "4000 0000 0000 0012", "+33 6 00 00 00 04"):
             self.assertEqual(scrubber.scrub(f"тел {phone} ₽"), f"тел {scrubber.NUMBER} ₽")
 
+    def test_escaped_quote_does_not_end_the_secret(self):
+        # Ревью #367, круг 3: «\\"» и «\\\\» внутри значения в кавычках не заканчивают маску раньше времени.
+        cases = {
+            '{"password": "fixture\\"tail-leak secret", "user": "x"}': '"user": "x"}',
+            "{'password': 'fixture\\'tail-leak', 'user': 'x'}": "'user': 'x'}",
+            'пароль: «fixture\\»tail-leak», дальше': ", дальше",
+            'api_key = “fixture\\”tail-leak”; дальше': "; дальше",
+            '"token": "fixture\\\\", "user": "fixture-user"': '"user": "fixture-user"',
+            '"secret": "a\\\\\\"tail-leak\\\\", "user": "y"': '"user": "y"',
+        }
+        for text, tail in cases.items():
+            with self.subTest(text=text):
+                cleaned = scrubber.scrub(text)
+                self.assertNotIn("tail-leak", cleaned)
+                self.assertNotIn("fixture\\", cleaned)
+                self.assertTrue(cleaned.endswith(tail), cleaned)
+                self.assertEqual(scrubber.scrub(cleaned), cleaned)
+
+    def test_digit_groups_are_amounts_only_next_to_a_currency(self):
+        # Ревью #367, круг 3: «Телефон 916 000 000» — номер; сумма — только с валютой рядом и без метки телефона.
+        for text in ("Телефон 916 000 000", "Телефон: 916 000 000 ₽", "тел. 916 000 000", "номер — 916 000 000",
+                     "Phone 916 000 000", "WhatsApp 916 000 000", "916 000 000", "звонить 916 000 000 вечером",
+                     "напр. 916 000 000", "xEUR 916 000 000", "916 000 000 рубрика", "тел. 91 60 00 00"):
+            with self.subTest(text=text):
+                cleaned = scrubber.scrub(text)
+                self.assertIn(scrubber.NUMBER, cleaned)
+                self.assertNotIn("000 000", cleaned)
+                self.assertNotIn("60 00 00", cleaned)
+        for text in ("итого 916 000 000 ₽", "итого 916 000 000 руб.", "итого 916 000 000 рублей", "итого €916 000 000",
+                     "итого EUR 916 000 000", "итого 916 000 000,50 USD", "итого 916 000 000 р."):
+            with self.subTest(text=text):
+                self.assertEqual(scrubber.scrub(text), text)
+
     def test_large_input_is_fast(self):
         hostile = ("1 - " * 20000 + "+7 999 " * 10000 + "a/" * 20000 + "x" * 50000 + "x.y@" * 10000
                    + "token: " * 10000 + "/a" * 20000)
@@ -461,6 +494,65 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(all(row["name"] and row["group"] and row["when"] for row in rows))
         self.assertIn("Сторожа", {row["group"] for row in rows})
         self.assertEqual(digest.watchers_from_page("<html></html>"), [])
+
+
+class WeeklyTests(unittest.TestCase):
+    def test_week_without_story_never_shows_the_raw_report(self):
+        # Ревью #367, круг 3: у старой недели без story сырой Markdown отчёта (`text`) в подсказку не идёт.
+        raw = "## Fixture raw report\n- fixture-private-note: tail-leak " + "x" * 600
+        weeks = {"weeks": [{"title": "Fixture W50", "from": "2026-12-07", "to": "2026-12-13", "text": raw},
+                           {"title": "Fixture W51", "from": "2026-12-14", "to": "2026-12-20", "text": raw,
+                            "story": {"gist": "Fixture gist", "items": [{"name": "Fixture", "text": "шаг"}]}}]}
+        text = digest.render_weekly(weeks)
+        for leak in ("raw report", "fixture-private-note", "tail-leak", "xxxx"):
+            self.assertNotIn(leak, text)
+        self.assertIn("Fixture W50 (2026-12-07 — 2026-12-13): короткой сводки нет, отчёт — на вкладке "
+                      "[Итоги недели](?tab=weekly)", text)
+        self.assertIn("Fixture W51 (2026-12-14 — 2026-12-20): Fixture gist", text)
+        self.assertIn("- Fixture: шаг", text)
+        built = digest.build([S("weekly", "Итоги недели", lambda: weeks, digest.render_weekly)])
+        self.assertNotIn("tail-leak", built)
+
+
+class ArchitectureAgeTests(unittest.TestCase):
+    def test_stale_architecture_snapshot_is_marked(self):
+        # Ревью #367, круг 3: зависшее чтение «Архитектуры» оставляет старый снимок, и подсказка видит его возраст.
+        now, calls, release = [1_000_000.0], [], threading.Event()
+        self.addCleanup(release.set)
+
+        def load():
+            calls.append(1)
+            if len(calls) > 1:
+                release.wait(5)  # второе и следующие чтения висят
+            return {"available": True, "fixture": "схема"}
+
+        d = make_digest(self, [S("money", "Деньги", lambda: 1, lambda _: "деньги")],
+                        extras={"architecture": load}, round_wait=0.05, interval=60, clock=lambda: now[0])
+        req = assistant.parse_request({"question": "Что?", "page": "work", "page_text": "x"})
+        d.refresh()
+        self.assertEqual(d.extra_note("architecture"), "")
+        fresh = assistant.build_prompt(req, d.extra("architecture"), "now", d.text(), d.extra_note("architecture"))
+        self.assertNotIn("свежее чтение не пришло", fresh)
+        now[0] += 60
+        d.refresh()
+        self.assertEqual(d.extra_note("architecture"), "")  # минута — ещё свежо
+        now[0] += 600
+        d.refresh()
+        note = d.extra_note("architecture")
+        self.assertRegex(note, r"^\(данные на \d{2}\.\d{2} \d{2}:\d{2}: свежее чтение не пришло\)$")
+        prompt = assistant.build_prompt(req, d.extra("architecture"), "now", d.text(), note)
+        block = prompt.split("<architecture>\n", 1)[1].split("</architecture>", 1)[0]
+        self.assertIn("схема", block)
+        self.assertIn(note, block)
+        # Без снимка пометки нет: «нет данных» и так честно.
+        empty = make_digest(self, [], extras={"architecture": lambda: None}, round_wait=0.05)
+        self.assertEqual(empty.extra_note("architecture"), "")
+        self.assertIn("<architecture>\nнет данных\n</architecture>",
+                      assistant.build_prompt(req, None, "now", "", "(данные на 01.01 00:00: свежее чтение не пришло)"))
+
+    def test_server_passes_the_architecture_age(self):
+        source = (BUILDER / "dashboard-server-m4.py").read_text(encoding="utf-8")
+        self.assertIn('CC_DIGEST.extra_note("architecture")', source)
 
 
 class PromptTests(unittest.TestCase):

@@ -4,7 +4,7 @@
 Первая линия — сами источники: сводка строится из выбранных полей каждой вкладки (assistant_digest.py), а вкладка
 SIM-карт вообще не даёт текста страницы. Эта очистка — вторая линия: всё, что похоже на ключ, токен, пароль, заголовок
 авторизации, ссылку, почту, путь к файлу, телефон, id чата или длинный номер (ICCID, IMSI, карта), заменяется меткой.
-Даты, время и суммы вида «1 234 567 ₽» остаются: на них держится ответ.
+Даты, время и суммы вида «1 234 567 ₽» (с валютой рядом) остаются: на них держится ответ.
 """
 from __future__ import annotations
 
@@ -34,7 +34,9 @@ _KEY_VALUE = re.compile(
     r"credential|private[_-]?key|key|session[_-]?id|auth[_-]?code|pin[_-]?code)[\w-]*|пароль|пин-код|секрет|"
     r"токен|ключ|код доступа)"
     r"(?P<sep>[\"'»”]?(?:[ \t]*(?:=>|:|=)[ \t]*|[ \t]+[—-][ \t]+))"  # тире — только с пробелами: «key-029» не пара
-    r"(?P<value>\"[^\"\n]*\"?|'[^'\n]*'?|«[^»\n]*»?|“[^”\n]*”?|[^\s\"'«“\[,;][^\n,;]*)",
+    # Значение в кавычках — до настоящей закрывающей кавычки: «\"» и «\\» внутри его не заканчивают (ревью #367, круг 3).
+    r"(?P<value>\"(?:\\[^\n]|[^\"\\\n])*\"?|'(?:\\[^\n]|[^'\\\n])*'?|«(?:\\[^\n]|[^»\\\n])*»?"
+    r"|“(?:\\[^\n]|[^”\\\n])*”?|[^\s\"'«“\[,;][^\n,;]*)",
     re.IGNORECASE)
 _HEX = re.compile(r"\b[A-Fa-f0-9]{24,}\b")
 _LONG_TOKEN = re.compile(r"(?<![\w/])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{32,}")
@@ -56,14 +58,28 @@ _SEP_RE = re.compile(_SEP)
 _LOCAL_PHONE = re.compile(r"\d{3}[-.]\d{2}[-.]\d{2}")
 # Суммы, как их пишут сводка и вкладки: «1 234 567», «1 234 567,89», «1 234 567.89», «4 990.00», «12.50».
 _AMOUNT = re.compile(r"(?:\d{1,3}(?:" + _SEP + r"\d{3})+|\d{1,7})(?:[.,]\d{1,2})?")
+# Сумма — только рядом с валютой (ревью #367, круг 3): знак или код сразу до или сразу после числа.
+_CODES = r"(?:RUB|EUR|USD|GBP|CHF|JPY|CNY|KZT|UAH|VND|THB|TRY|AED)"
+# После числа могут идти копейки («916 000 000,50 USD»): `_PHONE_LIKE` останавливается на запятой.
+_CURRENCY_AFTER = re.compile(r"(?:[.,]\d{1,2})?" + _SEP + r"?(?:[₽€$£¥₸₴]|(?:руб|коп)(?:л[а-яё]*|е[а-яё]*)?\.?(?![а-яё])"
+                             r"|р\.|" + _CODES + r"\b)")
+_CURRENCY_BEFORE = re.compile(r"(?:[₽€$£¥₸₴]|(?<![A-Za-z])" + _CODES + r")[−\-]?" + _SEP + r"?$")
+# «Телефон 916 000 000», «тел.: …», «номер — …», «WhatsApp …»: после такой метки группы цифр — номер, даже с валютой.
+_PHONE_LABEL = re.compile(r"(?:телефон\w*|тел\.?|моб\w*|номер\w*|phone|tel\.?|mobile|whats\s?app|sms|смс)"
+                          r"[\W_]{0,6}$", re.IGNORECASE)
 
 
 def _phone(match: re.Match) -> str:
-    value = match.group(0)
+    value, text = match.group(0), match.string
     digits = sum(c.isdigit() for c in value)
-    if not value.startswith("+") and _AMOUNT.fullmatch(value) and (_SEP_RE.search(value) or re.search(r"[.,]", value)):
-        return value  # «1 234 567» и «1 234 567.89» — суммы, а не телефоны
-    if digits >= 9 or (value.startswith("+") and digits >= 7) or _LOCAL_PHONE.search(value):
+    labelled = bool(_PHONE_LABEL.search(text[max(0, match.start() - 24):match.start()]))
+    money = (not labelled and not value.startswith("+") and _AMOUNT.fullmatch(value) is not None
+             and (_CURRENCY_AFTER.match(text, match.end()) is not None
+                  or _CURRENCY_BEFORE.search(text[max(0, match.start() - 8):match.start()]) is not None))
+    if money:
+        return value  # «1 234 567 890 ₽» и «$1 234 567.89» — суммы, а не телефоны
+    if digits >= 9 or (value.startswith("+") and digits >= 7) or _LOCAL_PHONE.search(value) or (
+            labelled and digits >= 6):
         return NUMBER
     return value
 

@@ -2009,7 +2009,8 @@ CC_DIGEST = cc_digest.Digest(_assistant_digest_sources, extras={"architecture": 
 
 def _assistant_prompt(request: dict, now: str) -> str:
     """Подсказка для «Спросить» из последней готовой сводки (ревью #367, круг 2): ничего не читает и не ждёт."""
-    return cc_assistant.build_prompt(request, CC_DIGEST.extra("architecture"), now, CC_DIGEST.text())
+    return cc_assistant.build_prompt(request, CC_DIGEST.extra("architecture"), now, CC_DIGEST.text(),
+                                     CC_DIGEST.extra_note("architecture"))
 
 
 def _call_chat_runner(system: str, prompt: str, model: str) -> str:

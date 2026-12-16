@@ -88,6 +88,18 @@ class Digest:
             kept = self._payloads.get(f"extra:{name}")
         return kept[0] if kept else None
 
+    def extra_note(self, name: str) -> str:
+        """Пометка возраста для данных рядом со сводкой, как у разделов: пусто, пока чтение свежее (ревью #367, круг 3).
+        Зависшее чтение оставляет старый снимок — тогда модель видит, на какое время эти данные."""
+        with self._lock:
+            kept = self._payloads.get(f"extra:{name}")
+        return self._stale_note(kept[1]) if kept else ""
+
+    def _stale_note(self, at: float) -> str:
+        if self._clock() - at <= 3 * self._interval:
+            return ""
+        return f"(данные на {time.strftime('%d.%m %H:%M', time.localtime(at))}: свежее чтение не пришло)"
+
     # ── фоновый поток ──
 
     def start(self) -> None:
@@ -172,10 +184,9 @@ class Digest:
             return None
         if not body:
             return None
-        oldest = min(at for _, at in present)
-        if self._clock() - oldest > 3 * self._interval:
-            stamp = time.strftime("%d.%m %H:%M", time.localtime(oldest))
-            body = _clip(body, self._section_limit - 60) + f"\n(данные раздела на {stamp}: свежее чтение не пришло)"
+        note = self._stale_note(min(at for _, at in present))
+        if note:
+            body = _clip(body, self._section_limit - 60) + "\n" + note.replace("(данные на ", "(данные раздела на ", 1)
         return body
 
     def _assemble(self, sources: list[Source]) -> str:
@@ -329,8 +340,12 @@ def render_weekly(weeks: Any) -> str:
         if not isinstance(week, dict):
             continue
         story = _dict(week.get("story"))
-        lines.append(f"{_t(week.get('title'), 80)} ({week.get('from', '?')} — {week.get('to', '?')}): "
-                     f"{_t(story.get('gist') or week.get('text'), 400)}")
+        head = f"{_t(week.get('title'), 80)} ({_t(week.get('from', '?'), 20)} — {_t(week.get('to', '?'), 20)})"
+        # Только поля сводки недели (story). Сырой отчёт недели (`text`, Markdown заметок) сюда не идёт никогда
+        # (ревью #367, круг 3): у старой недели без сводки — только название и даты.
+        gist = _t(story.get("gist"), 400)
+        lines.append(f"{head}: {gist}" if gist
+                     else f"{head}: короткой сводки нет, отчёт — на вкладке [Итоги недели](?tab=weekly)")
         lines += _bullets([f"{_t(i.get('name'), 40)}: {_t(i.get('text'), 200)}" for i in _list(story.get("items"))
                            if isinstance(i, dict)], 7)
     return "\n".join(lines)
