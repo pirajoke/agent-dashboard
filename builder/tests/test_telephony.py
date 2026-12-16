@@ -71,6 +71,77 @@ class OverviewTests(unittest.TestCase):
                 telephony.change(bad, self.path)
 
 
+class GroupsAndTravelTests(unittest.TestCase):
+    """Max 2026-12-16: российские и иностранные отдельно, Новофон, eSIM из поездок."""
+
+    def setUp(self):
+        self.path = Path(tempfile.mkdtemp()) / "telephony.json"
+
+    def test_groups_by_country_with_operator_and_number_fallback(self):
+        self.path.write_text(json.dumps({"sims": [
+            {"id": "megafon", "operator": "megafon", "number": "+79000000001", "status": "active"},
+            {"id": "novofon", "operator": "novofon", "number": "+7 495 000-00-00", "kind": "virtual",
+             "status": "active", "balance": 2900, "currency": "RUB", "balance_on": "2026-12-01"},
+            {"id": "other-ru", "operator": "other", "number": "+7 900 000-00-02", "status": "active"},
+            {"id": "sfr", "operator": "sfr", "number": "+33 6 00 00 00 00", "status": "unknown"},
+            {"id": "trip-jp", "operator": "tripcom", "country": "jp", "kind": "esim", "data_only": True,
+             "status": "archived", "bought_on": "2026-08-02"},
+            {"id": "bad-country", "operator": "airalo", "country": "Georgia", "status": "archived"},
+        ]}))
+        sims = {s["id"]: s for s in telephony.overview(self.path, today=TODAY)["sims"]}
+        self.assertEqual({k: (s["country"], s["group"]) for k, s in sims.items()}, {
+            "megafon": ("RU", "ru"), "novofon": ("RU", "ru"), "other-ru": ("RU", "ru"),
+            "sfr": ("FR", "foreign"), "trip-jp": ("JP", "foreign"), "bad-country": ("", "foreign")})
+        self.assertEqual(sims["novofon"]["kind"], "virtual")
+        self.assertEqual(sims["novofon"]["help"]["cabinet_url"], "https://my.novofon.ru")
+        self.assertEqual(sims["trip-jp"]["bought_on"], "2026-08-02")
+
+    def test_travel_esim_and_archived_need_no_hints(self):
+        self.path.write_text(json.dumps({"sims": [
+            {"id": "trip-eu", "operator": "tripcom", "country": "EU", "kind": "esim", "data_only": True,
+             "status": "unknown", "bought_on": "2026-11-27"},
+            {"id": "old", "operator": "megafon", "status": "archived", "last_activity_on": "2020-01-01"},
+            {"id": "cool", "operator": "megafon", "status": "cooling", "data_only": "yes"},
+        ]}))
+        sims = {s["id"]: s for s in telephony.overview(self.path, today=TODAY)["sims"]}
+        self.assertEqual(sims["trip-eu"]["hints"], [])  # no number to lose, no balance to check
+        self.assertEqual(sims["old"]["hints"], [])
+        self.assertFalse(sims["cool"]["data_only"])  # only a real true counts
+        self.assertIn("0500", sims["cool"]["hints"][0]["text"])
+
+    def test_sections_and_activation_window(self):
+        self.path.write_text(json.dumps({"sims": [
+            {"id": "mf", "operator": "megafon", "status": "no_sms"},
+            {"id": "eu-new", "operator": "tripcom", "country": "EU", "data_only": True, "status": "unknown",
+             "bought_on": "2026-11-27", "activate_by": "2027-02-24"},
+            {"id": "kr-old", "operator": "tripcom", "country": "KR", "data_only": True, "status": "unknown",
+             "activate_by": "2026-11-02"},
+            {"id": "ns", "operator": "other", "number": "+60 19-000 0000", "status": "archived"},
+        ]}))
+        sims = {s["id"]: s for s in telephony.overview(self.path, today=TODAY)["sims"]}
+        self.assertEqual({k: (s["section"], s["usable"]) for k, s in sims.items()}, {
+            "mf": ("wallet", False), "eu-new": ("trips", True), "kr-old": ("trips", False), "ns": ("trips", False)})
+        self.assertIn("до 2027-02-24 (осталось 83 дн.)", sims["eu-new"]["hints"][0]["text"])
+        self.assertEqual(sims["kr-old"]["hints"], [])
+
+    def test_custom_name_only_for_other_and_newest_purchase_first(self):
+        self.path.write_text(json.dumps({"sims": [
+            {"id": "ns", "operator": "other", "operator_label": "Network School", "country": "MY",
+             "status": "archived", "bought_on": "2026-05-02"},
+            {"id": "airalo", "operator": "airalo", "operator_label": "Fake", "status": "archived",
+             "bought_on": "2023-08-28"},
+            {"id": "trip", "operator": "tripcom", "status": "archived", "bought_on": "2026-08-02"},
+        ]}))
+        sims = telephony.overview(self.path, today=TODAY)["sims"]
+        self.assertEqual([s["id"] for s in sims], ["trip", "ns", "airalo"])
+        self.assertEqual([s["operator_name"] for s in sims], ["Trip.com eSIM", "Network School", "Airalo"])
+
+    def test_page_groups_and_new_form_fields(self):
+        for marker in ("Мои номера", "🧳 Поездки", 'name="activate_by"', "function telTrip", 'name="data_only"', 'name="bought_on"',
+                       'name="country"', 'name="operator_label"', '<option value="virtual">', "novofon:", "tripcom:"):
+            self.assertIn(marker, PAGE)
+
+
 class RouteAndPageTests(unittest.TestCase):
     def test_routes_are_owner_only(self):
         blocks = [part[:400] for part in SERVER.split("if parsed.path == '/api/telephony':")[1:]]
