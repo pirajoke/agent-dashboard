@@ -24,7 +24,13 @@ from claude_mode_switch import REQUEST_ID, MAX_REQUEST_AGE, _access_verifier, _i
 
 SCHEMA = "ru_vpn_v1"
 ACTIONS = ("on", "off")
-LABELS = ("com.pirajoke.ru-proxy", "com.pirajoke.ru-proxy-outline", "com.pirajoke.ru-proxy-pac")
+LABELS = ("com.pirajoke.ru-proxy-own", "com.pirajoke.ru-proxy", "com.pirajoke.ru-proxy-outline", "com.pirajoke.ru-proxy-pac")
+# Max 2026-12-16 «теперь доступ к 2 VPN»: own Beget server in St Petersburg first (ssh -D tunnel, SOCKS 1084),
+# the friend's Moscow Outline stays as the fallback (HTTP 1082). The PAC tries them in that order.
+ROUTES = (
+    ("own", "com.pirajoke.ru-proxy-own", ["--socks5-hostname", "127.0.0.1:1084"]),
+    ("friend", "com.pirajoke.ru-proxy-outline", ["-x", "http://127.0.0.1:1082"]),
+)
 PAC_URL = "http://127.0.0.1:1090/ru.pac"
 PROXY = "http://127.0.0.1:1082"
 RECENT = 8
@@ -58,17 +64,22 @@ def observe(run=_run, probe_exit: bool = True) -> dict:
     except (OSError, subprocess.TimeoutExpired):
         proxy = ""
     pac = "ProxyAutoConfigEnable : 1" in proxy and PAC_URL in proxy
-    exit_info = {"ok": False}
-    if probe_exit and services["com.pirajoke.ru-proxy-outline"]:
-        try:
-            out = run(["curl", "-s", "-m", "15", "-x", PROXY, "https://ipinfo.io/json"], 20).stdout
-            data = json.loads(out)
-            exit_info = {"ok": True, "city": data.get("city"), "country": data.get("country")}
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            exit_info = {"ok": False, "reason": "no_answer"}
+    routes = {}
+    for name, label, via in ROUTES:
+        info = {"ok": False, "reason": "service_off"}
+        if probe_exit and services[label]:
+            try:
+                out = run(["curl", "-s", "-m", "15", *via, "https://ipinfo.io/json"], 20).stdout
+                data = json.loads(out)
+                info = {"ok": True, "city": data.get("city"), "country": data.get("country")}
+            except (OSError, subprocess.TimeoutExpired, ValueError):
+                info = {"ok": False, "reason": "no_answer"}
+        routes[name] = info
+    # What a .ru site actually gets: the first route of the PAC that answers.
+    exit_info = next((dict(routes[n], route=n) for n, _, _ in ROUTES if routes[n].get("ok")), {"ok": False, "reason": "no_answer"} if probe_exit else {"ok": False})
     loaded = sum(services.values())
     state = "on" if loaded == len(LABELS) and pac else "off" if loaded == 0 and not pac else "partial"
-    return {"state": state, "services": services, "pac": pac, "exit": exit_info}
+    return {"state": state, "services": services, "pac": pac, "exit": exit_info, "routes": routes}
 
 
 def _log(base: Path, entry: dict) -> None:

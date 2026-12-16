@@ -9181,7 +9181,19 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <div>
         <h3 class="cm-title">Российский VPN на Mac mini</h3>
         <p class="cm-line" id="ru-vpn-line">Смотрю маршрут…</p>
+        <p class="cm-sub" id="ru-vpn-routes"></p>
         <p class="cm-sub" id="ru-vpn-sub" role="status" aria-live="polite"></p>
+        <!-- Max 2026-12-16: «в командном центре укажи информацию для VPN… чтобы было точное понимание». -->
+        <details class="cm-sub" id="ru-vpn-info">
+          <summary>Что это и как подключиться</summary>
+          <ul>
+            <li><b>Основной — свой сервер:</b> Beget, Санкт‑Петербург, IP <code>155.212.208.35</code>, Ubuntu 24.04 (<a href="https://cp.beget.com/cloud/servers/nonpareil-marian" target="_blank" rel="noopener">панель Beget</a>, аккаунт thegre7h). Там же ретранслятор звонков Анны (Asterisk → Новофон).</li>
+            <li><b>Запасной — сервер Артёма:</b> Outline, Москва. Включается сам, если свой не отвечает.</li>
+            <li><b>На Mac mini:</b> через Россию идут только сайты .ru, .su, .рф и 2ip.io, остальное напрямую. Проверка: <code>~/.local/ru-proxy-bin/ru-proxy check</code>.</li>
+            <li><b>Телефон и Mac:</b> приложение WireGuard, профили iphone, mac, macmini. QR для профиля — в Терминале Mac mini: <code>ssh -t root@155.212.208.35 vpn-qr iphone</code>. QR не пересылать: в нём ключ.</li>
+            <li><b>Стоимость:</b> 4,80 ₽/день до 31.12.2026, с 01.01.2027 около 16 ₽/день (≈480 ₽/мес).</li>
+          </ul>
+        </details>
       </div>
       <label class="cm-toggle"><span id="ru-vpn-label">VPN</span>
         <button type="button" class="cm-switch" id="ru-vpn-switch" role="switch" aria-checked="false" aria-labelledby="ru-vpn-label" disabled></button>
@@ -25525,9 +25537,9 @@ function renderRuVpn(data) {
   toggle.setAttribute('aria-checked', String(on));
   toggle.disabled = busy || !['on', 'off', 'partial'].includes(data.state);
   const exit = data.exit || {};
-  const where = exit.country === 'RU' ? 'Москву' : [exit.city, exit.country].filter(Boolean).join(', ');
+  const where = exit.route === 'own' ? 'свой сервер в Санкт‑Петербурге' : exit.route === 'friend' ? 'запасной сервер Артёма в Москве' : (exit.country === 'RU' ? 'Россию' : [exit.city, exit.country].filter(Boolean).join(', '));
   line.textContent = data.state === 'on'
-    ? (exit.ok ? `Включён: сайты .ru, .su и .рф идут через ${where || 'Москву'}, остальное напрямую.` : 'Включён, но сервер в Москве сейчас не отвечает. Обычно оживает через минуту.')
+    ? (exit.ok ? `Включён: сайты .ru, .su и .рф идут через ${where || 'Россию'}, остальное напрямую.` : 'Включён, но оба российских сервера сейчас не отвечают. Обычно оживают через минуту.')
     : data.state === 'off'
       ? 'Выключен: весь трафик идёт напрямую из Франции.'
       : data.state === 'partial'
@@ -25546,6 +25558,12 @@ function renderRuVpn(data) {
   }
   sub.textContent = parts.join(' · ');
   sub.classList.toggle('is-warn', Boolean((data.agent && data.agent !== 'ok') || (data.state === 'on' && !exit.ok)));
+  const routesLine = document.getElementById('ru-vpn-routes');
+  if (routesLine) {
+    const routes = data.routes || {};
+    const mark = (route) => (route && route.ok ? '✅' : route && route.reason === 'service_off' ? '⏸' : '⚠️');
+    routesLine.textContent = data.state === 'off' || !data.routes ? '' : `Свой (СПб) ${mark(routes.own)} · запасной Артёма (Москва) ${mark(routes.friend)}`;
+  }
 }
 
 async function ruVpnLoad() {
