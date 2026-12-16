@@ -134,6 +134,16 @@ PLATFORM_REGISTRY = (
             {"label": "Open editor", "url": "http://127.0.0.1:5678", "access": "private"},
         ),
     },
+    {
+        "id": "anna-crm",
+        "name": "CRM звонков Анны",
+        "description": "GEN.AI: calls of the Anna voice agent with recordings, summaries and transcripts.",
+        "tier": "active",
+        "status": "Public HTTPS, personal key",
+        "actions": (
+            {"label": "Open CRM", "url": "https://calls.meshly.fr/", "access": "public"},
+        ),
+    },
 )
 
 
@@ -141,7 +151,7 @@ _PLATFORM_FIELDS = ("id", "name", "description", "tier", "status", "actions")
 _ACTION_FIELDS = ("label", "url", "access")
 _APPROVED_HTTPS_HOSTS = {"t.me", "command.meshly.fr", "health.meshly.fr", "properties.meshly.fr", "pixel-agents.meshly.fr",
                          "mydictionary.meshly.fr", "singularity.meshly.fr", "accountable.meshly.fr",
-                         "sushi-parisien.meshly.fr", "jobradar.meshly.fr"}
+                         "sushi-parisien.meshly.fr", "jobradar.meshly.fr", "calls.meshly.fr"}
 _APPROVED_ACCESS = {"private", "public", "telegram"}
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _SENSITIVE_COPY = re.compile(

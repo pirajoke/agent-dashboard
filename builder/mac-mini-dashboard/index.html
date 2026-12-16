@@ -270,7 +270,7 @@ try {
   --mm-pr: #a8a094;
   --mm-tint-command-center: #dff0f2; --mm-tint-financial: #fdf1c7; --mm-tint-mydictionary: #e7effb; --mm-tint-health: #fbe7e7;
   --mm-tint-ai-singularity: #f0edfd; --mm-tint-context-news: #fcecda; --mm-tint-accountable: #e2f3e7; --mm-tint-jarvis: #ebeff3; --mm-tint-other: #f1eadf;
-  --mm-tint-property-os: #fbf3cf; --mm-tint-pixel-agents: #e1f4ec; --mm-tint-closeness-mirror: #eceefb; --mm-tint-sushi-parisien: #fcebe0; --mm-tint-n8n: #fae8f1;
+  --mm-tint-property-os: #fbf3cf; --mm-tint-pixel-agents: #e1f4ec; --mm-tint-closeness-mirror: #eceefb; --mm-tint-sushi-parisien: #fcebe0; --mm-tint-n8n: #fae8f1; --mm-tint-anna-crm: #fff1d6;
   --mm-shadow: 0 6px 20px rgb(60 45 20 / .12);
   --mm-shadow-soft: 0 1px 2px rgb(60 45 20 / .06), 0 4px 12px rgb(60 45 20 / .06);
 }
@@ -284,7 +284,7 @@ try {
     --mm-claude: #d4733a; --mm-codex: #159aad; --mm-pr: #6f675c;
     --mm-tint-command-center: #15353a; --mm-tint-financial: #3a3016; --mm-tint-mydictionary: #1b2b40; --mm-tint-health: #3b2023;
     --mm-tint-ai-singularity: #2a2542; --mm-tint-context-news: #3a2a19; --mm-tint-accountable: #183424; --mm-tint-jarvis: #262c34; --mm-tint-other: #2b2721;
-    --mm-tint-property-os: #383114; --mm-tint-pixel-agents: #163226; --mm-tint-closeness-mirror: #24284a; --mm-tint-sushi-parisien: #3a2619; --mm-tint-n8n: #3a1d2b;
+    --mm-tint-property-os: #383114; --mm-tint-pixel-agents: #163226; --mm-tint-closeness-mirror: #24284a; --mm-tint-sushi-parisien: #3a2619; --mm-tint-n8n: #3a1d2b; --mm-tint-anna-crm: #3a2a10;
     --mm-shadow: 0 6px 20px rgb(0 0 0 / .45); --mm-shadow-soft: 0 1px 2px rgb(0 0 0 / .35), 0 4px 12px rgb(0 0 0 / .25);
   }
 }
@@ -297,7 +297,7 @@ try {
   --mm-claude: #d4733a; --mm-codex: #159aad; --mm-pr: #6f675c;
   --mm-tint-command-center: #15353a; --mm-tint-financial: #3a3016; --mm-tint-mydictionary: #1b2b40; --mm-tint-health: #3b2023;
   --mm-tint-ai-singularity: #2a2542; --mm-tint-context-news: #3a2a19; --mm-tint-accountable: #183424; --mm-tint-jarvis: #262c34; --mm-tint-other: #2b2721;
-  --mm-tint-property-os: #383114; --mm-tint-pixel-agents: #163226; --mm-tint-closeness-mirror: #24284a; --mm-tint-sushi-parisien: #3a2619; --mm-tint-n8n: #3a1d2b;
+  --mm-tint-property-os: #383114; --mm-tint-pixel-agents: #163226; --mm-tint-closeness-mirror: #24284a; --mm-tint-sushi-parisien: #3a2619; --mm-tint-n8n: #3a1d2b; --mm-tint-anna-crm: #3a2a10;
   --mm-shadow: 0 6px 20px rgb(0 0 0 / .45); --mm-shadow-soft: 0 1px 2px rgb(0 0 0 / .35), 0 4px 12px rgb(0 0 0 / .25);
 }
 :root {
@@ -797,6 +797,7 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .platform-entry[data-platform-id="closeness-mirror"] { --platform-tint: var(--mm-tint-closeness-mirror); }
 .platform-entry[data-platform-id="sushi-parisien"] { --platform-tint: var(--mm-tint-sushi-parisien); }
 .platform-entry[data-platform-id="n8n"] { --platform-tint: var(--mm-tint-n8n); }
+.platform-entry[data-platform-id="anna-crm"] { --platform-tint: var(--mm-tint-anna-crm); }
 .platform-art {
   display: grid;
   place-items: center;
@@ -8835,6 +8836,19 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           </div>
         </div>
         <div class="platform-resources" data-platform-resources="n8n" aria-live="polite"></div>
+      </article>
+      <article class="platform-entry" data-platform-id="anna-crm" data-platform-group="product" data-platform-name="CRM звонков Анны" tabindex="0" aria-keyshortcuts="ArrowUp ArrowDown">
+        <div class="platform-art" aria-hidden="true"><svg viewBox="0 0 120 120" aria-hidden="true" focusable="false"><use href="#cc-mascot-hub"/></svg></div>
+        <span class="platform-index">13</span>
+        <div class="platform-content">
+          <span class="platform-tag">Работает</span>
+          <h3 class="platform-name">CRM звонков Анны</h3>
+          <p class="platform-description">GEN.AI: звонки голосового агента Анны, записи, итоги и расшифровки. Вход по личному ключу.</p>
+          <div class="platform-links">
+            <a class="platform-link" href="https://calls.meshly.fr/" target="_blank" rel="noopener noreferrer"><span class="platform-access public"><svg class="platform-access-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-web"/></svg>Сайт</span> Открыть CRM</a>
+          </div>
+        </div>
+        <div class="platform-resources" data-platform-resources="anna-crm" aria-live="polite"></div>
       </article>
 
     </div>
