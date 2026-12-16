@@ -18,6 +18,7 @@ call-tasks/adds.jsonl; call_tasks.py on the Mac mini writes the step into the CR
 from __future__ import annotations
 
 import hashlib
+import errno
 import json
 import os
 import re
@@ -172,21 +173,22 @@ def read_live(directory: Path, now: datetime | None = None) -> dict | None:
         names = sorted(os.listdir(directory))
     except OSError:
         return None
-    for name in names:
-        if not name.endswith('.json') or name.startswith('.'):
-            continue
-        stem, folder = name[:-len('.json')], Path(directory)
+    folder = Path(directory)
+    # A call is listed by its JSON or by its final alone (the copy to JSON may not have happened yet).
+    stems = sorted({n[:-len('.json')] for n in names if n.endswith('.json') and not n.startswith('.')}
+                   | {n[1:-len('.final')] for n in names if n.startswith('.') and n.endswith('.final') and len(n) > 7})
+    for stem in stems:
         try:
-            raw = _read_small(folder / name, LIVE_MAX_BYTES)
+            raw = _read_small(folder / f'{stem}.json', LIVE_MAX_BYTES)
         except (OSError, ValueError):
-            raw = None                                   # gone meanwhile: its marks below still decide
-        if (folder / f'.{stem}.gone').exists():
-            continue
-        if (folder / f'.{stem}.final').exists():
-            try:
-                raw = _read_small(folder / f'.{stem}.final', LIVE_MAX_BYTES)
-            except (OSError, ValueError):
+            raw = None                                   # gone meanwhile, or never there: its marks still decide
+        try:
+            if _has_mark(folder, stem, 'gone'):
                 continue
+            if _has_mark(folder, stem, 'final'):
+                raw = _read_small(folder / f'.{stem}.final', LIVE_MAX_BYTES)
+        except (OSError, ValueError):
+            continue                                     # one odd call never hides the others
         if raw is None:
             continue
         try:
@@ -210,6 +212,16 @@ def read_live(directory: Path, now: datetime | None = None) -> dict | None:
         if best is None or (live['recording'], live['updated_at']) > (best['recording'], best['updated_at']):
             best = live
     return best
+
+
+def _has_mark(folder: Path, stem: str, kind: str) -> bool:
+    """`.<call>.<kind>` exists. A name too long for a mark (an old, long file name) simply has none."""
+    try:
+        return (folder / f'.{stem}.{kind}').exists()
+    except OSError as error:
+        if error.errno == errno.ENAMETOOLONG:
+            return False
+        raise
 
 
 def live_key(session: str) -> str:

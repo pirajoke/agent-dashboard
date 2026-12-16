@@ -123,6 +123,20 @@ class LiveTests(Tmp):
                     live = cc.read_live(self.dir, NOW + timedelta(seconds=1))
                 self.assertEqual(live and (live['recording'], live['lines'][0]['text']), expected and (False, expected))
 
+    def test_a_final_alone_is_shown(self):
+        live_file(self.dir, '.Mac-D.final', session='2026-12-16T14:20:00Z', updated=NOW, recording=False,
+                  lines=[{'t': '00:01', 'who': 'other', 'text': 'итог'}])
+        live = cc.read_live(self.dir, NOW + timedelta(seconds=1))
+        self.assertEqual((live['session'], live['recording'], live['lines'][0]['text']), ('2026-12-16T14:20:00Z', False, 'итог'))
+
+    def test_a_long_old_file_name_neither_breaks_nor_hides_the_scan(self):
+        long_name = 'x' * 250 + '.json'                      # a valid name whose mark would be too long
+        live_file(self.dir, long_name, session='2026-12-16T14:10:00Z', updated=NOW, recording=True)
+        live_file(self.dir, 'Mac-E.json', session='2026-12-16T14:05:00Z', updated=NOW - timedelta(seconds=1), recording=True)
+        self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=1))['session'], '2026-12-16T14:10:00Z')
+        (self.dir / long_name).unlink()
+        self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=1))['session'], '2026-12-16T14:05:00Z')
+
     def test_a_call_still_recording_wins_over_a_newer_ended_one(self):
         live_file(self.dir, 'MacBook-x.json', session='2026-12-16T14:40:00Z', updated=NOW, recording=True)
         live_file(self.dir, 'MacMini-y.json', session='2026-12-16T14:50:00Z', updated=NOW + timedelta(seconds=1), recording=False)
