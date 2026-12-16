@@ -3,12 +3,15 @@
 
 Сервер даёт список источников: вкладка → функция, которая уже отдаёт данные этой вкладки владельцу, и функция,
 которая превращает их в несколько строк простого текста (числа, названия, статусы, даты — не JSON). Здесь:
-- каждый источник читается в своём потоке; всё вместе ждёт не дольше TIME_BUDGET секунд, опоздавший или упавший
-  источник становится «нет данных» и ответу не мешает;
+- каждый раздел пишет только выбранные поля своей вкладки (не весь ответ API); вкладка SIM-карт — только счёт
+  и статусы, без номеров, подписей и балансов;
+- каждый источник читается в своём потоке; вся сводка вместе с текстом и очисткой укладывается в общий дедлайн
+  (TIME_BUDGET), опоздавший или упавший источник становится «нет данных» и ответу не мешает;
 - у раздела свой предел SECTION_LIMIT, у всей сводки TOTAL_LIMIT; разделы идут в порядке списка (самое полезное
   первым), не влезший раздел остаётся строкой «не влезло»;
-- из текста вычищаются ключи и токены, пути к файлам, ссылки, почты и длинные номера (id чатов, телефоны), как
-  в проекции «Архитектура»: в сводку не попадает ничего сверх того, что страница уже показывает владельцу;
+- текст каждого раздела проходит assistant_scrub.scrub (вторая линия: ключи, токены, пути, ссылки, почты, телефоны,
+  id чатов, длинные номера);
+- источники только читают: ничего не создают и не пишут (тест test_assistant_digest_readonly);
 - готовая сводка живёт CACHE_SECONDS секунд: несколько вопросов подряд не перечитывают все вкладки.
 """
 from __future__ import annotations
@@ -20,47 +23,18 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .assistant_scrub import scrub
+
+__all__ = ["Digest", "Source", "build", "result_by", "scrub"]
+
 SECTION_LIMIT = 2500
 TOTAL_LIMIT = 30000
 TIME_BUDGET = 3.0
+RENDER_SHARE = 0.25  # часть бюджета, оставленная на текст разделов и очистку после ожидания источников
 CACHE_SECONDS = 60
 LATE_KEEP = 15 * 60  # опоздавший раздел берётся из прошлой сводки не старше 15 минут
+MAX_WORKERS = 32
 NO_DATA = "нет данных"
-
-_SECRET_PATTERNS = [
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.IGNORECASE | re.DOTALL),
-    re.compile(r"\b(?:sk-proj-|sk-|gh[pousr]_|xox[baprs]-|AIza)[A-Za-z0-9_-]{16,}"),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\b(?:api[_ -]?key|token|secret|password|passwd|пароль|секрет)\s*[:=]\s*['\"]?[^'\"\s]{6,}", re.IGNORECASE),
-    re.compile(r"\b[A-Fa-f0-9]{32,}\b"),  # хэши и ключи
-    re.compile(r"\b[A-Za-z0-9_-]{40,}\b"),  # длинные токены
-]
-_URL = re.compile(r"\b(?:https?|file|ssh|ftp)://\S+", re.IGNORECASE)
-_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
-_PATH = re.compile(r"(?:~|/Users|/private|/var|/tmp|/opt|/etc|/Library|/Volumes|/home)(?:/[^\s,;:)\]»\"']+)+")
-_LONG_NUMBER = re.compile(r"(?<![\w.,])[-+]?\(?\d[\d ()-]{7,}\d(?![\w.,])")  # кандидаты в id чатов и телефоны
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
-def scrub(text: str) -> str:
-    """Ключи, ссылки, почты, пути и длинные номера — вон из текста для модели."""
-    text = str(text or "").replace("\x00", "")
-    for pattern in _SECRET_PATTERNS:
-        text = pattern.sub("[скрыто]", text)
-    text = _URL.sub("[ссылка]", text)
-    text = _EMAIL.sub("[почта]", text)
-    text = _PATH.sub("[путь]", text)
-    return _LONG_NUMBER.sub(_number, text)
-
-
-def _number(match: re.Match) -> str:
-    value = match.group(0)
-    if sum(c.isdigit() for c in value) < 9 or _DATE.search(value):
-        return value  # даты и короткие числа остаются
-    # «1 234 567» — так сводка пишет суммы (минус у сумм — «−», не «-»): группы по три цифры через пробел.
-    if re.fullmatch(r"\d{1,3}(?: \d{3})+", value.strip()):
-        return value
-    return "[номер]"
 
 
 @dataclass(frozen=True)
@@ -72,125 +46,202 @@ class Source:
     load: Callable[[], Any] | dict[str, Callable[[], Any]]
     render: Callable[[Any], str]
 
+    def parts(self) -> dict[str, Callable[[], Any]]:
+        return self.load if isinstance(self.load, dict) else {"": self.load}
+
 
 def _clip(text: str, limit: int) -> str:
     text = text.strip()
     if len(text) <= limit:
         return text
-    cut = text[: max(0, limit - 1)]
+    tail = "\n…"
+    cut = text[: max(0, limit - len(tail))]
     if "\n" in cut[limit // 2:]:
         cut = cut[: cut.rindex("\n")]
-    return cut.rstrip() + "\n…"
+    return cut.rstrip() + tail
 
 
 def _ok(future: Future) -> bool:
     return future.done() and not future.cancelled() and future.exception() is None
 
 
-def _payload(source: Source, futures: dict[str, Future]) -> tuple[bool, Any]:
-    """(есть ли данные, данные раздела) по тем частям, что уже готовы."""
-    if not isinstance(source.load, dict):
-        future = futures[""]
-        return (True, future.result()) if _ok(future) else (False, None)
-    parts = {name: future.result() if _ok(future) else None for name, future in futures.items()}
-    return any(value is not None for value in parts.values()), parts
-
-
-def _render(source: Source, futures: dict[str, Future]) -> str | None:
-    ready, payload = _payload(source, futures)
-    if not ready:
-        return None
-    try:
-        return scrub(source.render(payload)).strip() or None
-    except Exception:  # noqa: BLE001 - a broken renderer only empties its own section
-        return None
-
-
-def _remember_when_done(source: Source, futures: dict[str, Future], memory: dict, clock: Callable[[], float]) -> None:
-    """Опоздавший раздел дописывается в память, когда все его части закончат: следующий вопрос его уже увидит."""
-    left = [len(futures)]
-    lock = threading.Lock()
-
-    def done(_future: Future) -> None:
-        with lock:
-            left[0] -= 1
-            if left[0]:
-                return
-        body = _render(source, futures)
-        if body:
-            memory[source.key] = (body, clock())
-
-    for future in futures.values():
-        future.add_done_callback(done)
-
-
-def build(sources: list[Source], *, budget: float = TIME_BUDGET, section_limit: int = SECTION_LIMIT,
-          total_limit: int = TOTAL_LIMIT, executor: ThreadPoolExecutor | None = None, memory: dict | None = None,
-          clock: Callable[[], float] = time.monotonic) -> str:
-    """Все разделы за один проход, не дольше `budget` секунд. Раздел без данных — «нет данных».
-
-    `memory` — последние полные тексты разделов: опоздавший раздел берётся оттуда, если он не старше LATE_KEEP."""
-    pool = executor or ThreadPoolExecutor(max_workers=max(1, len(sources) * 2), thread_name_prefix="cc-digest")
-    submitted: dict[str, dict[str, Future]] = {}
-    try:
-        for source in sources:
-            loaders = source.load if isinstance(source.load, dict) else {"": source.load}
-            submitted[source.key] = {name: pool.submit(loader) for name, loader in loaders.items()}
-        wait([f for futures in submitted.values() for f in futures.values()], timeout=max(0.0, budget))
-    finally:
-        if executor is None:
-            pool.shutdown(wait=False, cancel_futures=True)
-    parts, used, now = [], 0, clock()
-    for source in sources:
-        futures = submitted[source.key]
-        complete = all(f.done() for f in futures.values())
-        body = _render(source, futures)
-        if memory is not None:
-            if body and complete:
-                memory[source.key] = (body, now)
-            elif not complete:
-                _remember_when_done(source, futures, memory, clock)
-                kept = memory.get(source.key)
-                if kept and now - kept[1] < LATE_KEEP:
-                    body = kept[0]
-        section = f"### {source.title} (?tab={source.key})\n{_clip(body or NO_DATA, section_limit)}"
-        if used + len(section) + 2 > total_limit:
-            section = f"### {source.title} (?tab={source.key})\nне влезло в сводку — смотри вкладку"
-            if used + len(section) + 2 > total_limit:
-                break
-        parts.append(section)
-        used += len(section) + 2
-    return "\n\n".join(parts)
+def _seq(futures: dict[str, Future]) -> int:
+    return max((getattr(f, "cc_seq", 0) for f in futures.values()), default=0)
 
 
 class Digest:
-    """Сводка с памятью на CACHE_SECONDS: пока она свежая, источники не читаются заново."""
+    """Сводка всех вкладок (ревью #367):
+
+    - общий дедлайн: `text(deadline)` возвращается не позже дедлайна, вместе с текстом разделов и очисткой — сборка
+      идёт в своём потоке, а опоздавшая сборка ложится в кэш для следующего вопроса;
+    - у каждой части источника не больше одного незавершённого чтения: пока прошлое не закончилось, новое не ставится,
+      поэтому очередь пула не растёт (частей ~25, потоков MAX_WORKERS); сборка тоже одна за раз;
+    - запись в кэш и в память разделов — по номеру: у каждого чтения и каждой сборки свой растущий номер, и более
+      старые данные никогда не заменяют более новые;
+    - кэш живёт `ttl` секунд: несколько вопросов подряд не перечитывают все вкладки."""
 
     def __init__(self, sources: Callable[[], list[Source]], *, clock: Callable[[], float] = time.monotonic,
-                 ttl: float = CACHE_SECONDS, budget: float = TIME_BUDGET):
+                 ttl: float = CACHE_SECONDS, budget: float = TIME_BUDGET, section_limit: int = SECTION_LIMIT,
+                 total_limit: int = TOTAL_LIMIT, max_workers: int = MAX_WORKERS):
         self._sources = sources
-        self._clock = clock
+        self._clock = clock  # возраст кэша и памяти разделов; ожидание всегда по time.monotonic
         self._ttl = ttl
         self._budget = budget
+        self._section_limit = section_limit
+        self._total_limit = total_limit
         self._lock = threading.Lock()
+        self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="cc-digest")
+        self._builder = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cc-digest-build")
+        self._number = 0
+        self._inflight: dict[str, Future] = {}
+        self._sections: dict[str, tuple[str, float, int]] = {}  # ключ → (текст, когда, номер данных)
         self._text: str | None = None
-        self._at = 0.0
-        self._memory: dict = {}
-        # Источники, которые не уложились в бюджет, дорабатывают в этих потоках и не копятся без конца.
-        self._pool = ThreadPoolExecutor(max_workers=32, thread_name_prefix="cc-digest")
+        self._text_at = 0.0
+        self._text_seq = 0
+        self._build: Future | None = None
 
-    def text(self) -> str:
+    def close(self) -> None:
+        self._builder.shutdown(wait=False, cancel_futures=True)
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def _next(self) -> int:
+        self._number += 1
+        return self._number
+
+    def read(self, key: str, loader: Callable[[], Any]) -> Future:
+        """Чтение одной части. Пока прошлое чтение той же части идёт, отдаётся оно, а не новое."""
         with self._lock:
-            if self._text is not None and self._clock() - self._at < self._ttl:
-                return self._text
-            try:
-                text = build(self._sources(), budget=self._budget, executor=self._pool, memory=self._memory,
-                             clock=self._clock)
-            except Exception:  # noqa: BLE001 - no digest is still an answer: the page text and the map remain
-                text = NO_DATA
-            self._text, self._at = text, self._clock()
-            return text
+            current = self._inflight.get(key)
+            if current is not None and not current.done():
+                return current
+            number = self._next()
+            future = self._pool.submit(loader)
+            future.cc_seq = number  # type: ignore[attr-defined]
+            self._inflight[key] = future
+            return future
 
+    def text(self, deadline: float | None = None) -> str:
+        deadline = time.monotonic() + self._budget if deadline is None else deadline
+        with self._lock:
+            if self._text is not None and self._clock() - self._text_at < self._ttl:
+                return self._text
+            if self._build is None or self._build.done():
+                self._build = self._builder.submit(self._run, deadline)
+            build, fallback = self._build, self._text
+        try:
+            return build.result(timeout=max(0.0, deadline - time.monotonic()))
+        except Exception:  # noqa: BLE001 - late build: the previous digest or «нет данных»; the next question gets it
+            return fallback or NO_DATA
+
+    # ── сборка (в потоке сборки) ──
+
+    def _run(self, deadline: float) -> str:
+        with self._lock:
+            number = self._next()
+        try:
+            sources = list(self._sources())
+        except Exception:  # noqa: BLE001 - no digest is still an answer: the page text and the map remain
+            return NO_DATA
+        reserve = max(0.0, deadline - time.monotonic()) * RENDER_SHARE
+        reads = {s.key: {name: self.read(f"{s.key}:{name}", loader) for name, loader in s.parts().items()}
+                 for s in sources}
+        wait([f for futures in reads.values() for f in futures.values()],
+             timeout=max(0.0, deadline - reserve - time.monotonic()))
+        bodies = []
+        for source in sources:
+            futures = reads[source.key]
+            if all(f.done() for f in futures.values()):
+                body = self._render(source, futures)
+                if body:
+                    self._store(source.key, body, _seq(futures))
+            else:
+                self._render_when_done(source, futures)
+                body = self._fresh(source.key) or self._render(source, futures)
+            bodies.append((source, body))
+        text = self._assemble(bodies)
+        with self._lock:
+            if number > self._text_seq:
+                self._text, self._text_at, self._text_seq = text, self._clock(), number
+        return text
+
+    def _render(self, source: Source, futures: dict[str, Future]) -> str | None:
+        if isinstance(source.load, dict):
+            payload: Any = {name: f.result() if _ok(f) else None for name, f in futures.items()}
+            if all(value is None for value in payload.values()):
+                return None
+        else:
+            future = futures[""]
+            if not _ok(future):
+                return None
+            payload = future.result()
+        try:
+            raw = str(source.render(payload) or "")[: self._section_limit * 20]
+            return _clip(scrub(raw), self._section_limit) or None
+        except Exception:  # noqa: BLE001 - a broken renderer only empties its own section
+            return None
+
+    def _store(self, key: str, body: str, number: int) -> None:
+        with self._lock:
+            kept = self._sections.get(key)
+            if kept is None or number >= kept[2]:
+                self._sections[key] = (body, self._clock(), number)
+
+    def _fresh(self, key: str) -> str | None:
+        with self._lock:
+            kept = self._sections.get(key)
+            return kept[0] if kept and self._clock() - kept[1] < LATE_KEEP else None
+
+    def _render_when_done(self, source: Source, futures: dict[str, Future]) -> None:
+        """Опоздавший раздел дописывается в память, когда все его части закончат: следующий вопрос его уже увидит.
+        Берутся самые свежие чтения частей, и запись идёт по номеру — старое не затирает новое."""
+        left = [len(futures)]
+        lock = threading.Lock()
+
+        def done(_future: Future) -> None:
+            with lock:
+                left[0] -= 1
+                if left[0]:
+                    return
+            with self._lock:
+                latest = {name: self._inflight.get(f"{source.key}:{name}") for name in source.parts()}
+            if any(f is None or not f.done() for f in latest.values()):
+                return  # идёт более новое чтение: раздел запишет оно
+            body = self._render(source, latest)  # type: ignore[arg-type]
+            if body:
+                self._store(source.key, body, _seq(latest))  # type: ignore[arg-type]
+
+        for future in futures.values():
+            future.add_done_callback(done)
+
+    def _assemble(self, bodies: list[tuple[Source, str | None]]) -> str:
+        parts, used = [], 0
+        for source, body in bodies:
+            section = f"### {source.title} (?tab={source.key})\n{_clip(body or NO_DATA, self._section_limit)}"
+            if used + len(section) + 2 > self._total_limit:
+                section = f"### {source.title} (?tab={source.key})\nне влезло в сводку — смотри вкладку"
+                if used + len(section) + 2 > self._total_limit:
+                    break
+            parts.append(section)
+            used += len(section) + 2
+        return "\n\n".join(parts)
+
+
+def result_by(future: Future, deadline: float) -> Any:
+    """Результат чтения, если оно успело к дедлайну, иначе None (например «Архитектура» рядом со сводкой)."""
+    try:
+        return future.result(timeout=max(0.0, deadline - time.monotonic()))
+    except Exception:  # noqa: BLE001 - late or broken source is simply absent
+        return None
+
+
+def build(sources: list[Source], *, budget: float = TIME_BUDGET, section_limit: int = SECTION_LIMIT,
+          total_limit: int = TOTAL_LIMIT) -> str:
+    """Одна сводка без кэша, не дольше `budget` секунд вместе с текстом и очисткой."""
+    digest = Digest(lambda: sources, ttl=0, budget=budget, section_limit=section_limit, total_limit=total_limit)
+    try:
+        return digest.text()
+    finally:
+        digest.close()
 
 # ── Формат ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -253,8 +304,14 @@ def _bullets(rows: list[str], limit: int, more_label: str = "ещё") -> list[st
 
 
 def _pct(value: Any) -> str:
+    """Как на вкладке: десятые доли остаются (+0,4%, а не +0%), совсем малые — сотые; знак по исходному числу."""
     number = _num(value)
-    return "" if number is None else f"{number:+.0f}%".replace("-", "−")
+    if number is None:
+        return ""
+    digits = 2 if number and abs(number) < 0.1 else 1
+    shown = f"{abs(number):.{digits}f}".rstrip("0").rstrip(".").replace(".", ",")
+    sign = "+" if number > 0 else "−" if number < 0 else ""
+    return f"{sign}{shown}%"
 
 
 # ── Вкладки ─────────────────────────────────────────────────────────────────────────────────────────
@@ -354,8 +411,10 @@ def render_money(p: dict) -> str:
     stats, advice = p.get("stats"), p.get("advice")
     lines = []
     # Статистика и советы первыми: на них опирается ответ «куда лучше тратить» (Макс 16.12).
-    if not isinstance(stats, dict) or not stats.get("months"):
-        lines.append("Статистика по месяцам: ещё копится (данных нет).")
+    # Как вкладка: статистика готова, когда есть хоть один полный месяц, иначе «копится».
+    if not isinstance(stats, dict) or not any(isinstance(m, dict) and m.get("complete") is True
+                                              for m in _list(stats.get("months"))):
+        lines.append("Статистика по месяцам: ещё копится (полных месяцев пока нет).")
     else:
         lines.append(f"Статистика (в рублях, с {stats.get('since') or '?'}, обновлена {stats.get('updated_at') or '?'}): "
                      f"средний месяц {cents(stats.get('average_month_cents'))}.")
@@ -591,15 +650,32 @@ def render_machines(payload: dict) -> str:
     return "\n".join(lines)
 
 
+_SIM_STATUS = {"active": "активна", "cooling": "охлаждение", "blocked": "заблокирована", "no_sms": "не приходят SMS",
+               "unknown": "неизвестно", "archived": "в архиве"}
+
+
+def _counts(values: list[str]) -> str:
+    seen: dict[str, int] = {}
+    for value in values:
+        seen[value] = seen.get(value, 0) + 1
+    return ", ".join(f"{k} {v}" for k, v in seen.items())
+
+
 def render_telephony(payload: dict) -> str:
+    """Только счёт и статусы (ревью #367): ни номеров, ни подписей, ни балансов, ни подсказок — в них бывают цифры номера."""
     sims = [s for s in _list(_dict(payload).get("sims")) if isinstance(s, dict)]
-    lines = [f"SIM-карт {len(sims)}, с проблемами {payload.get('problems', 0)}."] if sims else []
-    for s in sims[:10]:
-        # Номер не берём: для ответа хватает названия, оператора и статуса.
-        balance = f", баланс {money(s.get('balance'), s.get('currency') or 'RUB')}" if _num(s.get("balance")) is not None else ""
-        lines.append(f"- {_t(s.get('label'), 40)} ({_t(s.get('operator_name') or s.get('operator'), 20)}, {s.get('country', '?')}): "
-                     f"{s.get('status', '?')}{balance}"
-                     + (f"; {_t('; '.join(_t(_dict(h).get('text'), 80) for h in _list(s.get('hints'))[:2]), 180)}" if s.get("hints") else ""))
+    if not sims:
+        return ""
+    problems = _num(_dict(payload).get("problems"))
+    lines = [f"SIM-карт {len(sims)}, с проблемами {int(problems) if problems is not None else '?'}."]
+    lines.append("По статусу: " + _counts([_SIM_STATUS.get(s.get("status"), "неизвестно") for s in sims]) + ".")
+    operators = [s.get("operator_name") for s in sims if isinstance(s.get("operator_name"), str)]
+    if operators:
+        lines.append("Операторы: " + _counts([_t(o, 20) for o in operators]) + ".")
+    countries = [s.get("country") for s in sims if isinstance(s.get("country"), str) and re.fullmatch(r"[A-Z]{2}", s["country"])]
+    if countries:
+        lines.append("Страны: " + _counts(countries) + ".")
+    lines.append("Номера, подписи и балансы — на вкладке [SIM-карты](?tab=telephony).")
     return "\n".join(lines)
 
 

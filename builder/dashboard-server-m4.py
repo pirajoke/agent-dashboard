@@ -1991,8 +1991,9 @@ def _assistant_digest_sources() -> list:
         S("telephony", "SIM-карты", telephony_view.overview, cc_digest.render_telephony),
         S("platforms", "Платформы", lambda: owner_projects_projection(registry, owner=True), cc_digest.render_platforms),
         S("documents", "Документы", lambda: docxx_projection(docxx_state_path(HOME), owner=True), cc_digest.render_documents),
+        # Контент-завод — только чтение готовой базы (ревью #367): overview() открывает её на запись.
         S("media", "Медиа", dict(
-            factory=media_factory.overview, linkedin=media_linkedin.overview, personal=media_personal.overview),
+            factory=media_factory.digest_kpi, linkedin=media_linkedin.overview, personal=media_personal.overview),
           cc_digest.render_media),
         S("rules", "Настройки и правила", dict(
             rules=lambda: rules_library.projection(HOME, owner=True), claude_mode=_claude_mode_view,
@@ -2005,8 +2006,12 @@ CC_DIGEST = cc_digest.Digest(_assistant_digest_sources)
 
 
 def _assistant_prompt(request: dict, now: str) -> str:
-    """Подсказка для «Спросить»: собирается в фоне вопроса, чтобы чтение всех вкладок не держало запрос страницы."""
-    return cc_assistant.build_prompt(request, _architecture_payload(), now, CC_DIGEST.text())
+    """Подсказка для «Спросить»: собирается в фоне вопроса, чтобы чтение всех вкладок не держало запрос страницы.
+    «Архитектура» и сводка вкладок читаются параллельно под одним дедлайном (ревью #367): опоздавшее — «нет данных»."""
+    deadline = time.monotonic() + cc_digest.TIME_BUDGET
+    architecture = CC_DIGEST.read("extra:architecture", _architecture_payload)
+    digest = CC_DIGEST.text(deadline)
+    return cc_assistant.build_prompt(request, cc_digest.result_by(architecture, deadline), now, digest)
 
 
 def _architecture_payload() -> dict:

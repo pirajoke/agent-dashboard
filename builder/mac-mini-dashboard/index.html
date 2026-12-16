@@ -30004,8 +30004,12 @@ function askOpenTab() {
   return active.find(id => ASK_TABS.has(id)) || active[0] || '';
 }
 
+// Вкладка SIM-карт показывает номера: её текст модели не уходит, отвечает сводка (ревью #367; сервер тоже его отбрасывает).
+const ASK_PRIVATE_SECTIONS = new Set(['telephony']);
 function askPageText() {
-  const parts = [...document.querySelectorAll('.section.active')].map(s => s.innerText || '');
+  const parts = [...document.querySelectorAll('.section.active')]
+    .filter(s => !ASK_PRIVATE_SECTIONS.has(s.id.replace('section-', '')))
+    .map(s => s.innerText || '');
   return parts.join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 12000);
 }
 

@@ -21,7 +21,13 @@ def inline(work):
 class FakeDigest:
     """Synthetic all-tabs digest: route tests never read the machine's real data."""
 
-    def text(self):
+    def read(self, key, loader):
+        from concurrent.futures import Future
+        future = Future()
+        future.set_result(loader())
+        return future
+
+    def text(self, deadline=None):
         return "### Деньги (?tab=money)\nFixture digest"
 
 

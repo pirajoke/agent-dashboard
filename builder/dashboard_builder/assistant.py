@@ -7,8 +7,11 @@ summaries: no tools, no MCP servers, token kept away from subprocesses), togethe
 - the text of the page Max has open (he already sees it; at most PAGE_LIMIT characters);
 - the public «Архитектура» projection (no paths, chat ids or task text);
 - a short digest of every tab (Max 2026-12-16: «агент по команд центру должен отвечать по всей инфе по команд центру»),
-  built by assistant_digest.py from the same data the tabs show the owner, without keys, paths and ids;
+  built by assistant_digest.py from chosen fields of the same data the tabs show the owner;
 - the last few turns of this chat.
+Every one of these blocks goes through assistant_scrub.scrub (keys, tokens, auth headers, links, emails, paths, phone
+numbers, chat ids, long numbers) and assistant_scrub.fence (data cannot close its block), and the finished prompt is
+scrubbed once more (review #367). The SIM-card tab sends no page text at all: its digest section has counts only.
 The model cannot change anything: it only writes an answer. A question runs in a background thread and the page
 asks for the answer every few seconds, so a slow model never holds a server thread.
 """
@@ -21,6 +24,8 @@ import threading
 import time
 from typing import Any, Callable, Union
 
+from .assistant_scrub import fence, scrub
+
 QUESTION_LIMIT = 1200
 PAGE_LIMIT = 12000
 TURN_LIMIT = 1500
@@ -30,6 +35,8 @@ KEEP_SECONDS = 15 * 60
 MAX_RUNNING = 2
 MAX_PER_HOUR = 40
 MAX_BODY_BYTES = 64 * 1024
+# Tabs whose visible text holds numbers that never go to the model (SIM numbers): the digest answers instead.
+PRIVATE_PAGES = {"telephony": "текст вкладки не передаётся (там номера SIM-карт): смотри раздел «SIM-карты» в сводке"}
 
 TABS = {
     "work": "Обзор → Сегодня: что ждёт Макса, что сделано сегодня, неделя, календарь, проекты",
@@ -109,16 +116,23 @@ def _architecture_brief(architecture: dict | None) -> str:
     return text[:8000]
 
 
+def _data(text: str) -> str:
+    return fence(scrub(text))
+
+
 def build_prompt(request: dict, architecture: dict | None, now: str, digest: str = "") -> str:
+    """The model's prompt. Every data block is scrubbed and fenced here, whatever its source already did."""
     site = "\n".join(f"- ?tab={key}: {label}" for key, label in TABS.items())
     open_tab = TABS.get(request["page"], "неизвестно")
+    page_text = PRIVATE_PAGES.get(request["page"]) or request["page_text"] or "—"
     history = "\n".join(("Макс: " if t["role"] == "user" else "Ты: ") + t["text"] for t in request["history"]) or "—"
-    return (f"Сейчас: {now}.\n\n## Карта сайта\n{site}\n\n"
-            f"## Сводка всех вкладок (данные сайта)\n<digest>\n{digest.strip() or 'нет данных'}\n</digest>\n\n"
-            f"## Открыта вкладка\n{open_tab}\n\n"
-            f"## Текст открытой страницы (то, что Макс видит)\n<page>\n{request['page_text'] or '—'}\n</page>\n\n"
-            f"## Схема архитектуры (данные сайта)\n<architecture>\n{_architecture_brief(architecture)}\n</architecture>\n\n"
-            f"## Прошлые реплики\n{history}\n\n## Вопрос Макса\n{request['question']}")
+    prompt = (f"Сейчас: {now}.\n\n## Карта сайта\n{site}\n\n"
+              f"## Сводка всех вкладок (данные сайта)\n<digest>\n{_data(digest.strip() or 'нет данных')}\n</digest>\n\n"
+              f"## Открыта вкладка\n{open_tab}\n\n"
+              f"## Текст открытой страницы (то, что Макс видит)\n<page>\n{_data(page_text)}\n</page>\n\n"
+              f"## Схема архитектуры (данные сайта)\n<architecture>\n{_data(_architecture_brief(architecture))}\n</architecture>\n\n"
+              f"## Прошлые реплики\n<history>\n{_data(history)}\n</history>\n\n## Вопрос Макса\n{_data(request['question'])}")
+    return scrub(prompt)
 
 
 def tidy_answer(text: str) -> str:
