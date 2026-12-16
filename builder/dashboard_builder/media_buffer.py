@@ -551,8 +551,13 @@ def _publish_locked(manifest, digest, files, journal_path, settings, client, rec
         raise Rejected("delivery_failed")
     if transport != "buffer" and set(journal.state) != {"digest"}:
         raise PublishError("publication_requires_reconciliation")
-    if compacted and (transport != "buffer"
-                      or journal.state.get("format") != ("video" if "video" in manifest else "images")):
+    expected_format = "video" if "video" in manifest else "images"
+    recorded_format = journal.state.get("format")
+    if recorded_format is None and transport == "buffer" and journal.state.get("buffer_assets"):
+        # Workers before the retry feature didn't record the format. Their journal still holds the
+        # uploaded assets of this row, so the queue row's own format is the one that was sent.
+        recorded_format = expected_format
+    if compacted and (transport != "buffer" or recorded_format != expected_format):
         raise Rejected("delivery_failed")
     if journal.state.get("receipt") is not None:
         return journal.state["receipt"]
