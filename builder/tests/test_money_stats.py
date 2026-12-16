@@ -246,6 +246,18 @@ async function check(browser, width, scheme) {
     assert.equal(await page.locator('#money-stats-chart svg line[data-avg]').count(), 1, 'Zero average still drawn');
     assert.deepEqual((await page.locator('#money-stats-cats .money-stats-chg').allTextContents()).map(clean),
       ['▲ 0,4% больше среднего', '▼ 0,04% меньше среднего']);
+    // Все месяцы ниже нуля и неполный −1 коп.: подписи шкалы не налезают, крошечный столбик всё равно виден
+    payload = base();
+    payload.stats.months = [month('2024-11', -4050), month('2024-12', -900), month('2025-01', -1, false, 8)];
+    payload.stats.average_month_cents = -2475;
+    await open();
+    const allNeg = await page.evaluate(() => {
+      const ys = [...document.querySelectorAll('#money-stats-chart svg > text[text-anchor="end"]')].map(t => +t.getAttribute('y')).sort((a, b) => a - b);
+      const partial = document.querySelector('#money-stats-chart svg rect[data-partial]');
+      return { gaps: ys.slice(1).map((v, i) => v - ys[i]), partial: +partial.getAttribute('height') };
+    });
+    assert.ok(allNeg.gaps.length >= 1 && allNeg.gaps.every(g => g >= 16), `Tick labels apart: ${allNeg.gaps}`);
+    assert.ok(allNeg.partial > 0, 'Partial −1 kopeck bar has height');
 
     // Нет файла статистики — карточки нет
     payload = base();

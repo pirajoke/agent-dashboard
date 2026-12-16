@@ -481,11 +481,18 @@ class StatsAdviceTests(unittest.TestCase):
         self.assertEqual((stats["currency"], stats["since"], stats["average_month_cents"]), ("RUB", "2026-10-01", 4444444))
         self.assertNotIn("secret", stats)
         self.assertEqual([c["label"] for c in stats["categories"]], ["Fixture Food", "Fixture Bus", "Fixture Inf"])
-        self.assertEqual(stats["categories"][0]["change_pct"], 12.3)
+        self.assertEqual(stats["categories"][0]["change_pct"], 12.35)
         self.assertIsNone(stats["categories"][1]["share_pct"])  # больше 100 % — не верим
         self.assertIsNone(stats["categories"][2]["change_pct"])
         self.assertEqual(stats["unconverted"], [{"currency": "EUR", "cents": 1250}])
         json.dumps(stats, allow_nan=False)
+
+    def test_stats_change_keeps_sign_and_precision(self):
+        # Ревью #364: −0,04% из файла доходит до страницы как −0,04, а не −0,0
+        self.write("money-stats.json", {"currency": "RUB", "since": "2024-10-01", "months": [],
+                                        "categories": [{"label": "Fixture", "avg_cents": 100, "last_cents": 50,
+                                                        "change_pct": -0.04, "share_pct": 1}]})
+        self.assertEqual(money.stats(self.base)["categories"][0]["change_pct"], -0.04)
 
     def test_stats_limits(self):
         months = [{"month": f"{2020 + i // 12}-{i % 12 + 1:02d}", "total_cents": i, "complete": True} for i in range(40)]

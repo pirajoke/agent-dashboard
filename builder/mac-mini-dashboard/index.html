@@ -17406,10 +17406,13 @@ function moneyStatsChart(box, months, avg) {
   // Шкала с обоими знаками (ревью #364): месяц с возвратами больше покупок уходит ниже нуля, а не пропадает.
   const values = [...months.map(m => m.total_cents), ...(moneyIsCents(avg) ? [avg] : [])];
   const niceUp = v => { const e = 10 ** Math.floor(Math.log10(v)); for (const k of [1, 2, 2.5, 5, 7.5, 10]) if (k * e >= v) return k * e; return 10 * e; };
-  const hi = niceUp(Math.max(...values, 100)), low = Math.min(...values, 0), lo = low < 0 ? -niceUp(-low) : 0;
+  const high = Math.max(...values, 0), low = Math.min(...values, 0);
+  const lo = low < 0 ? -niceUp(-low) : 0, hi = high > 0 ? niceUp(high) : lo < 0 ? 0 : 100;
   const slot = (W - L - R) / months.length, bw = Math.max(4, Math.min(44, slot * .64));
   const y = v => T + (H - T - B) * (hi - v) / (hi - lo);
-  const ticks = lo < 0 ? [lo, 0, hi] : [0, hi / 2, hi];
+  // Деления не ближе 16px друг к другу: ноль всегда, крайние — только если не налезают на соседей
+  const ticks = [0, ...(lo < 0 ? [lo] : []), ...(hi > 0 ? [hi] : []), ...(lo === 0 ? [hi / 2] : [])]
+    .reduce((kept, v) => kept.every(k => Math.abs(y(k) - y(v)) >= 16) ? [...kept, v] : kept, []);
   const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="${v === 0 ? '.3' : '.12'}" stroke-dasharray="3 4"/>`
     + `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${mediaEsc(moneyRub(v, 0))}</text>`).join('');
   const step = Math.max(1, Math.ceil(months.length / Math.max(2, Math.floor((W - L - R) / 46))));
@@ -17419,7 +17422,7 @@ function moneyStatsChart(box, months, avg) {
     const title = `${moneyMonth(m.month, 'long')}: ${moneyRub(m.total_cents)}${m.complete ? '' : ` — неполный${days}`}`;
     const shape = m.complete
       ? `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--g-line-chart)"/>`
-      : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
+      : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, m.total_cents ? 1 : 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
         + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - 5).toFixed(1)}" text-anchor="middle">неполный</text>` : '');
     const label = i % step === 0 || i === months.length - 1
       ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${mediaEsc(moneyMonth(m.month) + (i === 0 || m.month.endsWith('-01') ? ` ’${m.month.slice(2, 4)}` : ''))}</text>` : '';

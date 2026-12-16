@@ -474,7 +474,8 @@ def _cents(value: Any, signed: bool = False) -> int | None:
 
 def _pct(value: Any) -> float | None:
     number = _num(value)
-    return None if number is None or abs(number) > 1e6 else round(number, 1)
+    # Точность и знак сохраняются (ревью #364: −0,04 не должно стать «0% как обычно»)
+    return None if number is None or abs(number) > 1e6 else round(number, 4)
 
 
 def _month_row(m: dict) -> dict | None:
