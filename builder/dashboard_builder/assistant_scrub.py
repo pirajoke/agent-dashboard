@@ -43,26 +43,42 @@ _KEY_VALUE = re.compile(
     # входного блока (круг 5: без предела длины — хвост длинного секрета не уходит модели; шаблон линейный),
     # без кавычек — до конца строки и всех следующих строк с отступом (продолжение многострочного значения).
     r"(?P<value>\"(?:\\[\s\S]|[^\"\\])*\"?|'(?:\\[\s\S]|[^'\\])*'?|«(?:\\[\s\S]|[^»\\])*»?"
-    r"|“(?:\\[\s\S]|[^”\\])*”?|[^\s\"'«“\[,;][^\n,;]*(?:\n[ \t]+[^\n]*)*)",
+    r"|“(?:\\[\s\S]|[^”\\])*”?"
+    # Массив («"tokens": ["…", "…"]», круг 7): до закрывающей скобки, строки в кавычках — целиком.
+    r"|\[(?:\"(?:\\[\s\S]|[^\"\\])*\"?|'(?:\\[\s\S]|[^'\\])*'?|[^\]\"'])*\]?"
+    r"|[^\s\"'«“\[,;][^\n,;]*(?:\n[ \t]+[^\n]*)*)",
     re.IGNORECASE)
 # «PIN 1234», «код подтверждения 482913» без двоеточия: цифры после такой метки — код, а не число из отчёта.
 _SHORT_CODE = re.compile(r"(?<![\w-])(?P<key>(?:pin|otp|totp|2fa|mfa|cvv2?|cvc|пин|пин-код|смс-код)(?:[ _-]?(?:code|код))?"
-                         r"|код из смс|код подтверждения|одноразовый код|verification code|sms code)"
+                         r"|код из смс|код подтверждения|одноразовый код|код доступа|код входа|код|пароль|"
+                         r"verification code|sms code|access code|passcode|password)"
                          r"(?P<sep>[ \t]*[#№]?[ \t]*)\d{3,8}\b", re.IGNORECASE)
 _HEX = re.compile(r"\b[A-Fa-f0-9]{24,}\b")
 # Начало — только в начале серии знаков (круг 6): иначе «-----…» без цифр проверялся бы с каждой позиции.
 _LONG_TOKEN = re.compile(r"(?<![\w/\-+=])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{32,}")
 _URL = re.compile(r"\b(?:[a-z][a-z0-9+.-]{1,15}://|www\.)[^\s<>\"'»)\]]+", re.IGNORECASE)
+# Ссылка без схемы (круг 7): «example.com/a», «t.me/x» — домен с буквенной зоной и «/» после него.
+_BARE_URL = re.compile(r"(?<![\w@./-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/[^\s<>\"'»)\]]*")
+# Пароль во фразе без двоеточия (круг 7): «пароль от wifi qwerty123», «password is hunter2» — следующее слово скрыто.
+_PASSWORD_WORD = re.compile(r"(?<![\w-])(?P<key>пароль|password|passwd|passcode|pwd)"
+                            # атомарно: уже скрытое значение не толкает маску на соседнее слово (повтор не меняет текст)
+                            r"(?P<sep>(?>(?:[ \t]+(?:от|для|к|for|to|of)[ \t]+[^\s:=]+)?)(?>[ \t]+(?:(?:—|-|это|is)[ \t]+)?))"
+                            r"(?![\[])\S+", re.IGNORECASE)
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _PATH = re.compile(
     r"(?:(?<![\w.:/\\])(?:~|\$HOME|\$\{HOME\}|\.{1,2})?/[^\s/,;)\]»\"'<>|]+(?:/[^\s/,;)\]»\"'<>|]*)+"
-    r"|(?<![\w/])~/[^\s,;)\]»\"'<>|]+"
+    r"|(?<![\w/.])(?:~|\.{1,2})/[^\s,;)\]»\"'<>|]+"  # «~/x», «./Makefile», «../x» — и один сегмент (круг 7)
+    # Один сегмент от корня (круг 7): «/.dockerenv», «/app.env», «/etc», «/Users»; команды вроде «/grill» остаются.
+    r"|(?<![\w.:/\\])/(?:\.[\w.-]+|[\w-]+\.[A-Za-z][\w.-]*|(?:etc|usr|var|tmp|opt|home|Users|private|bin|sbin|"
+    r"Library|Volumes|System|dev|proc|root|srv|mnt|Applications|run|sys|boot|lib|data|app|workspace)\b)(?![\w/])"
     r"|\b[A-Za-z]:\\[^\s,;)\]»\"'<>|]+"
     # Относительный путь (ревью #367, круг 6): «notes/review-fixture.txt» — сегменты через «/» и расширение файла,
     # или три и больше латинских сегмента с буквой («src/app/main»). «10/16 ГБ» и «и/или» остаются.
     r"|(?<![\w./\\-])[\w.-]+(?:/[\w.-]+)+\.[A-Za-z][A-Za-z0-9]{0,7}\b(?![\w/])"
     r"|(?<![\w./\\-])(?=[A-Za-z0-9_.-]*[A-Za-z_])[A-Za-z0-9_.-]+(?:/(?=[A-Za-z0-9_.-]*[A-Za-z_])[A-Za-z0-9_.-]+){2,})")
-_CHAT_HANDLE = re.compile(r"(?:\bchat[_ -]?id|\bchat|\buser[_ -]?id|\bpeer)\s*[:=#]?\s*-?\d{5,}", re.IGNORECASE)
+# Имя поля в кавычках и число в кавычках тоже (круг 7): «"chat_id": 7654321», «"from_id": "-100…"».
+_CHAT_HANDLE = re.compile(r"(?:\bchat[_ -]?id|\bchat|\buser[_ -]?id|\bpeer(?:[_ -]?id)?|\b(?:tg|telegram|from|sender|owner)[_ -]?id)"
+                          r"[\"'»”]?\s*[:=#]?\s*[\"'«“]?-?\d{5,}", re.IGNORECASE)
 # Даты и время прячутся от поиска номеров и возвращаются как были.
 _DATES = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
                     r"|\b\d{4}-\d{2}\b(?!-)"
@@ -121,8 +137,10 @@ def scrub(text: object) -> str:
         text = pattern.sub(HIDDEN, text)
     text = _AUTH_SCHEME.sub(lambda m: f"{m.group(1)}{m.group(2)}{HIDDEN}", text)
     text = _URL.sub("[ссылка]", text)
+    text = _BARE_URL.sub("[ссылка]", text)
     text = _EMAIL.sub("[почта]", text)
     text = _KEY_VALUE.sub(lambda m: f"{m.group('key')}{m.group('sep')}{HIDDEN}", text)
+    text = _PASSWORD_WORD.sub(lambda m: f"{m.group('key')}{m.group('sep')}{HIDDEN}", text)
     text = _SHORT_CODE.sub(lambda m: f"{m.group('key')}{m.group('sep')}{HIDDEN}", text)
     text = _CHAT_HANDLE.sub(lambda m: re.sub(r"-?\d{5,}", NUMBER, m.group(0)), text)
     text = _PATH.sub("[путь]", text)

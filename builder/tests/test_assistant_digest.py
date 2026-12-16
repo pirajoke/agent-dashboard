@@ -206,6 +206,31 @@ class ScrubTests(unittest.TestCase):
             scrubber.scrub(text)
             self.assertLess(time.monotonic() - started, 2.0)
 
+    def test_round7_codes_arrays_chat_ids_paths_links_passwords(self):
+        # Ревью #367, круг 7: код доступа во фразе, токены в JSON-массиве, chat_id в JSON, «./Makefile», «/.dockerenv»,
+        # ссылка без схемы, пароль во фразе без двоеточия.
+        cases = {
+            "Ваш код доступа 734192": "734192", '{"tokens": ["demoCredential", "x2"]}': "demoCredential",
+            '{"api_key": ["a, b", "c]d-leak"], "user": "x"}': "d-leak", '{"chat_id": 7654321}': "7654321",
+            '"from_id": "-1001234567"': "1234567", "запусти ./Makefile": "Makefile", "cat /.dockerenv": "dockerenv",
+            "../fixture-dir": "fixture-dir", "см. example.com/fixture-a": "fixture-a", "t.me/fixture_bot": "fixture_bot",
+            "пароль от wifi qwerty123 дальше": "qwerty123", "password is hunter2": "hunter2",
+            "Пароль — fixture-pass": "fixture-pass",
+        }
+        for text, leak in cases.items():
+            with self.subTest(text=text):
+                cleaned = scrubber.scrub(text)
+                self.assertNotIn(leak, cleaned)
+                self.assertEqual(scrubber.scrub(cleaned), cleaned)
+        self.assertTrue(scrubber.scrub('{"api_key": ["a"], "user": "x"}').endswith('"user": "x"}'))
+        for text in ("/grill тема", "1 234 ₽ / месяц", "ГБ/мес", "код ошибки 404", "1.5/2.0", "Ключевой совет: меньше"):
+            self.assertEqual(scrubber.scrub(text), text)
+        import time
+        for text in ("код " * 75000, "chat\"" * 75000, "/." * 150000, "пароль от " * 30000, "a." * 150000):
+            started = time.monotonic()
+            scrubber.scrub(text)
+            self.assertLess(time.monotonic() - started, 2.0)
+
     def test_digit_groups_are_amounts_only_next_to_a_currency(self):
         # Ревью #367, круг 3: «Телефон 916 000 000» — номер; сумма — только с валютой рядом и без метки телефона.
         for text in ("Телефон 916 000 000", "Телефон: 916 000 000 ₽", "тел. 916 000 000", "номер — 916 000 000",
