@@ -89,6 +89,23 @@ class LiveTests(Tmp):
         self.assertEqual(live['session'], '2026-12-16T14:50:00Z')
         self.assertFalse(target.exists())
 
+    def test_markers_of_orange_audio_2_10_win_over_a_late_update(self):
+        live_file(self.dir, 'Mac-A.json', session='2026-12-16T14:00:00Z', updated=NOW, recording=True)
+        (self.dir / '.Mac-A.gone').write_text('')                      # «Не сохранять»: never shown
+        self.assertIsNone(cc.read_live(self.dir, NOW + timedelta(seconds=1)))
+        live_file(self.dir, 'Mac-B.json', session='2026-12-16T14:50:00Z', updated=NOW, recording=True,
+                  lines=[{'t': '00:01', 'who': 'other', 'text': 'поздно'}])  # a late update after the final
+        live_file(self.dir, '.Mac-B.final', session='2026-12-16T14:50:00Z', updated=NOW - timedelta(seconds=2),
+                  recording=False, lines=[{'t': '00:01', 'who': 'other', 'text': 'итог'}])
+        live = cc.read_live(self.dir, NOW + timedelta(seconds=1))
+        self.assertEqual((live['session'], live['recording'], live['lines'][0]['text']), ('2026-12-16T14:50:00Z', False, 'итог'))
+
+    def test_a_call_still_recording_wins_over_a_newer_ended_one(self):
+        live_file(self.dir, 'MacBook-x.json', session='2026-12-16T14:40:00Z', updated=NOW, recording=True)
+        live_file(self.dir, 'MacMini-y.json', session='2026-12-16T14:50:00Z', updated=NOW + timedelta(seconds=1), recording=False)
+        self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=2))['session'], '2026-12-16T14:40:00Z')
+        self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=cc.LIVE_FRESH_S + 5))['session'], '2026-12-16T14:50:00Z')
+
     def test_missing_folder(self):
         self.assertIsNone(cc.read_live(self.dir / 'nope', NOW))
 

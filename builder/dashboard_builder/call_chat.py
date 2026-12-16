@@ -160,7 +160,10 @@ def _live_lines(items) -> list[dict]:
 
 
 def read_live(directory: Path, now: datetime | None = None) -> dict | None:
-    """The newest live call pushed by Orange Audio, or None. Odd files are skipped, never trusted."""
+    """The live call pushed by Orange Audio, or None: a call still recording wins over an ended one (two Macs),
+    then the newest. Odd files are skipped, never trusted. Orange Audio 2.10 writes one file per call and leaves
+    markers next to it (HQ #800): `.<call>.gone` — the call was dropped («Не сохранять»), never shown;
+    `.<call>.final` — its last word, read instead of the JSON, so a late update cannot reopen an ended call."""
     current = now or datetime.now(timezone.utc)
     best = None
     try:
@@ -170,8 +173,12 @@ def read_live(directory: Path, now: datetime | None = None) -> dict | None:
     for name in names:
         if not name.endswith('.json') or name.startswith('.'):
             continue
+        stem = name[:-len('.json')]
+        if f'.{stem}.gone' in names:
+            continue
+        source = f'.{stem}.final' if f'.{stem}.final' in names else name
         try:
-            data = json.loads(_read_small(Path(directory) / name, LIVE_MAX_BYTES))
+            data = json.loads(_read_small(Path(directory) / source, LIVE_MAX_BYTES))
         except (OSError, ValueError, UnicodeError):
             continue
         if not isinstance(data, dict) or data.get('schema') != 1 or not SESSION.fullmatch(str(data.get('session', ''))):
@@ -188,7 +195,7 @@ def read_live(directory: Path, now: datetime | None = None) -> dict | None:
             'recording': data.get('recording') is True and (current - updated).total_seconds() <= LIVE_FRESH_S,
             'lines': _live_lines(data.get('lines')),
         }
-        if best is None or live['updated_at'] > best['updated_at']:
+        if best is None or (live['recording'], live['updated_at']) > (best['recording'], best['updated_at']):
             best = live
     return best
 
