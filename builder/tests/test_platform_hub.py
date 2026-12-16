@@ -27,6 +27,7 @@ EXPECTED_PLATFORM_IDS = (
     "closeness-mirror",
     "sushi-parisien",
     "n8n",
+    "anna-crm",
 )
 EXPECTED_PLATFORM_NAMES = (
     "Offrys",
@@ -41,6 +42,7 @@ EXPECTED_PLATFORM_NAMES = (
     "Зеркало Контакта",
     "Sushi Parisien",
     "n8n",
+    "CRM звонков Анны",
 )
 EXPECTED_LINKS = {
     "financial-os": (
@@ -61,6 +63,7 @@ EXPECTED_LINKS = {
     "closeness-mirror": ("http://127.0.0.1:3051",),
     "sushi-parisien": ("https://sushi-parisien.meshly.fr/",),
     "n8n": ("http://127.0.0.1:5678",),
+    "anna-crm": ("https://calls.meshly.fr/",),
 }
 EXPECTED_LOOPBACK_PORTS = (7777, 3051, 5678)
 REQUIRED_PLATFORM_FIELDS = ("id", "name", "description", "tier", "status", "actions")
@@ -122,7 +125,7 @@ class PlatformHubContractTests(unittest.TestCase):
         self.assertIsInstance(registry, (tuple, list))
         self.assertEqual(tuple(item["id"] for item in registry), EXPECTED_PLATFORM_IDS)
         self.assertEqual(tuple(item["name"] for item in registry), EXPECTED_PLATFORM_NAMES)
-        self.assertEqual(len(registry), 12)
+        self.assertEqual(len(registry), 13)
         for platform in registry:
             with self.subTest(platform=platform.get("id")):
                 for field in REQUIRED_PLATFORM_FIELDS:
@@ -377,7 +380,7 @@ class PlatformHubIntegrationTests(unittest.TestCase):
             with self.subTest(snapshot="built" if markup is built else "static"):
                 self.assertIn("<title>Common Center</title>", markup)
                 self.assertIn('href="#common-center"', markup)
-                self.assertEqual(markup.count('data-platform-id="'), 12)
+                self.assertEqual(markup.count('data-platform-id="'), 13)
                 for platform_id, platform_name in zip(EXPECTED_PLATFORM_IDS, EXPECTED_PLATFORM_NAMES):
                     self.assertEqual(markup.count(f'data-platform-id="{platform_id}"'), 1)
                     self.assertIn(platform_name, markup)

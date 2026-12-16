@@ -45,6 +45,7 @@ EXPECTED_PLATFORMS = {
     "closeness-mirror": ("Зеркало Контакта", ("http://127.0.0.1:3051",)),
     "sushi-parisien": ("Sushi Parisien", ("https://sushi-parisien.meshly.fr/",)),
     "n8n": ("n8n", ("http://127.0.0.1:5678",)),
+    "anna-crm": ("CRM звонков Анны", ("https://calls.meshly.fr/",)),
 }
 
 
@@ -180,7 +181,7 @@ class CommandCenterPlatformsTests(unittest.TestCase):
                         self.assertEqual(parsed.scheme, "https")
                         self.assertIn(
                             parsed.hostname,
-                            {"t.me", "command.meshly.fr", "health.meshly.fr", "properties.meshly.fr", "pixel-agents.meshly.fr", "mydictionary.meshly.fr", "singularity.meshly.fr", "accountable.meshly.fr", "sushi-parisien.meshly.fr", "jobradar.meshly.fr"},
+                            {"t.me", "command.meshly.fr", "health.meshly.fr", "properties.meshly.fr", "pixel-agents.meshly.fr", "mydictionary.meshly.fr", "singularity.meshly.fr", "accountable.meshly.fr", "sushi-parisien.meshly.fr", "jobradar.meshly.fr", "calls.meshly.fr"},
                         )
 
     def test_ac_1_accountable_copy_describes_french_micro_bnc(self):
@@ -192,7 +193,7 @@ class CommandCenterPlatformsTests(unittest.TestCase):
 
     def test_ac_4_each_existing_platform_has_owner_resource_area(self):
         cards = re.findall(r'<article[^>]*data-platform-id="([^"]+)"([\s\S]*?)</article>', self.html)
-        self.assertEqual(len(cards), 12)
+        self.assertEqual(len(cards), 13)
         for platform_id, card in cards:
             with self.subTest(platform=platform_id):
                 self.assertRegex(card, r'class="[^"]*platform-resources')
@@ -327,7 +328,7 @@ process.stdout.write(JSON.stringify({initial, restored, archived, afterClicks, r
             out["initial"]["main"],
             [f"{pid}:{n:02d}" for n, pid in enumerate([i for i in ids if i not in default_archive], 1)],
         )
-        self.assertEqual((out["initial"]["count"], out["initial"]["badge"]), ("3", "9"))
+        self.assertEqual((out["initial"]["count"], out["initial"]["badge"]), ("3", "10"))
         self.assertFalse(out["initial"]["archiveHidden"])
 
         # Native <button>s, so Enter and Space work; focus follows the card or the archive button.
@@ -338,7 +339,7 @@ process.stdout.write(JSON.stringify({initial, restored, archived, afterClicks, r
         self.assertEqual(out["archived"]["focused"], "archive-open")
 
         self.assertEqual(out["afterClicks"]["archive"], ["pixel-agents", "closeness-mirror", "sushi-parisien"])
-        self.assertEqual(out["afterClicks"]["main"][-1], "n8n:09")
+        self.assertEqual(out["afterClicks"]["main"][-1], "n8n:10")
         self.assertEqual(out["reloaded"], out["afterClicks"])
 
 
@@ -375,7 +376,7 @@ class Node {
   addEventListener() {}
   querySelector() { return this.area || null; }
 }
-const ids=['financial','mydictionary','health','ai-singularity','context-news','accountable','jarvis','property-os','pixel-agents','closeness-mirror','sushi-parisien','n8n'];
+const ids=['financial','mydictionary','health','ai-singularity','context-news','accountable','jarvis','property-os','pixel-agents','closeness-mirror','sushi-parisien','n8n','anna-crm'];
 const areas=ids.map(id=>{ const n=new Node(); n.dataset.platformResources=id; return n; });
 const cards=ids.map((id,i)=>{ const n=new Node('article'); n.dataset.platformId=id; n.area=areas[i]; return n; });
 const byId={};
