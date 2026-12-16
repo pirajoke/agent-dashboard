@@ -20872,7 +20872,7 @@ function mediaDayReportPost(post, network) {
 
 function mediaDayReportRender(report, target) {
   const totals = report.totals;
-  const progress = (count, plan) => Number.isInteger(plan) ? `${count}/${plan}` : `${count} · план не задан`;
+  const progress = (count, plan) => mediaEsc(`${count}/${plan}`);
   const counts = Object.entries(mediaDayReportGroups).filter(([key]) => key !== 'published' && totals[key])
     .map(([key, label]) => `${label.toLowerCase()} ${totals[key]}`);
   const date = report.date.slice(5).split('-').reverse().join('.');

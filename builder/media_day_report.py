@@ -30,7 +30,7 @@ def render(report):
             lines.extend(("", brand))
         name = lane["network_label"]
         count, plan = len(lane["published"]), lane["plan"]
-        progress = f"{count}/{plan}" if plan is not None else f"{count} · план не задан"
+        progress = f"{count}/{plan}"
         if plan and count >= plan:
             progress += " ✅"
         lines.append(f"{name} {progress}")
@@ -49,7 +49,7 @@ def render(report):
                 details.append((f"{where} · {reason}" if reason else where, sample + extra))
     totals = report["totals"]
     count, plan = totals["published"], totals["plan"]
-    total = f"Итого вышло {count}/{plan}" if plan is not None else f"Итого вышло {count}"
+    total = f"Итого вышло {count}/{plan}"
     for group, label in (("failed", "не вышло"), ("cancelled", "снято тобой"),
                          ("queued", "ещё в плане"), ("pending", "в обработке")):
         if totals[group]:

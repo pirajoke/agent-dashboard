@@ -34,16 +34,12 @@ class ReportTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.config = {}
-        plans = {"instagram": 2, "x": 1, "instagram-ai": 0, "x-ai": 1}
         for key, lane in media_schedule_runtime.LANES.items():
             raw = {"account": lane.account or "fixture_art", "timezone": "Europe/Paris", "week": WEEK}
             config_file = self.folder / lane.config
             config_file.write_text(json.dumps(raw))
             config_file.chmod(0o600)
             self.config[key] = media_schedule.validate_config(raw, platform=lane.network)
-        per_day = self.folder / media_schedule_runtime.PER_DAY_FILE
-        per_day.write_text(json.dumps(plans))
-        per_day.chmod(0o600)
 
     def put(self, lane, key, title, due, status="queued", reason=None, url=None, publication_id=None,
             cancelled=False):
@@ -84,7 +80,8 @@ class ReportTest(unittest.TestCase):
 
         data, lanes = self.get()
         self.assertEqual(data["date"], DAY.isoformat())
-        self.assertEqual(data["totals"]["plan"], 4)
+        # Two deliveries today, but the first belonged to yesterday's plan.
+        self.assertEqual(data["totals"]["plan"], 1)
         self.assertEqual(data["totals"]["published"], 2)
         first, legacy = lanes["instagram"]["published"]
         self.assertEqual((first["time"], first["url"], first["metrics"]), ("00:03", url, {"views": 21, "comments": 0}))
@@ -94,7 +91,32 @@ class ReportTest(unittest.TestCase):
 
         data, lanes = self.get("yesterday")
         self.assertEqual(data["totals"]["published"], 0)
+        self.assertEqual(data["totals"]["plan"], 1)
         self.assertEqual(lanes["instagram"]["failed"][0]["note"], "Опубликовано позже · 17.12 00:03")
+
+    def test_lane_with_only_failures_counts_every_scheduled_post(self):
+        self.put("instagram-ai", "blocked", "Учебная карусель", NOW - timedelta(hours=4),
+                 "blocked", "provider_restricted")
+        self.put("instagram-ai", "missed", "Этюд", NOW - timedelta(hours=2), "missed", "no_free_slot")
+        data, lanes = self.get()
+        lane = lanes["instagram-ai"]
+        self.assertEqual(lane["plan"], 2)
+        self.assertEqual(len(lane["failed"]), 2)
+        self.assertEqual(lane["published"], [])
+        self.assertIn("Instagram 0/2", cli.render(data))
+        self.assertIn("Итого вышло 0/2", cli.render(data))
+
+    def test_day_plan_follows_its_rows_after_daily_limit_changes(self):
+        schedule = self.config["x"]
+        media_schedule_runtime.set_per_day("x", schedule, 3)
+        for offset in (-30, -29, -28, -5, -4):
+            self.put("x", f"post-{offset}", "Учебный пост", NOW + timedelta(hours=offset),
+                     "missed", "no_free_slot")
+        self.assertEqual(self.get("yesterday")[1]["x"]["plan"], 3)
+        media_schedule_runtime.set_per_day("x", schedule, 2)
+        self.assertEqual(media_schedule_runtime.per_day("x", 3), 2)
+        self.assertEqual(self.get("yesterday")[1]["x"]["plan"], 3)
+        self.assertEqual(self.get("today")[1]["x"]["plan"], 2)
 
     def test_queue_states_and_restriction_do_not_count_owner_cancellations_as_failures(self):
         for key, status, offset, reason in (
@@ -110,10 +132,12 @@ class ReportTest(unittest.TestCase):
             media_schedule._pause_lane(conn, self.config["instagram"]["account"], NOW - timedelta(hours=4))
         data, lanes = self.get()
         art = lanes["instagram"]
-        self.assertEqual(data["totals"], {"published": 0, "failed": 2, "cancelled": 1, "queued": 1, "pending": 1, "plan": 4})
+        self.assertEqual(data["totals"], {"published": 0, "failed": 3, "cancelled": 1, "queued": 1, "pending": 1, "plan": 5})
+        self.assertEqual(art["plan"], 4)
+        self.assertEqual(lanes["x"]["plan"], 1)
         self.assertEqual(art["cancelled"][0]["note"], "Снято тобой")
         self.assertEqual([post["note"] for post in art["failed"]], [
-            "Instagram ограничил публикации", "Не нашлось свободного времени",
+            "Instagram ограничил публикации", "Не нашлось свободного времени", "Заменено новой версией поста",
         ])
         self.assertIn("ограничения Instagram", art["queued"][0]["note"])
         self.assertEqual(art["pause"], "18.12 18:30")
@@ -132,8 +156,16 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(today["instagram"]["failed"][0]["note"],
                          "Пауза из-за ограничения Instagram · перенесено на другой день")
         self.assertEqual(today["instagram"]["queued"], [])
+        self.assertEqual(today["instagram"]["plan"], 1)
         _, next_day = self.get(now=NOW + timedelta(hours=18))
         self.assertEqual(next_day["instagram"]["queued"][0]["title"], "Цветовые пятна")
+        self.assertEqual(next_day["instagram"]["plan"], 1)
+
+        with media_schedule._db(self.db) as conn, conn:
+            conn.execute("UPDATE media_schedule_queue SET owner_cancelled = 1, status = 'cancelled' WHERE id = 'move'")
+        _, today = self.get()
+        self.assertEqual(today["instagram"]["plan"], 0)
+        self.assertEqual(today["instagram"]["cancelled"][0]["title"], "Цветовые пятна")
 
     def test_restriction_without_a_free_slot_keeps_the_schedule_reason(self):
         self.put("instagram", "no-room", "Линии", NOW - timedelta(hours=5))
@@ -170,6 +202,7 @@ class ReportTest(unittest.TestCase):
         before = self.db.read_bytes()
         data, _ = self.get()
         self.assertEqual(data["totals"]["cancelled"], 1)
+        self.assertEqual(data["totals"]["plan"], 0)
         self.assertEqual(self.db.read_bytes(), before)
 
     def test_dry_run_does_not_load_route_or_create_receipt(self):
@@ -180,7 +213,7 @@ class ReportTest(unittest.TestCase):
         sample = stdout.getvalue()
         self.assertIn("📊 Медиа · итог 17.12", sample)
         self.assertIn("AI Singularity, X · Не нашлось свободного времени — Треугольники", sample)
-        self.assertIn("Итого вышло 0/4 · не вышло 1", sample)
+        self.assertIn("Итого вышло 0/1 · не вышло 1", sample)
         self.assertFalse(self.state.exists())
         loader.assert_not_called()
 
@@ -232,7 +265,7 @@ class SendTest(unittest.TestCase):
 
     def test_cli_send_refreshes_today_and_uses_fake_transport(self):
         stderr, stdout = StringIO(), StringIO()
-        sample = report.summarize(DAY, now=NOW, plans={}, rows=[], pauses={}, metrics={})
+        sample = report.summarize(DAY, now=NOW, rows=[], pauses={}, metrics={})
         with patch.object(report, "overview", return_value=sample), redirect_stdout(stdout), redirect_stderr(stderr):
             self.assertEqual(cli.main(["--send"], now=NOW, state=self.state, route_loader=self.loader), 0)
         self.assertEqual(stderr.getvalue(), "")

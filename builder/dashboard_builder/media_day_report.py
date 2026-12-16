@@ -34,6 +34,7 @@ REASONS = {
     "slot_expired": "Время публикации прошло",
     "slot_missed": "Пропущено время публикации",
     "no_free_slot": "Не нашлось свободного времени",
+    "replaced": "Заменено новой версией поста",
     "schedule_inactive": "Расписание выключено",
     "send_failed": "Не удалось отправить пост",
     "owner_cancelled": "Снято тобой",
@@ -48,15 +49,16 @@ def _stamp_local(at):
     return at.astimezone(PARIS).strftime("%d.%m %H:%M")
 
 
-def summarize(day, *, now, plans, rows, pauses, metrics):
+def summarize(day, *, now, rows, pauses, metrics):
     """Build the report from supplied data without reading or mutating any source.
 
     Rows use a resolved lane, UTC queue timestamps and, when available, the
-    confirmed publication timestamp. Metrics are keyed by growth's social key.
+    confirmed publication timestamp. The plan follows the Paris date of the
+    slot and delivery follows the Paris date of the receipt.
     """
     lanes = {
         key: {"id": key, "brand": brand, "network": network, "network_label": label,
-              "plan": plans.get(key), **{group: [] for group in GROUPS}}
+              **{group: [] for group in GROUPS}}
         for key, (_, brand, network, label) in LANES.items()
     }
     start = datetime.combine(day, time.min, tzinfo=PARIS)
@@ -66,6 +68,7 @@ def summarize(day, *, now, plans, rows, pauses, metrics):
             lanes[lane]["pause"] = _stamp_local(until)
 
     included = set()
+    planned = {key: set() for key in LANES}
     # A post that returns to its original day supersedes the earlier move.
     for row in sorted(rows, key=lambda row: row["status"] == "moved"):
         key, status = row["lane"], row["status"]
@@ -75,21 +78,27 @@ def summarize(day, *, now, plans, rows, pauses, metrics):
             continue
         sent = media_growth._timestamp(row.get("published_at")) if status == "published" else None
         reason = row.get("reason")
+        cancelled = row.get("owner_cancelled") or reason == "owner_cancelled"
+        due_today = start <= due < stop
+        if due_today and not cancelled:
+            planned[key].add(row["id"])
+        if status == "moved" and row["id"] in included:
+            continue
         note = None
         at = due
         if status == "published" and start <= (sent or due) < stop and (sent or due) <= now:
             group, at = "published", sent or due
-        elif not start <= due < stop:
+        elif not due_today:
             continue
         elif status == "published":
             if not sent or sent <= due or sent > now:
                 continue
             group, note = "failed", f"Опубликовано позже · {_stamp_local(sent)}"
-        elif row.get("owner_cancelled") or reason == "owner_cancelled":
+        elif cancelled:
             group, note = "cancelled", REASONS["owner_cancelled"]
-        elif status in ("blocked", "missed") or (status == "cancelled" and reason == "slot_expired"):
+        elif status in ("blocked", "missed", "cancelled"):
             group = "failed"
-            note = REASONS.get(reason, "Отправка остановлена" if status == "blocked" else "Пропущено время публикации")
+            note = REASONS.get(reason, "Пропущено время публикации" if status == "missed" else "Отправка остановлена")
             if status == "missed" and row.get("missed_reason") == "paused_restriction":
                 note = f"{REASONS['paused_restriction']} · свободного времени после паузы нет"
         elif status == "sending":
@@ -111,12 +120,10 @@ def summarize(day, *, now, plans, rows, pauses, metrics):
                 group = "failed"
                 note = REASONS["paused_restriction"] if paused else "Время прошло, пост остался в очереди"
         elif status == "moved":
-            if row["id"] in included:
-                continue
             group, note = "failed", REASONS.get(reason, "Время публикации изменилось")
             note += " · перенесено на другой день"
         else:
-            continue  # E.g. a superseded draft that was replaced in the same slot.
+            continue
 
         item = {"time": _clock(at), "at": at.astimezone(PARIS).isoformat(), "title": row["title"]}
         if note:
@@ -132,11 +139,12 @@ def summarize(day, *, now, plans, rows, pauses, metrics):
         lane[group].append(item)
         included.add(row["id"])
 
-    for lane in lanes.values():
+    for key, lane in lanes.items():
+        lane["plan"] = len(planned[key])
         for group in GROUPS:
             lane[group].sort(key=lambda item: media_growth._timestamp(item["at"]))
     counts = {group: sum(len(lane[group]) for lane in lanes.values()) for group in GROUPS}
-    counts["plan"] = sum(plans.values()) if all(key in plans for key in LANES) else None
+    counts["plan"] = sum(lane["plan"] for lane in lanes.values())
     return {"date": day.isoformat(), "lanes": list(lanes.values()), "totals": counts}
 
 
@@ -167,8 +175,10 @@ def _read_queue(db, day):
             ORDER BY q.due_at, q.id
         """, (*window, *window) if published else window)]
         if "media_schedule_day_moves" in tables:
-            rows.extend(dict(row) for row in conn.execute("""
-                SELECT q.id, q.account, q.title, m.due_at, 'moved' AS status, m.reason
+            owner_cancelled = "q.owner_cancelled" if "owner_cancelled" in columns else "NULL AS owner_cancelled"
+            rows.extend(dict(row) for row in conn.execute(f"""
+                SELECT q.id, q.account, q.title, m.due_at, 'moved' AS status, {owner_cancelled},
+                       CASE WHEN q.reason = 'owner_cancelled' THEN q.reason ELSE m.reason END AS reason
                 FROM media_schedule_day_moves m JOIN media_schedule_queue q ON q.id = m.job_id
                 WHERE m.paris_day = ?
                 ORDER BY m.due_at, q.id
@@ -187,19 +197,10 @@ def overview(period="today", *, now=None, db_path=None, metrics_path=None):
         raise ValueError("invalid_period")
     now = now or datetime.now(timezone.utc)
     day = now.astimezone(PARIS).date() - timedelta(days=period == "yesterday")
-    plans = {}
     accounts = {
         media_schedule._queue_account({"platform": lane.network, "account": lane.account}): key
         for key, lane in media_schedule_runtime.LANES.items() if lane.account
     }
-    for key in LANES:
-        try:
-            schedule = media_schedule_runtime.config(key)
-        except (OSError, ValueError, media_schedule.ScheduleError):
-            continue
-        if schedule is not None:
-            accounts[media_schedule._queue_account(schedule)] = key
-            plans[key] = media_schedule_runtime.per_day(key, media_schedule_runtime._slots_a_day(schedule))
 
     def lane_for(account):
         # The Art lane is the only one with a configurable Instagram account.
@@ -214,4 +215,4 @@ def overview(period="today", *, now=None, db_path=None, metrics_path=None):
     # a matching social permalink still identifies the same post.
     metrics = (media_growth.latest_metrics(now, start - timedelta(days=1), metrics_path)
                if any(row["status"] == "published" for row in rows) else {})
-    return summarize(day, now=now, plans=plans, rows=rows, pauses=pauses, metrics=metrics)
+    return summarize(day, now=now, rows=rows, pauses=pauses, metrics=metrics)
