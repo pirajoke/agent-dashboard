@@ -123,7 +123,8 @@ def tasks_dir(home: Path) -> Path:
 
 
 def _read_small(path: Path, limit: int) -> bytes:
-    fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    # O_NONBLOCK: a named pipe in the folder never blocks the open; fstat below then refuses it (review #378 r3).
+    fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
     with os.fdopen(fd, 'rb') as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
@@ -215,11 +216,13 @@ def read_live(directory: Path, now: datetime | None = None) -> dict | None:
 
 
 def _has_mark(folder: Path, stem: str, kind: str) -> bool:
-    """`.<call>.<kind>` exists. A name too long for a mark (an old, long file name) simply has none."""
+    """`.<call>.<kind>` exists. Absent only when the system says so (or the name is too long for a mark, an old
+    long file name); any other error (no permission…) is raised, so the caller skips just that call (review #378 r3)."""
     try:
-        return (folder / f'.{stem}.{kind}').exists()
+        os.lstat(folder / f'.{stem}.{kind}')
+        return True
     except OSError as error:
-        if error.errno == errno.ENAMETOOLONG:
+        if error.errno in (errno.ENOENT, errno.ENAMETOOLONG):
             return False
         raise
 

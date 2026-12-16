@@ -137,6 +137,28 @@ class LiveTests(Tmp):
         (self.dir / long_name).unlink()
         self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=1))['session'], '2026-12-16T14:05:00Z')
 
+    def test_a_named_pipe_never_blocks_the_scan(self):
+        import threading
+        live_file(self.dir, 'Mac-F.json', session='2026-12-16T14:15:00Z', updated=NOW, recording=True)
+        os.mkfifo(self.dir / '.pipe.final')
+        os.mkfifo(self.dir / 'pipe2.json')
+        got = []
+        worker = threading.Thread(target=lambda: got.append(cc.read_live(self.dir, NOW + timedelta(seconds=1))), daemon=True)
+        worker.start(); worker.join(5)
+        self.assertFalse(worker.is_alive(), 'read_live blocked on a named pipe')
+        self.assertEqual(got[0]['session'], '2026-12-16T14:15:00Z')
+
+    def test_a_mark_that_cannot_be_checked_skips_only_its_call(self):
+        live_file(self.dir, 'Mac-G.json', session='2026-12-16T14:25:00Z', updated=NOW, recording=True)
+        live_file(self.dir, 'Mac-H.json', session='2026-12-16T14:20:00Z', updated=NOW - timedelta(seconds=1), recording=True)
+        real = os.lstat
+        def denied(path, *args, **kwargs):
+            if str(path).endswith('.Mac-G.gone'):
+                raise PermissionError(13, 'Permission denied', str(path))
+            return real(path, *args, **kwargs)
+        with mock.patch.object(cc.os, 'lstat', side_effect=denied):
+            self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=1))['session'], '2026-12-16T14:20:00Z')
+
     def test_a_call_still_recording_wins_over_a_newer_ended_one(self):
         live_file(self.dir, 'MacBook-x.json', session='2026-12-16T14:40:00Z', updated=NOW, recording=True)
         live_file(self.dir, 'MacMini-y.json', session='2026-12-16T14:50:00Z', updated=NOW + timedelta(seconds=1), recording=False)
