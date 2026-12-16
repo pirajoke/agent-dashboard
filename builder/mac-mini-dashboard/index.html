@@ -4488,7 +4488,7 @@ button.mc-gap:hover { border-color: var(--mm-ink); color: var(--mm-ink); }
 #mc-growth .mc-net { width: 17px; height: 17px; }
 .mg-brand .mc-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .mg-brand .mc-stats > div { min-width: 0; padding: 9px 7px; background: rgb(255 255 255 / .09); }
-.mg-brand .mc-stats dt { display: flex; align-items: center; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
+.mg-brand .mc-stats dt { display: flex; align-items: center; gap: 4px; font-size: 11px; overflow-wrap: anywhere; }
 .mg-brand .mc-stats dd { font-size: clamp(18px, 1.7vw, 24px); overflow-wrap: anywhere; }
 .mg-note { margin: 0; color: var(--mm-muted); font-size: 12.5px; line-height: 1.45; }
 .mg-brand h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 7px; font-size: 14px; }
@@ -14040,7 +14040,7 @@ function showSection(name) {
   if (name === 'architecture') setTimeout(archLoad, 0);
   if (name === 'agents') setTimeout(liveSessionsLoad, 0);
   if (name === 'platforms') { setTimeout(ccLoadPlatformResources, 0); setTimeout(ccLoadWorkTools, 0); }
-  if (name === 'media') setTimeout(mediaLoadCurrentView, 0);
+  if (name === 'media') setTimeout(mediaLoad, 0);
   window.dispatchEvent(new Event(name === 'tasks' ? 'cc-tasks-open' : 'cc-tasks-close'));
   if (name === 'documents') setTimeout(ccLoadDocxx, 0);
   else window.dispatchEvent(new Event('docxx-lock'));
@@ -18179,6 +18179,7 @@ function mediaDenyOwner(guard) {
 }
 
 async function mediaLoad() {
+  if (document.getElementById('section-media')?.dataset?.mediaView === 'growth') return mediaGrowthLoad();
   if (!MEDIA_API || mediaLoading) return;
   mediaLoading = true;
   const guard = { denied: false };
@@ -19755,7 +19756,7 @@ function mediaInit() {
   });
   document.getElementById('media-comment-form').addEventListener('submit', mediaCommentCreate);
   document.getElementById('media-comments-list').addEventListener('click', mediaCommentAction);
-  document.getElementById('media-refresh').addEventListener('click', mediaLoadCurrentView);
+  document.getElementById('media-refresh').addEventListener('click', mediaLoad);
   document.getElementById('media-body').addEventListener('click', event => {
     const collectBtn = event.target.closest('[data-factory-collect]');
     if (collectBtn) { mediaFactoryCollect(collectBtn); return; }
@@ -21188,7 +21189,7 @@ function mgFilterStrip(experiments) {
   return `<div id="mg-filter-strip" class="mg-filters">
     ${mgGroup('brand', 'Бренд', { all: 'Все', 'ai-singularity': 'AI Singularity', 'art-euphoria': 'Art Euphoria' }, mgFilters.brand, 'mg-desktop')}
     ${mgGroup('network', 'Сеть', { all: 'Все', instagram: `${mcNet('instagram')}Instagram`, x: `${mcNet('x')}X` })}
-    ${mgGroup('form', 'Формат', { all: 'Все', carousel: 'Карусель', reel: 'Ролик', video: 'Видео' })}
+    ${mgGroup('form', 'Формат', { all: 'Все', ...MG_FORMATS })}
     <label class="mg-filter"><span>Эксперимент</span><select id="mg-experiment" data-mg-field="experiment">${choices.map(([value, name]) => `<option value="${mediaEsc(value)}"${value === mgFilters.experiment ? ' selected' : ''}>${mediaEsc(name)}</option>`).join('')}</select></label>
     ${mgGroup('snapshot', 'Срез', MG_SNAPSHOTS)}</div>`;
 }
@@ -21277,10 +21278,6 @@ function mgStatus(text) {
   status.hidden = !text;
 }
 
-function mediaLoadCurrentView() {
-  return mediaView === 'growth' ? mediaGrowthLoad() : mediaLoad();
-}
-
 async function mediaGrowthLoad() {
   mgRequest?.abort();
   if (IS_FILE_DASHBOARD) { mgStatus('Для замеров нужен сервер Command Center.'); return; }
@@ -21367,7 +21364,7 @@ function mediaConsoleInit() {
     try { localStorage.setItem('media-view', view); } catch (_) { /* private mode */ }
     mediaConsoleRender();
     if (leavingGrowth) mgRequest?.abort();
-    if (view === 'growth' || (leavingGrowth && !mcLoadedAt)) mediaLoadCurrentView();
+    if (view === 'growth' || (leavingGrowth && !mcLoadedAt)) mediaLoad();
   });
   document.getElementById('mc-new').addEventListener('click', event => mcCompose(event.currentTarget));
   // Another layout shows what was hidden, and the pictures of it are not loaded yet.
