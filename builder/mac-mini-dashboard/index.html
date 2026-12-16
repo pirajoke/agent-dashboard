@@ -270,7 +270,7 @@ try {
   --mm-pr: #a8a094;
   --mm-tint-command-center: #dff0f2; --mm-tint-financial: #fdf1c7; --mm-tint-mydictionary: #e7effb; --mm-tint-health: #fbe7e7;
   --mm-tint-ai-singularity: #f0edfd; --mm-tint-context-news: #fcecda; --mm-tint-accountable: #e2f3e7; --mm-tint-jarvis: #ebeff3; --mm-tint-other: #f1eadf;
-  --mm-tint-property-os: #fbf3cf; --mm-tint-pixel-agents: #e1f4ec; --mm-tint-closeness-mirror: #eceefb; --mm-tint-sushi-parisien: #fcebe0; --mm-tint-n8n: #fae8f1;
+  --mm-tint-property-os: #fbf3cf; --mm-tint-pixel-agents: #e1f4ec; --mm-tint-closeness-mirror: #eceefb; --mm-tint-sushi-parisien: #fcebe0; --mm-tint-n8n: #fae8f1; --mm-tint-anna-crm: #fff1d6;
   --mm-shadow: 0 6px 20px rgb(60 45 20 / .12);
   --mm-shadow-soft: 0 1px 2px rgb(60 45 20 / .06), 0 4px 12px rgb(60 45 20 / .06);
 }
@@ -284,7 +284,7 @@ try {
     --mm-claude: #d4733a; --mm-codex: #159aad; --mm-pr: #6f675c;
     --mm-tint-command-center: #15353a; --mm-tint-financial: #3a3016; --mm-tint-mydictionary: #1b2b40; --mm-tint-health: #3b2023;
     --mm-tint-ai-singularity: #2a2542; --mm-tint-context-news: #3a2a19; --mm-tint-accountable: #183424; --mm-tint-jarvis: #262c34; --mm-tint-other: #2b2721;
-    --mm-tint-property-os: #383114; --mm-tint-pixel-agents: #163226; --mm-tint-closeness-mirror: #24284a; --mm-tint-sushi-parisien: #3a2619; --mm-tint-n8n: #3a1d2b;
+    --mm-tint-property-os: #383114; --mm-tint-pixel-agents: #163226; --mm-tint-closeness-mirror: #24284a; --mm-tint-sushi-parisien: #3a2619; --mm-tint-n8n: #3a1d2b; --mm-tint-anna-crm: #3a2a10;
     --mm-shadow: 0 6px 20px rgb(0 0 0 / .45); --mm-shadow-soft: 0 1px 2px rgb(0 0 0 / .35), 0 4px 12px rgb(0 0 0 / .25);
   }
 }
@@ -297,7 +297,7 @@ try {
   --mm-claude: #d4733a; --mm-codex: #159aad; --mm-pr: #6f675c;
   --mm-tint-command-center: #15353a; --mm-tint-financial: #3a3016; --mm-tint-mydictionary: #1b2b40; --mm-tint-health: #3b2023;
   --mm-tint-ai-singularity: #2a2542; --mm-tint-context-news: #3a2a19; --mm-tint-accountable: #183424; --mm-tint-jarvis: #262c34; --mm-tint-other: #2b2721;
-  --mm-tint-property-os: #383114; --mm-tint-pixel-agents: #163226; --mm-tint-closeness-mirror: #24284a; --mm-tint-sushi-parisien: #3a2619; --mm-tint-n8n: #3a1d2b;
+  --mm-tint-property-os: #383114; --mm-tint-pixel-agents: #163226; --mm-tint-closeness-mirror: #24284a; --mm-tint-sushi-parisien: #3a2619; --mm-tint-n8n: #3a1d2b; --mm-tint-anna-crm: #3a2a10;
   --mm-shadow: 0 6px 20px rgb(0 0 0 / .45); --mm-shadow-soft: 0 1px 2px rgb(0 0 0 / .35), 0 4px 12px rgb(0 0 0 / .25);
 }
 :root {
@@ -797,6 +797,7 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .platform-entry[data-platform-id="closeness-mirror"] { --platform-tint: var(--mm-tint-closeness-mirror); }
 .platform-entry[data-platform-id="sushi-parisien"] { --platform-tint: var(--mm-tint-sushi-parisien); }
 .platform-entry[data-platform-id="n8n"] { --platform-tint: var(--mm-tint-n8n); }
+.platform-entry[data-platform-id="anna-crm"] { --platform-tint: var(--mm-tint-anna-crm); }
 .platform-art {
   display: grid;
   place-items: center;
@@ -4327,17 +4328,17 @@ button.mc-open:hover .mc-title { text-decoration: underline; text-underline-offs
 .mc-note.is-bad { color: var(--mm-danger); }
 .mc-note:empty { display: none; }
 /* the painting and the glass */
-#section-media:is([data-media-view="console"], [data-media-view="feed"])::before { content: ''; position: fixed; inset: 0; z-index: -1; }
-#section-media[data-media-view="console"]::before { background: url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #e9d9b8; }
+#section-media:is([data-media-view="console"], [data-media-view="feed"], [data-media-view="growth"])::before { content: ''; position: fixed; inset: 0; z-index: -1; }
+#section-media:is([data-media-view="console"], [data-media-view="growth"])::before { background: url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #e9d9b8; }
 #section-media[data-media-view="feed"]::before { background: #f1f3f5; }
-#section-media[data-media-view="console"] :is(.cc-page-title, .mc-views) { color: #12263f; }
-#section-media[data-media-view="console"] .cc-page-title { justify-self: start; width: fit-content; padding: 4px 16px; border-radius: 16px; background: rgb(250 240 220 / .86); }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) :is(.cc-page-title, .mc-views) { color: #12263f; }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) .cc-page-title { justify-self: start; width: fit-content; padding: 4px 16px; border-radius: 16px; background: rgb(250 240 220 / .86); }
 #section-media:not([data-media-view="channels"]) .cc-page-lede { display: none; }
-#section-media[data-media-view="console"] .mc-views { background: rgb(250 240 220 / .86); border-color: rgb(255 255 255 / .6); }
-#section-media[data-media-view="console"] .mc-views button:not([aria-pressed="true"]) { color: #4a4438; }
-#section-media[data-media-view="console"] .mc-views button[aria-pressed="true"] { background: #12263f; color: #fff; }
-body:has(#section-media.active[data-media-view="console"]) #cc-group-subnav { background: rgb(250 240 220 / .86) !important; }
-body:has(#section-media.active[data-media-view="console"]) #cc-group-subnav button:not([aria-pressed="true"]) { color: #4a4438; }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) .mc-views { background: rgb(250 240 220 / .86); border-color: rgb(255 255 255 / .6); }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) .mc-views button:not([aria-pressed="true"]) { color: #4a4438; }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) .mc-views button[aria-pressed="true"] { background: #12263f; color: #fff; }
+body:has(#section-media.active:is([data-media-view="console"], [data-media-view="growth"])) #cc-group-subnav { background: rgb(250 240 220 / .86) !important; }
+body:has(#section-media.active:is([data-media-view="console"], [data-media-view="growth"])) #cc-group-subnav button:not([aria-pressed="true"]) { color: #4a4438; }
 .mc-glass { --mm-ink: #fff; --mm-muted: rgb(255 255 255 / .84); --mm-line: rgb(255 255 255 / .17); --mm-control-line: rgb(255 255 255 / .36); --mm-accent: #fff;
   --mc-card: rgb(255 255 255 / .13); --mc-pri: #fff; --mc-pri-ink: #12263f; --mm-danger: #ffd0c4; --mc-why: #ffd0c4; --mm-success: #a9ecc0;
   min-width: 0; padding: 16px 18px; border: 1px solid rgb(255 255 255 / .3); border-radius: 26px; background: rgb(18 34 56 / .72); color: #fff;
@@ -4459,11 +4460,104 @@ button.mc-gap:hover { border-color: var(--mm-ink); color: var(--mm-ink); }
 .is-x .mc-react svg:last-child { margin-left: 0; }
 .mc-post-foot { display: flex; justify-content: flex-end; padding: 0 14px 10px; color: #5d666d; font-size: 13px; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) #section-media[data-media-view="console"]::before { background: linear-gradient(rgb(8 14 26 / .5), rgb(8 14 26 / .5)), url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #14202f; }
+  :root:not([data-theme="light"]) #section-media:is([data-media-view="console"], [data-media-view="growth"])::before { background: linear-gradient(rgb(8 14 26 / .5), rgb(8 14 26 / .5)), url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #14202f; }
   :root:not([data-theme="light"]) #section-media[data-media-view="feed"]::before { background: #15181b; }
 }
-:root[data-theme="dark"] #section-media[data-media-view="console"]::before { background: linear-gradient(rgb(8 14 26 / .5), rgb(8 14 26 / .5)), url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #14202f; }
+:root[data-theme="dark"] #section-media:is([data-media-view="console"], [data-media-view="growth"])::before { background: linear-gradient(rgb(8 14 26 / .5), rgb(8 14 26 / .5)), url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #14202f; }
 :root[data-theme="dark"] #section-media[data-media-view="feed"]::before { background: #15181b; }
+/* «Рост» uses the same painting and glass as «Пульт». */
+#section-media[data-media-view="growth"] #media-state { display: none; }
+#mc-growth { display: grid; min-width: 0; gap: 16px; font-size: 14.5px; }
+#mg-results, #mg-controls { display: grid; gap: 12px; min-width: 0; }
+#mc-growth[hidden], #mc-growth [hidden], .mg-mobile { display: none !important; }
+#mc-growth :is(button, select, a):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.mg-toolbar, .mg-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 9px; border: 1px solid rgb(255 255 255 / .6); border-radius: 17px; background: rgb(250 240 220 / .94); color: #12263f; }
+.mg-toolbar { justify-content: space-between; }
+.mg-toolbar :is(p, small) { margin: 0; }
+.mg-filter { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mg-filter > span { margin-right: 3px; font-size: 12px; font-weight: 650; color: #4a4438; }
+.mg-chip, .mg-filters select { display: inline-flex; min-height: 34px; min-width: 0; max-width: 100%; align-items: center; justify-content: center; gap: 5px; padding: 4px 10px; border: 1px solid rgb(18 38 63 / .15); border-radius: 10px; background: rgb(255 255 255 / .35); color: #12263f; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.mg-chip:hover, .mg-chip[aria-pressed="true"] { background: #12263f; color: #fff; }
+.mg-brands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.mg-brand { display: grid; align-content: start; gap: 14px; padding: 18px 20px; }
+.mg-brand-head, .mg-list-head { display: flex; align-items: center; gap: 10px; }
+.mg-brand-head h3, .mg-list-head h3 { margin: 0; font-size: 18px; }
+.mg-brand-head > .project-logo { flex: none; width: 38px; height: 38px; margin: 0; }
+.mg-brand-head small { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--mm-muted); }
+.mg-brand-head small span { display: inline-flex; align-items: center; gap: 4px; }
+.mg-brand-head .mg-period { display: block; margin-left: auto; text-align: right; }
+#mc-growth .mc-net { width: 17px; height: 17px; }
+.mg-brand .mc-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mg-brand .mc-stats > div { min-width: 0; padding: 9px 7px; background: rgb(255 255 255 / .09); }
+.mg-brand .mc-stats dt { display: flex; align-items: center; gap: 4px; font-size: 11px; overflow-wrap: anywhere; }
+.mg-brand .mc-stats dd { font-size: clamp(18px, 1.7vw, 24px); overflow-wrap: anywhere; }
+.mg-note { margin: 0; color: var(--mm-muted); font-size: 12.5px; line-height: 1.45; }
+.mg-brand h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 7px; font-size: 14px; }
+.mg-brand h4 small { color: var(--mm-muted); font-size: 12px; font-weight: 500; }
+.mg-comparison { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; font-size: 13.5px; }
+.mg-comparison > :nth-child(3n) { text-align: right; }
+.mg-bar { display: block; height: 10px; overflow: hidden; border-radius: 999px; background: rgb(255 255 255 / .14); }
+.mg-bar > i { display: block; height: 100%; border-radius: inherit; background: #fff; }
+.mg-bar.is-carousel > i { background: rgb(255 255 255 / .55); }
+.mg-experiment { display: grid; gap: 6px; padding: 11px 13px; border: 1px dashed rgb(255 255 255 / .42); border-radius: 15px; }
+.mg-experiment > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mg-experiment strong { overflow-wrap: anywhere; }
+.mg-experiment > div small { margin-left: auto; }
+.mg-missing { display: inline-block; max-width: 100%; padding: 1px 5px; border: 1px dashed rgb(255 255 255 / .5); border-radius: 8px; color: var(--mm-muted); font-size: 11.5px; font-weight: 500; }
+.mg-na { color: var(--mm-muted); }
+.mg-list-head { justify-content: space-between; margin-bottom: 8px; }
+.mg-list-head h3 { display: flex; align-items: center; gap: 7px; }
+.mg-table-wrap { overflow: auto; }
+.mg-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mg-table :is(td, th) { padding: 7px 5px; text-align: left; vertical-align: middle; }
+.mg-table thead th { color: var(--mm-muted); white-space: nowrap; }
+.mg-table thead button { min-height: 36px; border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.mg-table thead button span { margin-left: 3px; }
+.mg-table :is(th, td).mg-num { text-align: right; }
+.mg-table .mg-date { white-space: nowrap; }
+.mg-table .mg-row:nth-child(odd) { background: rgb(255 255 255 / .055); }
+.mg-week-title { display: flex; align-items: baseline; gap: 6px 9px; flex-wrap: wrap; margin: 0; padding: 7px 0 2px; font-size: 14px; }
+.mg-week-title::after { content: ''; flex: 1; align-self: center; height: 1px; background: var(--mm-line); }
+.mg-week-title small { font-size: 12px; font-weight: 500; }
+.mg-table .mg-total td { border-top: 1px solid rgb(255 255 255 / .35); font-weight: 650; }
+.mg-post { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.mg-pic { position: relative; flex: none; }
+.mg-pic .mc-pic { width: 40px; height: 40px; background: linear-gradient(135deg, #2f6b59, #163a30); }
+.mg-pic.is-art .mc-pic { background: linear-gradient(135deg, #d4825e, #7a3420); }
+.mg-pic > .mc-net { position: absolute; right: -3px; bottom: -3px; box-shadow: 0 0 0 2px #25354a; }
+.mg-post > div { min-width: 0; }
+.mg-post strong { display: block; max-width: 250px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.mg-post a { color: inherit; text-decoration-color: var(--mm-line); text-underline-offset: 3px; }
+.mg-tags { max-width: 175px; color: var(--mm-muted); overflow-wrap: anywhere; }
+.mg-age { display: inline-block; padding: 2px 6px; border-radius: 8px; background: rgb(255 255 255 / .13); white-space: nowrap; }
+.mg-legend { margin-top: 10px; }
+@media (max-width: 820px) {
+  #mc-growth { gap: 12px; }
+  .mg-mobile { display: block !important; }
+  #mc-growth .mg-desktop { display: none !important; }
+  .mg-mobile-brands { display: flex !important; }
+  .mg-mobile-brands .mg-chip { flex: 1; min-height: 44px; }
+  .mg-brands { grid-template-columns: minmax(0, 1fr); }
+  .mg-brand:not(.is-shown) { display: none; }
+  .mg-brand, .mg-list { padding: 13px; border-radius: 22px; }
+  .mg-brand .mc-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mg-brand .mc-stats > div:nth-child(n+4) { display: none; }
+  .mg-toolbar .mg-filter .mg-chip { padding-inline: 8px; }
+  .mg-filters { display: none; }
+  #mc-growth.mg-filters-open .mg-filters { display: flex; }
+  .mg-filters > .mg-filter { width: 100%; }
+  .mg-filters .mg-chip { min-height: 41px; }
+  .mg-mobile-filter, .mg-sort { min-height: 44px; padding: 0 9px; font-size: 13px; }
+  .mg-sort { width: 100%; margin-bottom: 6px; border: 1px solid var(--mm-control-line); border-radius: 10px; background: #25354a; color: white; }
+  .mg-post strong { max-width: none; }
+  .mg-post-card { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--mm-line); }
+  .mg-post-card .mg-tags { max-width: none; }
+  .mg-card-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; }
+  .mg-card-metrics > div { display: flex; min-width: 0; flex-direction: column-reverse; gap: 2px; padding: 5px; border-radius: 9px; background: rgb(255 255 255 / .08); }
+  .mg-card-metrics dt { color: var(--mm-muted); font-size: 11.5px; }
+  .mg-card-metrics dd { margin: 0; overflow-wrap: anywhere; font-weight: 650; }
+  .mg-post-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+}
 @media (max-width: 1180px) { #mc-console { grid-template-columns: minmax(0, 1fr); } .mc-side { display: contents; } [data-mc-col="plan"] { order: 1; } [data-mc-col="decide"] { order: 2; } [data-mc-col="out"] { order: 3; } [data-mc-col="drafts"] { order: 4; } #mc-jump { display: block; } }
 @media (prefers-reduced-transparency: reduce) { .mc-glass, .mc-film { background: #22344d; -webkit-backdrop-filter: none; backdrop-filter: none; } }
 #mc-toast { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 60; max-width: min(420px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 14px; background: var(--mc-pri); color: var(--mc-pri-ink); font-weight: 600; box-shadow: var(--mm-shadow); }
@@ -5267,7 +5361,36 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   .money-budget-row span:last-child { text-align: left; }
 }
 /* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
-.tel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.tel-groups { display: grid; gap: 26px; }
+.tel-group h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; color: var(--mm-ink); font-size: 17px; font-weight: 750; }
+.tel-group h3 span { color: var(--mm-muted); font-size: 14px; font-weight: 600; }
+.tel-check { display: flex; align-items: center; gap: 8px; }
+/* Max 2026-12-16 «можно сделать фильтр по странам»: chips over both the cards and the trips timeline. */
+.tel-filter { display: flex; gap: 8px; margin: 0 0 4px; padding: 2px 2px 6px; overflow-x: auto; scrollbar-width: none; }
+.tel-filter::-webkit-scrollbar { display: none; }
+.tel-chip { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 6px 12px; color: var(--mm-ink); font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 999px; cursor: pointer; }
+.tel-chip span { color: var(--mm-muted); font-weight: 650; }
+.tel-chip[aria-pressed="true"] { color: var(--mm-surface); background: var(--mm-ink); border-color: var(--mm-ink); }
+.tel-chip[aria-pressed="true"] span { color: inherit; opacity: .75; }
+.tel-chip:focus-visible { outline: 3px solid var(--mm-accent); outline-offset: 2px; }
+/* Max 2026-12-16 picked mockup #5 «с лентой»: wallet cards on top, a trips timeline below. */
+.tel-trips summary { display: flex; align-items: baseline; gap: 8px; color: var(--mm-ink); font-size: 17px; font-weight: 750; cursor: pointer; list-style: none; }
+.tel-trips summary::-webkit-details-marker { display: none; }
+.tel-trips summary::before { content: "▸"; color: var(--mm-muted); transition: transform .15s; }
+.tel-trips[open] summary::before { transform: rotate(90deg); }
+.tel-trips summary span { color: var(--mm-muted); font-size: 14px; font-weight: 600; }
+.tel-timeline { position: relative; margin: 12px 0 0 6px; padding: 0 0 0 18px; list-style: none; border-left: 2px solid var(--mm-line); }
+.tel-timeline li { position: relative; }
+.tel-timeline li::before { content: ""; position: absolute; left: -25px; top: 13px; width: 10px; height: 10px; background: var(--mm-muted); border-radius: 50%; }
+.tel-timeline li[data-usable="true"]::before { background: #1f9d55; box-shadow: 0 0 0 3px rgb(31 157 85 / .2); }
+.tel-trip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; padding: 7px 8px; color: var(--mm-ink); font: inherit; font-size: 14px; text-align: left; background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.tel-trip:hover { background: var(--mm-surface-hover, var(--mm-surface)); }
+.tel-trip:focus-visible { outline: 3px solid var(--mm-accent); outline-offset: 1px; }
+.tel-trip time { flex: none; width: 118px; white-space: nowrap; color: var(--mm-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tel-trip b { font-weight: 650; }
+.tel-trip small { color: var(--mm-muted); font-size: 13px; }
+.tel-trip em { padding: 1px 8px; color: #1f9d55; font-size: 12px; font-style: normal; font-weight: 700; border: 1px solid currentColor; border-radius: 999px; }
+.tel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 /* A SIM looks like a bank card: operator colour, logo, chip, number. */
 .tel-card { --tel-a: #5b5f6b; --tel-b: #2e3038; --tel-ink: #fff; position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: 10px; width: 100%; aspect-ratio: 1.586; min-width: 0; padding: 18px 20px;
   color: var(--tel-ink); font: inherit; text-align: left; background: linear-gradient(135deg, var(--tel-a), var(--tel-b)); border: 0; border-radius: 20px;
@@ -5279,6 +5402,17 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .tel-card[data-operator="beeline"] { --tel-a: #ffc800; --tel-b: #e3a100; --tel-ink: #1b1b1b; }
 .tel-card[data-operator="t2"] { --tel-a: #262626; --tel-b: #0b0b0b; }
 .tel-card[data-operator="mts"] { --tel-a: #e30611; --tel-b: #8d0a10; }
+.tel-card[data-operator="novofon"] { --tel-a: #7b3ff2; --tel-b: #3a1d8c; }
+.tel-card[data-operator="sfr"] { --tel-a: #e2001a; --tel-b: #7d0010; }
+.tel-card[data-operator="tripcom"] { --tel-a: #287dfa; --tel-b: #0d3f8f; }
+.tel-card[data-operator="airalo"] { --tel-a: #3b3f46; --tel-b: #15171b; }
+.tel-card[data-operator="klook"] { --tel-a: #ff5b00; --tel-b: #a83a00; }
+.tel-flag { font-size: 18px; line-height: 1; }
+/* A SIM without a known operator wears its country's colours (Max 2026-12-16: AZ, MY, ID, KZ SIMs before numbers). */
+.tel-card[data-operator="other"][data-country="AZ"] { --tel-a: #00b5e2; --tel-b: #3f9c35; }
+.tel-card[data-operator="other"][data-country="KZ"] { --tel-a: #00afca; --tel-b: #0a6f86; }
+.tel-card[data-operator="other"][data-country="ID"] { --tel-a: #e0262f; --tel-b: #8e1218; }
+.tel-card[data-operator="other"][data-country="MY"] { --tel-a: #1b3a8c; --tel-b: #cc0001; }
 .tel-card[data-status="archived"] { filter: grayscale(.8); opacity: .65; }
 .tel-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tel-top b { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
@@ -6024,6 +6158,9 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .oa-card { transition:none; } .oa-card:hover { transform:none; } }
 .oa-dialog { width:min(820px, calc(100vw - 32px)); }
 .oa-head { align-items:flex-start; }
+.oa-ask { flex:none; display:inline-flex; align-items:center; gap:4px; padding:5px 12px; margin-right:6px; border:1px solid var(--mm-line); border-radius:999px; font-size:13px; font-weight:500; text-decoration:none; color:inherit; background:var(--mm-surface); }
+.oa-ask:hover { border-color:#e8732c; }
+.oa-ask-all { margin:4px 0 16px 10px; vertical-align:top; }
 .oa-head-text { min-width:0; flex:1; }
 .oa-title { margin:0; font-size:20px; line-height:1.3; font-weight:700; overflow-wrap:anywhere; }
 .platform-archive-head p.oa-meta { margin:4px 0 0; font-size:13px; }
@@ -8548,6 +8685,8 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <button type="button" role="tab" id="oa-tab-meetings" aria-selected="true" aria-controls="oa-view">Встречи</button>
       <button type="button" role="tab" id="oa-tab-archive" aria-selected="false" aria-controls="context-archive">Обновления и архив</button>
     </div>
+    <!-- Max 2026-12-16 (#374): «Спросить по звонку» — Granola-like window with a model picker. -->
+    <a class="oa-ask oa-ask-all" href="/call" target="_blank" rel="noopener">💬 Спросить по встречам</a>
     <div id="oa-view" class="oa" role="tabpanel" aria-labelledby="oa-tab-meetings">
       <!-- Mark 2026-12-07 «тут тоже не понятно»: no list + empty pane; meetings are cards, a card opens a window. -->
       <label class="oa-search"><span class="cc-visually-hidden">Найти во встречах</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="oa-search" type="search" maxlength="1000" placeholder="Найти: человек, тема, фраза" autocomplete="off"></label>
@@ -8557,6 +8696,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <dialog class="platform-archive-dialog oa-dialog" id="oa-note" aria-labelledby="oa-title">
       <header class="platform-archive-head oa-head">
         <div class="oa-head-text"><h3 id="oa-title" class="oa-title"></h3><p id="oa-meta" class="oa-meta"></p></div>
+        <a class="oa-ask" id="oa-ask" href="/call" target="_blank" rel="noopener">💬 Спросить</a>
         <button class="platform-archive-close" id="oa-close" type="button" aria-label="Закрыть встречу">✕</button>
       </header>
       <div class="platform-archive-body oa-dialog-body">
@@ -8808,6 +8948,19 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           </div>
         </div>
         <div class="platform-resources" data-platform-resources="n8n" aria-live="polite"></div>
+      </article>
+      <article class="platform-entry" data-platform-id="anna-crm" data-platform-group="product" data-platform-name="CRM звонков Анны" tabindex="0" aria-keyshortcuts="ArrowUp ArrowDown">
+        <div class="platform-art" aria-hidden="true"><svg viewBox="0 0 120 120" aria-hidden="true" focusable="false"><use href="#cc-mascot-hub"/></svg></div>
+        <span class="platform-index">13</span>
+        <div class="platform-content">
+          <span class="platform-tag">Работает</span>
+          <h3 class="platform-name">CRM звонков Анны</h3>
+          <p class="platform-description">GEN.AI: звонки голосового агента Анны, записи, итоги и расшифровки. Вход по личному ключу.</p>
+          <div class="platform-links">
+            <a class="platform-link" href="https://calls.meshly.fr/" target="_blank" rel="noopener noreferrer"><span class="platform-access public"><svg class="platform-access-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-web"/></svg>Сайт</span> Открыть CRM</a>
+          </div>
+        </div>
+        <div class="platform-resources" data-platform-resources="anna-crm" aria-live="polite"></div>
       </article>
 
     </div>
@@ -9154,7 +9307,18 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <div>
         <h3 class="cm-title">Российский VPN на Mac mini</h3>
         <p class="cm-line" id="ru-vpn-line">Смотрю маршрут…</p>
+        <p class="cm-sub" id="ru-vpn-routes"></p>
         <p class="cm-sub" id="ru-vpn-sub" role="status" aria-live="polite"></p>
+        <!-- Max 2026-12-16: «в командном центре укажи информацию для VPN… чтобы было точное понимание». -->
+        <details class="cm-sub" id="ru-vpn-info">
+          <summary>Что это и как подключиться</summary>
+          <ul>
+            <li><b>Основной — свой сервер</b> в России. <span id="ru-vpn-own"></span></li>
+            <li><b>Запасной — сервер Артёма</b> (Outline, Москва). Включается сам, если свой не отвечает.</li>
+            <li><b>На Mac mini</b> через Россию идут только сайты .ru, .su, .рф и 2ip.io, остальное напрямую. Проверка: <code>~/.local/ru-proxy-bin/ru-proxy check</code>.</li>
+            <li><b>Телефон и Mac:</b> приложение WireGuard, профили iphone, mac, macmini. QR показывается в Терминале Mac mini<span id="ru-vpn-qr"></span>. QR не пересылать: в нём ключ.</li>
+          </ul>
+        </details>
       </div>
       <label class="cm-toggle"><span id="ru-vpn-label">VPN</span>
         <button type="button" class="cm-switch" id="ru-vpn-switch" role="switch" aria-checked="false" aria-labelledby="ru-vpn-label" disabled></button>
@@ -9220,7 +9384,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <header class="cc-page-head">
       <div>
         <h2 class="cc-page-title" id="telephony-title">Телефония</h2>
-        <p class="cc-page-lede">Все SIM-карты: жив ли номер, баланс и что делать, если не приходят SMS. Пополнять и менять тарифы — сам, у оператора.</p>
+        <p class="cc-page-lede">Все номера и eSIM: российские, иностранные и из поездок. Жив ли номер, баланс и что делать, если не приходят SMS. Пополнять и менять тарифы — сам, у оператора.</p>
       </div>
       <div class="weekly-actions" id="tel-actions" hidden>
         <button class="platform-archive-open" id="tel-add" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-plus"/></svg><span>Добавить SIM</span></button>
@@ -9232,7 +9396,12 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <label>Оператор<select name="operator" required></select></label>
       <label>Номер<input name="number" inputmode="tel" autocomplete="off" placeholder="+7 …" maxlength="22"></label>
       <label>Подпись<input name="label" maxlength="40" placeholder="основной, для банков…"></label>
-      <label>Тип<select name="kind"><option value="sim">SIM</option><option value="esim">eSIM</option></select></label>
+      <label>Тип<select name="kind"><option value="sim">SIM</option><option value="esim">eSIM</option><option value="virtual">Виртуальный номер</option></select></label>
+      <label>Название, если «Другой»<input name="operator_label" maxlength="30" placeholder="Network School…"></label>
+      <label>Страна<input name="country" maxlength="2" pattern="[A-Za-z]{2}" title="Две латинские буквы: RU, FR, EU" placeholder="RU, FR, EU…"></label>
+      <label>Куплена<input name="bought_on" type="date"></label>
+      <label>Включить до<input name="activate_by" type="date"></label>
+      <label class="tel-check"><input name="data_only" type="checkbox"> Только интернет, без номера</label>
       <label>Статус<select name="status"></select></label>
       <label>Баланс<input name="balance" inputmode="decimal" placeholder="неизвестен"></label>
       <label>Валюта<input name="currency" maxlength="3" placeholder="RUB"></label>
@@ -9244,7 +9413,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <button type="button" id="tel-cancel">Отмена</button>
       </div>
     </form>
-    <ul class="tel-list" id="tel-list"></ul>
+    <div class="tel-groups" id="tel-list"></div>
     <dialog class="platform-archive-dialog tel-dialog" id="tel-dialog" aria-labelledby="tel-dialog-title">
       <header class="platform-archive-head">
         <h3 id="tel-dialog-title">SIM</h3>
@@ -9421,6 +9590,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <button type="button" data-mc-view="feed" aria-pressed="false">Лента</button>
       <button type="button" data-mc-view="week" aria-pressed="false">Неделя</button>
       <button type="button" data-mc-view="channels" aria-pressed="false">Каналы</button>
+      <button type="button" data-mc-view="growth" aria-pressed="false" aria-controls="mc-growth">Рост</button>
     </div>
     <details class="media-panel media-directory" id="media-channel-directory" hidden>
       <summary>Каналы</summary>
@@ -9447,6 +9617,11 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <div class="mc-feed" id="mc-feed-columns"></div>
       </div>
       <div id="mc-calendar" hidden></div>
+    </div>
+    <div id="mc-growth" hidden>
+      <div id="mg-controls"></div>
+      <p class="mg-toolbar" id="mg-status" role="status" hidden></p>
+      <div id="mg-results"></div>
     </div>
     <div id="mc-toast" role="status" aria-live="polite"></div>
     <div class="media-studio" id="media-body" hidden>
@@ -14973,6 +15148,7 @@ async function oaOpen(id) {
     if (data.state === 'owner_required') throw new Error('owner_required');
     const m = data.meeting; if (!m || m.id !== id) throw new Error('unavailable');
     oaMeeting = m;
+    document.getElementById('oa-ask').href = `/call?id=${encodeURIComponent(m.id)}`;
     document.getElementById('oa-title').textContent = m.title || 'Встреча';
     const start = new Date(m.start);
     document.getElementById('oa-meta').textContent = [`${oaDayLabel(start)}, ${oaTime(start)}`, oaMinutes(m.duration_min), ...(m.people || [])].filter(Boolean).join(' · ');
@@ -15608,7 +15784,7 @@ let mediaScheduleSeq = 0;
 let mediaScheduleGuard = null;
 let mediaScheduleFormPlatform = null;
 let mediaView = 'console';
-try { const saved = localStorage.getItem('media-view'); if (['console', 'feed', 'week', 'channels'].includes(saved)) mediaView = saved; } catch (_) { /* private mode */ }
+try { const saved = localStorage.getItem('media-view'); if (['console', 'feed', 'week', 'channels', 'growth'].includes(saved)) mediaView = saved; } catch (_) { /* private mode */ }
 
 const MC_NETS = {
   instagram: ['Instagram', '<rect x="5" y="5" width="14" height="14" rx="4.5"/><circle cx="12" cy="12" r="3.2"/>'],
@@ -16604,6 +16780,7 @@ async function mediaPost(path, body) {
 const TEL_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/telephony`;
 const TEL_STATUS = { active: '✅ работает', cooling: '⏳ период охлаждения', no_sms: '📵 не приходят SMS', blocked: '⛔ заблокирован', unknown: '❔ не проверен', archived: '🗄 в архиве' };
 let telData = null;
+let telCountryPick = '';
 let telBusy = false;
 function telDay(iso) {
   if (!iso) return '';
@@ -16619,9 +16796,26 @@ const TEL_LOGOS = {
   beeline: { word: true, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="tel-bee"><circle cx="12" cy="12" r="10"/></clipPath></defs><g clip-path="url(#tel-bee)"><rect width="24" height="24" fill="#ffc800"/><rect y="5" width="24" height="2.6" fill="#1b1b1b"/><rect y="10.7" width="24" height="2.6" fill="#1b1b1b"/><rect y="16.4" width="24" height="2.6" fill="#1b1b1b"/></g></svg><span class="tel-word tel-word-beeline">билайн</span>' },
   mts: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#e30611"/><ellipse cx="12" cy="13.2" rx="5.2" ry="6.6" fill="#fff"/></svg>' },
   t2: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#0b0b0b"/><text x="12" y="16.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#fff">t2</text></svg>' },
+  novofon: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#7b3ff2"/><path d="M7 17V7l10 10V7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
+  sfr: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#e2001a"/><text x="12" y="15.8" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="800" fill="#fff">SFR</text></svg>' },
+  tripcom: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#287dfa"/><text x="12" y="15.8" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.5" font-weight="800" fill="#fff">trip</text></svg>' },
+  airalo: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#15171b"/><text x="12" y="16.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#fff">a</text></svg>' },
+  klook: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#ff5b00"/><text x="12" y="16.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#fff">K</text></svg>' },
   other: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#5b5f6b"/><path d="M8 5h6l3 3v11H8z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>' },
 };
-function telNumber(number) {
+const TEL_KIND = { sim: 'SIM', esim: 'eSIM', virtual: 'Виртуальный' };
+// Max 2026-12-16: российские и иностранные номера отдельно, с флагом страны.
+function telFlag(country) {
+  return /^[A-Z]{2}$/.test(country || '') ? String.fromCodePoint(...[...country].map(c => 0x1f1a5 + c.charCodeAt(0))) : '';
+}
+function telCountry(country) {
+  if (!country) return '';
+  const short = { EU: 'Европа', KR: 'Корея', US: 'США', GB: 'Великобритания' }[country];
+  if (short) return short;
+  try { return new Intl.DisplayNames(['ru'], { type: 'region' }).of(country) || country; } catch (_) { return country; }
+}
+function telNumber(number, sim) {
+  if (!number && sim && sim.data_only) return 'только интернет';
   const digits = String(number || '').replace(/[^0-9]/g, '');
   return /^\+7\d{10}$/.test(String(number || '').replace(/[\s()-]/g, ''))
     ? `+7 ${digits.slice(1, 4)} ${digits.slice(4, 7)}-${digits.slice(7, 9)}-${digits.slice(9, 11)}` : (number || 'номер не указан');
@@ -16633,10 +16827,19 @@ function telCard(sim) {
   const e = mediaEsc;
   const status = TEL_STATUS[sim.status] || sim.status;
   const logo = TEL_LOGOS[sim.operator] || TEL_LOGOS.other;
-  return `<li><button type="button" class="tel-card" data-status="${e(sim.status)}" data-operator="${e(sim.operator)}" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
-    + `<span class="tel-top"><span class="tel-logo" aria-hidden="true">${logo.html}</span>${logo.word ? `<b class="tel-sr">${e(sim.operator_name)}</b>` : `<b>${e(sim.operator_name)}</b>`}<span class="tel-badge">${e(status)}</span></span>`
-    + `<span class="tel-number">${e(telNumber(sim.number))}</span>`
-    + `<span class="tel-bottom"><span>${e(sim.label || (sim.kind === 'esim' ? 'eSIM' : 'SIM'))}</span><span>${sim.kind === 'esim' ? 'eSIM' : 'SIM'} · ${e(telBalance(sim))}</span></span>`
+  return `<li><button type="button" class="tel-card" data-status="${e(sim.status)}" data-operator="${e(sim.operator)}" data-country="${e(sim.country || '')}" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
+    + `<span class="tel-top"><span class="tel-logo" aria-hidden="true">${logo.html}</span>${logo.word ? `<b class="tel-sr">${e(sim.operator_name)}</b>` : `<b>${e(sim.operator_name)}</b>`}${telFlag(sim.country) ? `<span class="tel-flag" title="${e(telCountry(sim.country))}">${telFlag(sim.country)}</span>` : ''}<span class="tel-badge">${e(status)}</span></span>`
+    + `<span class="tel-number">${e(telNumber(sim.number, sim))}</span>`
+    + `<span class="tel-bottom"><span>${e(sim.label || TEL_KIND[sim.kind] || 'SIM')}</span><span>${e(TEL_KIND[sim.kind] || 'SIM')}${sim.data_only ? '' : ` · ${e(telBalance(sim))}`}</span></span>`
+    + `</button></li>`;
+}
+function telTrip(sim) {
+  const e = mediaEsc;
+  const flag = telFlag(sim.country);
+  return `<li data-usable="${sim.usable ? 'true' : 'false'}"><button type="button" class="tel-trip" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
+    + `<time${sim.bought_on ? ` datetime="${e(sim.bought_on)}"` : ''}>${e(sim.bought_on ? telDay(sim.bought_on) : 'дата ?')}</time>`
+    + `<span>${flag ? `${flag} ` : ''}<b>${e(sim.operator_name)}</b>${sim.label ? ` — ${e(sim.label)}` : ''}</span>`
+    + (sim.usable ? `<em>можно включить до ${e(telDay(sim.activate_by))}</em>` : (sim.number ? `<small>${e(telNumber(sim.number, sim))}</small>` : ''))
     + `</button></li>`;
 }
 function telWindow(sim) {
@@ -16644,9 +16847,12 @@ function telWindow(sim) {
   const help = sim.help || {};
   const rows = [
     ['Статус', TEL_STATUS[sim.status] || sim.status],
-    ['Номер', telNumber(sim.number)],
-    ['Тип', sim.kind === 'esim' ? 'eSIM' : 'SIM-карта'],
-    ['Баланс', `${telBalance(sim)}${typeof sim.balance === 'number' && sim.balance_on ? ` на ${telDay(sim.balance_on)}` : ''}`],
+    ['Номер', telNumber(sim.number, sim)],
+    ['Тип', { sim: 'SIM-карта', esim: 'eSIM', virtual: 'Виртуальный номер' }[sim.kind] || 'SIM-карта'],
+    ['Страна', sim.country ? `${telFlag(sim.country)} ${telCountry(sim.country)}`.trim() : ''],
+    ['Куплена', sim.bought_on ? telDay(sim.bought_on) : ''],
+    ['Включить до', sim.activate_by ? telDay(sim.activate_by) : ''],
+    ['Баланс', sim.data_only ? '' : `${telBalance(sim)}${typeof sim.balance === 'number' && sim.balance_on ? ` на ${telDay(sim.balance_on)}` : ''}`],
     ['Пользовался', sim.last_activity_on ? telDay(sim.last_activity_on) : ''],
     ['Заметка', sim.note],
   ].filter(row => row[1]);
@@ -16679,6 +16885,19 @@ function telClose() {
   const dialog = document.getElementById('tel-dialog');
   if (dialog.open) dialog.close(); else dialog.removeAttribute('open');
 }
+// Countries in the list: Russia first, then by how many SIMs, then by name.
+function telCountries(sims) {
+  const counts = new Map();
+  sims.forEach(sim => { if (sim.country) counts.set(sim.country, (counts.get(sim.country) || 0) + 1); });
+  return [...counts.entries()].sort((a, b) => (a[0] === 'RU' ? -1 : b[0] === 'RU' ? 1 : 0) || (b[1] - a[1]) || telCountry(a[0]).localeCompare(telCountry(b[0]), 'ru'));
+}
+function telFilterBar(sims, countries) {
+  if (countries.length < 2) return '';
+  const e = mediaEsc;
+  const chip = (code, text, count) => `<button type="button" class="tel-chip" data-tel-country="${e(code)}" aria-pressed="${telCountryPick === code ? 'true' : 'false'}">${text} <span>${count}</span></button>`;
+  return `<div class="tel-filter" role="toolbar" aria-label="Фильтр по странам">${chip('', 'Все', sims.length)}`
+    + countries.map(([code, count]) => chip(code, `${telFlag(code)} ${e(telCountry(code))}`.trim(), count)).join('') + '</div>';
+}
 function telRender(data) {
   telData = data;
   const list = document.getElementById('tel-list');
@@ -16694,7 +16913,15 @@ function telRender(data) {
   state.hidden = Boolean(sims.length);
   state.className = 'mm-notice';
   state.textContent = sims.length ? '' : 'Пока ни одной SIM. Нажми «Добавить SIM».';
-  list.innerHTML = sims.map(telCard).join('');
+  const countries = telCountries(sims);
+  // No bar with fewer than two countries, so no hidden filter either (SIMs without a country would vanish).
+  if (countries.length < 2 || !countries.some(([code]) => code === telCountryPick)) telCountryPick = '';
+  const shown = telCountryPick ? sims.filter(sim => sim.country === telCountryPick) : sims;
+  // Max 2026-12-16 «5 супер и с лентой топ»: «Мои номера» картами (российские первыми), под ними лента поездок.
+  const wallet = shown.filter(sim => sim.section !== 'trips').sort((a, b) => (a.group === 'ru' ? 0 : 1) - (b.group === 'ru' ? 0 : 1));
+  const trips = shown.filter(sim => sim.section === 'trips').sort((a, b) => (Number(b.usable) - Number(a.usable)) || String(b.bought_on || '').localeCompare(String(a.bought_on || '')));
+  list.innerHTML = telFilterBar(sims, countries) + (wallet.length ? `<section class="tel-group"><h3>Мои номера <span>${wallet.length}</span></h3><ul class="tel-grid">${wallet.map(telCard).join('')}</ul></section>` : '')
+    + (trips.length ? `<details class="tel-group tel-trips" open><summary>🧳 Поездки <span>${trips.length}</span></summary><ol class="tel-timeline">${trips.map(telTrip).join('')}</ol></details>` : '');
   if (telOpenId) telShow(telOpenId);
 }
 function telSlug(operator) {
@@ -16707,8 +16934,9 @@ function telOpenForm(sim) {
   form.reset();
   const s = sim || { status: 'unknown', kind: 'sim', currency: 'RUB' };
   form.sim_id.value = s.id || '';
-  ['operator', 'number', 'label', 'kind', 'status', 'currency', 'balance_on', 'last_activity_on', 'note']
+  ['operator', 'number', 'label', 'kind', 'status', 'currency', 'balance_on', 'last_activity_on', 'note', 'operator_label', 'country', 'bought_on', 'activate_by']
     .forEach(key => { if (form[key]) form[key].value = s[key] || (key === 'operator' ? form.operator.value : ''); });
+  form.data_only.checked = Boolean(s.data_only);
   form.balance.value = typeof s.balance === 'number' ? String(s.balance) : '';
   form.hidden = false;
   form.operator.focus();
@@ -16726,22 +16954,36 @@ async function telSend(body) {
   telRender(data);
   return true;
 }
+function telFormSim(form) {
+  const raw = form.balance.value.trim().replace(',', '.');
+  const sim = { id: form.sim_id.value || telSlug(form.operator.value), operator: form.operator.value, number: form.number.value.trim(),
+    label: form.label.value.trim(), kind: form.kind.value, status: form.status.value, currency: form.currency.value.trim(),
+    balance: raw === '' ? null : Number(raw), balance_on: form.balance_on.value || null,
+    last_activity_on: form.last_activity_on.value || null, note: form.note.value.trim(),
+    operator_label: form.operator_label.value.trim(), country: form.country.value.trim().toUpperCase(),
+    bought_on: form.bought_on.value || null, activate_by: form.activate_by.value || null, data_only: form.data_only.checked };
+  return sim;
+}
 document.getElementById('tel-add')?.addEventListener('click', () => telOpenForm(null));
 document.getElementById('tel-cancel')?.addEventListener('click', () => { document.getElementById('tel-form').hidden = true; });
 document.getElementById('tel-form')?.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
-  const raw = form.balance.value.trim().replace(',', '.');
-  const sim = { id: form.sim_id.value || telSlug(form.operator.value), operator: form.operator.value, number: form.number.value.trim(),
-    label: form.label.value.trim(), kind: form.kind.value, status: form.status.value, currency: form.currency.value.trim(),
-    balance: raw === '' ? null : Number(raw), balance_on: form.balance_on.value || null,
-    last_activity_on: form.last_activity_on.value || null, note: form.note.value.trim() };
+  const sim = telFormSim(form);
   if (await telSend({ action: 'save', sim })) form.hidden = true;
 });
-document.getElementById('tel-list')?.addEventListener('click', event => {
+function telListClick(event) {
+  const pick = event.target.closest('[data-tel-country]');
+  if (pick && telData) {
+    telCountryPick = pick.dataset.telCountry;
+    telRender(telData);
+    [...document.querySelectorAll('#tel-list [data-tel-country]')].find(item => item.dataset.telCountry === telCountryPick)?.focus();
+    return;
+  }
   const card = event.target.closest('[data-tel-open]');
   if (card) telShow(card.dataset.telOpen);
-});
+}
+document.getElementById('tel-list')?.addEventListener('click', telListClick);
 document.getElementById('tel-dialog-body')?.addEventListener('click', async event => {
   const edit = event.target.closest('[data-tel-edit]');
   const drop = event.target.closest('[data-tel-delete]');
@@ -18008,6 +18250,7 @@ function mediaDenyOwner(guard) {
 }
 
 async function mediaLoad() {
+  if (document.getElementById('section-media')?.dataset?.mediaView === 'growth') return mediaGrowthLoad();
   if (!MEDIA_API || mediaLoading) return;
   mediaLoading = true;
   const guard = { denied: false };
@@ -19841,6 +20084,7 @@ const MC_WHY = {
   editorial_topic_blocked: 'Фильтр тем остановил пост: похоже на политику или оружие.',
   x_text_too_long: 'Текст длиннее лимита X. Сократи его и верни в план.',
   delivery_failed: 'Соцсеть не приняла пост. Повторить его можно только в Buffer.',
+  restriction_edited: 'Текст изменён. Пост можно вернуть в план.',
   reconciliation_required: 'Неясно, вышел ли пост. Проверь аккаунт: второй раз сам он не уйдёт.',
   no_free_slot: 'Для поста не нашлось свободного времени.',
   draft_unavailable: 'У поста не осталось картинок, отправить его нельзя.',
@@ -19848,12 +20092,16 @@ const MC_WHY = {
 const MC_MOVED = {
   waiting_provider: 'перенесён: не было доступа к Buffer', editorial_filter_unavailable: 'перенесён: не работала проверка тем',
   slot_missed: 'перенесён: прошлое время пропущено', send_failed: 'перенесён: не удалось отправить, попробуем снова',
+  delivery_retry: 'сбой Buffer. Повторим один раз.',
+  paused_restriction: 'перенесён на время после паузы',
 };
 const MC_ERRORS = {
   duplicate_post: 'Пост с таким текстом уже в плане или вышел.',
   slot_unavailable: 'Это время уже занято или прошло. Выбери другое.',
   no_free_slot: 'Свободного времени на ближайшие недели нет.',
   job_already_claimed: 'Пост уже отправляется или вышел, изменить его нельзя.',
+  paused_restriction: 'Instagram временно ограничил публикации. Пост остаётся в плане.',
+  restriction_edit_text: 'Измени текст поста, чтобы вернуть его в план.',
   job_not_found: 'Этот пост уже изменился. Показываю свежий список.',
   sender_unavailable: 'Отправка сейчас не работает, пост остался в плане на своё время.',
   x_text_too_long: 'Текст длиннее лимита X для этого аккаунта.',
@@ -19892,6 +20140,7 @@ function mcUnseen() {
 const mcIcon = name => `<svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true">${MC_ICONS[name]}</svg>`;
 const mcNet = net => `<span class="mc-net is-${net}" role="img" aria-label="${MC_NETS[net][0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${MC_NETS[net][1]}</svg></span>`;
 const mcClock = at => mediaParis(new Date(at), { hour: '2-digit', minute: '2-digit' });
+const mcPaused = lane => Date.parse(mediaScheduleData[lane]?.paused_until) > Date.now();
 const mcPlain = text => String(text || '').replace(/\s+/g, ' ').trim();
 const mcTitle = text => mcPlain(text).replace(/^Art Euphoria(?: Club)? · /, '') || 'Пост';
 const mcCount = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many}`;
@@ -19966,7 +20215,7 @@ function mcCollect() {
     const data = mediaScheduleData[platform];
     if (data?.state !== 'ready') continue;
     for (const row of data.queue) {
-      const actions = row.actions || [];
+      const actions = (row.actions || []).filter(action => action !== 'now' || !mcPaused(platform));
       const item = { key: `queue:${row.id}`, net: MC_LANES[platform].net, account: MC_LANES[platform].name, handle: data.account, platform, row,
         title: mcTitle(row.title), text: row.text || '', at: row.due_at, url: mediaSafeUrl(row.url), actions,
         image: row.has_cover ? `queue|${platform}|${row.id}|0` : '' };
@@ -19978,7 +20227,12 @@ function mcCollect() {
       } else if (row.status === 'cancelled') {
         if (mcGone(row)) continue;
         item.state = 'stopped';
-      } else Object.assign(item, { state: 'decide', why: MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.' });
+      } else {
+        const why = row.reason === 'provider_restricted'
+          ? `Instagram посчитал пост спамом. ${mcPaused(platform) ? 'Канал на паузе 24 часа' : 'Пауза канала закончилась'}${actions.includes('edit') ? '; пост можно поправить и вернуть.' : '.'}`
+          : MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.';
+        Object.assign(item, { state: 'decide', why });
+      }
       items.push(item);
     }
   }
@@ -20105,7 +20359,7 @@ function mcRow(item) {
   const time = item.at ? mcClock(item.at) : '—';
   const note = item.state === 'stopped' ? 'Остановлен, не выйдет' : item.sending ? 'Отправляется…' : mcLate(item) ? 'Время прошло, проверяем'
     : item.state === 'out' ? `<b class="mc-ok">Вышло</b>${item.views != null ? ` · ${mediaEsc(item.views.toLocaleString('ru-RU'))} ${mediaPluralViews(item.views, item.pub?.metric_label)}` : ''}`
-    : mcBrand(item.account, [item.handed && item.net === 'linkedin' && 'уже в Buffer', item.moved, item.story && MC_MAY_CHANGE].filter(Boolean).join(' · '));
+    : mcBrand(item.account, [item.row?.format === 'video' && 'видео', item.handed && item.net === 'linkedin' && 'уже в Buffer', item.moved, item.story && MC_MAY_CHANGE].filter(Boolean).join(' · '));
   const control = mcControl(item);
   const body = `<b class="mc-time">${time}</b>${mcPic(item)}<span class="mc-what"><span class="mc-title">${mediaEsc(item.title)}</span>${mcSub(item, note)}</span>`;
   return `<li class="mc-row is-${mcLook(item)}">${open
@@ -20124,8 +20378,11 @@ function mcByDay(items) {
   }).join('');
 }
 
-const mcSize = item => item.row?.image_count
-  ? mcCount(item.row.image_count, ...(item.net === 'x' ? ['картинка', 'картинки', 'картинок'] : ['слайд', 'слайда', 'слайдов'])) : '';
+function mcSize(item) {
+  if (item.row?.format === 'video') return 'видео';
+  return item.row?.image_count
+    ? mcCount(item.row.image_count, ...(item.net === 'x' ? ['картинка', 'картинки', 'картинок'] : ['слайд', 'слайда', 'слайдов'])) : '';
+}
 
 // One material made for several networks is one card; each version keeps its own time and its own button.
 function mcWork(versions) {
@@ -20308,6 +20565,12 @@ function mcAlert() {
     if (why) down.set(why, [...(down.get(why) || []), lane]);
   }
   const lines = [...down].map(([why, lanes]) => alert(`${mcPlaces(lanes)} сейчас не выходит: ${why}. Посты ждут следующего времени.`));
+  for (const lane of mcLanes(mcOnly).filter(mcPaused)) {
+    const until = mediaScheduleData[lane].paused_until;
+    const day = mediaDayName(until);
+    const time = `${mcClock(until)}${day === 'Сегодня' ? '' : ` ${day.toLowerCase()}`}`;
+    lines.push(alert(`Instagram ограничил публикации — пауза до ${mediaEsc(time)} · ${MC_LANES[lane].name}`));
+  }
   // Not seeing the plan is not the same as posts being held back.
   const unseen = mcUnseen();
   const plans = [...(unseen.queues.length ? [mcPlaces(unseen.queues)] : []), ...(unseen.news ? ['LinkedIn и Telegram'] : []), ...(unseen.digests ? ['дайджест дня'] : [])];
@@ -20360,10 +20623,12 @@ function mediaConsoleRender() {
     button.setAttribute('aria-pressed', String(button.dataset.mcView === mediaView));
   }
   const ready = !mediaOwnerDenied && (mediaFactoryData || section.hasAttribute('data-news-ready') || Object.keys(mediaScheduleData).length);
-  root.hidden = !ready;
-  document.getElementById('mc-settings').hidden = !ready || !Object.keys(MEDIA_LIMITS).some(mediaLimitKnown);
+  const growth = mediaView === 'growth';
+  mgWhere().hidden = !growth;
+  root.hidden = !ready || growth;
+  document.getElementById('mc-settings').hidden = growth || !ready || !Object.keys(MEDIA_LIMITS).some(mediaLimitKnown);
   document.getElementById('mc-new').hidden = !ready || !mcLanes().some(lane => mediaScheduleData[lane]?.state === 'ready');
-  if (!ready) return;
+  if (!ready || growth) return;
   mcItems = mcCollect();
   mcSet(document.getElementById('mc-nets'), mcNetBar());
   mcSet(document.getElementById('mc-alert'), mcAlert());
@@ -20430,7 +20695,8 @@ function mcAccounts() {
 function mcSources(item) {
   const { row } = item;
   const draft = Number.isInteger(item.preview) ? mediaFactoryData?.editorial_previews?.[item.preview] : null;
-  if (row) return row.has_draft ? Array.from({ length: row.image_count }, (_, index) => `queue|${item.platform}|${row.id}|${index + 1}`) : item.image ? [item.image] : [];
+  if (row?.has_draft && row.format !== 'video') return Array.from({ length: row.image_count }, (_, index) => `queue|${item.platform}|${row.id}|${index + 1}`);
+  if (row) return item.image ? [item.image] : [];
   if (draft?.slides) return draft.slides.map((_, index) => `carousel|${draft.id}|${index + 1}`);
   return item.image ? [item.image] : [];
 }
@@ -20916,14 +21182,277 @@ async function mcSendNew(form) {
   }, (text, bad) => { if (bad && mcOnScreen(form)) show(text, true); else mcToast(bad ? `«${title}» не в плане. ${text}` : text); });
 }
 
+// «Рост» fetches a read-only projection of the local capture log on demand.
+const MG_BRANDS = {
+  'ai-singularity': ['AI Singularity', 'instagram-ai', 'x-ai', 'ai_singularitinst', 'ai_singularitx'],
+  'art-euphoria': ['Art Euphoria', 'instagram', 'x', 'art_euphoria_club', 'arteuphoriaclub'],
+};
+const MG_PERIODS = { current: 'Эта', previous: 'Прошлая', four: '4 недели' };
+const MG_SNAPSHOTS = { '24h': '24 ч', '72h': '72 ч', '7d': '7 дн', latest: 'Последний' };
+const MG_FORMATS = { carousel: 'Карусель', reel: 'Ролик', video: 'Видео', post: 'Пост' };
+const MG_ROLES = { variant: 'вариант', control: 'контроль' };
+const MG_COLUMNS = {
+  views: ['Просмотры', 'Показы в X, просмотры в Instagram'], reach: ['Охват', 'Охват в Instagram'],
+  saves: ['Сохр.', 'Сохранения в Instagram'], shares: ['Репосты', 'Репосты в X, отправки в Instagram'],
+  follows: ['Подп.', 'Подписки с поста в Instagram'], comments: ['Комм.', 'Комментарии'],
+  retention: ['Удерж.', 'Удержание отсутствует в источнике замеров'],
+};
+const MG_FLASK = '<svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4h5M10 4v5.5L5.2 17.6A1.6 1.6 0 0 0 6.6 20h10.8a1.6 1.6 0 0 0 1.4-2.4L14 9.5V4M7.5 14.5h9"/></svg>';
+const mgPhone = matchMedia('(max-width: 820px)');
+const mgFilters = { period: 'current', snapshot: 'latest', brand: 'all', network: 'all', form: 'all', experiment: 'all' };
+let mgPhoneBrand = 'ai-singularity';
+let mgSort = { key: 'date', direction: -1 };
+let mgData = null;
+let mgRequest = null;
+
+const mgDay = at => mediaParis(new Date(at), { day: 'numeric', month: 'short' });
+const mgTime = at => `${mgDay(at)}, ${mcClock(at)}`;
+const mgCount = count => mcCount(count, 'пост', 'поста', 'постов');
+const mgRange = monday => {
+  const start = Date.parse(`${monday}T12:00:00Z`);
+  const end = start + 6 * 864e5;
+  const month = at => mediaParis(new Date(at), { month: 'short' });
+  const day = month(start) === month(end) ? mediaParis(new Date(start), { day: 'numeric' }) : mgDay(start);
+  return `${day}–${mgDay(end)}`;
+};
+const mgNumber = (value, plus = false) => typeof value === 'number'
+  ? `${plus && value > 0 ? '+' : ''}${value.toLocaleString('ru-RU')}`
+  : value === 'na' ? '<span class="mg-na" title="Недоступно в источнике для этой метрики" aria-label="Недоступно">—</span>'
+  : '<span class="mg-missing">нет данных</span>';
+const mgTotal = ({ value, count, eligible }, plus = false) => count > 0 && count < eligible
+  ? `<span title="Есть данные по ${count} из ${eligible} постов">${mgNumber(value, plus)}<sup>*</sup></span>` : mgNumber(value, plus);
+const mgControl = (key, value, label, active) => `<button class="mg-chip" type="button" data-mg-field="${key}" data-mg-value="${value}" aria-pressed="${active}">${label}</button>`;
+const mgGroup = (key, label, choices, active = mgFilters[key], extra = '') =>
+  `<div class="mg-filter ${extra}" role="group" aria-label="${label}">${extra.includes('mg-mobile') ? '' : `<span>${label}</span>`}${Object.entries(choices).map(([value, name]) => mgControl(key, value, name, value === active)).join('')}</div>`;
+const mgWhere = () => document.getElementById('mc-growth');
+
+// Keep keyboard focus on the same filter or sort control across a redraw.
+function mgSet(id, html) {
+  const root = document.getElementById(id);
+  if (root.mgHtml === html) return;
+  const focused = root.contains(document.activeElement) ? document.activeElement : null;
+  root.mgHtml = html;
+  root.innerHTML = html;
+  if (!focused) return;
+  [...root.querySelectorAll('button, select')].find(node => node.id && node.id === focused.id
+    || node.dataset.mgField && node.dataset.mgField === focused.dataset.mgField && node.dataset.mgValue === focused.dataset.mgValue
+    || node.dataset.mgSort && node.dataset.mgSort === focused.dataset.mgSort)?.focus({ preventScroll: true });
+}
+
+function mgControls(data) {
+  const names = Object.fromEntries(Object.entries(MG_BRANDS).map(([key, [name]]) => [key, projectLogo(name) + name]));
+  mgSet('mg-controls', `<div class="mg-toolbar">${mgGroup('period', 'Неделя', MG_PERIODS)}
+    <small>${data?.updated_at ? `Обновлено ${mgTime(data.updated_at)} · Париж` : data ? 'Замеров пока нет' : ''}</small></div>
+    ${mgGroup('phoneBrand', 'Бренд', names, mgPhoneBrand, 'mg-mobile mg-mobile-brands mg-toolbar')}`);
+}
+
+function mgBrandCard(card, weeks) {
+  const [name, igLane, xLane, igHandle, xHandle] = MG_BRANDS[card.brand];
+  const stats = [['reach', 'охват', 'instagram'], ['impressions', 'показы', 'x'], ['follows', 'подписчики'],
+    ['saves', 'сохранения'], ['comments', 'комментарии']];
+  const range = mgFilters.period === 'four' ? '4 недели' : mgRange(weeks[mgFilters.period === 'previous' ? 1 : 0]);
+  const high = Math.max(1, ...Object.values(card.comparison).map(item => item.median || 0));
+  const bars = [['reel', 'Ролики'], ['carousel', 'Карусели']].map(([key, label]) => {
+    const { median, n } = card.comparison[key];
+    return `<span>${label}</span><span class="mg-bar is-${key}" aria-hidden="true"><i style="width:${100 * (median || 0) / high}%"></i></span>
+      <span><b>${mgNumber(median)}</b> <small class="mc-mut">n ${n}</small></span>`;
+  }).join('');
+  const experiment = card.experiment;
+  return `<section class="mc-glass mg-brand${card.brand === mgPhoneBrand ? ' is-shown' : ''}" aria-label="${name}">
+    <div class="mg-brand-head">${projectLogo(name)}<div><h3>${name}</h3><small>
+      <span>${mcNet('instagram')}@${mediaEsc(mediaScheduleData[igLane]?.account || igHandle)}</span>
+      <span>${mcNet('x')}@${mediaEsc(mediaScheduleData[xLane]?.account || xHandle)}</span></small></div>
+      <small class="mg-period">${range}<br>${mgCount(card.posts)}</small></div>
+    <dl class="mc-stats">${stats.map(([key, label, net]) => `<div><dt>${net ? mcNet(net) : ''}${label}</dt><dd>${mgTotal(card.stats[key], key === 'follows')}</dd></div>`).join('')}</dl>
+    ${card.missing ? `<p class="mg-note"><span class="mg-missing">нет данных</span> Без замеров · ${mgCount(card.missing)}</p>` : ''}
+    <div><h4>Ролики против каруселей <small>медиана охвата в Instagram, 4 недели</small></h4><div class="mg-comparison">${bars}</div></div>
+    <div class="mg-experiment">${experiment ? `<div>${MG_FLASK}<strong>${mediaEsc(experiment.name)}</strong><small class="mg-note">${experiment.measured} из ${experiment.total} с замерами</small></div>
+      <span class="mg-bar" role="progressbar" aria-label="Посты эксперимента с замерами" aria-valuemax="${experiment.total}" aria-valuenow="${experiment.measured}"><i style="width:${100 * experiment.measured / experiment.total}%"></i></span>
+      <p class="mg-note">Вариант · ${experiment.variant} Контроль · ${experiment.control}</p>`
+    : `<div>${MG_FLASK}<strong>Эксперименты</strong></div><p class="mg-note">На этой неделе нет постов с тегами.</p>`}</div></section>`;
+}
+
+function mgFilterStrip(experiments) {
+  const choices = [['all', 'Все'], ...experiments.map(name => [name, name]), ['untagged', 'Без тега']];
+  return `<div id="mg-filter-strip" class="mg-filters">
+    ${mgGroup('brand', 'Бренд', { all: 'Все', 'ai-singularity': 'AI Singularity', 'art-euphoria': 'Art Euphoria' }, mgFilters.brand, 'mg-desktop')}
+    ${mgGroup('network', 'Сеть', { all: 'Все', instagram: `${mcNet('instagram')}Instagram`, x: `${mcNet('x')}X` })}
+    ${mgGroup('form', 'Формат', { all: 'Все', ...MG_FORMATS })}
+    <label class="mg-filter"><span>Эксперимент</span><select id="mg-experiment" data-mg-field="experiment">${choices.map(([value, name]) => `<option value="${mediaEsc(value)}"${value === mgFilters.experiment ? ' selected' : ''}>${mediaEsc(name)}</option>`).join('')}</select></label>
+    ${mgGroup('snapshot', 'Срез', MG_SNAPSHOTS)}</div>`;
+}
+
+function mgPostHeading(post, phone = false) {
+  const network = MC_NETS[post.network][0];
+  const name = MG_BRANDS[post.brand][0];
+  const link = mediaSafeUrl(post.url);
+  const title = mediaEsc(post.title || `Публикация в ${network}`);
+  const form = MG_FORMATS[post.format];
+  const icon = ['reel', 'video'].includes(post.format) ? '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M10.5 9.5l4 2.5-4 2.5z"/>'
+    : '<rect x="7" y="5" width="10" height="14" rx="2"/><path d="M4 7v10M20 7v10"/>';
+  return `<div class="mg-post"><span class="mg-pic${post.brand === 'art-euphoria' ? ' is-art' : ''}">
+    <span class="mc-pic" aria-hidden="true"${post.cover ? ` data-mc-img="${mediaEsc(post.cover)}"` : ''}><svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span>${mcNet(post.network)}</span>
+    <div><strong>${link ? `<a href="${mediaEsc(link)}" target="_blank" rel="noopener noreferrer" title="${title}">${title}</a>` : title}</strong>
+      <small class="mg-note">${[name, network, phone ? mgTime(post.sent_at) : '', form?.toLowerCase()].filter(Boolean).join(' · ')}</small></div></div>`;
+}
+const mgTags = post => Object.entries(post.experiments).map(([name, role]) => `${mediaEsc(name)} · ${MG_ROLES[role]}`).join('<br>');
+const mgReason = post => ({ pending: `рано для среза · с ${mgTime(post.target_at)}`, not_collected: 'этот пост ещё не попал в сбор',
+  no_matching_capture: `нет снимка в течение суток после ${MG_SNAPSHOTS[mgFilters.snapshot]}`, no_metrics: 'в снимке нет метрик',
+  source_missing: 'сбор замеров ещё не сохранил файл', source_empty: 'журнал пока пуст', source_unavailable: 'журнал замеров недоступен' })[post.missing];
+function mgAge(post) {
+  if (!post.captured_at) return post.missing === 'pending' ? `<span class="mg-age">ждём ${MG_SNAPSHOTS[mgFilters.snapshot]}</span>` : '<span class="mg-na">—</span>';
+  const hours = Math.floor((Date.parse(post.captured_at) - Date.parse(post.sent_at)) / 36e5);
+  const days = Math.floor(hours / 24);
+  const age = hours < 24 ? (hours ? `${hours} ч` : '< 1 ч') : `${days} дн${hours % 24 ? ` ${hours % 24} ч` : ''}`;
+  return `<span class="mg-age" title="Снимок ${mgTime(post.captured_at)}">${mediaEsc(age)}</span>`;
+}
+
+function mgSortRows(posts) {
+  if (mgSort.key === 'date') return mgSort.direction === -1 ? posts : [...posts].reverse();
+  return [...posts].sort((a, b) => {
+    const x = a.metrics[mgSort.key], y = b.metrics[mgSort.key];
+    if (typeof x !== 'number') return typeof y === 'number' ? 1 : 0;
+    if (typeof y !== 'number') return -1;
+    return (x - y) * mgSort.direction;
+  });
+}
+
+function mgRender(data) {
+  const columns = Object.entries(MG_COLUMNS);
+  const width = columns.length + 4;
+  const count = data.groups.reduce((sum, group) => sum + group.posts.length, 0);
+  const sort = (key, name, tip) => {
+    const active = mgSort.key === key;
+    return `<th scope="col"${key === 'date' ? '' : ' class="mg-num"'}${active ? ` aria-sort="${mgSort.direction === -1 ? 'descending' : 'ascending'}"` : ''}>
+      <button type="button" data-mg-sort="${key}" title="${tip}">${name}<span aria-hidden="true">${active ? mgSort.direction === -1 ? '↓' : '↑' : '↕'}</span></button></th>`;
+  };
+  const groupHeading = group => {
+    const i = data.weeks.indexOf(group.start);
+    const week = i === 0 ? 'Эта неделя' : i === 1 ? 'Прошлая неделя' : 'Неделя';
+    return `<h4 class="mg-week-title">${week} <small class="mc-mut">${mgRange(group.start)} · ${mgCount(group.posts.length)}</small></h4>`;
+  };
+  const table = data.groups.map(group => `<tbody><tr><td colspan="${width}">${groupHeading(group)}</td></tr>${mgSortRows(group.posts).map(post => {
+    const numbers = post.missing ? `<td colspan="${columns.length}"><span class="mg-missing">нет данных · ${mgReason(post)}</span></td>`
+      : columns.map(([key]) => `<td class="mg-num">${mgNumber(post.metrics[key], key === 'follows')}</td>`).join('');
+    return `<tr class="mg-row"><td class="mg-date"><b>${mgDay(post.sent_at)}</b><br><small class="mg-note">${mcClock(post.sent_at)}</small></td>
+      <td>${mgPostHeading(post)}</td><td class="mg-tags">${mgTags(post) || '—'}</td>${numbers}<td>${mgAge(post)}</td></tr>`;
+  }).join('')}<tr class="mg-total"><td colspan="3">Итого за неделю</td>${columns.map(([key]) => `<td class="mg-num">${mgTotal(group.totals[key], key === 'follows')}</td>`).join('')}<td></td></tr></tbody>`).join('');
+  const cards = values => `<dl class="mg-card-metrics">${columns.filter(([key]) => key !== 'retention').map(([key, [label]]) => `<div><dt>${label}</dt><dd>${values(key)}</dd></div>`).join('')}</dl>`;
+  const mobile = data.groups.map(group => `<section>${groupHeading(group)}${mgSortRows(group.posts).map(post => `<article class="mg-post-card">
+      ${mgPostHeading(post, true)}${post.missing ? `<p class="mg-note"><span class="mg-missing">нет данных · ${mgReason(post)}</span></p>` : cards(key => mgNumber(post.metrics[key], key === 'follows'))}
+      <div class="mg-post-foot">${mgAge(post)}<small class="mg-tags">${mgTags(post)}</small></div></article>`).join('')}
+      <div class="mg-post-card"><b>Итого за неделю</b>${cards(key => mgTotal(group.totals[key], key === 'follows'))}</div></section>`).join('');
+  const sortChoices = [['date:-1', 'Сначала новые'], ['date:1', 'Сначала старые'],
+    ...columns.flatMap(([key, [label]]) => [[`${key}:-1`, `${label} ↓`], [`${key}:1`, `${label} ↑`]])];
+  const sortValue = `${mgSort.key}:${mgSort.direction}`;
+  const expanded = mgWhere().classList.contains('mg-filters-open');
+  mgSet('mg-results', `<div class="mg-brands">${data.brands.map(card => mgBrandCard(card, data.weeks)).join('')}</div>
+    ${mgFilterStrip(data.experiments)}<section class="mc-glass mg-list" aria-label="Посты">
+      <div class="mg-list-head"><h3>Посты <span class="mc-n">${count}</span></h3>
+        <small class="mg-note mg-desktop">Сортировка внутри недели по заголовку столбца</small>
+        <button type="button" class="mc-btn mg-mobile mg-mobile-filter" id="mg-filter-toggle" aria-expanded="${expanded}" aria-controls="mg-filter-strip">Фильтры ${expanded ? '▴' : '▾'}</button></div>
+      ${count ? `<div class="mg-table-wrap mg-desktop"><table class="mg-table"><thead><tr>${sort('date', 'Дата', 'Дата публикации по Парижу')}
+        <th scope="col">Пост</th><th scope="col">Эксперимент · вариант</th>${columns.map(([key, [label, tip]]) => sort(key, label, tip)).join('')}<th scope="col" title="Возраст поста на момент замера">Срез</th></tr></thead>${table}</table></div>
+        <div class="mg-mobile"><select class="mg-sort" id="mg-sort" aria-label="Сортировка внутри недели">${sortChoices.map(([key, label]) => `<option value="${key}"${key === sortValue ? ' selected' : ''}>${label}</option>`).join('')}</select>${mobile}</div>`
+        : '<p class="mg-note">За выбранный период с такими фильтрами публикаций не найдено.</p>'}
+      <p class="mg-note mg-legend">0 · измеренный ноль <span class="mg-missing">нет данных</span> · замер отсутствует — · недоступно * · сумма по постам с замерами</p>
+    </section>`);
+  mediaConsoleImages(mgWhere());
+}
+
+function mgStatus(text) {
+  const status = document.getElementById('mg-status');
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+async function mediaGrowthLoad() {
+  mgRequest?.abort();
+  if (IS_FILE_DASHBOARD) { mgStatus('Для замеров нужен сервер Command Center.'); return; }
+  const request = new AbortController();
+  mgRequest = request;
+  mgControls(mgData);
+  mgStatus(mgData ? 'Обновляю данные…' : 'Загружаю замеры…');
+  const results = document.getElementById('mg-results');
+  results.setAttribute('aria-busy', 'true');
+  try {
+    const params = new URLSearchParams({ ...mgFilters, brand: mgPhone.matches ? mgPhoneBrand : mgFilters.brand });
+    const response = await fetch(`${DASHBOARD_API}/api/media/growth?${params}`, { headers: mmHeaders(), cache: 'no-store', signal: request.signal });
+    if (request.signal.aborted) return;
+    if (response.status === 401 || response.status === 403) {
+      mgData = null;
+      mgSet('mg-results', '');
+      mgSet('mg-controls', '');
+      mgStatus('Эта вкладка доступна владельцу.');
+      return;
+    }
+    if (!response.ok) throw new Error('growth_unavailable');
+    const data = await response.json();
+    if (request.signal.aborted) return;
+    mgData = data;
+    mgControls(data);
+    mgRender(data);
+    const note = { missing: 'Файл замеров ещё не появился.', empty: 'В журнале пока нет замеров.', unavailable: 'Журнал замеров недоступен.' }[data.metrics_state];
+    mgStatus([note, data.publications_state === 'unavailable' ? 'Очередь публикаций недоступна.' : ''].filter(Boolean).join(' '));
+  } catch (_) {
+    if (!request.signal.aborted) {
+      mgData = null;
+      mgSet('mg-results', '');
+      mgControls(null);
+      mgStatus('Не удалось загрузить замеры. Нажми «Обновить», чтобы попробовать ещё раз.');
+    }
+  } finally {
+    if (mgRequest === request) {
+      mgRequest = null;
+      results.removeAttribute('aria-busy');
+    }
+  }
+}
+
+function mediaGrowthInit() {
+  mgWhere().addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { mgField, mgValue, mgSort: sortKey } = button.dataset;
+    if (mgField) {
+      if (mgField === 'phoneBrand') mgPhoneBrand = mgValue;
+      else mgFilters[mgField] = mgValue;
+      mediaGrowthLoad();
+    } else if (sortKey) {
+      mgSort = { key: sortKey, direction: mgSort.key === sortKey ? -mgSort.direction : -1 };
+      mgRender(mgData);
+    } else if (button.id === 'mg-filter-toggle') {
+      mgWhere().classList.toggle('mg-filters-open');
+      mgRender(mgData);
+    }
+  });
+  mgWhere().addEventListener('change', event => {
+    if (event.target.id === 'mg-experiment') {
+      mgFilters.experiment = event.target.value;
+      mediaGrowthLoad();
+    } else if (event.target.id === 'mg-sort') {
+      const [key, direction] = event.target.value.split(':');
+      mgSort = { key, direction: Number(direction) };
+      mgRender(mgData);
+    }
+  });
+  mgPhone.addEventListener('change', () => {
+    if (mediaView === 'growth' && document.getElementById('section-media').classList.contains('active')) mediaGrowthLoad();
+  });
+}
+
 function mediaConsoleInit() {
   if (!document.getElementById('section-media')) return;
+  mediaGrowthInit();
   document.getElementById('mc-views').addEventListener('click', event => {
     const view = event.target.closest('[data-mc-view]')?.dataset.mcView;
     if (!view) return;
+    const leavingGrowth = mediaView === 'growth' && view !== 'growth';
     mediaView = view;
     try { localStorage.setItem('media-view', view); } catch (_) { /* private mode */ }
     mediaConsoleRender();
+    if (leavingGrowth) mgRequest?.abort();
+    if (view === 'growth' || (leavingGrowth && !mcLoadedAt)) mediaLoad();
   });
   document.getElementById('mc-new').addEventListener('click', event => mcCompose(event.currentTarget));
   // Another layout shows what was hidden, and the pictures of it are not loaded yet.
@@ -21051,7 +21580,7 @@ function mediaConsoleInit() {
     if (document.hidden || !document.getElementById('section-media').classList.contains('active')) return;
     mediaConsoleRender();
     const wait = mcItems.some(item => !item.row && (mcLate(item) || item.sending)) ? 12e4 : 3e5;
-    if (mediaView !== 'channels' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcRunning.size && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
+    if (mediaView !== 'channels' && mediaView !== 'growth' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcRunning.size && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
   }, 30000);
   mediaConsoleRender();
 }
@@ -25460,9 +25989,9 @@ function renderRuVpn(data) {
   toggle.setAttribute('aria-checked', String(on));
   toggle.disabled = busy || !['on', 'off', 'partial'].includes(data.state);
   const exit = data.exit || {};
-  const where = exit.country === 'RU' ? 'Москву' : [exit.city, exit.country].filter(Boolean).join(', ');
+  const where = exit.route === 'own' ? 'свой сервер в Санкт‑Петербурге' : exit.route === 'friend' ? 'запасной сервер Артёма в Москве' : (exit.country === 'RU' ? 'Россию' : [exit.city, exit.country].filter(Boolean).join(', '));
   line.textContent = data.state === 'on'
-    ? (exit.ok ? `Включён: сайты .ru, .su и .рф идут через ${where || 'Москву'}, остальное напрямую.` : 'Включён, но сервер в Москве сейчас не отвечает. Обычно оживает через минуту.')
+    ? (exit.ok ? `Включён: сайты .ru, .su и .рф идут через ${where || 'Россию'}, остальное напрямую.` : 'Включён, но оба российских сервера сейчас не отвечают. Обычно оживают через минуту.')
     : data.state === 'off'
       ? 'Выключен: весь трафик идёт напрямую из Франции.'
       : data.state === 'partial'
@@ -25481,6 +26010,25 @@ function renderRuVpn(data) {
   }
   sub.textContent = parts.join(' · ');
   sub.classList.toggle('is-warn', Boolean((data.agent && data.agent !== 'ok') || (data.state === 'on' && !exit.ok)));
+  const routesLine = document.getElementById('ru-vpn-routes');
+  if (routesLine) {
+    const routes = data.routes || {};
+    const mark = (route) => (route && route.ok ? '✅' : route && route.reason === 'service_off' ? '⏸' : '⚠️');
+    routesLine.textContent = data.state === 'off' || !data.routes ? '' : `Свой ${mark(routes.own)} · запасной Артёма (Москва) ${mark(routes.friend)}`;
+  }
+  // Server facts come from the Mac mini (~/.config/ru-proxy/own.json) behind sign-in, never from this public page.
+  const info = data.own_info || {};
+  const ownEl = document.getElementById('ru-vpn-own');
+  if (ownEl) {
+    ownEl.textContent = [info.provider, info.city, info.ip && `IP ${info.ip}`, info.price].filter(Boolean).join(' · ');
+    if (info.panel_url && /^https:\/\//.test(info.panel_url)) {
+      const link = document.createElement('a');
+      link.href = info.panel_url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = ' панель';
+      ownEl.append(link);
+    }
+  }
+  const qrEl = document.getElementById('ru-vpn-qr');
+  if (qrEl) qrEl.textContent = info.qr_command ? `: ${info.qr_command}` : '';
 }
 
 async function ruVpnLoad() {

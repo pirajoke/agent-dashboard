@@ -107,8 +107,30 @@ class SwitchTests(unittest.TestCase):
         state = SWITCH.process(self.home, lambda t: "o", self.now, stuck, sleep=pauses.append)
         self.assertEqual((state["state"], state["last_request"]["reason"]), ("on", "not_applied"))
         self.assertEqual(len(pauses), SWITCH.SETTLE_TRIES - 1)
-        # Waiting checks only services and PAC; the slow exit probe runs once, for the final state.
-        self.assertEqual(sum(1 for call in mac.calls if call[0] == "curl"), 1)
+        # Waiting checks only services and PAC; the slow exit probe runs once per route, for the final state.
+        self.assertEqual(sum(1 for call in mac.calls if call[0] == "curl"), len(SWITCH.ROUTES))
+
+    def test_own_server_first_friend_as_fallback(self):
+        # Max 2026-12-16 «теперь доступ к 2 VPN»: own St Petersburg server first, the friend's Moscow one behind it.
+        mac = FakeMac(on=True)
+        state = SWITCH.observe(mac)
+        self.assertEqual((state["exit"]["route"], state["routes"]["own"]["ok"], state["routes"]["friend"]["ok"]), ("own", True, True))
+        own_down = lambda args, timeout=30: subprocess.CompletedProcess(args, 0, "", "") if args[0] == "curl" and "127.0.0.1:1084" in args else mac(args, timeout)
+        state = SWITCH.observe(own_down)
+        self.assertEqual((state["exit"]["route"], state["routes"]["own"]["ok"]), ("friend", False))
+        self.assertIn("ru-vpn-routes", PAGE)
+        # Public repo: no server address or panel login in the page, only in own.json on the Mac mini.
+        for leak in ("155.212.208.35", "thegre7h", "nonpareil", "root@"):
+            self.assertNotIn(leak, PAGE)
+
+    def test_routes_and_own_info_reach_the_card(self):
+        (self.home / ".config" / "ru-proxy").mkdir(parents=True)
+        (self.home / ".config" / "ru-proxy" / "own.json").write_text(json.dumps({"ip": "198.51.100.7", "city": "СПб", "secret": "x"}))
+        state = SWITCH.process(self.home, lambda t: "o", self.now, FakeMac(on=True))
+        self.assertEqual(state["own_info"], {"ip": "198.51.100.7", "city": "СПб"})
+        with patch.object(SERVER, "RU_VPN_DIR", self.home / ".ru-vpn"):
+            view = SERVER._ru_vpn_view()
+        self.assertEqual((view["routes"]["own"]["ok"], view["own_info"]["ip"]), (True, "198.51.100.7"))
 
     def test_services_that_unload_a_moment_later_count_as_switched(self):
         # Seen live 04.12: launchctl still listed the services right after ru-proxy off returned.

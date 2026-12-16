@@ -18,6 +18,8 @@ import tempfile
 from typing import Optional
 from urllib.parse import urlsplit
 
+from . import media_video
+
 
 Request = Callable[[str, str, Optional[dict]], dict]
 Record = Callable[[dict], dict]
@@ -83,9 +85,13 @@ def _read_image(raw_path: object) -> bytes:
     return data
 
 
-def validate_x_post(text: object, images: object) -> list[bytes]:
+def validate_x_text(text: object) -> None:
     if not isinstance(text, str) or not 1 <= len(text.strip()) <= X_POST_TEXT_LIMIT:
         raise PublishError("invalid_x_post_text")
+
+
+def validate_x_post(text: object, images: object) -> list[bytes]:
+    validate_x_text(text)
     if not isinstance(images, list) or not 1 <= len(images) <= X_POST_IMAGE_LIMIT:
         raise PublishError("invalid_x_post_images")
     return _decode_images(images, X_POST_IMAGE_BYTES, "invalid_x_post_images")
@@ -139,7 +145,7 @@ def _https_url(value: object) -> bool:
         return False
 
 
-def _digest(manifest: dict) -> tuple[str, list[bytes]]:
+def _digest(manifest: dict, *, allow_video: bool = False) -> tuple[str, list[bytes]]:
     if not isinstance(manifest, dict):
         raise PublishError("invalid_manifest")
     job = manifest.get("id")
@@ -156,7 +162,18 @@ def _digest(manifest: dict) -> tuple[str, list[bytes]]:
     if not isinstance(title, str) or not title.strip() or len(title) > 300:
         raise PublishError("invalid_title")
     files = []
-    if platform == "instagram":
+    if "video" in manifest:
+        if not allow_video or "images" in manifest or "posts" in manifest:
+            raise PublishError("video_requires_buffer" if not allow_video else "invalid_video_draft")
+        if platform == "x":
+            validate_x_text(manifest.get("text"))
+        elif not isinstance(manifest.get("caption"), str):
+            raise PublishError("invalid_caption")
+        try:
+            files = [media_video.file_bytes(manifest["video"], manifest.get("thumbnailOffset"))]
+        except media_video.VideoError as error:
+            raise PublishError(str(error)) from None
+    elif platform == "instagram":
         caption, images = manifest.get("caption"), manifest.get("images")
         if not isinstance(caption, str):
             raise PublishError("invalid_caption")
@@ -208,11 +225,13 @@ def _locked_journal(path: Path) -> Iterator[None]:
 
 
 class _Journal:
-    def __init__(self, path: Path, digest: str):
+    def __init__(self, path: Path, digest: str | None):
         self.path = path
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
+            if digest is None:
+                raise Rejected("delivery_failed") from None
             self.state = {"digest": digest}
             return
         with os.fdopen(fd, "rb") as source:
@@ -227,7 +246,7 @@ class _Journal:
             raise PublishError("invalid_journal") from None
         if not isinstance(saved, dict) or not isinstance(saved.get("digest"), str):
             raise PublishError("invalid_journal")
-        if saved["digest"] != digest:
+        if digest is not None and saved["digest"] != digest:
             raise PublishError("manifest_changed")
         self.state = saved
 
@@ -418,7 +437,10 @@ def publish(manifest: dict, journal_path: Path, request: Request, record: Record
                 **published, "platform": platform, "title": manifest["title"],
                 "status": "published", "source_kind": "direct-publisher",
             }
-            journal.save(media_record=row)
+            if "posts" not in manifest:
+                journal.save(media_record=row, format="images")
+            else:
+                journal.save(media_record=row)
         return finish(manifest, journal, record)
 
 

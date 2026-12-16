@@ -100,6 +100,14 @@ def _call(raw, marks, generated):
     }
 
 
+# For the call chat (call_chat.load_tasks): the same tick rule over all calls, without the display limits.
+parse_date = _date
+
+
+def latest_marks(folder) -> dict:
+    return _marks(Path(folder))
+
+
 def call_tasks_projection(folder, owner=False, now=None):
     if not owner:
         return {'state': 'owner_required', 'calls': []}

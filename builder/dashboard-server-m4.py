@@ -27,7 +27,7 @@ from dashboard_builder import media_channel_directory
 from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
-from dashboard_builder import media_schedule, media_schedule_runtime
+from dashboard_builder import media_growth, media_schedule, media_schedule_runtime, media_video
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import iterations as iterations_view
@@ -39,7 +39,9 @@ from dashboard_builder.owner_decisions import (
     DecisionConflict, DecisionJournal, decision_projection, reviewed_response,
 )
 from dashboard_builder.context_library import context_library_projection
-from dashboard_builder.orange_audio import default_path as orange_audio_path, orange_audio_projection
+from dashboard_builder.orange_audio import default_path as orange_audio_path, orange_audio_projection, load_meetings as orange_meetings
+from dashboard_builder import call_chat
+from dashboard_builder.call_page import PAGE as CALL_PAGE, CSP as CALL_CSP
 from dashboard_builder.call_tasks import default_dir as call_tasks_dir, call_tasks_projection, record_mark as call_task_mark
 from dashboard_builder.docxx import docxx_projection, state_path as docxx_state_path
 from dashboard_builder.docxx_search import docxx_search
@@ -278,7 +280,7 @@ def _ru_vpn_view() -> dict:
     except (TypeError, ValueError):
         age = None
     agent = "ok" if age is not None and age <= CLAUDE_MODE_STALE_SECONDS else "stale"
-    keep = ("schema", "state", "services", "pac", "exit", "observed_at", "last_ok_at", "last_request", "recent")
+    keep = ("schema", "state", "services", "pac", "exit", "routes", "own_info", "observed_at", "last_ok_at", "last_request", "recent")
     return {**{key: state.get(key) for key in keep}, "agent": agent, "pending": pending}
 
 
@@ -2010,6 +2012,18 @@ def _assistant_prompt(request: dict, now: str) -> str:
     return cc_assistant.build_prompt(request, CC_DIGEST.extra("architecture"), now, CC_DIGEST.text())
 
 
+def _call_chat_runner(system: str, prompt: str, model: str) -> str:
+    """One «Спросить по звонку» answer: the same Claude Code CLI call as «Спросить», with the routed model."""
+    import daily_work_summarizer as summarizer  # Next to this file in ~/scripts (deploy_to_scripts.sh copies it).
+    cli = summarizer.find_cli(os.environ.get("CC_ASSISTANT_CLAUDE"))
+    if not cli:
+        raise RuntimeError("claude_not_found")
+    return summarizer.call_claude(cli, model, system, prompt, summarizer.DEFAULT_OUT / summarizer.WORKDIR_NAME)
+
+
+CALL_CHAT = call_chat.CallChat(_call_chat_runner, lambda: call_chat.chats_dir(HOME))
+
+
 def _architecture_payload() -> dict:
     # Anonymous visitors may open the tab too: one projection per 20 seconds is enough.
     with _ARCHITECTURE_LOCK:
@@ -2189,6 +2203,57 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not head:
             self.wfile.write(body)
         return True
+
+    def _serve_call_page(self) -> None:
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(CALL_PAGE)))
+        self.send_header('Content-Security-Policy', CALL_CSP)
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(CALL_PAGE)
+
+    def _handle_call_chat_ask(self) -> None:
+        # «Спросить по звонку» (Max 2026-12-16, #374): owner only; the model only answers.
+        body = self._platform_owner_body(call_chat.MAX_BODY_BYTES)
+        if body is None:
+            return
+        try:
+            request = call_chat.parse_request(body)
+            now = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z')
+            prompt, live = call_chat.prompt_for(
+                request, meetings=orange_meetings(orange_audio_path(HOME)), live=call_chat.read_live(call_chat.live_dir(HOME)),
+                calls=call_chat.load_tasks(call_chat.tasks_dir(HOME)), chats=call_chat.chats_dir(HOME), now=now)
+            job = CALL_CHAT.ask(request, prompt, live)
+        except ValueError:
+            self._json_response(400, {'error': 'invalid_question'})
+        except LookupError:
+            self._json_response(404, {'error': 'not_found'})
+        except call_chat.ChatBusy:
+            self._json_response(429, {'error': 'busy'})
+        except OSError:
+            self._json_response(503, {'error': 'chat_unavailable'})
+        else:
+            self._json_response(202, job)
+
+    def _handle_call_chat_task(self) -> None:
+        # «→ задача»: one line in call-tasks/adds.jsonl; call_tasks.py on this Mac writes it into the CRM card.
+        body = self._platform_owner_body(4096)
+        if body is None:
+            return
+        try:
+            task = call_chat.parse_task(body)
+            folder = call_chat.tasks_dir(HOME)
+            card = call_chat.card_for(call_chat.load_tasks(folder), task['meeting']) if task.get('meeting') else None
+            call_chat.queue_task(folder, task, card)
+        except ValueError:
+            self._json_response(400, {'error': 'invalid_task'})
+        except OSError:
+            self._json_response(503, {'error': 'tasks_unavailable'})
+        else:
+            self._json_response(200, {'queued': True, 'card': bool(card)})
 
     def _serve_jarvis_voice_page(self) -> None:
         self.send_response(200)
@@ -2433,6 +2498,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(400, {'error': 'invalid_sport_mark', 'reason': str(error)})
             except OSError:
                 self._json_response(503, {'error': 'today_unavailable'})
+            return
+        if parsed.path == '/api/call-chat':
+            self._handle_call_chat_ask()
+            return
+        if parsed.path == '/api/call-chat/task':
+            self._handle_call_chat_task()
             return
         if parsed.path == '/api/assistant':
             # «Спросить» (Max 2026-12-06): a question about the Command Center. Owner only; the model only answers.
@@ -3287,10 +3358,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def _handle_media_schedule(self, *, write=False, platform="instagram"):
         if write:
             # X takes up to four 1 MiB images as base64, Instagram up to ten 2 MiB slides.
-            body = self._platform_owner_body((6 if media_schedule_runtime.LANES[platform].network == "x" else 28) * 1024 * 1024)
+            network = media_schedule_runtime.LANES[platform].network
+            image_limit = (6 if network == "x" else 28) * 1024 * 1024
+            video_limit = media_schedule.video_body_limit(network)
+            body = self._platform_owner_body(max(image_limit, video_limit))
             if body is None:
                 return
             if not isinstance(body, dict):
+                self._json_response(400, {"error": "invalid_request"})
+                return
+            video = media_video.FIELDS <= body.keys() and "images" not in body
+            limit = video_limit if video else image_limit
+            if int(self.headers["Content-Length"]) > limit:
                 self._json_response(400, {"error": "invalid_request"})
                 return
         elif not self._decision_owner_authorized():
@@ -3800,6 +3879,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header('Content-Length', '0')
             self.end_headers()
             return
+        if parsed.path in ('/call', '/call/'):
+            # Макс 2026-12-16 (#374): «Спросить по звонку» в формате Granola. Страница без данных.
+            self._serve_call_page()
+            return
         if parsed.path in ('/voice', '/voice/'):
             # Макс 2026-12-08: живой голосовой разговор с Jarvis с телефона/Mac mini/MacBook. Страница без данных;
             # всё рабочее — в /api/jarvis-voice/* только владельцу.
@@ -3965,6 +4048,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return
             self._json_response(200, telephony_view.overview())
             return
+        if parsed.path == '/api/call-chat':
+            # «Спросить по звонку»: a live call, a meeting or the home list, with its chat. Owner only.
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+            self._json_response(200, call_chat.view(
+                query, meetings=orange_meetings(orange_audio_path(HOME)), live=call_chat.read_live(call_chat.live_dir(HOME)),
+                chats=call_chat.chats_dir(HOME)))
+            return
+        if parsed.path == '/api/call-chat/job':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            job = CALL_CHAT.get(parse_qs(parsed.query).get('id', [''])[0])
+            self._json_response(200 if job else 404, job or {'error': 'unknown_question'})
+            return
         if parsed.path == '/api/assistant':
             if not self._decision_owner_authorized():
                 self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
@@ -4015,6 +4115,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/media/factory/schedule/image':
             self._handle_media_schedule_image(parse_qs(parsed.query))
+            return
+        if parsed.path == '/api/media/growth':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            query = parse_qs(parsed.query)
+            filters = {name: query[name][0] for name in ('snapshot', 'period', 'brand', 'network', 'form', 'experiment') if name in query}
+            self._json_response(200, media_growth.overview(**filters))
             return
         if parsed.path == '/api/media/factory':
             if not self._decision_owner_authorized():

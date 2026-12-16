@@ -121,6 +121,11 @@ class MediaBufferTest(unittest.TestCase):
                 self.assertEqual([asset["image"]["id"] for asset in sent["assets"]],
                                  [f"asset{n:08d}" for n in range(1, slides + 1)])
                 self.assertEqual("metadata" in sent, platform == "instagram")
+                if platform == "instagram":
+                    self.assertEqual(sent["metadata"], {"instagram": {"type": "post", "shouldShareToFeed": True}})
+                journal = json.loads((self.folder / "journal" / f"{row['id']}.json").read_text())
+                self.assertEqual(journal["format"], "images")
+                self.assertEqual(journal["media_record"]["format"], "пост" if platform == "x" else "карусель")
                 self.assertEqual(self.tick(platform, buffer, self.due(row) + timedelta(seconds=30)), [])
                 self.assertEqual(len(buffer.created), 1)
 
