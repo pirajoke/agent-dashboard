@@ -9229,7 +9229,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <label>Подпись<input name="label" maxlength="40" placeholder="основной, для банков…"></label>
       <label>Тип<select name="kind"><option value="sim">SIM</option><option value="esim">eSIM</option><option value="virtual">Виртуальный номер</option></select></label>
       <label>Название, если «Другой»<input name="operator_label" maxlength="30" placeholder="Network School…"></label>
-      <label>Страна<input name="country" maxlength="2" placeholder="RU, FR, EU…"></label>
+      <label>Страна<input name="country" maxlength="2" pattern="[A-Za-z]{2}" title="Две латинские буквы: RU, FR, EU" placeholder="RU, FR, EU…"></label>
       <label>Куплена<input name="bought_on" type="date"></label>
       <label>Включить до<input name="activate_by" type="date"></label>
       <label class="tel-check"><input name="data_only" type="checkbox"> Только интернет, без номера</label>

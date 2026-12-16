@@ -124,6 +124,21 @@ class GroupsAndTravelTests(unittest.TestCase):
         self.assertIn("до 2027-02-24 (осталось 83 дн.)", sims["eu-new"]["hints"][0]["text"])
         self.assertEqual(sims["kr-old"]["hints"], [])
 
+    def test_activation_only_for_live_plans_and_on_the_deadline_day(self):
+        base = {"operator": "tripcom", "data_only": True, "activate_by": TODAY.isoformat()}
+        self.path.write_text(json.dumps({"sims": [
+            {**base, "id": "ok", "status": "unknown"}, {**base, "id": "blocked", "status": "blocked"},
+            {**base, "id": "nosms", "status": "no_sms"},
+            {"id": "ss", "operator": "sfr", "country": "ß"}, {"id": "lower", "operator": "other", "country": "fr"},
+        ]}))
+        sims = {s["id"]: s for s in telephony.overview(self.path, today=TODAY)["sims"]}
+        self.assertTrue(sims["ok"]["usable"])
+        self.assertIn("осталось 0 дн.", sims["ok"]["hints"][0]["text"])
+        for sim_id in ("blocked", "nosms"):
+            self.assertFalse(sims[sim_id]["usable"])
+            self.assertFalse(any("активировать" in h["text"] for h in sims[sim_id]["hints"]))
+        self.assertEqual((sims["ss"]["country"], sims["lower"]["country"]), ("FR", "FR"))  # "ß" falls back to SFR's FR
+
     def test_custom_name_only_for_other_and_newest_purchase_first(self):
         self.path.write_text(json.dumps({"sims": [
             {"id": "ns", "operator": "other", "operator_label": "Network School", "country": "MY",

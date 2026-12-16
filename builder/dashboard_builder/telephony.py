@@ -34,7 +34,9 @@ BALANCE_STALE_DAYS = 30
 IDLE_WARN_DAYS = 60
 _ID = re.compile(r"^[a-z0-9-]{1,40}$")
 _NUMBER = re.compile(r"^\+?[0-9 ()-]{5,22}$")
-_COUNTRY = re.compile(r"^[A-Z]{2}$")
+_COUNTRY = re.compile(r"^[A-Za-z]{2}$")  # ASCII on the raw value: "ß".upper() == "SS" must not pass
+# A travel eSIM can still be switched on only while nothing says it is dead or blocked.
+ACTIVATABLE = ("active", "unknown")
 
 # What Mark can do himself when SMS stop coming. Public operator facts, no account data.
 # Cooling period (since 2025-11-10): a SIM off the network for >72 h or back from abroad gets
@@ -113,7 +115,8 @@ def _clean_sim(raw: Any) -> dict | None:
     if not isinstance(raw, dict):
         return None
     sim_id = str(raw.get("id") or "")
-    country = _text(raw.get("country"), 8).upper()  # validated whole: "Georgia" must not become "GE"
+    country = _text(raw.get("country"), 8)  # validated whole: "Georgia" must not become "GE"
+    country = country.upper() if _COUNTRY.match(country) else ""
     operator = raw.get("operator") if raw.get("operator") in OPERATORS else None
     number = _text(raw.get("number"), 22)
     if not _ID.match(sim_id) or not operator or (number and not _NUMBER.match(number)):
@@ -122,8 +125,8 @@ def _clean_sim(raw: Any) -> dict | None:
         "id": sim_id, "operator": operator, "number": number,
         "label": _text(raw.get("label"), 40),
         "kind": raw.get("kind") if raw.get("kind") in KINDS else "sim",
-        "country": country if _COUNTRY.match(country)
-        else OPERATORS[operator]["country"] or ("RU" if number.replace(" ", "").startswith("+7") else ""),
+        "country": country
+        or OPERATORS[operator]["country"] or ("RU" if number.replace(" ", "").startswith("+7") else ""),
         # Shown instead of «Другой оператор» (e.g. an eSIM a coworking gave out).
         "operator_label": _text(raw.get("operator_label"), 30) if operator == "other" else "",
         "data_only": raw.get("data_only") is True,
@@ -141,6 +144,14 @@ def _days_since(day: str | None, today: date) -> int | None:
     return (today - date.fromisoformat(day)).days if day else None
 
 
+def _activatable(sim: dict, today: date) -> int | None:
+    """Days left to switch on an unused travel eSIM, or None. One rule for the badge and the hint."""
+    if not sim["data_only"] or sim["status"] not in ACTIVATABLE or not sim["activate_by"]:
+        return None
+    left = (date.fromisoformat(sim["activate_by"]) - today).days
+    return left if left >= 0 else None
+
+
 def _hints(sim: dict, today: date) -> list[dict]:
     """Plain-language warnings for one SIM, worst first. An archived SIM needs nothing done."""
     hints = []
@@ -155,8 +166,8 @@ def _hints(sim: dict, today: date) -> list[dict]:
     if sim["balance"] is not None and sim["balance"] < 0:
         hints.append({"level": "bad", "text": "Баланс ниже нуля: исходящие SMS и звонки могут не работать."})
     if sim["data_only"]:  # travel data plan: no number to lose and no balance to check
-        left = _days_since(today.isoformat(), date.fromisoformat(sim["activate_by"])) if sim["activate_by"] else None
-        if left is not None and left >= 0:
+        left = _activatable(sim, today)
+        if left is not None:
             hints.append({"level": "info", "text": f"Если ещё не включал — её можно активировать до {sim['activate_by']} (осталось {left} дн.)."})
         return hints
     idle = _days_since(sim["last_activity_on"], today)
@@ -184,8 +195,7 @@ def overview(path: Path | None = None, today: date | None = None) -> dict:
         sim["operator_name"] = sim["operator_label"] or info["name"]
         sim["group"] = "ru" if sim["country"] == "RU" else "foreign"
         sim["section"] = "trips" if sim["data_only"] or sim["status"] == "archived" else "wallet"
-        sim["usable"] = bool(sim["data_only"] and sim["status"] != "archived" and sim["activate_by"]
-                             and sim["activate_by"] >= today.isoformat())
+        sim["usable"] = _activatable(sim, today) is not None
         sim["help"] = {key: info[key] for key in ("balance_ussd", "support", "support_intl", "unlock_url", "cabinet_url")}
         sim["hints"] = _hints(sim, today)
         sims.append(sim)
