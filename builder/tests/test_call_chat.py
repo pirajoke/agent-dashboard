@@ -313,6 +313,8 @@ class ViewAndTaskTests(Tmp):
         self.assertEqual(len(loaded[-1]['steps']), 80)
         (self.dir / 'tasks.json').write_text('{"calls": "x"}')
         self.assertEqual(cc.load_tasks(self.dir), [])
+        (self.dir / 'tasks.json').write_text(json.dumps({'schema': 2, 'generated_at': iso(built), 'calls': calls}))
+        self.assertEqual(cc.load_tasks(self.dir), [])    # an unknown format is not read, like the «Задачи» tab
 
     def test_the_home_chat_keeps_its_history(self):
         chat = cc.CallChat(lambda *a: 'Кипр — 1800 евро', lambda: self.dir, spawn=lambda work: work())

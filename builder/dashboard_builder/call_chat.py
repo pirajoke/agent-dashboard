@@ -398,7 +398,10 @@ def load_tasks(directory: Path) -> list[dict]:
         data = json.loads(_read_small(Path(directory) / 'tasks.json', 8 * 1024 * 1024))
     except (OSError, ValueError, UnicodeError):
         return []
-    calls = data.get('calls') if isinstance(data, dict) else None
+    # the same file contract as the «Задачи» tab: an unknown schema is not read (review #376 r6)
+    if not isinstance(data, dict) or data.get('schema') != 1:
+        return []
+    calls = data.get('calls')
     if not isinstance(calls, list):
         return []
     generated = task_view.parse_date(data.get('generated_at'))
