@@ -1749,6 +1749,7 @@
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.domElement.className = 'campus-3d-canvas';
+        renderer.domElement.setAttribute('aria-hidden', 'true');
         stage.prepend(renderer.domElement);
 
         const scene = new THREE.Scene();
@@ -2361,6 +2362,9 @@
         function addLabel(kind, anchor, target) {
             const el = document.createElement('span');
             el.className = `campus-3d-label is-${kind}`;
+            // A name over the stage is a picture of what the map says; only the departments' buttons are for the keyboard
+            // and a screen reader, so they alone are not hidden (#362 review).
+            el.setAttribute('aria-hidden', 'true');
             labelsEl.append(el);
             const label = {el, anchor, visible: true};
             if (target) {
@@ -2372,54 +2376,211 @@
         }
         // In a crowd the names may touch. A finger on readable letters opens that name; elsewhere on the plates
         // the click goes to the one whose middle is nearest to the finger, whichever of them lies on top.
-        labelsEl.addEventListener('click', (event) => {
+        // A click is told in whole pixels and may be moved onto a name near the finger; the release of the finger
+        // tells where it really left the glass, in parts of a pixel. Only one finger counts at a time: the gesture
+        // begins when it touches, a release of another button ends it with nothing, and every click anywhere uses it up.
+        // Each pointer has its own gesture: a mouse pressed elsewhere while a finger is down does not take the finger's place.
+        // WebKit may give the click another pointer number than the finger had: then the latest release of the same kind
+        // of pointer is the click's. The campus takes the pointer while it may turn, so the finger is heard on the window.
+        const gestures = new Map();
+        let finger = null;
+        window.addEventListener('pointerdown', (event) => {
+            if (event.isTrusted && event.isPrimary) gestures.set(event.pointerId, {kind: event.pointerType, up: null});
+        }, true);
+        window.addEventListener('pointerup', (event) => {
+            const gesture = event.isTrusted && gestures.get(event.pointerId);
+            if (!gesture) return;
+            if (event.button === 0) gesture.up = {x: event.clientX, y: event.clientY, at: event.timeStamp};
+            else gestures.delete(event.pointerId);
+        }, true);
+        window.addEventListener('pointercancel', (event) => gestures.delete(event.pointerId), true);
+        // A click made by a script (a card closing itself, say) may come between the release and its own click: it is no finger's.
+        window.addEventListener('click', (event) => {
             if (!event.isTrusted) return;
-            // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
-            const reach = ({el}) => {
-                if (el.hidden || !el.dataset.clickable) return Infinity;
-                const box = el.getBoundingClientRect();
-                const dx = event.clientX - box.left - box.width / 2;
-                const dy = event.clientY - box.top - box.height / 2;
-                if (Math.abs(dx) > box.width / 2 || Math.abs(dy) > box.height / 2) return Infinity;
-                return Math.hypot(dx, dy);
-            };
-            // A finger on the letters one can read opens that name, whoever's middle is nearer.
-            const shown = event.target.closest?.('.campus-3d-label');
-            if (shown && labelsEl.contains(shown) && shown.dataset.clickable) {
-                const range = document.createRange();
-                // Only what is shown counts: letters cut off at the edge of their line are not there to read.
-                const onLetters = [...shown.querySelectorAll('strong, small')].some((part) => {
-                    const clip = part.getBoundingClientRect();
-                    // A finger is told in whole pixels: the edge of a letter is still the letter.
-                    if (event.clientX < clip.left - 1 || event.clientX > clip.right + 1
-                        || event.clientY < clip.top - 1 || event.clientY > clip.bottom + 1) return false;
-                    range.selectNodeContents(part);
-                    // The mark drawn before the title (✋) is no text to a range, but it stands at the start of its first line.
-                    // Nor is the ellipsis of a cut title: when the text runs past its box, its last shown line goes to the edge.
-                    const lines = [...range.getClientRects()].filter((line) => line.top < clip.bottom - 1 && line.bottom > clip.top + 1);
-                    if (lines.length) lines[0] = {left: clip.left, right: lines[0].right, top: lines[0].top, bottom: lines[0].bottom};
-                    if (lines.length && (part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1)) {
-                        const last = lines[lines.length - 1];
-                        lines[lines.length - 1] = {left: last.left, right: clip.right, top: last.top, bottom: last.bottom};
-                    }
-                    // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
-                    const mark = getComputedStyle(part, '::before');
-                    if (mark.content && mark.content !== 'none' && mark.content !== 'normal') {
-                        const pen = (labelsEl.markPen ||= document.createElement('canvas').getContext('2d'));
-                        pen.font = mark.font || `${mark.fontWeight} ${mark.fontSize} ${mark.fontFamily}`;
-                        const tall = parseFloat(mark.lineHeight) || parseFloat(mark.fontSize) * 1.25;
-                        lines.push({left: clip.left, right: clip.left + pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width,
-                            top: clip.top, bottom: clip.top + tall});
-                    }
-                    return lines.some((line) => event.clientX >= line.left - 1
-                        && event.clientX <= line.right + 1 && event.clientY >= line.top - 1 && event.clientY <= line.bottom + 1);
-                });
-                if (onLetters) return;
+            let id = gestures.get(event.pointerId)?.up ? event.pointerId : null;
+            if (id === null) {
+                for (const [other, gesture] of gestures) {
+                    if (!gesture.up || (event.pointerType && gesture.kind !== event.pointerType)) continue;
+                    if (id === null || gesture.up.at > gestures.get(id).up.at) id = other;
+                }
             }
+            const up = id === null ? null : gestures.get(id).up;
+            if (id !== null) gestures.delete(id);
+            for (const [other, gesture] of gestures) if (gesture.up && event.timeStamp - gesture.up.at > 1000) gestures.delete(other);
+            finger = event.detail > 0 && up && event.timeStamp - up.at < 1000 ? {event, x: up.x, y: up.y} : null;
+        }, true);
+        // Edges are half open, as the browser's own: a box from 100 to 164 holds 100 and 163.9, not 164.
+        const holds = (box, x, y) => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+        // Where a finger at x, y goes, the same for a click on a name and for a press begun on the stage and let go on a
+        // name: 'own' (the name under it, as the browser has it), a name to open instead, a figure on the stage, or nothing.
+        const grow = (box, by) => ({left: box.left - by, right: box.right + by, top: box.top - by, bottom: box.bottom + by});
+        // The letters one can read of a name. A finger told in whole pixels (WebKit: 92.23 is 92) was somewhere in the pixel
+        // after the one told, so the box of the letters gives a pixel on its left and top, never past its cut right and
+        // bottom edges (#362 review).
+        // Letters of a name other than the one the browser hit count only where they are seen: not under a name on top.
+        const seen = (el, line, x, y) => {
+            const px = Math.min(Math.max(x, line.left + 0.5), line.right - 0.5);
+            const py = Math.min(Math.max(y, line.top + 0.5), line.bottom - 0.5);
+            return document.elementFromPoint(px, py)?.closest('.campus-3d-label') === el;
+        };
+        function lettersUnder(el, x, y, own) {
+            const range = document.createRange();
+            const pen = (labelsEl.markPen ||= document.createElement('canvas').getContext('2d'));
+            return [...el.querySelectorAll('strong, small')].some((part) => {
+                const clip = part.getBoundingClientRect();
+                // A finger told as x stood in [x, x + 1): it reaches the box only if x + 1 passes its left (top) edge.
+                if (!clip.width || !(x > clip.left - 1 && x < clip.right && y > clip.top - 1 && y < clip.bottom)) return false;
+                range.selectNodeContents(part);
+                const style = getComputedStyle(part);
+                const rtl = style.direction === 'rtl';
+                // Only what is shown counts: letters cut off at the edge of their line are not there to read.
+                const lines = [...range.getClientRects()].filter((line) => line.top < clip.bottom - 1 && line.bottom > clip.top + 1)
+                    .map(({left, right, top, bottom}) => ({left, right, top, bottom}));
+                // Text measured by the pen is in the page's own pixels; the boxes are on the screen, with any zoom.
+                const scale = part.offsetWidth ? clip.width / part.offsetWidth : 1;
+                pen.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                // The «…» as the browser draws it: a pen may take another face of the font (Chromium: a fifth wider), so it
+                // is set in the name itself, unseen, with the same font, spacing and zoom (#362 review 3).
+                // A new span each time, dressed before it goes in: an observer still hears a span it saw leave, and a
+                // change to it would read as a change outside the scene and redraw the campus (#362 review 4).
+                const probe = document.createElement('span');
+                probe.textContent = '…';
+                probe.style.cssText = `position:absolute;left:0;top:0;visibility:hidden;white-space:pre;pointer-events:none;font:${style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`};letter-spacing:${style.letterSpacing}`;
+                el.append(probe);
+                const dots = probe.getBoundingClientRect().width || pen.measureText('…').width * scale;
+                probe.remove();
+                // Each letter where the browser laid it out (spaces are no letters: a line wrapped after a word keeps its
+                // space in the range, painted as nothing). Letters past a cut still have their place, unseen.
+                const glyphs = [], folded = [];
+                for (const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT), one = document.createRange(); walker.nextNode();) {
+                    const text = walker.currentNode.data;
+                    for (let i = 0; i < text.length;) {
+                        const step = text.codePointAt(i) > 0xffff ? 2 : 1;
+                        one.setStart(walker.currentNode, i); one.setEnd(walker.currentNode, i + step);
+                        const {left, right, top, bottom, width} = one.getBoundingClientRect();
+                        const char = text.slice(i, i + step);
+                        const space = /\s/u.test(char);
+                        if (width) glyphs.push({left, right, top, bottom, space});
+                        // WebKit folds the letters behind a «…» into a point where the «…» begins. Marks and format signs
+                        // (a soft hyphen, a direction mark, a vowel sign) have no width of their own anywhere (#362 review 5).
+                        else if (!space && !/[\p{M}\p{Cf}]/u.test(char)) folded.push({left, right, top, bottom});
+                        i += step;
+                    }
+                }
+                const letters = glyphs.filter((b) => !b.space);
+                const near = (line) => (b) => b.top < line.bottom - 1 && b.bottom > line.top + 1 && b.right > line.left - 1 && b.left < line.right + 1;
+                const on = (line) => letters.filter(near(line));
+                // Where the «…» ends on a cut line: where WebKit folded the hidden letters, or else (Chromium) after the last
+                // letter or space that leaves it room, without a margin: Chromium drops a letter that would end the «…» a
+                // tenth of a pixel past the edge.
+                const cutEnd = (line) => {
+                    const fold = folded.filter((b) => b.top < line.bottom - 1 && b.bottom > line.top + 1);
+                    if (fold.length) return rtl ? Math.max(...fold.map((b) => b.right)) - dots : Math.min(...fold.map((b) => b.left)) + dots;
+                    const fit = glyphs.filter((b) => b.top < line.bottom - 1 && b.bottom > line.top + 1
+                        && (rtl ? b.left - dots >= clip.left - 0.01 : b.right + dots <= clip.right + 0.01));
+                    return rtl ? (fit.length ? Math.min(...fit.map((b) => b.left)) : line.right) - dots
+                        : (fit.length ? Math.max(...fit.map((b) => b.right)) : line.left) + dots;
+                };
+                // Chromium may give a cut line twice (the whole line and the part shown): all boxes of that line move together.
+                const row = (line) => lines.filter((other) => other.top < line.bottom - 1 && other.bottom > line.top + 1);
+                // A line reaches as far as its letters do, not its trailing space (#362 review 3).
+                for (const line of lines) {
+                    const mine = on(line);
+                    if (!mine.length) continue;
+                    line.left = Math.max(line.left, Math.min(...mine.map((b) => b.left)));
+                    line.right = Math.min(line.right, Math.max(...mine.map((b) => b.right)));
+                }
+                // A line cut at its side (one line, «…» at the end) shows the letters that fit with the «…» and no more:
+                // the rest runs on, unseen, and the gap after the «…» is empty (#362 review).
+                const oneLine = style.whiteSpace === 'nowrap' || style.textWrapMode === 'nowrap';
+                if (lines.length && oneLine && part.scrollWidth > part.clientWidth + 1) {
+                    // The line ends where its «…» does: WebKit gives the letters behind it no width, so the letters
+                    // alone stop short of the dots (#362 review 4).
+                    const end = cutEnd(lines[0]);
+                    for (const line of lines) {
+                        if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
+                        line.cut = true;
+                    }
+                }
+                // The mark drawn before the title (✋) is no text to a range: it stands at the start of the first line,
+                // on the left in a left-to-right title and on the right in a right-to-left one.
+                const mark = getComputedStyle(part, '::before');
+                const marked = mark.content && mark.content !== 'none' && mark.content !== 'normal';
+                if (marked && lines.length) {
+                    if (rtl) lines[0].right = clip.right; else lines[0].left = clip.left;
+                }
+                // Nor is the ellipsis of a title cut below its last shown line: it stands right after that line's
+                // letters. A word too wide for its line needs nothing more, its line already reaches the edge.
+                // Only letters left below the cut tell it was cut: a taller mark alone may make the box scroll (#362 review 3).
+                // When the line and its «…» do not fit together, the browser drops letters until they do.
+                if (lines.length && letters.some((b) => b.top >= clip.bottom - 1)) {
+                    const last = lines[lines.length - 1], end = cutEnd(last);
+                    for (const line of row(last)) {
+                        if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
+                        line.cut = true;
+                    }
+                }
+                // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
+                if (marked) {
+                    pen.font = mark.font || `${mark.fontWeight} ${mark.fontSize} ${mark.fontFamily}`;
+                    const tall = (parseFloat(mark.lineHeight) || parseFloat(mark.fontSize) * 1.25) * scale;
+                    const wide = pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width * scale;
+                    lines.push({left: rtl ? clip.right - wide : clip.left, right: rtl ? clip.right : clip.left + wide,
+                        top: clip.top, bottom: clip.top + tall});
+                }
+                // The finger's pixel of room is not given past a «…»: the dots already carry their own margin (#362 review 4).
+                const room = (line) => {
+                    const box = grow(line, 1);
+                    if (line.cut) { if (rtl) box.left = line.left; else box.right = line.right; }
+                    return box;
+                };
+                return lines.some((line) => holds(room(line), x, y) && (own || seen(el, line, x, y)));
+            });
+        }
+        function chooseAt(x, y, target) {
+            // Only what the stage shows of a name counts: the part past its edge is cut away.
+            const shownArea = labelsEl.getBoundingClientRect();
+            const open = (label) => !label.el.hidden && label.el.dataset.clickable;
+            const middle = ({el}) => { const box = el.getBoundingClientRect(); return Math.hypot(x - box.left - box.width / 2, y - box.top - box.height / 2); };
+            if (holds(shownArea, x, y)) {
+                // A finger on the letters one can read opens that name, whoever's middle is nearer, whichever name the
+                // browser put the tap on.
+                const read = labels.filter((label) => open(label) && lettersUnder(label.el, x, y, Boolean(target && label.el.contains(target))));
+                if (read.length) {
+                    if (target && read.some(({el}) => el.contains(target))) return 'own';
+                    return read.sort((a, b) => middle(a) - middle(b))[0].el;
+                }
+            }
+            // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
+            const reach = (label) => {
+                if (!open(label)) return Infinity;
+                const box = label.el.getBoundingClientRect();
+                const cut = {left: Math.max(box.left, shownArea.left), right: Math.min(box.right, shownArea.right),
+                    top: Math.max(box.top, shownArea.top), bottom: Math.min(box.bottom, shownArea.bottom)};
+                return holds(cut, x, y) ? middle(label) : Infinity;
+            };
             const nearest = labels.map((label) => ({label, reach: reach(label)})).sort((a, b) => a.reach - b.reach)[0];
-            if (!nearest || nearest.reach === Infinity || nearest.label.el.contains(event.target)) return;
+            // The finger missed every name: the browser moved the whole tap onto one. What is under the finger opens:
+            // a figure on the stage if there is one, else nothing.
+            if (!nearest || nearest.reach === Infinity) {
+                const board = renderer.domElement.getBoundingClientRect();
+                return holds(shownArea, x, y) && holds(board, x, y) ? pickAt(x, y) : null;
+            }
+            if (target && nearest.label.el.contains(target)) return 'own';
+            return nearest.label.el;
+        }
+        labelsEl.addEventListener('click', (event) => {
+            // A key or a script clicks a name on purpose; only a finger or a mouse can miss.
+            if (!event.isTrusted || event.detail === 0) return;
+            const fingerX = finger?.event === event ? finger.x : event.clientX;
+            const fingerY = finger?.event === event ? finger.y : event.clientY;
+            finger = null;
+            const choice = chooseAt(fingerX, fingerY, event.target);
+            if (choice === 'own') return;
+            // Another name opens instead (its own click, from a script, goes straight to it), or a figure, or nothing.
+            if (!choice || !labelsEl.contains(choice)) event.preventDefault();
             event.stopPropagation();
-            nearest.label.el.click();
+            choice?.click();
         }, true);
         function setLabelText(label, title, detail) {
             const strong = document.createElement('strong');
@@ -2583,6 +2744,7 @@
         }
         labels.filter((label) => label.el.classList.contains('is-department')).forEach((label) => {
             label.el.dataset.clickable = 'true';
+            label.el.removeAttribute('aria-hidden');
             label.el.setAttribute('role', 'button');
             label.el.tabIndex = 0;
             const open = () => {
@@ -3967,9 +4129,29 @@
             return [(projected.x * 0.5 + 0.5) * width, (-projected.y * 0.5 + 0.5) * height];
         }
         let lastLook = '';
+        // Some browsers tell a finger only in whole pixels (WebKit: 244.9 is 244). The names stand on whole pixels of the
+        // window too, and so do the left and top edges of their letters: a whole-pixel finger is then on one side of an edge
+        // or the other. A page drawn larger or smaller (zoom) has its own pixels, so the grid is counted in the window's.
         function placeLabels() {
             const width = stage.clientWidth;
             const height = stage.clientHeight;
+            const origin = labelsEl.getBoundingClientRect();
+            const zoom = labelsEl.offsetWidth ? origin.width / labelsEl.offsetWidth : 1;
+            const onGrid = (start, at) => (Math.round(start + at * zoom) - start) / zoom;
+            // Where the letters begin inside a name: with the page zoomed, its padding is no longer whole pixels,
+            // so the letters are put on the grid, not the frame around them.
+            const inset = (el) => {
+                const first = el.firstElementChild;
+                return first ? [el.clientLeft + first.offsetLeft, el.clientTop + first.offsetTop] : [0, 0];
+            };
+            // A name is moved from where the page laid it out (lift: its margin); left and top are where it should stand.
+            const put = (el, left, top, [ix, iy], lift) => {
+                const x = onGrid(origin.left, left + ix) - ix;
+                const y = onGrid(origin.top, top + iy) - iy - lift;
+                // Written in full: the layer itself may stand a 2048th of a pixel off, and a rounded number would keep it there.
+                el.style.transform = `translate(${x}px, ${y}px)`;
+            };
+            const free = [];
             const placed = [];
             // When the campus turns, everyone looks for a place again.
             const look = `${camera.matrixWorld.elements.join()} ${camera.projectionMatrix.elements.join()} ${width}x${height}`;
@@ -4010,7 +4192,18 @@
                     return;
                 }
                 if (label.el.style.zIndex !== depth) label.el.style.zIndex = depth;
-                label.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${under ? '4px' : '-100%'})`;
+                free.push({label, x, y, under});
+            });
+            // A name hangs centred over its figure. Its size is read for all of them first, so the page is laid out once;
+            // the middle is counted here, not by the browser, so that the edges, too, stand on whole pixels.
+            free.forEach((item) => {
+                item.w = item.label.el.offsetWidth;
+                item.h = item.label.el.offsetHeight;
+                item.lift = item.label.el.offsetTop;
+                item.inset = inset(item.label.el);
+            });
+            free.forEach(({label, x, y, under, w, h, lift, inset: at}) => {
+                put(label.el, x - w / 2, lift + (under ? y + 4 : y - h), at, lift);
             });
             if (placed.length) {
                 // All sizes are read before anything is moved, so the page is laid out once.
@@ -4018,6 +4211,7 @@
                     item.w = item.label.el.offsetWidth;
                     item.h = item.label.el.offsetHeight;
                     item.lift = item.label.el.offsetTop;
+                    item.inset = inset(item.label.el);
                     item.top = item.under ? item.y + 4 + (narrowStage ? (item.label.row || 0) * 17 : 0) : item.y - item.h;
                     item.top += item.lift;
                 });
@@ -4068,7 +4262,7 @@
                     item.label.kept = shift && {...shift, w: item.w, h: item.h, ...item.home};
                     // Even when the campus turns, the name rides on from here.
                     item.label.last = shift;
-                    item.label.el.style.transform = `translate(${item.left.toFixed(1)}px, ${(item.top - item.lift).toFixed(1)}px)`;
+                    put(item.label.el, item.left, item.top, item.inset, item.lift);
                 });
             }
             if (focusAnchor) {
@@ -4155,6 +4349,11 @@
             drag.moved = 0;
         });
         canvas.addEventListener('pointermove', (event) => {
+            // A mouse whose release was not heard here moves with no button down: the turn is over (#362 review).
+            if (drag.id === event.pointerId && event.pointerType === 'mouse' && !(event.buttons & 1)) {
+                drag.id = null;
+                canvas.style.cursor = 'grab';
+            }
             if (drag.id !== event.pointerId) {
                 canvas.style.cursor = pickAt(event.clientX, event.clientY) ? 'pointer' : 'grab';
                 return;
@@ -4186,6 +4385,19 @@
         }
         canvas.addEventListener('pointerup', endDrag);
         canvas.addEventListener('pointercancel', endDrag);
+        // A press begun on the stage and let go elsewhere (on a name, say) ends here: the browser clicks neither, so the
+        // place it was let go decides once, as a tap there would (#362 review).
+        const endAway = (event) => {
+            if (drag.id !== event.pointerId || event.target === canvas) return;
+            const click = drag.moved + Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) < 6;
+            drag.id = null;
+            canvas.style.cursor = 'grab';
+            if (!click || event.type !== 'pointerup' || !labelsEl.contains(event.target)) return;
+            const choice = chooseAt(event.clientX, event.clientY, null);
+            choice?.click();
+        };
+        window.addEventListener('pointerup', endAway, true);
+        window.addEventListener('pointercancel', endAway, true);
         canvas.addEventListener('dblclick', () => {
             Object.assign(view, defaultView);
             updateCamera();

@@ -806,10 +806,10 @@ def build_department_campus_html() -> str:
     <label class="campus-department-picker" data-campus-department-picker hidden>
         Отдел <span data-campus-department-picker-slot></span>
     </label>
-    <div class="campus-stage-3d" data-campus-3d data-campus-3d-state="off" hidden aria-hidden="true">
+    <div class="campus-stage-3d" data-campus-3d data-campus-3d-state="off" hidden>
         <div class="campus-3d-labels" data-campus-3d-labels></div>
-        <div class="campus-3d-focus" data-campus-3d-focus hidden></div>
-        <p class="campus-3d-hint" hidden>Потяни, чтобы повернуть · нажми на отдел — кто чем занят</p>
+        <div class="campus-3d-focus" data-campus-3d-focus hidden aria-hidden="true"></div>
+        <p class="campus-3d-hint" hidden aria-hidden="true">Потяни, чтобы повернуть · нажми на отдел — кто чем занят</p>
     </div>
     <div class="campus-map" aria-label="Семь отделов Pixel Verse">
         <div class="campus-boulevard" aria-hidden="true"></div>
