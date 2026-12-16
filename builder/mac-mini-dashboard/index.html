@@ -5271,6 +5271,14 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .tel-group h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; color: var(--mm-ink); font-size: 17px; font-weight: 750; }
 .tel-group h3 span { color: var(--mm-muted); font-size: 14px; font-weight: 600; }
 .tel-check { display: flex; align-items: center; gap: 8px; }
+/* Max 2026-12-16 «можно сделать фильтр по странам»: chips over both the cards and the trips timeline. */
+.tel-filter { display: flex; gap: 8px; margin: 0 0 4px; padding: 2px 2px 6px; overflow-x: auto; scrollbar-width: none; }
+.tel-filter::-webkit-scrollbar { display: none; }
+.tel-chip { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 6px 12px; color: var(--mm-ink); font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 999px; cursor: pointer; }
+.tel-chip span { color: var(--mm-muted); font-weight: 650; }
+.tel-chip[aria-pressed="true"] { color: var(--mm-surface); background: var(--mm-ink); border-color: var(--mm-ink); }
+.tel-chip[aria-pressed="true"] span { color: inherit; opacity: .75; }
+.tel-chip:focus-visible { outline: 3px solid var(--mm-accent); outline-offset: 2px; }
 /* Max 2026-12-16 picked mockup #5 «с лентой»: wallet cards on top, a trips timeline below. */
 .tel-trips summary { display: flex; align-items: baseline; gap: 8px; color: var(--mm-ink); font-size: 17px; font-weight: 750; cursor: pointer; list-style: none; }
 .tel-trips summary::-webkit-details-marker { display: none; }
@@ -5306,6 +5314,11 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .tel-card[data-operator="airalo"] { --tel-a: #3b3f46; --tel-b: #15171b; }
 .tel-card[data-operator="klook"] { --tel-a: #ff5b00; --tel-b: #a83a00; }
 .tel-flag { font-size: 18px; line-height: 1; }
+/* A SIM without a known operator wears its country's colours (Max 2026-12-16: AZ, MY, ID, KZ SIMs before numbers). */
+.tel-card[data-operator="other"][data-country="AZ"] { --tel-a: #00b5e2; --tel-b: #3f9c35; }
+.tel-card[data-operator="other"][data-country="KZ"] { --tel-a: #00afca; --tel-b: #0a6f86; }
+.tel-card[data-operator="other"][data-country="ID"] { --tel-a: #e0262f; --tel-b: #8e1218; }
+.tel-card[data-operator="other"][data-country="MY"] { --tel-a: #1b3a8c; --tel-b: #cc0001; }
 .tel-card[data-status="archived"] { filter: grayscale(.8); opacity: .65; }
 .tel-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tel-top b { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
@@ -16647,6 +16660,7 @@ async function mediaPost(path, body) {
 const TEL_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/telephony`;
 const TEL_STATUS = { active: '✅ работает', cooling: '⏳ период охлаждения', no_sms: '📵 не приходят SMS', blocked: '⛔ заблокирован', unknown: '❔ не проверен', archived: '🗄 в архиве' };
 let telData = null;
+let telCountryPick = '';
 let telBusy = false;
 function telDay(iso) {
   if (!iso) return '';
@@ -16676,6 +16690,8 @@ function telFlag(country) {
 }
 function telCountry(country) {
   if (!country) return '';
+  const short = { EU: 'Европа', KR: 'Корея', US: 'США', GB: 'Великобритания' }[country];
+  if (short) return short;
   try { return new Intl.DisplayNames(['ru'], { type: 'region' }).of(country) || country; } catch (_) { return country; }
 }
 function telNumber(number, sim) {
@@ -16691,7 +16707,7 @@ function telCard(sim) {
   const e = mediaEsc;
   const status = TEL_STATUS[sim.status] || sim.status;
   const logo = TEL_LOGOS[sim.operator] || TEL_LOGOS.other;
-  return `<li><button type="button" class="tel-card" data-status="${e(sim.status)}" data-operator="${e(sim.operator)}" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
+  return `<li><button type="button" class="tel-card" data-status="${e(sim.status)}" data-operator="${e(sim.operator)}" data-country="${e(sim.country || '')}" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
     + `<span class="tel-top"><span class="tel-logo" aria-hidden="true">${logo.html}</span>${logo.word ? `<b class="tel-sr">${e(sim.operator_name)}</b>` : `<b>${e(sim.operator_name)}</b>`}${telFlag(sim.country) ? `<span class="tel-flag" title="${e(telCountry(sim.country))}">${telFlag(sim.country)}</span>` : ''}<span class="tel-badge">${e(status)}</span></span>`
     + `<span class="tel-number">${e(telNumber(sim.number, sim))}</span>`
     + `<span class="tel-bottom"><span>${e(sim.label || TEL_KIND[sim.kind] || 'SIM')}</span><span>${e(TEL_KIND[sim.kind] || 'SIM')}${sim.data_only ? '' : ` · ${e(telBalance(sim))}`}</span></span>`
@@ -16749,6 +16765,19 @@ function telClose() {
   const dialog = document.getElementById('tel-dialog');
   if (dialog.open) dialog.close(); else dialog.removeAttribute('open');
 }
+// Countries in the list: Russia first, then by how many SIMs, then by name.
+function telCountries(sims) {
+  const counts = new Map();
+  sims.forEach(sim => { if (sim.country) counts.set(sim.country, (counts.get(sim.country) || 0) + 1); });
+  return [...counts.entries()].sort((a, b) => (a[0] === 'RU' ? -1 : b[0] === 'RU' ? 1 : 0) || (b[1] - a[1]) || telCountry(a[0]).localeCompare(telCountry(b[0]), 'ru'));
+}
+function telFilterBar(sims, countries) {
+  if (countries.length < 2) return '';
+  const e = mediaEsc;
+  const chip = (code, text, count) => `<button type="button" class="tel-chip" data-tel-country="${e(code)}" aria-pressed="${telCountryPick === code ? 'true' : 'false'}">${text} <span>${count}</span></button>`;
+  return `<div class="tel-filter" role="toolbar" aria-label="Фильтр по странам">${chip('', 'Все', sims.length)}`
+    + countries.map(([code, count]) => chip(code, `${telFlag(code)} ${e(telCountry(code))}`.trim(), count)).join('') + '</div>';
+}
 function telRender(data) {
   telData = data;
   const list = document.getElementById('tel-list');
@@ -16764,10 +16793,13 @@ function telRender(data) {
   state.hidden = Boolean(sims.length);
   state.className = 'mm-notice';
   state.textContent = sims.length ? '' : 'Пока ни одной SIM. Нажми «Добавить SIM».';
+  const countries = telCountries(sims);
+  if (!countries.some(([code]) => code === telCountryPick)) telCountryPick = '';
+  const shown = telCountryPick ? sims.filter(sim => sim.country === telCountryPick) : sims;
   // Max 2026-12-16 «5 супер и с лентой топ»: «Мои номера» картами (российские первыми), под ними лента поездок.
-  const wallet = sims.filter(sim => sim.section !== 'trips').sort((a, b) => (a.group === 'ru' ? 0 : 1) - (b.group === 'ru' ? 0 : 1));
-  const trips = sims.filter(sim => sim.section === 'trips').sort((a, b) => (Number(b.usable) - Number(a.usable)) || String(b.bought_on || '').localeCompare(String(a.bought_on || '')));
-  list.innerHTML = (wallet.length ? `<section class="tel-group"><h3>Мои номера <span>${wallet.length}</span></h3><ul class="tel-grid">${wallet.map(telCard).join('')}</ul></section>` : '')
+  const wallet = shown.filter(sim => sim.section !== 'trips').sort((a, b) => (a.group === 'ru' ? 0 : 1) - (b.group === 'ru' ? 0 : 1));
+  const trips = shown.filter(sim => sim.section === 'trips').sort((a, b) => (Number(b.usable) - Number(a.usable)) || String(b.bought_on || '').localeCompare(String(a.bought_on || '')));
+  list.innerHTML = telFilterBar(sims, countries) + (wallet.length ? `<section class="tel-group"><h3>Мои номера <span>${wallet.length}</span></h3><ul class="tel-grid">${wallet.map(telCard).join('')}</ul></section>` : '')
     + (trips.length ? `<details class="tel-group tel-trips" open><summary>🧳 Поездки <span>${trips.length}</span></summary><ol class="tel-timeline">${trips.map(telTrip).join('')}</ol></details>` : '');
   if (telOpenId) telShow(telOpenId);
 }
@@ -16819,10 +16851,18 @@ document.getElementById('tel-form')?.addEventListener('submit', async event => {
   const sim = telFormSim(form);
   if (await telSend({ action: 'save', sim })) form.hidden = true;
 });
-document.getElementById('tel-list')?.addEventListener('click', event => {
+function telListClick(event) {
+  const pick = event.target.closest('[data-tel-country]');
+  if (pick && telData) {
+    telCountryPick = pick.dataset.telCountry;
+    telRender(telData);
+    [...document.querySelectorAll('#tel-list [data-tel-country]')].find(item => item.dataset.telCountry === telCountryPick)?.focus();
+    return;
+  }
   const card = event.target.closest('[data-tel-open]');
   if (card) telShow(card.dataset.telOpen);
-});
+}
+document.getElementById('tel-list')?.addEventListener('click', telListClick);
 document.getElementById('tel-dialog-body')?.addEventListener('click', async event => {
   const edit = event.target.closest('[data-tel-edit]');
   const drop = event.target.closest('[data-tel-delete]');
