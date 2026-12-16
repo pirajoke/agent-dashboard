@@ -2460,7 +2460,7 @@
                         one.setStart(walker.currentNode, i); one.setEnd(walker.currentNode, i + step);
                         const {left, right, top, bottom, width} = one.getBoundingClientRect();
                         const space = /\s/u.test(char);
-                        if (width) glyphs.push({left, right, top, bottom, space});
+                        if (width) glyphs.push({left, right, top, bottom, space, back: /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u.test(char)});
                         // Marks and format signs (a soft hyphen, a direction mark, a vowel sign) have no width of their own.
                         order.push({left, right, top, bottom, width, letter: !space && !/[\p{M}\p{Cf}]/u.test(char)});
                         i += step;
@@ -2497,10 +2497,22 @@
                 // A line cut at its side (one line, «…» at the end) shows the letters that fit with the «…» and no more:
                 // the rest runs on, unseen, and the gap after the «…» is empty (#362 review).
                 const oneLine = style.whiteSpace === 'nowrap' || style.textWrapMode === 'nowrap';
-                // Right-to-left words cut in a left-to-right title: WebKit may draw the «…» on their far side and give
-                // their letters places that are not where they are painted, so the line keeps its whole width (#362 review 5).
-                const mixed = !rtl && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u.test(part.textContent);
-                const edge = (line) => (mixed ? clip.right : cutEnd(line));
+                // A left-to-right title cut inside right-to-left words: the «…» goes on their far side and pushes the
+                // shown words on by its own width, so they end a «…» past where their letters are told to be. It is told
+                // by a right-to-left letter shown last by the edge; right-to-left words hidden whole behind an ordinary
+                // «…» do not count (#362 review 6).
+                // WebKit may give a hidden right-to-left letter a box from the «…» far past the edge: no letter is that wide.
+                const wide = 1.5 * (parseFloat(style.fontSize) || 12) * scale;
+                const backAtEdge = (line) => {
+                    const shown = glyphs.filter((b) => !b.space && b.top < line.bottom - 1 && b.bottom > line.top + 1
+                        && b.right > clip.left && b.left < clip.right && b.right - b.left <= wide);
+                    const last = shown.length ? shown.reduce((a, b) => (b.right > a.right ? b : a)) : null;
+                    return last?.back ? last : null;
+                };
+                const edge = (line) => {
+                    const last = rtl ? null : backAtEdge(line);
+                    return last ? Math.min(clip.right, last.right + dots) : cutEnd(line);
+                };
                 if (lines.length && oneLine && part.scrollWidth > part.clientWidth + 1) {
                     // The line ends where its «…» does: WebKit gives the letters behind it no width, so the letters
                     // alone stop short of the dots (#362 review 4).
