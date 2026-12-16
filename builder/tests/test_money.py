@@ -438,6 +438,11 @@ class StatsAdviceTests(unittest.TestCase):
             self.assertEqual((data["stats"], data["advice"]), (None, None), broken)
         self.write("money-stats.json", {"currency": "EUR", "months": []})  # статистика только в рублях
         self.assertIsNone(money.stats(self.base))
+        # Ревью #364: слишком глубокий JSON (RecursionError в декодере) — тоже null, а не ошибка всего /api/money
+        self.write("money-stats.json", "[" * 200000 + "]" * 200000)
+        self.write("money-advice.json", "[" * 200000)
+        data = money.overview(self.base)
+        self.assertEqual((data["stats"], data["advice"]), (None, None))
 
     def test_stats_sanitized(self):
         month = lambda m, total, complete=True: {"month": m, "total_cents": total, "complete": complete, "days_with_data": 30,

@@ -53,7 +53,7 @@ def _base() -> Path:
 def _read(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # слишком глубокий JSON — тоже «файла нет» (ревью #364)
         return {}
     return data if isinstance(data, dict) else {}
 

@@ -127,7 +127,7 @@ async function check(browser, width, scheme) {
     // Категории: среднее, этот месяц, ▲ рост — цвет внимания, ▼ падение — спокойный, null — «—»
     const rows = page.locator('#money-stats-cats > li');
     assert.equal(await rows.count(), 8);
-    assert.equal(clean(await rows.nth(0).textContent()), 'Fixture Food ▲ 12% больше среднего в среднем 18 000 ₽ в месяц · в этом месяце 6 000 ₽');
+    assert.equal(clean(await rows.nth(0).textContent()), 'Fixture Food ▲ 12,4% больше среднего в среднем 18 000 ₽ в месяц · в этом месяце 6 000 ₽');
     assert.deepEqual(await page.locator('#money-stats-cats .money-stats-chg').evaluateAll(nodes => nodes.slice(0, 4).map(n => n.dataset.dir)),
       ['up', 'down', 'none', 'same']);
     assert.equal(clean(await rows.nth(2).locator('.money-stats-chg').textContent()), '— нет сравнения');
@@ -172,7 +172,7 @@ async function check(browser, width, scheme) {
     assert.equal(layout.scroll, true, `No horizontal scroll at ${width}px`);
     assert.equal(layout.below, true, 'Stats card below the chart card');
     assert.equal(layout.inside, true, 'Stats card and chart inside the page');
-    if (width <= 560) assert.ok(layout.fold >= 44, `Fold button ≥44px: ${layout.fold}`);
+    assert.ok(layout.fold >= 44, `Fold button ≥44px at ${width}px: ${layout.fold}`);
 
     // Контраст ≥ 4.5 в светлой и тёмной теме: стекло поверх самого светлого места фона
     const backdrop = scheme === 'dark' ? 'rgb(11, 29, 54)' : 'rgb(255, 255, 255)';
@@ -228,6 +228,24 @@ async function check(browser, width, scheme) {
     assert.equal(clean(await page.locator('#money-stats-empty').textContent()), 'Статистика копится: нужен хотя бы один полный месяц');
     assert.equal(await page.locator('#money-stats-body').isVisible(), false);
     assert.equal(await page.locator('#money-stats-fx').isVisible(), false);
+
+    // Ревью #364: месяц ниже нуля виден под нулём, среднее 0 ₽ — тоже линия, 0,4% — рост, а не «как обычно»
+    payload = base();
+    payload.stats.months = [month('2024-11', -4050), month('2024-12', 4050), month('2025-01', 1000, false, 8)];
+    payload.stats.average_month_cents = 0;
+    payload.stats.categories = [cat('Fixture Small', 100000, 40000, 0.4), cat('Fixture Tiny', 100000, 40000, -0.04)];
+    await open();
+    const neg = await page.evaluate(() => {
+      const rects = [...document.querySelectorAll('#money-stats-chart svg rect')].map(r => ({ y: +r.getAttribute('y'), h: +r.getAttribute('height') }));
+      const zero = [...document.querySelectorAll('#money-stats-chart svg text')].find(t => t.textContent.trim() === '0 ₽');
+      return { rects, zeroY: zero ? +zero.getAttribute('y') - 4 : null };
+    });
+    assert.ok(neg.rects[0].h > 1, `Negative month has a bar: ${JSON.stringify(neg.rects[0])}`);
+    assert.ok(neg.zeroY !== null && Math.abs(neg.rects[0].y - neg.zeroY) < 1, 'Negative bar starts at zero and goes down');
+    assert.ok(neg.rects[1].y + neg.rects[1].h <= neg.zeroY + 1, 'Positive bar ends at zero');
+    assert.equal(await page.locator('#money-stats-chart svg line[data-avg]').count(), 1, 'Zero average still drawn');
+    assert.deepEqual((await page.locator('#money-stats-cats .money-stats-chg').allTextContents()).map(clean),
+      ['▲ 0,4% больше среднего', '▼ 0,04% меньше среднего']);
 
     // Нет файла статистики — карточки нет
     payload = base();
