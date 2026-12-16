@@ -2451,20 +2451,26 @@
                 probe.remove();
                 // Each letter where the browser laid it out (spaces are no letters: a line wrapped after a word keeps its
                 // space in the range, painted as nothing). Letters past a cut still have their place, unseen.
-                const glyphs = [], folded = [];
+                const glyphs = [], order = [];
                 for (const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT), one = document.createRange(); walker.nextNode();) {
                     const text = walker.currentNode.data;
                     for (let i = 0; i < text.length;) {
                         const step = text.codePointAt(i) > 0xffff ? 2 : 1;
+                        const char = text.slice(i, i + step);
                         one.setStart(walker.currentNode, i); one.setEnd(walker.currentNode, i + step);
                         const {left, right, top, bottom, width} = one.getBoundingClientRect();
-                        const space = /\s/u.test(text.slice(i, i + step));
+                        const space = /\s/u.test(char);
                         if (width) glyphs.push({left, right, top, bottom, space});
-                        // WebKit folds the letters behind a «…» into a point where the «…» begins.
-                        else if (!space) folded.push({left, right, top, bottom});
+                        // Marks and format signs (a soft hyphen, a direction mark, a vowel sign) have no width of their own.
+                        order.push({left, right, top, bottom, width, letter: !space && !/[\p{M}\p{Cf}]/u.test(char)});
                         i += step;
                     }
                 }
+                // WebKit folds the letters behind a «…» into a point where the «…» begins: they are the run with no width
+                // that ends the text, not a letter with no width of its own inside it (#362 review 5).
+                let tail = order.length;
+                while (tail > 0 && !order[tail - 1].width) tail -= 1;
+                const folded = order.slice(tail).filter((b) => b.letter);
                 const letters = glyphs.filter((b) => !b.space);
                 const near = (line) => (b) => b.top < line.bottom - 1 && b.bottom > line.top + 1 && b.right > line.left - 1 && b.left < line.right + 1;
                 const on = (line) => letters.filter(near(line));
@@ -2491,10 +2497,14 @@
                 // A line cut at its side (one line, «…» at the end) shows the letters that fit with the «…» and no more:
                 // the rest runs on, unseen, and the gap after the «…» is empty (#362 review).
                 const oneLine = style.whiteSpace === 'nowrap' || style.textWrapMode === 'nowrap';
+                // Right-to-left words cut in a left-to-right title: WebKit may draw the «…» on their far side and give
+                // their letters places that are not where they are painted, so the line keeps its whole width (#362 review 5).
+                const mixed = !rtl && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u.test(part.textContent);
+                const edge = (line) => (mixed ? clip.right : cutEnd(line));
                 if (lines.length && oneLine && part.scrollWidth > part.clientWidth + 1) {
                     // The line ends where its «…» does: WebKit gives the letters behind it no width, so the letters
                     // alone stop short of the dots (#362 review 4).
-                    const end = cutEnd(lines[0]);
+                    const end = edge(lines[0]);
                     for (const line of lines) {
                         if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
                         line.cut = true;
@@ -2512,7 +2522,7 @@
                 // Only letters left below the cut tell it was cut: a taller mark alone may make the box scroll (#362 review 3).
                 // When the line and its «…» do not fit together, the browser drops letters until they do.
                 if (lines.length && letters.some((b) => b.top >= clip.bottom - 1)) {
-                    const last = lines[lines.length - 1], end = cutEnd(last);
+                    const last = lines[lines.length - 1], end = edge(last);
                     for (const line of row(last)) {
                         if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
                         line.cut = true;
