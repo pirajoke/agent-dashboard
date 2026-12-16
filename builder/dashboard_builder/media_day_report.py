@@ -3,8 +3,9 @@
 from contextlib import closing
 from datetime import datetime, time, timedelta, timezone
 import sqlite3
+from urllib.parse import urlsplit
 
-from . import media_factory, media_growth, media_schedule, media_schedule_runtime
+from . import media_channel_directory, media_factory, media_growth, media_schedule, media_schedule_runtime
 
 
 PARIS = media_schedule.PARIS
@@ -15,6 +16,14 @@ LANES = {
     "x-ai": ("ai-singularity", "AI Singularity", "x", "X"),
 }
 GROUPS = ("published", "failed", "cancelled", "queued", "pending")
+ART_DISPLAY_NAME = "Art Euphoria Club"
+RESTRICTION_MOVE = "Перенесено: Instagram ограничил публикации"
+PLAN_NOTES = {
+    "yesterday": "из вчерашнего плана",
+    "earlier": "из плана прошлых дней",
+    "later": "из плана следующих дней",
+    "early": "вышло заранее",
+}
 REASONS = {
     "delivery_failed": "Площадка не подтвердила публикацию",
     "delivery_retry": "Назначена повторная попытка",
@@ -49,6 +58,30 @@ def _stamp_local(at):
     return at.astimezone(PARIS).strftime("%d.%m %H:%M")
 
 
+def _title(row, brand):
+    prefix, _, title = row["title"].partition("·")
+    names = {brand.casefold(), row.get("display_name", "").casefold()}
+    if brand == "Art Euphoria":
+        names.add(ART_DISPLAY_NAME.casefold())
+    return title.strip() if title.strip() and prefix.strip().casefold() in names else row["title"]
+
+
+def _progress(stats, *, closed):
+    published, plan = stats["published_count"], stats["due"]
+    parts = []
+    if closed:
+        parts.append(f"{published}/{plan}")
+    elif plan or published:
+        parts.append(f"Вышло {published} из {plan}" if plan else f"Вышло {published}")
+    for key, label in PLAN_NOTES.items():
+        if stats["off_plan"].get(key):
+            parts.append(f"{stats['off_plan'][key]} {label}")
+    if stats["ahead"]:
+        parts.append(f"{'впереди' if parts else 'Впереди'} {stats['ahead']}")
+        parts.append(f"ближайший {stats['next_time']}")
+    return " · ".join(parts) or "Публикаций в плане нет"
+
+
 def summarize(day, *, now, rows, pauses, metrics):
     """Build the report from supplied data without reading or mutating any source.
 
@@ -56,6 +89,7 @@ def summarize(day, *, now, rows, pauses, metrics):
     confirmed publication timestamp. The plan follows the Paris date of the
     slot and delivery follows the Paris date of the receipt.
     """
+    now = now.astimezone(timezone.utc)
     lanes = {
         key: {"id": key, "brand": brand, "network": network, "network_label": label,
               **{group: [] for group in GROUPS}}
@@ -63,12 +97,15 @@ def summarize(day, *, now, rows, pauses, metrics):
     }
     start = datetime.combine(day, time.min, tzinfo=PARIS)
     stop = datetime.combine(day + timedelta(days=1), time.min, tzinfo=PARIS)
+    closed = day < now.astimezone(PARIS).date()
     for lane, until in pauses.items():
         if lane in lanes and until > start and until - media_schedule.RESTRICTION_PAUSE < stop:
             lanes[lane]["pause"] = _stamp_local(until)
 
     included = set()
-    planned = {key: set() for key in LANES}
+    already_out = set()
+    planned = {key: {} for key in LANES}
+    future = {key: {} for key in LANES}
     # A post that returns to its original day supersedes the earlier move.
     for row in sorted(rows, key=lambda row: row["status"] == "moved"):
         key, status = row["lane"], row["status"]
@@ -80,27 +117,50 @@ def summarize(day, *, now, rows, pauses, metrics):
         reason = row.get("reason")
         cancelled = row.get("owner_cancelled") or reason == "owner_cancelled"
         due_today = start <= due < stop
-        if due_today and not cancelled:
-            planned[key].add(row["id"])
+        arrived = (sent or due) if status == "published" and (sent or due) <= now else None
+        plan_note = None
+        if due_today and not cancelled and row["id"] not in planned[key]:
+            planned[key][row["id"]] = due
+            if due > now and not arrived and row["id"] not in already_out:
+                future[key][row["id"]] = due
         if status == "moved" and row["id"] in included:
             continue
+        until = row.get("paused_until", pauses.get(key))
+        paused = until is not None and until - media_schedule.RESTRICTION_PAUSE <= due <= until
         note = None
         at = due
-        if status == "published" and start <= (sent or due) < stop and (sent or due) <= now:
-            group, at = "published", sent or due
+        if arrived and (start <= arrived < stop or (due_today and arrived < start)):
+            group, at = "published", arrived
+            due_day = due.astimezone(PARIS).date()
+            if due_day < day:
+                plan_note = "yesterday" if due_day == day - timedelta(days=1) else "earlier"
+            elif due_day > day:
+                plan_note = "later"
+            elif arrived < start or due > now:
+                note = f"Вышло заранее · {_stamp_local(arrived)}"
+                if due > now:
+                    plan_note = "early"
+            if plan_note in ("yesterday", "earlier", "later"):
+                note = PLAN_NOTES[plan_note].capitalize()
         elif not due_today:
             continue
-        elif status == "published":
-            if not sent or sent <= due or sent > now:
-                continue
-            group, note = "failed", f"Опубликовано позже · {_stamp_local(sent)}"
         elif cancelled:
             group, note = "cancelled", REASONS["owner_cancelled"]
+        elif due > now:
+            group = "queued"
+            if paused:
+                note = REASONS["paused_restriction"]
+            elif status == "queued":
+                note = REASONS.get(reason)
+        elif status == "published":
+            if not arrived:
+                continue
+            group, note = "failed", f"Опубликовано позже · {_stamp_local(arrived)}"
         elif status in ("blocked", "missed", "cancelled"):
             group = "failed"
             note = REASONS.get(reason, "Пропущено время публикации" if status == "missed" else "Отправка остановлена")
-            if status == "missed" and row.get("missed_reason") == "paused_restriction":
-                note = f"{REASONS['paused_restriction']} · свободного времени после паузы нет"
+            if reason == "no_free_slot" and (paused or row.get("missed_reason") == "paused_restriction"):
+                note = RESTRICTION_MOVE
         elif status == "sending":
             lease = media_growth._timestamp(row.get("lease_until")) or due
             claimed = media_growth._timestamp(row.get("claimed_at")) or due
@@ -109,12 +169,7 @@ def summarize(day, *, now, rows, pauses, metrics):
             else:
                 group, note = "pending", REASONS.get(reason, "Пост отправляется")
         elif status == "queued":
-            until = pauses.get(key)
-            paused = until is not None and until - media_schedule.RESTRICTION_PAUSE <= due < until
-            if due > now:
-                group = "queued"
-                note = REASONS["paused_restriction"] if paused else REASONS.get(reason)
-            elif due >= now - media_schedule.GRACE and not paused and day == now.astimezone(PARIS).date():
+            if due >= now - media_schedule.GRACE and not paused and not closed:
                 group, note = "pending", REASONS.get(reason, "Ждёт отправки")
             else:
                 group = "failed"
@@ -125,10 +180,13 @@ def summarize(day, *, now, rows, pauses, metrics):
         else:
             continue
 
-        item = {"time": _clock(at), "at": at.astimezone(PARIS).isoformat(), "title": row["title"]}
+        item = {"time": _clock(at), "at": at.astimezone(PARIS).isoformat(), "title": _title(row, lane["brand"])}
         if note:
             item["note"] = note
         if group == "published":
+            already_out.add(row["id"])
+            if plan_note:
+                item["plan_note"] = plan_note
             item["url"] = media_factory.safe_http_url(row.get("url"))
             if not sent:
                 item["note"] = "Время по расписанию"
@@ -139,13 +197,30 @@ def summarize(day, *, now, rows, pauses, metrics):
         lane[group].append(item)
         included.add(row["id"])
 
+    next_slots = []
     for key, lane in lanes.items():
         lane["plan"] = len(planned[key])
+        lane["due"] = sum(at <= now for at in planned[key].values())
+        lane["ahead"] = len(future[key])
+        next_at = min(future[key].values(), default=None)
+        if next_at is not None:
+            next_slots.append(next_at)
+        lane["next_time"] = _clock(next_at) if next_at is not None else None
+        lane["published_count"] = len(lane["published"])
+        lane["off_plan"] = {note: sum(post.get("plan_note") == note for post in lane["published"]) for note in PLAN_NOTES}
+        lane["progress"] = _progress(lane, closed=closed)
         for group in GROUPS:
             lane[group].sort(key=lambda item: media_growth._timestamp(item["at"]))
     counts = {group: sum(len(lane[group]) for lane in lanes.values()) for group in GROUPS}
-    counts["plan"] = sum(lane["plan"] for lane in lanes.values())
-    return {"date": day.isoformat(), "lanes": list(lanes.values()), "totals": counts}
+    for field in ("plan", "due", "ahead", "published_count"):
+        counts[field] = sum(lane[field] for lane in lanes.values())
+    counts["off_plan"] = {note: sum(lane["off_plan"][note] for lane in lanes.values()) for note in PLAN_NOTES}
+    counts["next_time"] = _clock(min(next_slots)) if next_slots else None
+    counts["progress"] = _progress(counts, closed=closed)
+    failures = list(dict.fromkeys(post["note"] for lane in lanes.values() for post in lane["failed"]))
+    status_text = f"⚠️ Не вышло {counts['failed']} · {' · '.join(failures[:2])}" if failures else "✅ Всё по плану"
+    return {"date": day.isoformat(), "closed": closed, "status": status_text,
+            "lanes": list(lanes.values()), "totals": counts}
 
 
 def _read_queue(db, day):
@@ -192,6 +267,15 @@ def _read_queue(db, day):
     return rows, pauses
 
 
+def _display_names(db):
+    try:
+        _, channels = media_channel_directory._load(db.with_name(media_channel_directory.FILENAME))
+    except media_channel_directory.DirectoryError:
+        return {}
+    return {(channel["platform"], urlsplit(channel["url"]).path.strip("/").casefold()): channel["name"]
+            for channel in channels if channel["url"]}
+
+
 def overview(period="today", *, now=None, db_path=None, metrics_path=None):
     if period not in ("today", "yesterday"):
         raise ValueError("invalid_period")
@@ -206,10 +290,22 @@ def overview(period="today", *, now=None, db_path=None, metrics_path=None):
         # The Art lane is the only one with a configurable Instagram account.
         return accounts.get(account) if ":" in account else accounts.get(account, "instagram")
 
-    stored, restricted = _read_queue(db_path or media_factory.default_db_path(), day)
-    rows = [{**row, "lane": lane} for row in stored if (lane := lane_for(row["account"]))]
-    pauses = {lane: until for account, until in restricted.items()
-              if (lane := lane_for(account)) in ("instagram", "instagram-ai")}
+    db = db_path or media_factory.default_db_path()
+    stored, restricted = _read_queue(db, day)
+    display_names = _display_names(db)
+    rows = []
+    for row in stored:
+        lane = lane_for(row["account"])
+        if lane:
+            network = LANES[lane][2]
+            handle = row["account"].split(":", 1)[-1].casefold()
+            rows.append({**row, "lane": lane, "display_name": display_names.get((network, handle), ""),
+                         "paused_until": restricted.get(row["account"]) if network == "instagram" else None})
+    pauses = {}
+    for account, until in restricted.items():
+        lane = lane_for(account)
+        if lane in ("instagram", "instagram-ai"):
+            pauses[lane] = max(until, pauses.get(lane, until))
     start = datetime.combine(day, time.min, tzinfo=PARIS).astimezone(timezone.utc)
     # A queue receipt and a capture can disagree slightly on the timestamp, but
     # a matching social permalink still identifies the same post.

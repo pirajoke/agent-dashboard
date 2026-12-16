@@ -85,6 +85,8 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(data["totals"]["published"], 2)
         first, legacy = lanes["instagram"]["published"]
         self.assertEqual((first["time"], first["url"], first["metrics"]), ("00:03", url, {"views": 21, "comments": 0}))
+        self.assertEqual(first["note"], "Из вчерашнего плана")
+        self.assertEqual(data["totals"]["progress"], "Вышло 2 из 1 · 1 из вчерашнего плана")
         self.assertNotIn("metrics", legacy)
         self.assertEqual(legacy["note"], "Время по расписанию")
         self.assertEqual(lanes["instagram-ai"]["plan"], 0)
@@ -103,8 +105,78 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(lane["plan"], 2)
         self.assertEqual(len(lane["failed"]), 2)
         self.assertEqual(lane["published"], [])
-        self.assertIn("Instagram 0/2", cli.render(data))
-        self.assertIn("Итого вышло 0/2", cli.render(data))
+        self.assertIn("Instagram · Вышло 0 из 2", cli.render(data))
+        self.assertTrue(cli.render(data).startswith("⚠️ Не вышло 2 · Instagram ограничил публикации"))
+
+    def test_at_0045_only_future_slots_and_no_failure_warning(self):
+        night = datetime(2026, 12, 16, 23, 45, tzinfo=timezone.utc)
+        noon = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
+        self.put("instagram", "later", "Позже", noon)
+        self.put("instagram", "blocked-ahead", "Следом", noon + timedelta(hours=4),
+                 "blocked", "provider_restricted")
+        self.put("x", "yesterday-miss", "Вчера", night - timedelta(hours=2), "missed", "no_free_slot")
+        today, lanes = self.get(now=night)
+        self.assertEqual(today["status"], "✅ Всё по плану")
+        self.assertEqual(today["totals"]["due"], 0)
+        self.assertEqual(today["totals"]["failed"], 0)
+        self.assertEqual(lanes["instagram"]["progress"], "Впереди 2 · ближайший 13:00")
+        self.assertEqual(len(lanes["instagram"]["queued"]), 2)
+        self.assertTrue(cli.render(today).startswith("✅ Всё по плану\n"))
+        self.assertNotIn("0/2", cli.render(today))
+        yesterday, _ = self.get("yesterday", now=night)
+        self.assertEqual(yesterday["totals"]["progress"], "0/1")
+        self.assertTrue(yesterday["status"].startswith("⚠️ Не вышло 1"))
+
+        later, _ = self.get(now=noon + timedelta(hours=4))
+        self.assertEqual(later["totals"]["due"], 2)
+        self.assertTrue(later["status"].startswith("⚠️ Не вышло 2"))
+
+    def test_early_publish_is_visible_on_receipt_day_and_on_scheduled_day(self):
+        sent = datetime(2026, 12, 16, 22, 55, tzinfo=timezone.utc)
+        due = sent + timedelta(hours=12)
+        url = "https://x.com/example/status/555"
+        publication_id = self.publication("x", url, sent)
+        self.put("x", "early", "Раньше слота", due, "published", url=url, publication_id=publication_id)
+        closed, lanes = self.get("yesterday")
+        self.assertEqual(lanes["x"]["published"][0]["note"], "Из плана следующих дней")
+        self.assertEqual(closed["totals"]["progress"], "1/0 · 1 из плана следующих дней")
+        today, lanes = self.get()
+        self.assertEqual(lanes["x"]["published"][0]["note"], "Вышло заранее · 16.12 23:55")
+        self.assertEqual(today["totals"]["progress"], "Вышло 1 из 1")
+        self.assertEqual(today["status"], "✅ Всё по плану")
+
+    def test_title_strips_only_its_brand_or_display_name(self):
+        (self.folder / "channel-directory.json").write_text(json.dumps({"channels": [{
+            "id": "fixture-instagram", "group": "personal", "name": "Учебная студия",
+            "platform": "instagram", "url": "https://www.instagram.com/fixture_art/",
+        }]}))
+        for offset, title in (
+            (3, "Art Euphoria Club · Surprised!"),
+            (2, "Учебная студия · Пейзаж"),
+            (1, "Другая студия · Название"),
+        ):
+            self.put("instagram", str(offset), title, NOW - timedelta(hours=offset), "missed", "no_free_slot")
+        data, lanes = self.get()
+        self.assertEqual([item["title"] for item in lanes["instagram"]["failed"]],
+                         ["Surprised!", "Пейзаж", "Другая студия · Название"])
+        message = cli.render(data)
+        self.assertIn("Surprised!, Пейзаж", message)
+        self.assertNotIn("Art Euphoria Club", message)
+
+    def test_legacy_no_free_slot_matches_only_its_lanes_recorded_restriction(self):
+        due = NOW - timedelta(hours=4)
+        self.put("instagram-ai", "during", "Пост во время паузы", due, "missed", "no_free_slot")
+        self.put("instagram-ai", "before", "Пост до паузы", due - timedelta(hours=2), "missed", "no_free_slot")
+        self.put("instagram", "other", "Другой аккаунт", due, "missed", "no_free_slot")
+        with media_schedule._db(self.db) as conn, conn:
+            media_schedule._pause_lane(conn, self.config["instagram-ai"]["account"], due - timedelta(minutes=5))
+        current, lanes = self.get()
+        self.assertEqual([post["note"] for post in lanes["instagram-ai"]["failed"]],
+                         ["Не нашлось свободного времени", "Перенесено: Instagram ограничил публикации"])
+        self.assertEqual(lanes["instagram"]["failed"][0]["note"], "Не нашлось свободного времени")
+        self.assertIn("Перенесено: Instagram ограничил публикации", cli.render(current))
+        _, historical = self.get("yesterday", now=NOW + timedelta(days=1, hours=1))
+        self.assertEqual(historical["instagram-ai"]["failed"][1]["note"], "Перенесено: Instagram ограничил публикации")
 
     def test_day_plan_follows_its_rows_after_daily_limit_changes(self):
         schedule = self.config["x"]
@@ -132,12 +204,16 @@ class ReportTest(unittest.TestCase):
             media_schedule._pause_lane(conn, self.config["instagram"]["account"], NOW - timedelta(hours=4))
         data, lanes = self.get()
         art = lanes["instagram"]
-        self.assertEqual(data["totals"], {"published": 0, "failed": 3, "cancelled": 1, "queued": 1, "pending": 1, "plan": 5})
+        totals = data["totals"]
+        expected = {"published": 0, "failed": 3, "cancelled": 1, "queued": 1, "pending": 1,
+                    "plan": 5, "due": 4, "ahead": 1, "next_time": "23:00"}
+        self.assertEqual({key: totals[key] for key in expected}, expected)
+        self.assertEqual(totals["progress"], "Вышло 0 из 4 · впереди 1 · ближайший 23:00")
         self.assertEqual(art["plan"], 4)
         self.assertEqual(lanes["x"]["plan"], 1)
         self.assertEqual(art["cancelled"][0]["note"], "Снято тобой")
         self.assertEqual([post["note"] for post in art["failed"]], [
-            "Instagram ограничил публикации", "Не нашлось свободного времени", "Заменено новой версией поста",
+            "Instagram ограничил публикации", "Перенесено: Instagram ограничил публикации", "Заменено новой версией поста",
         ])
         self.assertIn("ограничения Instagram", art["queued"][0]["note"])
         self.assertEqual(art["pause"], "18.12 18:30")
@@ -178,7 +254,7 @@ class ReportTest(unittest.TestCase):
             saved = conn.execute("SELECT reason FROM media_schedule_queue WHERE id = 'no-room'").fetchone()
             self.assertEqual(saved["reason"], "no_free_slot")
         _, today = self.get()
-        self.assertIn("Пауза из-за ограничения Instagram", today["instagram"]["failed"][0]["note"])
+        self.assertEqual(today["instagram"]["failed"][0]["note"], "Перенесено: Instagram ограничил публикации")
 
     def test_daylight_saving_fallback_covers_both_0230_publications(self):
         first = datetime(2026, 10, 25, 0, 30, tzinfo=timezone.utc)
@@ -211,9 +287,19 @@ class ReportTest(unittest.TestCase):
         with redirect_stdout(stdout):
             self.assertEqual(cli.main(["--dry-run"], now=NOW, state=self.state, route_loader=loader), 0)
         sample = stdout.getvalue()
-        self.assertIn("📊 Медиа · итог 17.12", sample)
+        self.assertIn("📊 Медиа · сегодня 17.12", sample)
         self.assertIn("AI Singularity, X · Не нашлось свободного времени — Треугольники", sample)
-        self.assertIn("Итого вышло 0/1 · не вышло 1", sample)
+        self.assertIn("Вышло 0 из 1", sample)
+        self.assertFalse(self.state.exists())
+        loader.assert_not_called()
+
+    def test_yesterday_dry_run_shows_the_closed_denominator(self):
+        self.put("x", "miss", "Заметка", NOW - timedelta(days=1), "missed", "no_free_slot")
+        stdout, loader = StringIO(), Mock(side_effect=AssertionError("unexpected route load"))
+        with redirect_stdout(stdout):
+            self.assertEqual(cli.main(["--dry-run", "--yesterday"], now=NOW, state=self.state, route_loader=loader), 0)
+        self.assertIn("📊 Медиа · итог 16.12", stdout.getvalue())
+        self.assertIn("Вышло 0/1", stdout.getvalue())
         self.assertFalse(self.state.exists())
         loader.assert_not_called()
 
