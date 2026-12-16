@@ -184,7 +184,12 @@ const form = { hidden: true, reset() { for (const k of Object.keys(this)) if (th
 for (const k of ['sim_id', 'operator', 'number', 'label', 'kind', 'status', 'currency', 'balance', 'balance_on', 'last_activity_on',
   'note', 'operator_label', 'country', 'bought_on', 'activate_by', 'data_only']) form[k] = field();
 const els = { 'tel-form': form };
-const document = { getElementById: id => (els[id] ||= { hidden: true, innerHTML: '', textContent: '', className: '' }), querySelectorAll: () => [] };
+let focused = null;
+const document = { getElementById: id => (els[id] ||= { hidden: true, innerHTML: '', textContent: '', className: '' }),
+  // Only the chips exist as "elements": rebuilt from the rendered HTML, so focus lands on what telRender just drew.
+  querySelectorAll: sel => sel === '#tel-list [data-tel-country]'
+    ? [...(els['tel-list'] || { innerHTML: '' }).innerHTML.matchAll(/data-tel-country="([^"]*)"/g)].map(m => ({ dataset: { telCountry: m[1] }, focus() { focused = m[1]; } }))
+    : [] };
 let telOpenId = null; function telShow() {}
 """ + money + "\n" + block + "\n" + functions + "\nconst DATA = " + json.dumps(data, ensure_ascii=False) + ";\ntelRender(DATA);\n"
         script += "const html = document.getElementById('tel-list').innerHTML;\n" + assertions
@@ -253,6 +258,7 @@ const click = code => telListClick({ target: { closest: sel => sel === '[data-te
 const ids = () => [...document.getElementById('tel-list').innerHTML.matchAll(/data-tel-open="([^"]+)"/g)].map(m => m[1]);
 click('MY');
 assert.deepEqual(ids(), ['my', 'ns']);
+assert.equal(focused, 'MY', 'focus goes back to the pressed chip after re-render');
 assert.match(document.getElementById('tel-list').innerHTML, /data-tel-country="MY" aria-pressed="true"/);
 assert.match(document.getElementById('tel-list').innerHTML, /Мои номера <span>1<\\/span>[^]*Поездки <span>1<\\/span>/);
 click('KZ');
@@ -263,6 +269,11 @@ click('');
 assert.equal(ids().length, 7);
 telCountryPick = 'KZ'; telRender({ ...DATA, sims: DATA.sims.filter(s => s.country !== 'KZ') });
 assert.equal(telCountryPick, '', 'a country that disappeared resets the filter');
+// Down to one country: the bar goes away, so the filter must go too — SIMs without a country stay visible.
+telCountryPick = 'RU'; telRender({ ...DATA, sims: DATA.sims.filter(s => s.country === 'RU' || !s.country) });
+assert.equal(telCountryPick, '');
+assert.doesNotMatch(document.getElementById('tel-list').innerHTML, /tel-filter/);
+assert.deepEqual(ids().sort(), ['megafon', 'nocountry', 'novofon']);
 let opened = null; telShow = id => { opened = id; };
 telListClick({ target: { closest: sel => sel === '[data-tel-open]' ? { dataset: { telOpen: 'az' } } : null } });
 assert.equal(opened, 'az');

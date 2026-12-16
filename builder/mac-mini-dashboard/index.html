@@ -16794,7 +16794,8 @@ function telRender(data) {
   state.className = 'mm-notice';
   state.textContent = sims.length ? '' : 'Пока ни одной SIM. Нажми «Добавить SIM».';
   const countries = telCountries(sims);
-  if (!countries.some(([code]) => code === telCountryPick)) telCountryPick = '';
+  // No bar with fewer than two countries, so no hidden filter either (SIMs without a country would vanish).
+  if (countries.length < 2 || !countries.some(([code]) => code === telCountryPick)) telCountryPick = '';
   const shown = telCountryPick ? sims.filter(sim => sim.country === telCountryPick) : sims;
   // Max 2026-12-16 «5 супер и с лентой топ»: «Мои номера» картами (российские первыми), под ними лента поездок.
   const wallet = shown.filter(sim => sim.section !== 'trips').sort((a, b) => (a.group === 'ru' ? 0 : 1) - (b.group === 'ru' ? 0 : 1));
