@@ -81,6 +81,14 @@ Art Euphoria on X uses its own private `posting-schedule-x.json` in the same dir
 
 The X queue defaults to a text limit of 280. The bundled [twitter-text port](builder/twitter_text/README.md) applies X's weighted counting rules locally. Set `max_text_length` to `25000` only after verifying that the Art account supports longer posts through the API. Completed jobs retain a digest for duplicate-request detection, releasing the uploaded image payload from the queue.
 
+The owner schedule API also accepts a video draft. Send the usual `idempotency_key`, `title`, `caption` and optional `due_at` with these fields in place of `images`.
+
+- `video` is one base64-encoded MP4 up to 16 MiB, with H.264 video at 23–60 fps and a duration of 3–60 seconds. Instagram requires 9:16 and a width up to 1920 pixels. The server requires `ffprobe` to validate the clip.
+- `cover` is a base64-encoded JPEG up to 512 KiB. The existing queue card uses it for the owner preview.
+- `thumbnailOffset` is an integer in milliseconds from the start of the clip. Buffer uses it to select the Instagram thumbnail frame.
+
+Video drafts go through Buffer. They become an Instagram Reel shared to the feed or an X video post on the configured lane.
+
 ## Security boundary
 
 - Never publish tokens, raw task content, private issue titles, chat messages, local file contents, or unsanitized health payloads.

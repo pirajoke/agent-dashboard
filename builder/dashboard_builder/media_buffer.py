@@ -161,13 +161,14 @@ def _public_link(platform: str, account: str, link: object) -> tuple[str, str] |
         if host in ("x.com", "twitter.com") and match:
             return match[1], f"https://x.com/{account}/status/{match[1]}"
         return None
-    match = re.fullmatch(r"(?:/[A-Za-z0-9_.]+)?/p/([A-Za-z0-9_-]+)/?", parts.path)
+    match = re.fullmatch(r"(?:/[A-Za-z0-9_.]+)?/(p|reel)/([A-Za-z0-9_-]+)/?", parts.path)
     if host == "instagram.com" and match:
-        return match[1], f"https://www.instagram.com/p/{match[1]}/"
+        kind, external_id = match.groups()
+        return external_id, f"https://www.instagram.com/{kind}/{external_id}/"
     return None
 
 
-def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[dict]:
+def _upload_all(files: list[bytes], settings: dict, journal, client, *, video: bool) -> list[str]:
     now = datetime.now(timezone.utc)
     started = journal.state.get("buffer_assets_at")
     if started is None or now - media_direct_publish.parse_timestamp(started) > ASSET_LIFE:
@@ -175,8 +176,9 @@ def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[dic
     assets = journal.state["buffer_assets"]
     for number, data in enumerate(files[len(assets):], len(assets) + 1):
         extension = "png" if data.startswith(b"\x89PNG") else "jpg"
+        name = "video.mp4" if video else f"slide-{number:02d}.{extension}"
         try:
-            asset = client.upload(f"slide-{number:02d}.{extension}", data, settings["organization_id"])
+            asset = client.upload(name, data, settings["organization_id"])
         except PublishError as exc:
             if BAD_FILE.fullmatch(str(exc)):
                 raise Rejected("provider_rejected") from None
@@ -186,7 +188,7 @@ def _upload_all(files: list[bytes], settings: dict, journal, client) -> list[dic
             raise PublishError("buffer_asset_not_ready")
         assets = [*assets, asset_id]
         journal.save(buffer_assets=assets)
-    return [{"image": {"id": asset}} for asset in assets]
+    return assets
 
 
 def _created_id(result: object) -> str | None:
@@ -197,15 +199,22 @@ def _created_id(result: object) -> str | None:
 
 def _create(manifest: dict, files: list[bytes], settings: dict, journal, client, guard) -> None:
     platform = manifest["platform"]
+    video = "video" in manifest
     channel_id = settings["channels"][platform]
     try:
         channel = client.graphql(_CHANNEL, {"id": channel_id}).get("channel")
         problem = channel_problem(channel, platform=platform, account=manifest["account"])
         if problem:
             raise NotSent(problem)
-        # Slides added by link are fetched by Buffer itself.
-        assets = (_upload_all(files, settings, journal, client) if files
-                  else [{"image": {"url": url}} for url in manifest["images"]])
+        if files:
+            ids = _upload_all(files, settings, journal, client, video=video)
+            assets = [{"video" if video else "image": {"id": asset}} for asset in ids]
+            if video and platform == "instagram":
+                # Buffer supports choosing the thumbnail frame on Instagram.
+                assets[0]["video"]["metadata"] = {"thumbnailOffset": manifest["thumbnailOffset"]}
+        else:
+            # Slides added by link are fetched by Buffer itself.
+            assets = [{"image": {"url": url}} for url in manifest["images"]]
         guard()
     except (NotSent, Rejected):
         raise
@@ -223,7 +232,7 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
         "assets": assets,
     }
     if platform == "instagram":
-        body["metadata"] = {"instagram": {"type": "post", "shouldShareToFeed": True}}
+        body["metadata"] = {"instagram": {"type": "reel" if video else "post", "shouldShareToFeed": True}}
     journal.save(pending="buffer_post", pending_at=datetime.now(timezone.utc).isoformat())
     refused = False
     try:
@@ -272,7 +281,7 @@ def _lines(text: object) -> str:
 
 
 def _find_created(manifest: dict, settings: dict, journal, client) -> None:
-    """After a lost reply, find the one post with this text and exactly the slides uploaded for it."""
+    """After a lost reply, find the one post with this text and exactly the media uploaded for it."""
     assets = journal.state.get("buffer_assets")
     if not assets:
         # Slides added by link have no identity of their own, and the same text proves nothing.
@@ -317,7 +326,7 @@ def _delivered(manifest: dict, settings: dict, journal, client) -> dict | None:
         when = datetime.now(timezone.utc)
     return {
         "external_id": link[0], "url": link[1], "published_at": when.isoformat(),
-        "format": "пост" if platform == "x" else "карусель",
+        "format": "video" if "video" in manifest else ("пост" if platform == "x" else "карусель"),
         "excerpt": manifest["text"] if platform == "x" else manifest["caption"],
     }
 
@@ -327,7 +336,7 @@ def publish(manifest: dict, journal_path: Path, settings: dict, client, record: 
     """Send once, then return a verified receipt; safe to call again for the same queue row."""
     # The slot may move after a NotSent, so it is not part of the post identity.
     manifest = {key: value for key, value in manifest.items() if key != "publish_at"}
-    digest, files = media_direct_publish._digest(manifest)
+    digest, files = media_direct_publish._digest(manifest, allow_video=True)
     if "posts" in manifest:
         raise Rejected("buffer_threads_unsupported")
     try:
@@ -350,7 +359,7 @@ def _publish_locked(manifest, digest, files, journal_path, settings, client, rec
     if journal.state.get("media_record") is None:
         if transport is None:
             # From here on the direct Meta and X path refuses this post.
-            journal.save(transport="buffer")
+            journal.save(transport="buffer", format="video" if "video" in manifest else "images")
         if journal.state.get("pending"):
             _find_created(manifest, settings, journal, client)
         elif journal.state.get("buffer_post") is None:

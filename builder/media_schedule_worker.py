@@ -84,7 +84,6 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                                     unavailable_reason="editorial_filter_unavailable", per_day=per_day)
         return 1
     media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=True)
-    request = api_request(platform, token) if buffer is None else None
 
     def record(row: dict) -> dict:
         return media_factory.create_publication({**row, "platform": lane.publication}, db_path=db)
@@ -117,8 +116,12 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                     print(f"{platform}_buffer_{error}", file=sys.stderr)
                 raise
 
+        if "video" in manifest:
+            raise media_direct_publish.NotSent("waiting_provider")
+
         # The direct path is called once for a planned post and never repeats a send.
         topic_guard()
+        request = api_request(platform, token)
 
         def request_in_slot(method: str, path: str, body: dict | None) -> dict:
             guarded = path in ("/2/media/upload", "/2/tweets") if is_x else path.endswith("/media_publish")

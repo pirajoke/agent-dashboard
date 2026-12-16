@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import media_buffer, media_direct_publish, media_factory
+from . import media_buffer, media_direct_publish, media_factory, media_video
 
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -33,10 +33,10 @@ MAX_QUEUED = 90
 # Finished posts shown with the queue. A post that waits or needs the owner is never left out.
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
-               "owner_cancelled, substr(payload, 1, 1) = '{' AS has_draft, cover IS NOT NULL AS has_cover")
+               "owner_cancelled, format, substr(payload, 1, 1) = '{' AS has_draft, cover IS NOT NULL AS has_cover")
 # The post reached the provider, or may have: it never goes back into the plan from here.
 SENT_REASONS = ("reconciliation_required", "delivery_failed")
-# A stopped or refused draft keeps its slides this long, so the owner can still bring it back.
+# A stopped or refused draft keeps its media this long, so the owner can still bring it back.
 RESTORE_FOR = timedelta(days=7)
 JOB_ID = re.compile(r"media-scheduled-[a-f0-9]{32}")
 X_DEFAULT_TEXT_LIMIT = 280
@@ -44,6 +44,14 @@ X_DEFAULT_TEXT_LIMIT = 280
 AI_INSTAGRAM_ACCOUNT, AI_X_ACCOUNT = "ai_singularitinst", "ai_singularitx"
 OWN_PROJECT = (AI_INSTAGRAM_ACCOUNT, f"x:{AI_X_ACCOUNT}")
 COMPACT_ABOVE = 128 * 1024
+INSTAGRAM_CAPTION_LIMIT = 2200
+
+
+def video_body_limit(platform: str) -> int:
+    caption = media_direct_publish.X_POST_TEXT_LIMIT if platform == "x" else INSTAGRAM_CAPTION_LIMIT
+    # An escaped supplementary Unicode character may occupy 12 JSON bytes.
+    return (media_video.encoded_size(media_video.MAX_BYTES) + media_video.encoded_size(media_video.MAX_COVER_BYTES)
+            + 12 * (caption + 300) + 1024)
 
 
 class ScheduleError(ValueError):
@@ -135,6 +143,7 @@ COLUMNS = {
     "edition": "TEXT",  # what a row publishes
     "text": "TEXT",
     "image_count": "INTEGER",
+    "format": "TEXT NOT NULL DEFAULT 'images'",
     "refusals": "INTEGER NOT NULL DEFAULT 0",
     "owner_cancelled": "INTEGER NOT NULL DEFAULT 0",  # retain the delivery reason for duplicate protection
     "cover": "BLOB",  # a small first picture that outlives the draft
@@ -161,7 +170,7 @@ def _add_columns(conn) -> None:
             draft = json.loads(row["payload"]) if row["payload"].startswith("{") else None
             conn.execute("UPDATE media_schedule_queue SET edition = COALESCE(?, edition), text = ?, image_count = ? "
                          "WHERE id = ?", (_edition(row["payload"]) if draft else None, _text(draft) if draft else "",
-                                          len(draft["images"]) if draft else 0, row["id"]))
+                                          len(draft.get("images", [])) if draft else 0, row["id"]))
 
 
 @contextmanager
@@ -192,35 +201,45 @@ def _db(db_path: Path | str | None):
         raise ScheduleError("schedule_unavailable", 503) from None
 
 
-def _draft(body: dict, platform: str) -> tuple[str, str, str]:
-    if not isinstance(body, dict) or set(body) != {"idempotency_key", "title", "caption", "images"}:
+def _draft(body: dict, platform: str, *, editing: bool = False) -> tuple[str, str, str, bytes | None]:
+    fields = {"idempotency_key", "title", "caption"}
+    video = "video" in body
+    media_fields = media_video.FIELDS if video else {"images"}
+    if set(body) != fields | media_fields:
         raise ScheduleError("invalid_draft")
-    key, title, caption, images = (body[name] for name in ("idempotency_key", "title", "caption", "images"))
+    key, title, caption = (body[name] for name in ("idempotency_key", "title", "caption"))
     if not isinstance(key, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{7,63}", key):
         raise ScheduleError("invalid_idempotency_key")
     if not isinstance(title, str) or not 1 <= len(title.strip()) <= 300:
         raise ScheduleError("invalid_title")
     title = title.strip()
-    if platform == "x":
-        try:
-            media_direct_publish.validate_x_post(caption, images)
+    cover = None
+    try:
+        if platform == "x":
+            if video:
+                media_direct_publish.validate_x_text(caption)
+            else:
+                media_direct_publish.validate_x_post(caption, body["images"])
+        else:
+            if not isinstance(caption, str) or not 1 <= len(caption.strip()) <= INSTAGRAM_CAPTION_LIMIT:
+                raise ScheduleError("invalid_caption")
+            if not video:
+                media_direct_publish.validate_carousel(body["images"])
+        if platform == "x" or video:
             # Reject unpaired UTF-16 surrogates from hand-built JSON requests.
             title.encode("utf-8")
             caption.encode("utf-8")
-        except media_direct_publish.PublishError as error:
-            raise ScheduleError(str(error)) from None
-        except UnicodeEncodeError:
-            raise ScheduleError("invalid_draft") from None
-        payload = {"title": title, "text": caption.strip(), "images": images}
-    else:
-        if not isinstance(caption, str) or not 1 <= len(caption.strip()) <= 2200:
-            raise ScheduleError("invalid_caption")
-        try:
-            media_direct_publish.validate_carousel(images)
-        except media_direct_publish.PublishError as error:
-            raise ScheduleError(str(error)) from None
-        payload = {"title": title, "caption": caption.strip(), "images": images}
-    return key, title, json.dumps(payload, ensure_ascii=False)
+        if video and not editing:
+            cover = media_video.validate(body["video"], body["cover"], body["thumbnailOffset"], platform)
+    except media_direct_publish.PublishError as error:
+        raise ScheduleError(str(error)) from None
+    except media_video.VideoError as error:
+        raise ScheduleError(str(error), 503 if str(error) == "video_probe_unavailable" else 400) from None
+    except UnicodeEncodeError:
+        raise ScheduleError("invalid_draft") from None
+    payload = {"title": title, "text" if platform == "x" else "caption": caption.strip()}
+    payload.update({name: body[name] for name in sorted(media_fields)})
+    return key, title, json.dumps(payload, ensure_ascii=False), cover
 
 
 def _public_row(row, now: datetime) -> dict:
@@ -230,6 +249,8 @@ def _public_row(row, now: datetime) -> dict:
             result[key] = row[key]
     if row["owner_cancelled"]:
         result["reason"] = "owner_cancelled"
+    if row["format"] == "video":
+        result["format"] = "video"
     if result["status"] == "sending" and max(row["claimed_at"], row["lease_until"] or "") <= _stamp(now - STALE_CLAIM):
         result.update(status="blocked", reason="reconciliation_required")
     return {**result, "text": row["text"] or "", "image_count": row["image_count"] or 0,
@@ -262,7 +283,7 @@ def _text(draft: dict) -> str:
 
 
 def _edition(payload: str) -> str:
-    # One text is one post, however its title reads and its images were attached (files or links).
+    # One text is one post, however its title reads and its media were attached.
     return _payload_digest(" ".join(_text(json.loads(payload)).split()))
 
 
@@ -300,29 +321,34 @@ def _cover(images: list) -> bytes | None:
 
 
 def _compact_finished(conn, account: str, now: datetime) -> None:
-    # Keep the idempotency key and digest, not a second copy of the images. Instagram rows
+    # Keep the idempotency key and digest, not a second copy of the media. Instagram rows
     # with public links are small and stay readable. An unresolved post keeps its draft, and a
     # stopped one keeps it for RESTORE_FOR.
-    for row in conn.execute("""
-        SELECT id, payload FROM media_schedule_queue
+    finished = conn.execute("""
+        SELECT id FROM media_schedule_queue
         WHERE account = ? AND status IN ('published', 'blocked', 'missed', 'cancelled')
             AND COALESCE(reason, '') <> 'reconciliation_required'
             AND (status = 'published' OR reason = 'delivery_failed' OR due_at < ?)
-            AND substr(payload, 1, 1) = '{' AND (substr(account, 1, 2) = 'x:' OR length(payload) > ?)
-    """, (account, _stamp(now - RESTORE_FOR), COMPACT_ABOVE)).fetchall():
-        conn.execute("UPDATE media_schedule_queue SET payload = ? WHERE id = ?",
-                     (_payload_digest(row["payload"]), row["id"]))
+            AND substr(payload, 1, 1) = '{' AND (format = 'video' OR substr(account, 1, 2) = 'x:' OR length(payload) > ?)
+    """, (account, _stamp(now - RESTORE_FOR), COMPACT_ABOVE)).fetchall()
+    for row in finished:
+        payload = conn.execute("SELECT payload FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()[0]
+        conn.execute("UPDATE media_schedule_queue SET payload = ? WHERE id = ?", (_payload_digest(payload), row["id"]))
 
 
 def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = None) -> dict:
     """Plan a new post in the owner's slot, or in the next free one when `due_at` is absent."""
     platform = config.get("platform", "instagram")
+    if not isinstance(body, dict):
+        raise ScheduleError("invalid_draft")
     wanted = body.get("due_at")
-    key, title, payload = _draft({name: value for name, value in body.items() if name != "due_at"}, platform)
+    key, title, payload, cover = _draft({name: value for name, value in body.items() if name != "due_at"}, platform)
     edition = _edition(payload)
     now = _utc(now)
     account = _queue_account(config)
-    cover = _cover(body["images"])
+    video = "video" in body
+    if not video:
+        cover = _cover(body["images"])
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -365,10 +391,10 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         job_id = f"media-scheduled-{uuid4().hex}"
         conn.execute("""
             INSERT INTO media_schedule_queue
-                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
+                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover, format)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
         """, (job_id, account, key, payload, edition, title, due_at,
-              _text(json.loads(payload)), len(body["images"]), cover))
+              body["caption"].strip(), len(body.get("images", [])), cover, "video" if video else "images"))
         return _public_row(_row(conn, job_id), now)
 
 
@@ -464,14 +490,16 @@ def publish_now(config: dict, job_id: str, *, db_path=None, now: datetime | None
 
 def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None,
          now: datetime | None = None) -> dict:
-    """Save the owner's wording with the same slides."""
+    """Save the owner's wording with the same media."""
     now = _utc(now)
     platform = config.get("platform", "instagram")
     with _owned_row(config, job_id, "edit", db_path, now) as (conn, row):
-        images = json.loads(conn.execute(
-            "SELECT payload FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()[0])["images"]
-        _, title, payload = _draft(
-            {"idempotency_key": "owner-edit", "title": title, "caption": text, "images": images}, platform)
+        draft = json.loads(conn.execute(
+            "SELECT payload FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()[0])
+        files = media_video.FIELDS if row["format"] == "video" else {"images"}
+        _, title, payload, _ = _draft(
+            {"idempotency_key": "owner-edit", "title": title, "caption": text,
+             **{name: draft[name] for name in files}}, platform, editing=True)
         text, edition = _text(json.loads(payload)), _edition(payload)
         if platform == "x":
             _check_x_length(config, text)
@@ -510,14 +538,14 @@ def image(config: dict, job_id: object, number: object, *, db_path=None) -> tupl
         raise ScheduleError("invalid_image")
     number = int(number)
     with _db(db_path) as conn:
-        row = conn.execute("SELECT cover, CASE WHEN ? > 0 THEN payload END AS payload "
+        row = conn.execute("SELECT cover, CASE WHEN ? > 0 AND format = 'images' THEN payload END AS payload "
                            "FROM media_schedule_queue WHERE id = ? AND account = ?",
                            (number, job_id, _queue_account(config))).fetchone()
     if row is None:
         return None
     if number == 0:
         return (row["cover"], "image/jpeg") if row["cover"] else None
-    slides = json.loads(row["payload"])["images"] if row["payload"].startswith("{") else []
+    slides = json.loads(row["payload"])["images"] if (row["payload"] or "").startswith("{") else []
     if number > len(slides) or slides[number - 1].startswith("https://"):
         return None
     data = base64.b64decode(slides[number - 1])
@@ -566,7 +594,7 @@ def _verified_receipt(receipt: object, manifest: dict) -> bool:
             and parts.path == f"/{manifest['account']}/status/{external_id}"
         )
     return parts.hostname in ("instagram.com", "www.instagram.com") and bool(
-        re.fullmatch(r"/p/[A-Za-z0-9_-]+/?", parts.path)
+        re.fullmatch(r"/(?:p|reel)/[A-Za-z0-9_-]+/?", parts.path)
     )
 
 
@@ -676,6 +704,8 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
 
     # Commit the claim before the network call. Ambiguous delivery must be reconciled by an operator.
     draft = json.loads(row["payload"]) if row["payload"].startswith("{") else None
+    if draft is not None:
+        draft.pop("cover", None)  # The JPEG is only for the owner preview.
     manifest = {**(draft or {}), "id": row["id"], "platform": config.get("platform", "instagram"),
                 "account": config["account"], "publish_at": row["due_at"]}
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
@@ -708,7 +738,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             reason = str(error) if str(error) in known else "provider_rejected"
         except media_direct_publish.NotSent as error:
             local_reason = str(error)
-            if local_reason in ("slot_expired", "schedule_inactive"):
+            if local_reason in ("slot_expired", "schedule_inactive", "waiting_provider"):
                 not_sent = local_reason
             elif _refused(local_reason):
                 not_sent = "provider_refused"
@@ -738,8 +768,9 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
                     UPDATE media_schedule_queue SET status = 'blocked', reason = 'provider_refused',
                         claimed_at = NULL, lease_until = NULL WHERE id = ?
                 """, (row["id"],))
-        elif owned and not_sent in ("schedule_inactive", "transient"):
-            _move_to_free_slot(conn, config, account, now, row, "send_failed", per_day)
+        elif owned and not_sent in ("schedule_inactive", "transient", "waiting_provider"):
+            _move_to_free_slot(conn, config, account, now, row,
+                               "waiting_provider" if not_sent == "waiting_provider" else "send_failed", per_day)
         elif owned:
             if not_sent == "slot_expired":
                 status, reason = "cancelled", not_sent
