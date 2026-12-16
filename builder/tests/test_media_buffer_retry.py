@@ -295,6 +295,31 @@ class MediaBufferRetryTest(unittest.TestCase):
         self.assertEqual(self.buffer.created[0]["assets"], self.buffer.created[1]["assets"])
         self.assertEqual(len(self.buffer.uploads), 2)
 
+    def test_journal_from_a_worker_before_retries_is_recovered(self):
+        with patch.object(media_schedule, "COMPACT_ABOVE", 100):
+            [blocked] = self.tick(enabled=False)
+        state = self.attempt()
+        state.pop("format")  # older workers didn't record it
+        self.journal.write_text(json.dumps(state))
+        later = self.due + timedelta(hours=3)
+        [moved] = self.tick(later)
+        self.assertEqual((moved["status"], moved["reason"]), ("queued", "delivery_retry"))
+        self.assertEqual(self.attempt()["previous_buffer_post"]["id"], FIRST)
+        [published] = self.tick(datetime.fromisoformat(moved["due_at"]))
+        self.assertEqual(published["status"], "published")
+        self.assertEqual(len(self.buffer.created), 2)
+
+    def test_journal_without_format_or_assets_is_not_replayed(self):
+        with patch.object(media_schedule, "COMPACT_ABOVE", 100):
+            self.tick(enabled=False)
+        state = self.attempt()
+        state.pop("format")
+        state.pop("buffer_assets", None)
+        self.journal.write_text(json.dumps(state))
+        [blocked] = self.tick(self.due + timedelta(hours=3))
+        self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "delivery_failed"))
+        self.assertEqual(len(self.buffer.created), 1)
+
     def test_legacy_sweep_defers_on_query_failure_and_rechecks_later(self):
         self.tick(enabled=False)
         self.buffer.sent_error = media_buffer.RateLimited("900")
