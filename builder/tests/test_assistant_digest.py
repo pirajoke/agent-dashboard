@@ -231,6 +231,24 @@ class ScrubTests(unittest.TestCase):
             scrubber.scrub(text)
             self.assertLess(time.monotonic() - started, 2.0)
 
+    def test_round8_login_code_and_links_with_port(self):
+        # Ревью #367, круг 8: «Код входа: 734192», адрес с портом без схемы, localhost и IP.
+        cases = {"Код входа: 734192": "734192", "Код входа: ab12cd": "ab12cd", "код входа — 734192": "734192",
+                 "см. example.test:8443/status ок": "8443", "example.test:8443": "example.test",
+                 "localhost:7777": "7777", "на 127.0.0.1:7777/?tab=money": "127.0.0.1", "IP 10.0.0.5 ок": "10.0.0.5"}
+        for text, leak in cases.items():
+            with self.subTest(text=text):
+                cleaned = scrubber.scrub(text)
+                self.assertNotIn(leak, cleaned)
+                self.assertEqual(scrubber.scrub(cleaned), cleaned)
+        for text in ("16.12.2026 17:00", "версия 1.2.3", "время 12:30", "км: 12-15", "report.md готов"):
+            self.assertEqual(scrubber.scrub(text), text)
+        import time
+        for text in ("a.bc:" * 60000, "1.1." * 75000, "localhost:" * 30000):
+            started = time.monotonic()
+            scrubber.scrub(text)
+            self.assertLess(time.monotonic() - started, 2.0)
+
     def test_digit_groups_are_amounts_only_next_to_a_currency(self):
         # Ревью #367, круг 3: «Телефон 916 000 000» — номер; сумма — только с валютой рядом и без метки телефона.
         for text in ("Телефон 916 000 000", "Телефон: 916 000 000 ₽", "тел. 916 000 000", "номер — 916 000 000",

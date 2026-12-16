@@ -33,7 +33,8 @@ _AUTH_SCHEME = re.compile(r"\b(bearer|basic|digest|token)\b(\s+)[A-Za-z0-9._~+/=
 _KEY_VALUE = re.compile(
     r"(?<![\w-])(?P<key>[\w-]*?(?:api[_-]?key|apikey|access[_-]?key|secret|token|passw(?:or)?d|passwd|pwd|passphrase|"
     r"credential|private[_-]?key|key|session[_-]?id|auth[_-]?code|pin[_-]?code)[\w-]*|пароль|пин-код|секрет|"
-    r"токен|ключ|код доступа|"
+    r"токен|ключ|код доступа|код входа|код подтверждения|одноразовый код|код из смс|смс-код|"
+    r"passcode|access[_ -]?code|login[_ -]?code|"
     # Короткие коды (ревью #367, круг 6): «PIN: 1234», «OTP code = 123456», «пин: …», «код из смс: …».
     r"(?:pin|otp|totp|mfa|2fa|cvv2?|cvc)(?:[_ -]?code|[_-][\w-]*)?|пин|одноразовый код|код подтверждения|"
     r"код из смс|смс-код|sms[_ -]?code|verification[_ -]?code|one[_ -]?time[_ -]?(?:code|password))"
@@ -52,13 +53,16 @@ _KEY_VALUE = re.compile(
 _SHORT_CODE = re.compile(r"(?<![\w-])(?P<key>(?:pin|otp|totp|2fa|mfa|cvv2?|cvc|пин|пин-код|смс-код)(?:[ _-]?(?:code|код))?"
                          r"|код из смс|код подтверждения|одноразовый код|код доступа|код входа|код|пароль|"
                          r"verification code|sms code|access code|passcode|password)"
-                         r"(?P<sep>[ \t]*[#№]?[ \t]*)\d{3,8}\b", re.IGNORECASE)
+                         r"(?P<sep>[ \t]*(?:[#№:=]|[—-](?=[ \t]))?[ \t]*)\d{3,8}\b", re.IGNORECASE)  # «Код входа: 734192» (круг 8)
 _HEX = re.compile(r"\b[A-Fa-f0-9]{24,}\b")
 # Начало — только в начале серии знаков (круг 6): иначе «-----…» без цифр проверялся бы с каждой позиции.
 _LONG_TOKEN = re.compile(r"(?<![\w/\-+=])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{32,}")
 _URL = re.compile(r"\b(?:[a-z][a-z0-9+.-]{1,15}://|www\.)[^\s<>\"'»)\]]+", re.IGNORECASE)
 # Ссылка без схемы (круг 7): «example.com/a», «t.me/x» — домен с буквенной зоной и «/» после него.
-_BARE_URL = re.compile(r"(?<![\w@./-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/[^\s<>\"'»)\]]*")
+# С портом тоже (круг 8): «example.test:8443/status», «localhost:7777», «127.0.0.1:7777/?tab=x», «10.0.0.5».
+_BARE_URL = re.compile(r"(?<![\w@./:-])(?:(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}|localhost|\d{1,3}(?:\.\d{1,3}){3})"
+                       r"(?::\d{2,5}(?!\d)(?:/[^\s<>\"'»)\]]*)?|/[^\s<>\"'»)\]]*)"
+                       r"|(?<![\w@./:-])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 # Пароль во фразе без двоеточия (круг 7): «пароль от wifi qwerty123», «password is hunter2» — следующее слово скрыто.
 _PASSWORD_WORD = re.compile(r"(?<![\w-])(?P<key>пароль|password|passwd|passcode|pwd)"
                             # атомарно: уже скрытое значение не толкает маску на соседнее слово (повтор не меняет текст)
