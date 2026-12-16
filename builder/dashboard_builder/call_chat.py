@@ -163,7 +163,9 @@ def read_live(directory: Path, now: datetime | None = None) -> dict | None:
     """The live call pushed by Orange Audio, or None: a call still recording wins over an ended one (two Macs),
     then the newest. Odd files are skipped, never trusted. Orange Audio 2.10 writes one file per call and leaves
     markers next to it (HQ #800): `.<call>.gone` — the call was dropped («Не сохранять»), never shown;
-    `.<call>.final` — its last word, read instead of the JSON, so a late update cannot reopen an ended call."""
+    `.<call>.final` — its last word, read instead of the JSON, so a late update cannot reopen an ended call.
+    The marks are looked up on disk *after* the JSON is read (review #378): the writer leaves a mark before it
+    touches the JSON again, so a late text read here always finds its mark, even one made after the listing."""
     current = now or datetime.now(timezone.utc)
     best = None
     try:
@@ -173,13 +175,23 @@ def read_live(directory: Path, now: datetime | None = None) -> dict | None:
     for name in names:
         if not name.endswith('.json') or name.startswith('.'):
             continue
-        stem = name[:-len('.json')]
-        if f'.{stem}.gone' in names:
-            continue
-        source = f'.{stem}.final' if f'.{stem}.final' in names else name
+        stem, folder = name[:-len('.json')], Path(directory)
         try:
-            data = json.loads(_read_small(Path(directory) / source, LIVE_MAX_BYTES))
-        except (OSError, ValueError, UnicodeError):
+            raw = _read_small(folder / name, LIVE_MAX_BYTES)
+        except (OSError, ValueError):
+            raw = None                                   # gone meanwhile: its marks below still decide
+        if (folder / f'.{stem}.gone').exists():
+            continue
+        if (folder / f'.{stem}.final').exists():
+            try:
+                raw = _read_small(folder / f'.{stem}.final', LIVE_MAX_BYTES)
+            except (OSError, ValueError):
+                continue
+        if raw is None:
+            continue
+        try:
+            data = json.loads(raw)
+        except (ValueError, UnicodeError):
             continue
         if not isinstance(data, dict) or data.get('schema') != 1 or not SESSION.fullmatch(str(data.get('session', ''))):
             continue

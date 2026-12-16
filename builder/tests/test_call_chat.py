@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -99,6 +100,28 @@ class LiveTests(Tmp):
                   recording=False, lines=[{'t': '00:01', 'who': 'other', 'text': 'итог'}])
         live = cc.read_live(self.dir, NOW + timedelta(seconds=1))
         self.assertEqual((live['session'], live['recording'], live['lines'][0]['text']), ('2026-12-16T14:50:00Z', False, 'итог'))
+
+    def test_a_mark_made_after_the_listing_still_wins(self):
+        # The writer marks the call, then a late update rewrites the JSON — both after read_live listed the folder.
+        for mark, expected in (('gone', None), ('final', 'итог')):
+            with self.subTest(mark=mark):
+                live_file(self.dir, 'Mac-C.json', session='2026-12-16T14:30:00Z', updated=NOW, recording=True)
+                for old in self.dir.glob('.Mac-C.*'):
+                    old.unlink()
+                real = cc._read_small
+                def racing(path, limit, _mark=mark):
+                    if path.name == 'Mac-C.json' and not (self.dir / f'.Mac-C.{_mark}').exists():
+                        if _mark == 'gone':
+                            (self.dir / '.Mac-C.gone').write_text('')
+                        else:
+                            live_file(self.dir, '.Mac-C.final', session='2026-12-16T14:30:00Z', updated=NOW, recording=False,
+                                      lines=[{'t': '00:01', 'who': 'other', 'text': 'итог'}])
+                        live_file(self.dir, 'Mac-C.json', session='2026-12-16T14:30:00Z', updated=NOW, recording=True,
+                                  lines=[{'t': '00:02', 'who': 'other', 'text': 'поздно'}])
+                    return real(path, limit)
+                with mock.patch.object(cc, '_read_small', side_effect=racing):
+                    live = cc.read_live(self.dir, NOW + timedelta(seconds=1))
+                self.assertEqual(live and (live['recording'], live['lines'][0]['text']), expected and (False, expected))
 
     def test_a_call_still_recording_wins_over_a_newer_ended_one(self):
         live_file(self.dir, 'MacBook-x.json', session='2026-12-16T14:40:00Z', updated=NOW, recording=True)
