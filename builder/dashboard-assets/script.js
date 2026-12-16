@@ -2372,20 +2372,21 @@
         }
         // In a crowd the names may touch. A finger on readable letters opens that name; elsewhere on the plates
         // the click goes to the one whose middle is nearest to the finger, whichever of them lies on top.
-        // A click is told in whole pixels, the finger that made it in parts of one: the place it really touched is kept.
-        // The campus takes the pointer while it may turn, so the finger is heard on the window.
-        let pressedAt = null;
-        const press = (event) => {
-            pressedAt = event.isTrusted ? {x: event.clientX, y: event.clientY} : null;
-        };
-        window.addEventListener('pointerdown', press, true);
-        window.addEventListener('pointerup', press, true);
+        // A click is told in whole pixels and may be moved onto a name near the finger; the pointer that made it
+        // tells where the finger really left the glass, in parts of a pixel. The click names its pointer, so the two
+        // are joined by it. The campus takes the pointer while it may turn, so the finger is heard on the window.
+        const lifted = new Map();
+        window.addEventListener('pointerup', (event) => {
+            if (event.isTrusted) lifted.set(event.pointerId, {x: event.clientX, y: event.clientY, at: event.timeStamp});
+        }, true);
+        window.addEventListener('pointercancel', (event) => lifted.delete(event.pointerId), true);
         labelsEl.addEventListener('click', (event) => {
             if (!event.isTrusted) return;
-            const exact = pressedAt && Math.abs(pressedAt.x - event.clientX) <= 1 && Math.abs(pressedAt.y - event.clientY) <= 1;
-            const fingerX = exact ? pressedAt.x : event.clientX;
-            const fingerY = exact ? pressedAt.y : event.clientY;
-            pressedAt = null;
+            const up = event.pointerId > 0 ? lifted.get(event.pointerId) : null;
+            lifted.clear();
+            const fresh = up && event.timeStamp - up.at < 1000;
+            const fingerX = fresh ? up.x : event.clientX;
+            const fingerY = fresh ? up.y : event.clientY;
             // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
             const reach = ({el}) => {
                 if (el.hidden || !el.dataset.clickable) return Infinity;
@@ -3977,9 +3978,15 @@
             return [(projected.x * 0.5 + 0.5) * width, (-projected.y * 0.5 + 0.5) * height];
         }
         let lastLook = '';
+        // Some browsers tell a finger only in whole pixels (WebKit: 244.9 is 244). The names stand on whole pixels too,
+        // and so do the left and top edges of their letters: a whole-pixel finger is then on one side of an edge or the other.
+        const roundTranslate = globalThis.CSS?.supports?.('transform', 'translate(round(-50%, 1px), round(-100%, 1px))');
         function placeLabels() {
             const width = stage.clientWidth;
             const height = stage.clientHeight;
+            const origin = labelsEl.getBoundingClientRect();
+            const onGridX = (x) => (Math.round(origin.left + x) - origin.left).toFixed(2);
+            const onGridY = (y) => (Math.round(origin.top + y) - origin.top).toFixed(2);
             const placed = [];
             // When the campus turns, everyone looks for a place again.
             const look = `${camera.matrixWorld.elements.join()} ${camera.projectionMatrix.elements.join()} ${width}x${height}`;
@@ -4020,7 +4027,9 @@
                     return;
                 }
                 if (label.el.style.zIndex !== depth) label.el.style.zIndex = depth;
-                label.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${under ? '4px' : '-100%'})`;
+                label.el.style.transform = roundTranslate
+                    ? `translate(${onGridX(x)}px, ${onGridY(y)}px) translate(round(-50%, 1px), ${under ? '4px' : 'round(-100%, 1px)'})`
+                    : `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${under ? '4px' : '-100%'})`;
             });
             if (placed.length) {
                 // All sizes are read before anything is moved, so the page is laid out once.
@@ -4078,7 +4087,7 @@
                     item.label.kept = shift && {...shift, w: item.w, h: item.h, ...item.home};
                     // Even when the campus turns, the name rides on from here.
                     item.label.last = shift;
-                    item.label.el.style.transform = `translate(${item.left.toFixed(1)}px, ${(item.top - item.lift).toFixed(1)}px)`;
+                    item.label.el.style.transform = `translate(${onGridX(item.left)}px, ${onGridY(item.top - item.lift)}px)`;
                 });
             }
             if (focusAnchor) {
