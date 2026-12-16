@@ -45,12 +45,17 @@ class CampusThreeDimensionalSceneTests(unittest.TestCase):
     def test_ac_1_stage_and_toggle_are_progressive_and_hidden_by_default(self):
         stage = re.search(r"<div class=\"campus-stage-3d\"[^>]*>", self.html).group(0)
         # The picture and its mirror labels are hidden from screen readers (the 2D map keeps the semantics);
-        # the stage itself is not, so the department card opened on it stays readable.
+        # the stage itself is not, so the department card opened on it stays readable, and neither is the layer of
+        # names, whose department buttons take the keyboard: each other name is hidden on its own.
         self.assertNotIn("aria-hidden", stage)
         self.assertIn(" hidden", stage)
-        for part in ("data-campus-3d-labels", "data-campus-3d-focus", 'class="campus-3d-hint"'):
+        labels = re.search(r"<div[^>]*data-campus-3d-labels[^>]*>", self.html).group(0)
+        self.assertNotIn("aria-hidden", labels)
+        for part in ("data-campus-3d-focus", 'class="campus-3d-hint"'):
             self.assertRegex(self.html, r"<[^>]*" + re.escape(part) + r"[^>]*aria-hidden=\"true\"")
         self.assertIn("renderer.domElement.setAttribute('aria-hidden', 'true')", self.scene)
+        self.assertIn("el.setAttribute('aria-hidden', 'true');", self.scene)
+        self.assertRegex(self.scene, r"label\.el\.removeAttribute\('aria-hidden'\);\s*label\.el\.setAttribute\('role', 'button'\);\s*label\.el\.tabIndex = 0;")
         toggle = re.search(r"<button\b[^>]*data-campus-view-toggle[^>]*>", self.html).group(0)
         self.assertIn('type="button"', toggle)
         self.assertIn('aria-pressed="false"', toggle)

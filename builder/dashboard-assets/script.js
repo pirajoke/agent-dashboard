@@ -2362,6 +2362,9 @@
         function addLabel(kind, anchor, target) {
             const el = document.createElement('span');
             el.className = `campus-3d-label is-${kind}`;
+            // A name over the stage is a picture of what the map says; only the departments' buttons are for the keyboard
+            // and a screen reader, so they alone are not hidden (#362 review).
+            el.setAttribute('aria-hidden', 'true');
             labelsEl.append(el);
             const label = {el, anchor, visible: true};
             if (target) {
@@ -2408,81 +2411,120 @@
         }, true);
         // Edges are half open, as the browser's own: a box from 100 to 164 holds 100 and 163.9, not 164.
         const holds = (box, x, y) => x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+        // Where a finger at x, y goes, the same for a click on a name and for a press begun on the stage and let go on a
+        // name: 'own' (the name under it, as the browser has it), a name to open instead, a figure on the stage, or nothing.
+        const grow = (box, by) => ({left: box.left - by, right: box.right + by, top: box.top - by, bottom: box.bottom + by});
+        // The letters one can read of a name. A finger told in whole pixels (WebKit: 92.23 is 92) was somewhere in the pixel
+        // after the one told, so the box of the letters gives a pixel on its left and top, never past its cut right and
+        // bottom edges (#362 review).
+        // Letters of a name other than the one the browser hit count only where they are seen: not under a name on top.
+        const seen = (el, line, x, y) => {
+            const px = Math.min(Math.max(x, line.left + 0.5), line.right - 0.5);
+            const py = Math.min(Math.max(y, line.top + 0.5), line.bottom - 0.5);
+            return document.elementFromPoint(px, py)?.closest('.campus-3d-label') === el;
+        };
+        function lettersUnder(el, x, y, own) {
+            const range = document.createRange();
+            const pen = (labelsEl.markPen ||= document.createElement('canvas').getContext('2d'));
+            return [...el.querySelectorAll('strong, small')].some((part) => {
+                const clip = part.getBoundingClientRect();
+                // A finger told as x stood in [x, x + 1): it reaches the box only if x + 1 passes its left (top) edge.
+                if (!clip.width || !(x > clip.left - 1 && x < clip.right && y > clip.top - 1 && y < clip.bottom)) return false;
+                range.selectNodeContents(part);
+                const style = getComputedStyle(part);
+                const rtl = style.direction === 'rtl';
+                // Only what is shown counts: letters cut off at the edge of their line are not there to read.
+                const lines = [...range.getClientRects()].filter((line) => line.top < clip.bottom - 1 && line.bottom > clip.top + 1)
+                    .map(({left, right, top, bottom}) => ({left, right, top, bottom}));
+                // Text measured by the pen is in the page's own pixels; the boxes are on the screen, with any zoom.
+                const scale = part.offsetWidth ? clip.width / part.offsetWidth : 1;
+                pen.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                const dots = pen.measureText('…').width;
+                // A line cut at its side (one line, «…» at the end) shows the letters that fit with the «…» and no more: the
+                // rest of the range runs on, unseen, and the gap after the «…» is empty (#362 review).
+                const oneLine = style.whiteSpace === 'nowrap' || style.textWrapMode === 'nowrap';
+                if (lines.length && oneLine && part.scrollWidth > part.clientWidth + 1) {
+                    const text = part.textContent;
+                    const start = rtl ? lines[0].right : lines[0].left;
+                    const room = (rtl ? start - clip.left : clip.right - start) / scale;
+                    let fit = 0;
+                    for (let lo = 0, hi = text.length; lo <= hi;) {
+                        const mid = (lo + hi) >> 1;
+                        if (pen.measureText(text.slice(0, mid)).width + dots <= room + 0.5) { fit = mid; lo = mid + 1; } else hi = mid - 1;
+                    }
+                    const end = start + (rtl ? -1 : 1) * (pen.measureText(text.slice(0, fit)).width + dots) * scale;
+                    for (const line of lines) {
+                        if (rtl) line.left = Math.max(line.left, end); else line.right = Math.min(line.right, end);
+                    }
+                }
+                // The mark drawn before the title (✋) is no text to a range: it stands at the start of the first line,
+                // on the left in a left-to-right title and on the right in a right-to-left one.
+                const mark = getComputedStyle(part, '::before');
+                const marked = mark.content && mark.content !== 'none' && mark.content !== 'normal';
+                if (marked && lines.length) {
+                    if (rtl) lines[0].right = clip.right; else lines[0].left = clip.left;
+                }
+                // Nor is the ellipsis of a title cut below its last shown line: it stands right after that line's
+                // letters. A word too wide for its line needs nothing more, its line already reaches the edge.
+                if (lines.length && part.scrollHeight > part.clientHeight + 1) {
+                    const last = lines[lines.length - 1];
+                    if (rtl) last.left = Math.max(clip.left, last.left - dots * scale); else last.right = Math.min(clip.right, last.right + dots * scale);
+                }
+                // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
+                if (marked) {
+                    pen.font = mark.font || `${mark.fontWeight} ${mark.fontSize} ${mark.fontFamily}`;
+                    const tall = (parseFloat(mark.lineHeight) || parseFloat(mark.fontSize) * 1.25) * scale;
+                    const wide = pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width * scale;
+                    lines.push({left: rtl ? clip.right - wide : clip.left, right: rtl ? clip.right : clip.left + wide,
+                        top: clip.top, bottom: clip.top + tall});
+                }
+                return lines.some((line) => holds(grow(line, 1), x, y) && (own || seen(el, line, x, y)));
+            });
+        }
+        function chooseAt(x, y, target) {
+            // Only what the stage shows of a name counts: the part past its edge is cut away.
+            const shownArea = labelsEl.getBoundingClientRect();
+            const open = (label) => !label.el.hidden && label.el.dataset.clickable;
+            const middle = ({el}) => { const box = el.getBoundingClientRect(); return Math.hypot(x - box.left - box.width / 2, y - box.top - box.height / 2); };
+            if (holds(shownArea, x, y)) {
+                // A finger on the letters one can read opens that name, whoever's middle is nearer, whichever name the
+                // browser put the tap on.
+                const read = labels.filter((label) => open(label) && lettersUnder(label.el, x, y, Boolean(target && label.el.contains(target))));
+                if (read.length) {
+                    if (target && read.some(({el}) => el.contains(target))) return 'own';
+                    return read.sort((a, b) => middle(a) - middle(b))[0].el;
+                }
+            }
+            // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
+            const reach = (label) => {
+                if (!open(label)) return Infinity;
+                const box = label.el.getBoundingClientRect();
+                const cut = {left: Math.max(box.left, shownArea.left), right: Math.min(box.right, shownArea.right),
+                    top: Math.max(box.top, shownArea.top), bottom: Math.min(box.bottom, shownArea.bottom)};
+                return holds(cut, x, y) ? middle(label) : Infinity;
+            };
+            const nearest = labels.map((label) => ({label, reach: reach(label)})).sort((a, b) => a.reach - b.reach)[0];
+            // The finger missed every name: the browser moved the whole tap onto one. What is under the finger opens:
+            // a figure on the stage if there is one, else nothing.
+            if (!nearest || nearest.reach === Infinity) {
+                const board = renderer.domElement.getBoundingClientRect();
+                return holds(shownArea, x, y) && holds(board, x, y) ? pickAt(x, y) : null;
+            }
+            if (target && nearest.label.el.contains(target)) return 'own';
+            return nearest.label.el;
+        }
         labelsEl.addEventListener('click', (event) => {
             // A key or a script clicks a name on purpose; only a finger or a mouse can miss.
             if (!event.isTrusted || event.detail === 0) return;
             const fingerX = finger?.event === event ? finger.x : event.clientX;
             const fingerY = finger?.event === event ? finger.y : event.clientY;
             finger = null;
-            // Only what the stage shows of a name counts: the part past its edge is cut away.
-            const shownArea = labelsEl.getBoundingClientRect();
-            // Only names under the finger count; of them, the one whose middle is nearest in plain distance.
-            const reach = ({el}) => {
-                if (el.hidden || !el.dataset.clickable) return Infinity;
-                const box = el.getBoundingClientRect();
-                const cut = {left: Math.max(box.left, shownArea.left), right: Math.min(box.right, shownArea.right),
-                    top: Math.max(box.top, shownArea.top), bottom: Math.min(box.bottom, shownArea.bottom)};
-                if (!holds(cut, fingerX, fingerY)) return Infinity;
-                return Math.hypot(fingerX - box.left - box.width / 2, fingerY - box.top - box.height / 2);
-            };
-            // A finger on the letters one can read opens that name, whoever's middle is nearer.
-            const shown = event.target.closest?.('.campus-3d-label');
-            if (shown && labelsEl.contains(shown) && shown.dataset.clickable && holds(shownArea, fingerX, fingerY)) {
-                const range = document.createRange();
-                // Only what is shown counts: letters cut off at the edge of their line are not there to read.
-                const onLetters = [...shown.querySelectorAll('strong, small')].some((part) => {
-                    const clip = part.getBoundingClientRect();
-                    if (!holds(clip, fingerX, fingerY)) return false;
-                    range.selectNodeContents(part);
-                    const rtl = getComputedStyle(part).direction === 'rtl';
-                    const lines = [...range.getClientRects()].filter((line) => line.top < clip.bottom - 1 && line.bottom > clip.top + 1)
-                        .map(({left, right, top, bottom}) => ({left, right, top, bottom}));
-                    // The mark drawn before the title (✋) is no text to a range: it stands at the start of the first line,
-                    // on the left in a left-to-right title and on the right in a right-to-left one.
-                    const mark = getComputedStyle(part, '::before');
-                    const marked = mark.content && mark.content !== 'none' && mark.content !== 'normal';
-                    if (marked && lines.length) {
-                        if (rtl) lines[0].right = clip.right; else lines[0].left = clip.left;
-                    }
-                    // Text measured by the pen is in the page's own pixels; the boxes are on the screen, with any zoom.
-                    const scale = part.offsetWidth ? clip.width / part.offsetWidth : 1;
-                    const pen = (labelsEl.markPen ||= document.createElement('canvas').getContext('2d'));
-                    const style = getComputedStyle(part);
-                    // Nor is the ellipsis of a title cut below its last shown line: it stands right after that line's
-                    // letters. A word too wide for its line needs nothing more, its line already reaches the edge.
-                    if (lines.length && part.scrollHeight > part.clientHeight + 1) {
-                        pen.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-                        const dots = pen.measureText('…').width * scale;
-                        const last = lines[lines.length - 1];
-                        if (rtl) last.left = Math.max(clip.left, last.left - dots); else last.right = Math.min(clip.right, last.right + dots);
-                    }
-                    // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
-                    if (marked) {
-                        pen.font = mark.font || `${mark.fontWeight} ${mark.fontSize} ${mark.fontFamily}`;
-                        const tall = (parseFloat(mark.lineHeight) || parseFloat(mark.fontSize) * 1.25) * scale;
-                        const wide = pen.measureText(mark.content.replace(/^["']|["']$/g, '')).width * scale;
-                        lines.push({left: rtl ? clip.right - wide : clip.left, right: rtl ? clip.right : clip.left + wide,
-                            top: clip.top, bottom: clip.top + tall});
-                    }
-                    return lines.some((line) => holds({left: line.left - 1, right: line.right + 1,
-                        top: line.top - 1, bottom: line.bottom + 1}, fingerX, fingerY));
-                });
-                if (onLetters) return;
-            }
-            const nearest = labels.map((label) => ({label, reach: reach(label)})).sort((a, b) => a.reach - b.reach)[0];
-            // The finger missed every name: the browser moved the whole tap onto one. What is under the finger opens:
-            // a figure on the stage if there is one, else nothing.
-            if (!nearest || nearest.reach === Infinity) {
-                event.preventDefault();
-                event.stopPropagation();
-                const board = renderer.domElement.getBoundingClientRect();
-                const onStage = holds(shownArea, fingerX, fingerY) && holds(board, fingerX, fingerY);
-                (onStage ? pickAt(fingerX, fingerY) : null)?.click();
-                return;
-            }
-            if (nearest.label.el.contains(event.target)) return;
+            const choice = chooseAt(fingerX, fingerY, event.target);
+            if (choice === 'own') return;
+            // Another name opens instead (its own click, from a script, goes straight to it), or a figure, or nothing.
+            if (!choice || !labelsEl.contains(choice)) event.preventDefault();
             event.stopPropagation();
-            nearest.label.el.click();
+            choice?.click();
         }, true);
         function setLabelText(label, title, detail) {
             const strong = document.createElement('strong');
@@ -2646,6 +2688,7 @@
         }
         labels.filter((label) => label.el.classList.contains('is-department')).forEach((label) => {
             label.el.dataset.clickable = 'true';
+            label.el.removeAttribute('aria-hidden');
             label.el.setAttribute('role', 'button');
             label.el.tabIndex = 0;
             const open = () => {
@@ -4250,6 +4293,11 @@
             drag.moved = 0;
         });
         canvas.addEventListener('pointermove', (event) => {
+            // A mouse whose release was not heard here moves with no button down: the turn is over (#362 review).
+            if (drag.id === event.pointerId && event.pointerType === 'mouse' && !(event.buttons & 1)) {
+                drag.id = null;
+                canvas.style.cursor = 'grab';
+            }
             if (drag.id !== event.pointerId) {
                 canvas.style.cursor = pickAt(event.clientX, event.clientY) ? 'pointer' : 'grab';
                 return;
@@ -4281,6 +4329,19 @@
         }
         canvas.addEventListener('pointerup', endDrag);
         canvas.addEventListener('pointercancel', endDrag);
+        // A press begun on the stage and let go elsewhere (on a name, say) ends here: the browser clicks neither, so the
+        // place it was let go decides once, as a tap there would (#362 review).
+        const endAway = (event) => {
+            if (drag.id !== event.pointerId || event.target === canvas) return;
+            const click = drag.moved + Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) < 6;
+            drag.id = null;
+            canvas.style.cursor = 'grab';
+            if (!click || event.type !== 'pointerup' || !labelsEl.contains(event.target)) return;
+            const choice = chooseAt(event.clientX, event.clientY, null);
+            choice?.click();
+        };
+        window.addEventListener('pointerup', endAway, true);
+        window.addEventListener('pointercancel', endAway, true);
         canvas.addEventListener('dblclick', () => {
             Object.assign(view, defaultView);
             updateCamera();
