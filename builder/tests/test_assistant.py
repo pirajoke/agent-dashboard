@@ -18,6 +18,19 @@ def inline(work):
     work()
 
 
+class FakeDigest:
+    """Synthetic all-tabs digest: route tests never read the machine's real data."""
+
+    def extra(self, name):
+        return {"available": False} if name == "architecture" else None
+
+    def extra_note(self, name):
+        return ""
+
+    def text(self):
+        return "### Деньги (?tab=money)\nFixture digest"
+
+
 class RequestTests(unittest.TestCase):
     def test_parses_and_trims(self):
         req = assistant.parse_request({"question": "  Что тут?  ", "page": "money", "page_text": "x" * 20000,
@@ -109,6 +122,7 @@ class RouteTests(unittest.TestCase):
         with (patch.object(server, "_dashboard_run_token", return_value="fixture-owner"),
               patch.object(server.Handler, "_cloudflare_access_owner", return_value=False),
               patch.object(server, "_architecture_payload", return_value={"available": False}),
+              patch.object(server, "CC_DIGEST", FakeDigest()),
               patch.object(server, "CC_ASSISTANT", self.bot)):
             (handler.do_POST if method == "POST" else handler.do_GET)()
         return out
@@ -127,6 +141,7 @@ class RouteTests(unittest.TestCase):
         started = self.call("POST", "/api/assistant", {"question": "Что тут?", "page": "money", "page_text": "Траты"})
         self.assertEqual(started["status"], 202)
         self.assertIn("Траты", self.prompts[0])
+        self.assertIn("<digest>\n### Деньги (?tab=money)\nFixture digest\n</digest>", self.prompts[0])
         done = self.call("GET", "/api/assistant?id=" + started["payload"]["id"])
         self.assertEqual(done, {"status": 200, "payload": {"state": "done", "answer": "Ответ"}})
         self.assertEqual(self.call("GET", "/api/assistant?id=unknown")["status"], 404)

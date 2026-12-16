@@ -507,7 +507,7 @@ class StatsAdviceTests(unittest.TestCase):
 
     def test_advice_sanitized(self):
         self.write("money-advice.json", {
-            "updated_at": "2026-12-16T09:00:00+01:00", "based_on": "2026-12-15", "status": "ok", "model": "fixture-model",
+            "updated_at": "2026-12-16T09:00:00+01:00", "based_on": "2026-12-15", "status": "ok", "model": "fixture-model", "templates": 2,
             "prompt": "секрет", "error": "не показывать при ok",
             "items": [{"title": "Fixture title " + "x" * 200, "text": "Fixture  text\nwith   spaces", "category": "Fixture Food",
                        "saving_cents": 150000, "raw": 1}]
@@ -528,12 +528,24 @@ class StatsAdviceTests(unittest.TestCase):
         self.assertIsNone(advice["items"][2]["saving_cents"])
 
     def test_advice_error_and_unknown_status(self):
-        self.write("money-advice.json", {"status": "error", "error": "Fixture timeout", "updated_at": "вчера", "items": "x"})
+        self.write("money-advice.json", {"status": "error", "error": "Fixture timeout", "updated_at": "вчера", "items": "x", "templates": 2})
         advice = money.advice(self.base)
         self.assertEqual((advice["status"], advice["error"], advice["updated_at"], advice["items"]),
                          ("error", "Fixture timeout", None, []))
-        self.write("money-advice.json", {"status": "great", "items": [{"title": "Fixture"}]})
+        self.write("money-advice.json", {"status": "great", "items": [{"title": "Fixture"}], "templates": 3})
         self.assertEqual(money.advice(self.base)["status"], "stale")  # неизвестный статус — честно «устарели»
+
+    def test_advice_without_templates_mark_hidden(self):
+        # HQ #791: советы старой версии (текст писала модель) без «templates: 2» вкладка не показывает
+        item = {"title": "Fixture old model text", "text": "Fixture", "saving_cents": 100}
+        for mark in (None, 1, "2", True, 2.0):
+            data = {"status": "ok", "items": [item]}
+            if mark is not None:
+                data["templates"] = mark
+            self.write("money-advice.json", data)
+            self.assertIsNone(money.advice(self.base), mark)
+        self.write("money-advice.json", {"status": "ok", "items": [item], "templates": 2})
+        self.assertEqual(money.advice(self.base)["items"][0]["title"], "Fixture old model text")
 
 
 class PageTests(unittest.TestCase):

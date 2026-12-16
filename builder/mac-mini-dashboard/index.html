@@ -17653,18 +17653,27 @@ function moneyStatsChart(box, months, avg) {
   const slot = (W - L - R) / months.length, bw = Math.max(4, Math.min(44, slot * .64));
   const y = v => T + (H - T - B) * (hi - v) / (hi - lo);
   // Деления не ближе 16px друг к другу: ноль всегда, крайние — только если не налезают на соседей
-  const ticks = [0, ...(lo < 0 ? [lo] : []), ...(hi > 0 ? [hi] : []), ...(lo === 0 ? [hi / 2] : [])]
+  // Середина — только целые копейки: полкопейки на шкале не бывает
+  const ticks = [0, ...(lo < 0 ? [lo] : []), ...(hi > 0 ? [hi] : []), ...(lo === 0 && Number.isInteger(hi / 2) ? [hi / 2] : [])]
     .reduce((kept, v) => kept.every(k => Math.abs(y(k) - y(v)) >= 16) ? [...kept, v] : kept, []);
+  // Точность подписей по шагу шкалы (ревью #364, круг 3): копейки, если деление не кратно рублю, и никогда «−0 ₽»
+  const tickDigits = ticks.every(v => v % 100 === 0) ? 0 : 2;
+  const tickLabel = v => moneyRub(v, tickDigits).replace(/^[-−](?=0 )/, '');
   const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="${v === 0 ? '.3' : '.12'}" stroke-dasharray="3 4"/>`
-    + `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${mediaEsc(moneyRub(v, 0))}</text>`).join('');
+    + `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${mediaEsc(tickLabel(v))}</text>`).join('');
   const step = Math.max(1, Math.ceil(months.length / Math.max(2, Math.floor((W - L - R) / 46))));
   const bars = months.map((m, i) => {
-    const x = L + i * slot + (slot - bw) / 2, top = y(Math.max(m.total_cents, 0)), h = Math.max(y(Math.min(m.total_cents, 0)) - top, m.total_cents ? 1.5 : 0);
+    // Крошечный столбик (±1 коп.) всё равно виден и растёт от нуля в свою сторону, не заходя за ноль (ревью #364, круг 3).
+    // У неполного месяца запас на обводку: внутренний прямоугольник не меньше 1px.
+    const x = L + i * slot + (slot - bw) / 2, v = m.total_cents, least = v ? (m.complete ? 1.5 : 2.5) : 0;
+    let top = y(Math.max(v, 0)), bottom = y(Math.min(v, 0));
+    if (bottom - top < least) [top, bottom] = v > 0 ? [y(0) - least, y(0)] : [y(0), y(0) + least];
+    const h = bottom - top;
     const days = Number.isInteger(m.days_with_data) && !m.complete ? `, данные за ${m.days_with_data} дн.` : '';
     const title = `${moneyMonth(m.month, 'long')}: ${moneyRub(m.total_cents)}${m.complete ? '' : ` — неполный${days}`}`;
     const shape = m.complete
       ? `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--g-line-chart)"/>`
-      : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, m.total_cents ? 1 : 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
+      : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
         + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - 5).toFixed(1)}" text-anchor="middle">неполный</text>` : '');
     const label = i % step === 0 || i === months.length - 1
       ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${mediaEsc(moneyMonth(m.month) + (i === 0 || m.month.endsWith('-01') ? ` ’${m.month.slice(2, 4)}` : ''))}</text>` : '';
@@ -30543,8 +30552,12 @@ function askOpenTab() {
   return active.find(id => ASK_TABS.has(id)) || active[0] || '';
 }
 
+// Вкладка SIM-карт показывает номера: её текст модели не уходит, отвечает сводка (ревью #367; сервер тоже его отбрасывает).
+const ASK_PRIVATE_SECTIONS = new Set(['telephony']);
 function askPageText() {
-  const parts = [...document.querySelectorAll('.section.active')].map(s => s.innerText || '');
+  const parts = [...document.querySelectorAll('.section.active')]
+    .filter(s => !ASK_PRIVATE_SECTIONS.has(s.id.replace('section-', '')))
+    .map(s => s.innerText || '');
   return parts.join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 12000);
 }
 
