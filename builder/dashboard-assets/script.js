@@ -2451,26 +2451,22 @@
                 probe.remove();
                 // Each letter where the browser laid it out (spaces are no letters: a line wrapped after a word keeps its
                 // space in the range, painted as nothing). Letters past a cut still have their place, unseen.
-                const glyphs = [], order = [];
+                const glyphs = [], folded = [];
                 for (const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT), one = document.createRange(); walker.nextNode();) {
                     const text = walker.currentNode.data;
                     for (let i = 0; i < text.length;) {
                         const step = text.codePointAt(i) > 0xffff ? 2 : 1;
-                        const char = text.slice(i, i + step);
                         one.setStart(walker.currentNode, i); one.setEnd(walker.currentNode, i + step);
                         const {left, right, top, bottom, width} = one.getBoundingClientRect();
+                        const char = text.slice(i, i + step);
                         const space = /\s/u.test(char);
-                        if (width) glyphs.push({left, right, top, bottom, space, back: /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u.test(char)});
-                        // Marks and format signs (a soft hyphen, a direction mark, a vowel sign) have no width of their own.
-                        order.push({left, right, top, bottom, width, letter: !space && !/[\p{M}\p{Cf}]/u.test(char)});
+                        if (width) glyphs.push({left, right, top, bottom, space});
+                        // WebKit folds the letters behind a «…» into a point where the «…» begins. Marks and format signs
+                        // (a soft hyphen, a direction mark, a vowel sign) have no width of their own anywhere (#362 review 5).
+                        else if (!space && !/[\p{M}\p{Cf}]/u.test(char)) folded.push({left, right, top, bottom});
                         i += step;
                     }
                 }
-                // WebKit folds the letters behind a «…» into a point where the «…» begins: they are the run with no width
-                // that ends the text, not a letter with no width of its own inside it (#362 review 5).
-                let tail = order.length;
-                while (tail > 0 && !order[tail - 1].width) tail -= 1;
-                const folded = order.slice(tail).filter((b) => b.letter);
                 const letters = glyphs.filter((b) => !b.space);
                 const near = (line) => (b) => b.top < line.bottom - 1 && b.bottom > line.top + 1 && b.right > line.left - 1 && b.left < line.right + 1;
                 const on = (line) => letters.filter(near(line));
@@ -2497,26 +2493,10 @@
                 // A line cut at its side (one line, «…» at the end) shows the letters that fit with the «…» and no more:
                 // the rest runs on, unseen, and the gap after the «…» is empty (#362 review).
                 const oneLine = style.whiteSpace === 'nowrap' || style.textWrapMode === 'nowrap';
-                // A left-to-right title cut inside right-to-left words: the «…» goes on their far side and pushes the
-                // shown words on by its own width, so they end a «…» past where their letters are told to be. It is told
-                // by a right-to-left letter shown last by the edge; right-to-left words hidden whole behind an ordinary
-                // «…» do not count (#362 review 6).
-                // WebKit may give a hidden right-to-left letter a box from the «…» far past the edge: no letter is that wide.
-                const wide = 1.5 * (parseFloat(style.fontSize) || 12) * scale;
-                const backAtEdge = (line) => {
-                    const shown = glyphs.filter((b) => !b.space && b.top < line.bottom - 1 && b.bottom > line.top + 1
-                        && b.right > clip.left && b.left < clip.right && b.right - b.left <= wide);
-                    const last = shown.length ? shown.reduce((a, b) => (b.right > a.right ? b : a)) : null;
-                    return last?.back ? last : null;
-                };
-                const edge = (line) => {
-                    const last = rtl ? null : backAtEdge(line);
-                    return last ? Math.min(clip.right, last.right + dots) : cutEnd(line);
-                };
                 if (lines.length && oneLine && part.scrollWidth > part.clientWidth + 1) {
                     // The line ends where its «…» does: WebKit gives the letters behind it no width, so the letters
                     // alone stop short of the dots (#362 review 4).
-                    const end = edge(lines[0]);
+                    const end = cutEnd(lines[0]);
                     for (const line of lines) {
                         if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
                         line.cut = true;
@@ -2534,7 +2514,7 @@
                 // Only letters left below the cut tell it was cut: a taller mark alone may make the box scroll (#362 review 3).
                 // When the line and its «…» do not fit together, the browser drops letters until they do.
                 if (lines.length && letters.some((b) => b.top >= clip.bottom - 1)) {
-                    const last = lines[lines.length - 1], end = edge(last);
+                    const last = lines[lines.length - 1], end = cutEnd(last);
                     for (const line of row(last)) {
                         if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
                         line.cut = true;
