@@ -94,6 +94,21 @@ class MediaGrowthTest(unittest.TestCase):
         self.assertEqual(self.report(form="reel")["groups"][0]["posts"][0]["title"], "Fixture video")
         self.assertEqual(len(self.report(form="carousel")["groups"][0]["posts"]), 2)
 
+    def test_publication_time_with_z_suffix_still_joins(self):
+        # The live publications table stores "2026-12-16T16:00:19Z"; Python 3.9 rejects the "Z".
+        sent = NOW - timedelta(hours=30)
+        url = "https://x.com/fixture_account/status/1"
+        self.publish("x_art", sent, url, "пост")
+        with media_factory.open_db(self.db) as conn:
+            conn.execute("UPDATE publications SET published_at = ? WHERE url = ?",
+                         (sent.strftime("%Y-%m-%dT%H:%M:%SZ"), url))
+        self.capture("z", sent, 25, {"impressions": 3}, network="x", url=url)
+        post = self.report(snapshot="24h")["groups"][0]["posts"][0]
+        self.assertEqual(post["title"], "Fixture пост")
+        self.assertEqual(post["metrics"]["views"], 3)
+        self.assertEqual(media_growth._timestamp("2026-12-16T16:00:19Z"),
+                         datetime(2026, 12, 16, 16, 0, 19, tzinfo=timezone.utc))
+
     def test_missing_capture_keeps_published_queue_metadata_and_experiment(self):
         sent = NOW - timedelta(days=2)
         url = "https://www.instagram.com/p/fixture-tag/"

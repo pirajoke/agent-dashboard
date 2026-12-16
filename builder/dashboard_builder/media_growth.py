@@ -37,6 +37,10 @@ METRIC_KEYS = (*dict.fromkeys(key for fields in METRICS.values() for key in fiel
 
 def _timestamp(value):
     try:
+        # Python before 3.11 (the Mac mini runs 3.9) rejects a trailing "Z",
+        # which is how the publications table stores its times.
+        if isinstance(value, str) and value.endswith(("Z", "z")):
+            value = value[:-1] + "+00:00"
         parsed = datetime.fromisoformat(value)
         return parsed.astimezone(timezone.utc) if parsed.tzinfo else None
     except (TypeError, ValueError, OverflowError):
