@@ -32,6 +32,7 @@ from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import iterations as iterations_view
 from dashboard_builder import assistant as cc_assistant
+from dashboard_builder import assistant_digest as cc_digest
 from dashboard_builder import telephony as telephony_view
 from dashboard_builder.manager_events import project_manager_event
 from dashboard_builder.owner_decisions import (
@@ -1947,6 +1948,67 @@ def _assistant_runner(system: str, prompt: str) -> str:
 CC_ASSISTANT = cc_assistant.Assistant(_assistant_runner)
 
 
+def _digest_bridge_tasks() -> dict:
+    return _bridge_request("GET", "/api/tasks?limit=24&include_messages=1")
+
+
+def _digest_watchers() -> list:
+    return cc_digest.watchers_from_page(INDEX_PAGE.path.read_text(encoding="utf-8"))
+
+
+def _assistant_digest_sources() -> list:
+    """Вкладки для «Спросить» (Max 2026-12-16): те же функции, что отдают вкладки владельцу, в порядке пользы.
+    Словарь — части одного раздела: они читаются параллельно, и упавшая часть не опустошает раздел."""
+    registry = JARVIS_VAULT_ROOT / "35-Systems" / "PORTFOLIO-REGISTRY.json"
+    S = cc_digest.Source
+    return [
+        S("work", "Сегодня", dict(
+            today=today_view.overview,
+            work=lambda: work_projection(DAILY_WORK_DIR, days=7, selected=None, owner=True, project=None,
+                                         edition=False, calendar=False)), cc_digest.render_today),
+        S("money", "Деньги", money_view.overview, cc_digest.render_money),
+        S("tasks", "Задачи", dict(
+            cards=lambda: PersonalBoard().list(include_done=False),
+            calls=lambda: call_tasks_projection(call_tasks_dir(HOME), owner=True)), cc_digest.render_tasks),
+        S("agents", "Агенты", dict(
+            live=lambda: live_sessions_projection(LIVE_SESSIONS_DIR),
+            board=lambda: work_board.projection(LIVE_SESSIONS_DIR, DAILY_WORK_DIR, owner=True)), cc_digest.render_agents),
+        S("decisions", "Выборы и история агентов", lambda: _manager_decisions_payload(
+            _digest_bridge_tasks(), owner=True, records=DecisionJournal(MANAGER_DECISIONS_FILE).read()),
+          cc_digest.render_decisions),
+        S("machines", "Техника", dict(
+            mini=lambda: _health_request("GET", "/api/all"),
+            air=lambda: _air_health_request("GET", "/api/all"),
+            pro=lambda: _pro_health_request("GET", "/api/all"),
+            care=lambda: care_projection(MAC_CARE_DIR, "mac-mini", owner=True),
+            frame=lambda: frame_health_projection(FRAME_HEALTH_FILE, owner=True)), cc_digest.render_machines),
+        S("context", "Встречи и контекст", lambda: orange_audio_projection(orange_audio_path(HOME), owner=True),
+          cc_digest.render_context),
+        S("weekly", "Итоги недели", lambda: _weekly_payload(True), cc_digest.render_weekly),
+        S("growth", "Точки роста и итерации", dict(
+            growth=lambda: growth_projection(GROWTH_NOTE_FILE, DAILY_WORK_DIR, owner=True),
+            iterations=iterations_view.overview), cc_digest.render_growth),
+        S("telephony", "SIM-карты", telephony_view.overview, cc_digest.render_telephony),
+        S("platforms", "Платформы", lambda: owner_projects_projection(registry, owner=True), cc_digest.render_platforms),
+        S("documents", "Документы", lambda: docxx_projection(docxx_state_path(HOME), owner=True), cc_digest.render_documents),
+        S("media", "Медиа", dict(
+            factory=media_factory.overview, linkedin=media_linkedin.overview, personal=media_personal.overview),
+          cc_digest.render_media),
+        S("rules", "Настройки и правила", dict(
+            rules=lambda: rules_library.projection(HOME, owner=True), claude_mode=_claude_mode_view,
+            ru_vpn=_ru_vpn_view), cc_digest.render_rules),
+        S("watchers", "Кто за чем следит", _digest_watchers, cc_digest.render_watchers),
+    ]
+
+
+CC_DIGEST = cc_digest.Digest(_assistant_digest_sources)
+
+
+def _assistant_prompt(request: dict, now: str) -> str:
+    """Подсказка для «Спросить»: собирается в фоне вопроса, чтобы чтение всех вкладок не держало запрос страницы."""
+    return cc_assistant.build_prompt(request, _architecture_payload(), now, CC_DIGEST.text())
+
+
 def _architecture_payload() -> dict:
     # Anonymous visitors may open the tab too: one projection per 20 seconds is enough.
     with _ARCHITECTURE_LOCK:
@@ -2379,7 +2441,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 request = cc_assistant.parse_request(body)
                 now = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z')
-                job_id = CC_ASSISTANT.ask(request, cc_assistant.build_prompt(request, _architecture_payload(), now))
+                job_id = CC_ASSISTANT.ask(request, lambda: _assistant_prompt(request, now))
             except ValueError:
                 self._json_response(400, {'error': 'invalid_question'})
             except cc_assistant.AssistantBusy:
