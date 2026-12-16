@@ -54,6 +54,12 @@ _SHORT_CODE = re.compile(r"(?<![\w-])(?P<key>(?:pin|otp|totp|2fa|mfa|cvv2?|cvc|�
                          r"|код из смс|код подтверждения|одноразовый код|код доступа|код входа|код|пароль|"
                          r"verification code|sms code|access code|passcode|password)"
                          r"(?P<sep>[ \t]*(?:[#№:=]|[—-](?=[ \t]))?[ \t]*)\d{3,8}\b", re.IGNORECASE)  # «Код входа: 734192» (круг 8)
+# Код перед меткой (круг 9): «734192 — ваш код подтверждения», «482913 is your verification code»,
+# «G-734192 — код Google», «Ваш код: 1234» уже выше. Цифры, после которых в той же фразе (до 40 знаков) идёт «код/code/
+# пароль/PIN/OTP», — код. Сумма с валютой рядом («1500 ₽») не трогается.
+_CODE_BEFORE = re.compile(r"(?<![\d.,:/\w-])(?:[A-Z]-)?\d{4,8}(?![\d.,:/-]?\d)(?![ \t]?(?:[₽€$£¥]|руб|RUB|EUR|USD))"
+                          r"(?=[^\n.!?]{0,40}?(?<![\w-])(?:код\w*|code|парол\w*|password|passcode|pin|otp)(?![\w]))",
+                          re.IGNORECASE)
 _HEX = re.compile(r"\b[A-Fa-f0-9]{24,}\b")
 # Начало — только в начале серии знаков (круг 6): иначе «-----…» без цифр проверялся бы с каждой позиции.
 _LONG_TOKEN = re.compile(r"(?<![\w/\-+=])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{32,}")
@@ -144,6 +150,7 @@ def scrub(text: object) -> str:
     text = _BARE_URL.sub("[ссылка]", text)
     text = _EMAIL.sub("[почта]", text)
     text = _KEY_VALUE.sub(lambda m: f"{m.group('key')}{m.group('sep')}{HIDDEN}", text)
+    text = _CODE_BEFORE.sub(HIDDEN, text)
     text = _PASSWORD_WORD.sub(lambda m: f"{m.group('key')}{m.group('sep')}{HIDDEN}", text)
     text = _SHORT_CODE.sub(lambda m: f"{m.group('key')}{m.group('sep')}{HIDDEN}", text)
     text = _CHAT_HANDLE.sub(lambda m: re.sub(r"-?\d{5,}", NUMBER, m.group(0)), text)

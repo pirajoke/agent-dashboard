@@ -86,7 +86,8 @@ def _clean(value: Any, limit: int) -> str:
     text = str(value or "").replace("\x00", "")
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()[:limit]
+    # Сначала очистка, потом обрезка (ревью #367, круг 9): край не отрывает метку от кода («…verification c»).
+    return scrub(text.strip()[: limit * 2])[:limit].strip()
 
 
 def parse_request(body: Any) -> dict:
@@ -114,7 +115,7 @@ def _architecture_brief(architecture: dict | None) -> str:
     if not isinstance(architecture, dict) or not architecture.get("available", True):
         return "нет данных"
     text = json.dumps(architecture, ensure_ascii=False, separators=(",", ":"))
-    return text[:8000]
+    return scrub(text)[:8000]
 
 
 def _data(text: str) -> str:

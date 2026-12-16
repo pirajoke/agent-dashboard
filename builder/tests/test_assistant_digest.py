@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import tempfile
 import threading
 import time
@@ -36,6 +37,9 @@ PRIVATE = {
 # Ревью #367: синтетические номера SIM во всех ходовых записях, значения авторизации, ключи, пути, почты, ссылки, id
 # чатов. Значение → кусок, которого не должно быть нигде в готовой подсказке.
 ADVERSARIAL = {
+    "734192 — ваш код подтверждения": "734192",  # ревью #367, круг 9: код перед меткой
+    "482913 is your verification code": "482913",
+    "G-571046 — код подтверждения Google": "571046",
     "+7 916 000-00-00": "000-00-00",
     "8 (916) 000-00-01": "000-00-01",
     "+7(916)0000002": "0000002",
@@ -245,6 +249,20 @@ class ScrubTests(unittest.TestCase):
             self.assertEqual(scrubber.scrub(text), text)
         import time
         for text in ("a.bc:" * 60000, "1.1." * 75000, "localhost:" * 30000):
+            started = time.monotonic()
+            scrubber.scrub(text)
+            self.assertLess(time.monotonic() - started, 2.0)
+
+    def test_round9_code_before_label(self):
+        for text in ("734192 — ваш код подтверждения", "482913 is your verification code", "G-571046 — код Google",
+                     "Никому не сообщайте 9182 — это пароль для входа"):
+            cleaned = scrubber.scrub(text)
+            self.assertIsNone(re.search(r"\d{4}", cleaned), cleaned)
+            self.assertEqual(scrubber.scrub(cleaned), cleaned)
+        for text in ("1500 ₽ — код категории еда", "2026-12-16 код готов", "16.12.2026 код", "в 2026 году"):
+            self.assertEqual(scrubber.scrub(text), text)
+        import time
+        for text in ("1234 " * 60000, "1234 кодекс " * 25000):
             started = time.monotonic()
             scrubber.scrub(text)
             self.assertLess(time.monotonic() - started, 2.0)

@@ -249,7 +249,8 @@ def hours(minutes: Any) -> str:
 
 
 def _t(value: Any, limit: int = 120) -> str:
-    text = re.sub(r"\s+", " ", str(value if value is not None else "")).strip()
+    # Сначала очистка, потом обрезка (ревью #367, круг 9): обрезка не отрывает метку («…verification c…») от кода.
+    text = scrub(re.sub(r"\s+", " ", str(value if value is not None else "")).strip())
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
