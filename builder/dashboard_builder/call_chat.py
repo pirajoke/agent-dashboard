@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from dashboard_builder import call_tasks as task_view
+
 QUESTION_LIMIT = 1500
 TURN_LIMIT = 4000
 HISTORY_TURNS = 8
@@ -56,6 +58,7 @@ MAX_PER_HOUR = 60
 MID = re.compile(r'^[a-f0-9]{32}$')
 SESSION = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
 LIVE_KEY = re.compile(r'^live-\d{8}T\d{6}Z$')
+HOME_KEY = 'all-meetings'      # the home page chat «по всем встречам» (review #376: it keeps its history too)
 CARD = re.compile(r'^[\w.-]+\.md$')
 
 MODELS = {
@@ -206,7 +209,7 @@ def live_start(key: str) -> datetime | None:
 # ---------- chats ----------
 
 def valid_key(key: str) -> bool:
-    return bool(isinstance(key, str) and (MID.fullmatch(key) or LIVE_KEY.fullmatch(key)))
+    return bool(isinstance(key, str) and (MID.fullmatch(key) or LIVE_KEY.fullmatch(key) or key == HOME_KEY))
 
 
 def load_chat(directory: Path, key: str) -> list[dict]:
@@ -289,7 +292,7 @@ def parse_request(body: Any) -> dict:
     elif isinstance(live, str) and SESSION.fullmatch(live):
         target = {'kind': 'live', 'session': live, 'key': live_key(live), **_freeze(body)}
     elif scope == 'all':
-        target = {'kind': 'all', 'key': ''}
+        target = {'kind': 'all', 'key': HOME_KEY}
     else:
         raise ValueError('target')
     return {'question': question, 'model': model, **target}
@@ -388,12 +391,9 @@ def _meeting_transcript(meeting: dict) -> list[dict]:
 
 
 def load_tasks(directory: Path) -> list[dict]:
-    try:
-        data = json.loads(_read_small(Path(directory) / 'tasks.json', 8 * 1024 * 1024))
-    except (OSError, ValueError, UnicodeError):
-        return []
-    calls = data.get('calls') if isinstance(data, dict) else None
-    return [c for c in calls if isinstance(c, dict)] if isinstance(calls, list) else []
+    """The calls with their steps as the «Задачи» tab shows them: a tick made in the Command Center counts at once,
+    before call_tasks.py writes it into the card and rebuilds tasks.json (review #376)."""
+    return task_view.call_tasks_projection(Path(directory), owner=True)['calls']
 
 
 def related(meetings: list[dict], meeting: dict | None, calls: list[dict]) -> tuple[list[dict], list[str]]:
@@ -602,7 +602,8 @@ def view(query: dict, *, meetings: list[dict], live: dict | None, chats: Path) -
     if query.get('home'):
         listed = sorted(meetings, key=lambda m: str(m.get('start', '')), reverse=True)[:40]
         brief = {k: live[k] for k in ('session', 'app', 'recording', 'updated_at')} if live else None
-        return {'state': 'ok', 'meetings': [_brief(m) for m in listed], 'live': brief, 'models': models}
+        return {'state': 'ok', 'meetings': [_brief(m) for m in listed], 'live': brief, 'models': models,
+                'turns': load_chat(chats, HOME_KEY)}
     if query.get('live'):
         if not live:
             return {'state': 'none', 'live': None, 'turns': [], 'models': models}
@@ -637,4 +638,4 @@ def prompt_for(request: dict, *, meetings: list[dict], live: dict | None, calls:
     steps = [f"{c.get('date', '')} · {_clean(c.get('title'), 120)}: {_clean(s['text'], 300)}"
              for c in calls for s in (c.get('steps') or [])
              if isinstance(s, dict) and not s.get('done') and isinstance(s.get('text'), str)]
-    return build_prompt(request, now, history=[], recent=recent, steps=steps[:40]), False
+    return build_prompt(request, now, history=load_chat(chats, HOME_KEY), recent=recent, steps=steps[:40]), False

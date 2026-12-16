@@ -102,6 +102,7 @@ _HTML = r"""<!doctype html>
   .taskform input { flex:1; border:1px solid var(--line2); border-radius:10px; background:var(--bg); padding:6px 10px; }
   .thinking { color:var(--mute); }
   .thinking::after { content:"…"; animation:pulse 1s infinite; }
+  @media (prefers-reduced-motion: reduce) { .chip.rec::before, .thinking::after { animation:none; } }
   .err { color:var(--rec); }
   .composer { max-width:728px; margin:0 auto; background:var(--raised); border:1px solid var(--line2); border-radius:28px;
     box-shadow:0 8px 30px rgba(0,0,0,.14), inset 1px 1px rgba(255,255,255,.06); padding:10px 10px 8px 18px; }
@@ -334,7 +335,7 @@ _HTML = r"""<!doctype html>
   function absorbTurns(turns, sid) { S.turns = (turns || []).map(t => Object.assign({}, t, sid ? { sid } : {})); }
   async function load() {
     try {
-      if (VIEW === 'home') { const d = await api('GET', '/api/call-chat?home=1'); S.models = d.models || []; renderHome(d); }
+      if (VIEW === 'home') { const d = await api('GET', '/api/call-chat?home=1'); S.models = d.models || []; absorbTurns(d.turns); renderHome(d); }
       else if (VIEW === 'meeting') {
         const d = await api('GET', '/api/call-chat?id=' + encodeURIComponent(P.get('id')));
         S.models = d.models || []; if (!d.meeting) { $('main').innerHTML = top() + '<h1>Встреча не найдена</h1>'; return; }

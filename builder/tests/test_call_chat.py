@@ -233,7 +233,7 @@ class ChatTests(Tmp):
         chat.ask(request, 'p', False)
         with self.assertRaises(cc.ChatBusy):
             chat.ask(request, 'p', False)
-        self.assertEqual(list(self.dir.iterdir()), [])  # «все встречи» keeps no file
+        self.assertEqual([p.name for p in self.dir.iterdir()], ['all-meetings.json'])  # «все встречи» keep their own chat
 
     def test_a_failed_start_frees_its_slot(self):
         blocked = self.dir / 'file-not-dir'
@@ -284,6 +284,35 @@ class ViewAndTaskTests(Tmp):
         one = cc.view({'id': MID_A}, meetings=meetings, live=None, chats=self.dir)
         self.assertEqual((one['meeting']['summary'], one['models'][0]['key']), ('Итог', 'auto'))
         self.assertEqual(cc.view({'id': 'x'}, meetings=meetings, live=None, chats=self.dir)['state'], 'not_found')
+
+    def test_a_fresh_tick_counts_before_tasks_json_is_rebuilt(self):
+        built = datetime(2026, 12, 16, 15, 0, tzinfo=timezone.utc)
+        (self.dir / 'tasks.json').write_text(json.dumps({'schema': 1, 'generated_at': iso(built), 'calls': [
+            {'card': '2026-12-10-vlad.md', 'meeting_id': MID_B, 'title': 'Влад', 'date': '2026-12-10',
+             'steps': [{'id': 'a' * 12, 'text': 'Скинуть договор', 'done': False},
+                       {'id': 'b' * 12, 'text': 'Позвонить юристу', 'done': False}]}]}))
+        (self.dir / 'marks.jsonl').write_text(
+            json.dumps({'id': 'a' * 12, 'card': '2026-12-10-vlad.md', 'done': True, 'at': iso(built + timedelta(minutes=2))}) + '\n'
+            + json.dumps({'id': 'b' * 12, 'card': '2026-12-10-vlad.md', 'done': True, 'at': iso(built - timedelta(days=1))}) + '\n')
+        calls = cc.load_tasks(self.dir)
+        self.assertEqual([(s['text'], s['done']) for s in calls[0]['steps']], [('Скинуть договор', True), ('Позвонить юристу', False)])
+        meetings = [meeting(MID_A, '2026-12-16T14:51:00Z', ['Влад']), meeting(MID_B, '2026-12-10T11:00:00Z', ['Влад'])]
+        _, steps = cc.related(meetings, meetings[0], calls)
+        self.assertEqual(len(steps), 1)
+        self.assertIn('Позвонить юристу', steps[0])     # the ticked step is not offered to the model as open
+        self.assertEqual(cc.load_tasks(self.dir / 'nope'), [])
+
+    def test_the_home_chat_keeps_its_history(self):
+        chat = cc.CallChat(lambda *a: 'Кипр — 1800 евро', lambda: self.dir, spawn=lambda work: work())
+        first = cc.parse_request({'question': 'Сколько стоит Кипр?', 'scope': 'all'})
+        prompt, _ = cc.prompt_for(first, meetings=[], live=None, calls=[], chats=self.dir, now='x')
+        chat.ask(first, prompt, False)
+        home = cc.view({'home': '1'}, meetings=[], live=None, chats=self.dir)
+        self.assertEqual([t['role'] for t in home['turns']], ['user', 'assistant'])
+        follow = cc.parse_request({'question': 'А в год?', 'scope': 'all'})
+        prompt, _ = cc.prompt_for(follow, meetings=[], live=None, calls=[], chats=self.dir, now='x')
+        self.assertIn('Сколько стоит Кипр?', prompt)
+        self.assertIn('Кипр — 1800 евро', prompt)
 
     def test_task_goes_to_the_card_or_waits_for_the_live_call(self):
         calls = [{'meeting_id': MID_A, 'card': '2026-12-16-vlad.md'}, {'meeting_id': MID_B, 'card': '../evil.md'}]
@@ -491,6 +520,14 @@ class PageTests(unittest.TestCase):
         self.assertNotIn('a1', out['afterSwitch'])     # call A's answers and task form are gone
         self.assertEqual(out['posts'], [])             # the stale button sends nothing, least of all to call B
 
+    def test_reduced_motion_stops_the_pulsing(self):
+        css = PAGE.decode('utf-8')
+        rule = css[css.index('@media (prefers-reduced-motion: reduce)'):]
+        rule = rule[:rule.index('}') + 1]
+        self.assertIn('.chip.rec::before', rule)
+        self.assertIn('.thinking::after', rule)
+        self.assertIn('animation:none', rule)
+
     def test_home_lists_meetings_and_the_live_call(self):
         meetings = [meeting(MID_A, iso(datetime.now(timezone.utc)), ['Влад'], title='Сегодняшняя')]
         with tempfile.TemporaryDirectory() as tmp:
@@ -527,7 +564,8 @@ class RouteTests(Tmp):
              'transcripts': {'orange': [{'t': '00:01', 'who': 'Макс', 'text': 'Привет'}]}}]}
         (self.dir / 'catalog.json').write_text(json.dumps(catalog), encoding='utf-8')
         (self.dir / 'tasks').mkdir()
-        (self.dir / 'tasks' / 'tasks.json').write_text(json.dumps({'calls': [{'meeting_id': MID_A, 'card': '2026-12-16-kipr.md'}]}))
+        (self.dir / 'tasks' / 'tasks.json').write_text(json.dumps({'schema': 1, 'generated_at': iso(datetime.now(timezone.utc)),
+                                                                  'calls': [{'meeting_id': MID_A, 'card': '2026-12-16-kipr.md'}]}))
         env = patch.dict(os.environ, {'COMMAND_CENTER_ORANGE_CATALOG': str(self.dir / 'catalog.json'),
                                       'COMMAND_CENTER_ORANGE_LIVE': str(self.dir / 'live'),
                                       'COMMAND_CENTER_ORANGE_CHATS': str(self.dir / 'chats'),
