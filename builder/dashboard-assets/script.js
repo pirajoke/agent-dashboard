@@ -2441,7 +2441,9 @@
                 pen.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
                 // The «…» as the browser draws it: a pen may take another face of the font (Chromium: a fifth wider), so it
                 // is set in the name itself, unseen, with the same font, spacing and zoom (#362 review 3).
-                const probe = (labelsEl.dotsProbe ||= document.createElement('span'));
+                // A new span each time, dressed before it goes in: an observer still hears a span it saw leave, and a
+                // change to it would read as a change outside the scene and redraw the campus (#362 review 4).
+                const probe = document.createElement('span');
                 probe.textContent = '…';
                 probe.style.cssText = `position:absolute;left:0;top:0;visibility:hidden;white-space:pre;pointer-events:none;font:${style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`};letter-spacing:${style.letterSpacing}`;
                 el.append(probe);
@@ -2449,23 +2451,29 @@
                 probe.remove();
                 // Each letter where the browser laid it out (spaces are no letters: a line wrapped after a word keeps its
                 // space in the range, painted as nothing). Letters past a cut still have their place, unseen.
-                const glyphs = [];
+                const glyphs = [], folded = [];
                 for (const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT), one = document.createRange(); walker.nextNode();) {
                     const text = walker.currentNode.data;
                     for (let i = 0; i < text.length;) {
                         const step = text.codePointAt(i) > 0xffff ? 2 : 1;
                         one.setStart(walker.currentNode, i); one.setEnd(walker.currentNode, i + step);
                         const {left, right, top, bottom, width} = one.getBoundingClientRect();
-                        if (width) glyphs.push({left, right, top, bottom, space: /\s/u.test(text.slice(i, i + step))});
+                        const space = /\s/u.test(text.slice(i, i + step));
+                        if (width) glyphs.push({left, right, top, bottom, space});
+                        // WebKit folds the letters behind a «…» into a point where the «…» begins.
+                        else if (!space) folded.push({left, right, top, bottom});
                         i += step;
                     }
                 }
                 const letters = glyphs.filter((b) => !b.space);
                 const near = (line) => (b) => b.top < line.bottom - 1 && b.bottom > line.top + 1 && b.right > line.left - 1 && b.left < line.right + 1;
                 const on = (line) => letters.filter(near(line));
-                // Where the «…» ends on a cut line: after the last letter or space that leaves it room, as the browser
-                // does it, without a margin (Chromium drops a letter that would end the «…» a tenth of a pixel past the edge).
+                // Where the «…» ends on a cut line: where WebKit folded the hidden letters, or else (Chromium) after the last
+                // letter or space that leaves it room, without a margin: Chromium drops a letter that would end the «…» a
+                // tenth of a pixel past the edge.
                 const cutEnd = (line) => {
+                    const fold = folded.filter((b) => b.top < line.bottom - 1 && b.bottom > line.top + 1);
+                    if (fold.length) return rtl ? Math.max(...fold.map((b) => b.right)) - dots : Math.min(...fold.map((b) => b.left)) + dots;
                     const fit = glyphs.filter((b) => b.top < line.bottom - 1 && b.bottom > line.top + 1
                         && (rtl ? b.left - dots >= clip.left - 0.01 : b.right + dots <= clip.right + 0.01));
                     return rtl ? (fit.length ? Math.min(...fit.map((b) => b.left)) : line.right) - dots
@@ -2484,9 +2492,12 @@
                 // the rest runs on, unseen, and the gap after the «…» is empty (#362 review).
                 const oneLine = style.whiteSpace === 'nowrap' || style.textWrapMode === 'nowrap';
                 if (lines.length && oneLine && part.scrollWidth > part.clientWidth + 1) {
+                    // The line ends where its «…» does: WebKit gives the letters behind it no width, so the letters
+                    // alone stop short of the dots (#362 review 4).
                     const end = cutEnd(lines[0]);
                     for (const line of lines) {
-                        if (rtl) line.left = Math.max(line.left, end); else line.right = Math.min(line.right, end);
+                        if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
+                        line.cut = true;
                     }
                 }
                 // The mark drawn before the title (✋) is no text to a range: it stands at the start of the first line,
@@ -2504,6 +2515,7 @@
                     const last = lines[lines.length - 1], end = cutEnd(last);
                     for (const line of row(last)) {
                         if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
+                        line.cut = true;
                     }
                 }
                 // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
@@ -2514,7 +2526,13 @@
                     lines.push({left: rtl ? clip.right - wide : clip.left, right: rtl ? clip.right : clip.left + wide,
                         top: clip.top, bottom: clip.top + tall});
                 }
-                return lines.some((line) => holds(grow(line, 1), x, y) && (own || seen(el, line, x, y)));
+                // The finger's pixel of room is not given past a «…»: the dots already carry their own margin (#362 review 4).
+                const room = (line) => {
+                    const box = grow(line, 1);
+                    if (line.cut) { if (rtl) box.left = line.left; else box.right = line.right; }
+                    return box;
+                };
+                return lines.some((line) => holds(room(line), x, y) && (own || seen(el, line, x, y)));
             });
         }
         function chooseAt(x, y, target) {
