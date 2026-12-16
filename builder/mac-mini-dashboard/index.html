@@ -9181,7 +9181,18 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <div>
         <h3 class="cm-title">Российский VPN на Mac mini</h3>
         <p class="cm-line" id="ru-vpn-line">Смотрю маршрут…</p>
+        <p class="cm-sub" id="ru-vpn-routes"></p>
         <p class="cm-sub" id="ru-vpn-sub" role="status" aria-live="polite"></p>
+        <!-- Max 2026-12-16: «в командном центре укажи информацию для VPN… чтобы было точное понимание». -->
+        <details class="cm-sub" id="ru-vpn-info">
+          <summary>Что это и как подключиться</summary>
+          <ul>
+            <li><b>Основной — свой сервер</b> в России. <span id="ru-vpn-own"></span></li>
+            <li><b>Запасной — сервер Артёма</b> (Outline, Москва). Включается сам, если свой не отвечает.</li>
+            <li><b>На Mac mini</b> через Россию идут только сайты .ru, .su, .рф и 2ip.io, остальное напрямую. Проверка: <code>~/.local/ru-proxy-bin/ru-proxy check</code>.</li>
+            <li><b>Телефон и Mac:</b> приложение WireGuard, профили iphone, mac, macmini. QR показывается в Терминале Mac mini<span id="ru-vpn-qr"></span>. QR не пересылать: в нём ключ.</li>
+          </ul>
+        </details>
       </div>
       <label class="cm-toggle"><span id="ru-vpn-label">VPN</span>
         <button type="button" class="cm-switch" id="ru-vpn-switch" role="switch" aria-checked="false" aria-labelledby="ru-vpn-label" disabled></button>
@@ -25525,9 +25536,9 @@ function renderRuVpn(data) {
   toggle.setAttribute('aria-checked', String(on));
   toggle.disabled = busy || !['on', 'off', 'partial'].includes(data.state);
   const exit = data.exit || {};
-  const where = exit.country === 'RU' ? 'Москву' : [exit.city, exit.country].filter(Boolean).join(', ');
+  const where = exit.route === 'own' ? 'свой сервер в Санкт‑Петербурге' : exit.route === 'friend' ? 'запасной сервер Артёма в Москве' : (exit.country === 'RU' ? 'Россию' : [exit.city, exit.country].filter(Boolean).join(', '));
   line.textContent = data.state === 'on'
-    ? (exit.ok ? `Включён: сайты .ru, .su и .рф идут через ${where || 'Москву'}, остальное напрямую.` : 'Включён, но сервер в Москве сейчас не отвечает. Обычно оживает через минуту.')
+    ? (exit.ok ? `Включён: сайты .ru, .su и .рф идут через ${where || 'Россию'}, остальное напрямую.` : 'Включён, но оба российских сервера сейчас не отвечают. Обычно оживают через минуту.')
     : data.state === 'off'
       ? 'Выключен: весь трафик идёт напрямую из Франции.'
       : data.state === 'partial'
@@ -25546,6 +25557,25 @@ function renderRuVpn(data) {
   }
   sub.textContent = parts.join(' · ');
   sub.classList.toggle('is-warn', Boolean((data.agent && data.agent !== 'ok') || (data.state === 'on' && !exit.ok)));
+  const routesLine = document.getElementById('ru-vpn-routes');
+  if (routesLine) {
+    const routes = data.routes || {};
+    const mark = (route) => (route && route.ok ? '✅' : route && route.reason === 'service_off' ? '⏸' : '⚠️');
+    routesLine.textContent = data.state === 'off' || !data.routes ? '' : `Свой ${mark(routes.own)} · запасной Артёма (Москва) ${mark(routes.friend)}`;
+  }
+  // Server facts come from the Mac mini (~/.config/ru-proxy/own.json) behind sign-in, never from this public page.
+  const info = data.own_info || {};
+  const ownEl = document.getElementById('ru-vpn-own');
+  if (ownEl) {
+    ownEl.textContent = [info.provider, info.city, info.ip && `IP ${info.ip}`, info.price].filter(Boolean).join(' · ');
+    if (info.panel_url && /^https:\/\//.test(info.panel_url)) {
+      const link = document.createElement('a');
+      link.href = info.panel_url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = ' панель';
+      ownEl.append(link);
+    }
+  }
+  const qrEl = document.getElementById('ru-vpn-qr');
+  if (qrEl) qrEl.textContent = info.qr_command ? `: ${info.qr_command}` : '';
 }
 
 async function ruVpnLoad() {

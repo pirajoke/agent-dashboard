@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Russian route on the Mac mini, shown and switched from Command Center (Mark 2026-12-04).
 
-Mark: «закинь его в команд центр» about the Moscow VPN set up 2026-11-21: a friend's Outline server is the
-exit for .ru/.su/.рф sites only (system PAC), everything else goes direct. The route itself lives outside
-this repo: ``~/.local/ru-proxy-bin/ru-proxy on|off`` starts or stops its three launchd services and the PAC.
+Mark: «закинь его в команд центр» about the Russian route set up 2026-11-21 for .ru/.su/.рф sites only
+(system PAC), everything else goes direct. Since 2026-12-16 (Max: «теперь доступ к 2 VPN») the PAC tries Max's
+own server first and the friend's Moscow Outline second. The route itself lives outside this repo:
+``~/.local/ru-proxy-bin/ru-proxy on|off`` starts or stops its launchd services and the PAC. Facts about the own
+server (address, panel link) live only on the Mac mini in ~/.config/ru-proxy/own.json, never in this public repo.
 
 The site never runs that script. It drops a request into ~/.ru-vpn/inbox and this script, run by launchd
 (QueueDirectories on that inbox plus a 5-minute interval that keeps the state fresh), checks the request
@@ -24,9 +26,14 @@ from claude_mode_switch import REQUEST_ID, MAX_REQUEST_AGE, _access_verifier, _i
 
 SCHEMA = "ru_vpn_v1"
 ACTIONS = ("on", "off")
-LABELS = ("com.pirajoke.ru-proxy", "com.pirajoke.ru-proxy-outline", "com.pirajoke.ru-proxy-pac")
+LABELS = ("com.pirajoke.ru-proxy-own", "com.pirajoke.ru-proxy", "com.pirajoke.ru-proxy-outline", "com.pirajoke.ru-proxy-pac")
+# Max 2026-12-16 «теперь доступ к 2 VPN»: own Beget server in St Petersburg first (ssh -D tunnel, SOCKS 1084),
+# the friend's Moscow Outline stays as the fallback (HTTP 1082). The PAC tries them in that order.
+ROUTES = (
+    ("own", "com.pirajoke.ru-proxy-own", ["--socks5-hostname", "127.0.0.1:1084"]),
+    ("friend", "com.pirajoke.ru-proxy-outline", ["-x", "http://127.0.0.1:1082"]),
+)
 PAC_URL = "http://127.0.0.1:1090/ru.pac"
-PROXY = "http://127.0.0.1:1082"
 RECENT = 8
 SETTLE_TRIES = 6
 SETTLE_SECONDS = 2.0
@@ -38,6 +45,16 @@ def vpn_dir(home: Path) -> Path:
 
 def control_script(home: Path) -> Path:
     return Path(os.environ.get("RU_VPN_CONTROL", home / ".local" / "ru-proxy-bin" / "ru-proxy"))
+
+
+def own_info(home: Path) -> dict | None:
+    """Plain facts about the own server for the card, kept on the Mac mini only (no keys in that file)."""
+    try:
+        data = json.loads((home / ".config" / "ru-proxy" / "own.json").read_text())
+    except (OSError, ValueError):
+        return None
+    allowed = ("name", "provider", "city", "ip", "panel_url", "qr_command", "price")
+    return {key: str(data[key]) for key in allowed if isinstance(data, dict) and data.get(key)}
 
 
 def _run(args: list[str], timeout: float = 30) -> subprocess.CompletedProcess:
@@ -58,17 +75,22 @@ def observe(run=_run, probe_exit: bool = True) -> dict:
     except (OSError, subprocess.TimeoutExpired):
         proxy = ""
     pac = "ProxyAutoConfigEnable : 1" in proxy and PAC_URL in proxy
-    exit_info = {"ok": False}
-    if probe_exit and services["com.pirajoke.ru-proxy-outline"]:
-        try:
-            out = run(["curl", "-s", "-m", "15", "-x", PROXY, "https://ipinfo.io/json"], 20).stdout
-            data = json.loads(out)
-            exit_info = {"ok": True, "city": data.get("city"), "country": data.get("country")}
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            exit_info = {"ok": False, "reason": "no_answer"}
+    routes = {}
+    for name, label, via in ROUTES:
+        info = {"ok": False, "reason": "service_off"}
+        if probe_exit and services[label]:
+            try:
+                out = run(["curl", "-s", "-m", "15", *via, "https://ipinfo.io/json"], 20).stdout
+                data = json.loads(out)
+                info = {"ok": True, "city": data.get("city"), "country": data.get("country")}
+            except (OSError, subprocess.TimeoutExpired, ValueError):
+                info = {"ok": False, "reason": "no_answer"}
+        routes[name] = info
+    # What a .ru site actually gets: the first route of the PAC that answers.
+    exit_info = next((dict(routes[n], route=n) for n, _, _ in ROUTES if routes[n].get("ok")), {"ok": False, "reason": "no_answer"} if probe_exit else {"ok": False})
     loaded = sum(services.values())
     state = "on" if loaded == len(LABELS) and pac else "off" if loaded == 0 and not pac else "partial"
-    return {"state": state, "services": services, "pac": pac, "exit": exit_info}
+    return {"state": state, "services": services, "pac": pac, "exit": exit_info, "routes": routes}
 
 
 def _log(base: Path, entry: dict) -> None:
@@ -158,6 +180,7 @@ def process(home: Path, verify, now: float | None = None, run=_run, sleep=time.s
         state = {
             "schema": SCHEMA,
             **seen_now,
+            "own_info": own_info(home),
             "observed_at": _iso(now),
             "last_ok_at": _iso(now) if seen_now["exit"].get("ok") else previous.get("last_ok_at"),
             "last_request": last_request,
