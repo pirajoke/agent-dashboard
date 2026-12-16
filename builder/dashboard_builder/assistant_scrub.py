@@ -31,8 +31,10 @@ _AUTH_SCHEME = re.compile(r"\b(bearer|basic|digest|token)\b(\s+)[A-Za-z0-9._~+/=
 # «token=…», «api_key: …», «"password": "…"», «пароль — …»: имя остаётся, значения нет целиком (ревью #367, круг 2):
 # значение в кавычках — до закрывающей кавычки, со всеми пробелами; без кавычек — до конца строки или «,;».
 _KEY_VALUE = re.compile(
-    r"(?<![\w-])(?P<key>[\w-]*?(?:api[_-]?key|apikey|access[_-]?key|secret|token|passw(?:or)?d|passwd|pwd|passphrase|"
-    r"credential|private[_-]?key|key|session[_-]?id|auth[_-]?code|pin[_-]?code)[\w-]*|пароль|пин-код|секрет|"
+    # Имя поля берётся целиком один раз (атомарно), признак секрета проверяется заглядыванием вперёд (ревью #367,
+    # круг 10): раньше перебор мест слова внутри длинного имени был квадратичным.
+    r"(?<![\w-])(?P<key>(?=[\w-]*?(?:api[_-]?key|apikey|access[_-]?key|secret|token|passw(?:or)?d|passwd|pwd|passphrase|"
+    r"credential|private[_-]?key|key|session[_-]?id|auth[_-]?code|pin[_-]?code))(?>[\w-]+)|пароль|пин-код|секрет|"
     r"токен|ключ|код доступа|код входа|код подтверждения|одноразовый код|код из смс|смс-код|"
     r"passcode|access[_ -]?code|login[_ -]?code|"
     # Короткие коды (ревью #367, круг 6): «PIN: 1234», «OTP code = 123456», «пин: …», «код из смс: …».

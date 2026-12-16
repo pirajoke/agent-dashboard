@@ -267,6 +267,17 @@ class ScrubTests(unittest.TestCase):
             scrubber.scrub(text)
             self.assertLess(time.monotonic() - started, 2.0)
 
+    def test_round10_long_identifiers_are_linear(self):
+        # Ревью #367, круг 10: длинное имя поля из повторов секретного слова не даёт квадратичного перебора.
+        import time
+        for word in ("key", "token_x", "pin_", "otp-", "пароль", "chat_id", "code", "authorization", "cookie",
+                     "localhost", "ab.cd", "1234 "):
+            with self.subTest(word=word):
+                started = time.monotonic()
+                scrubber.scrub(word * (240000 // len(word)))
+                self.assertLess(time.monotonic() - started, 2.0)
+        self.assertEqual(scrubber.scrub("my_secret_token: abc"), f"my_secret_token: {scrubber.HIDDEN}")
+
     def test_digit_groups_are_amounts_only_next_to_a_currency(self):
         # Ревью #367, круг 3: «Телефон 916 000 000» — номер; сумма — только с валютой рядом и без метки телефона.
         for text in ("Телефон 916 000 000", "Телефон: 916 000 000 ₽", "тел. 916 000 000", "номер — 916 000 000",
