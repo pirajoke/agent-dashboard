@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import media_schedule_worker
 import test_media_channel_directory as media_test
+from dashboard_builder import media_day_report
 
 
 PATH = "/api/media/factory/schedule"
@@ -26,6 +27,15 @@ class MediaScheduleRouteTest(unittest.TestCase):
         self.assertEqual(self.request(path=PATH, owner=False)["status"], 401)
         self.assertEqual(self.request("POST", PATH, owner=False, body={})["status"], 401)
         self.assertEqual(self.request("POST", PATH, body={}, origin="https://elsewhere.test")["status"], 403)
+
+    def test_daily_report_reads_only_for_owner(self):
+        path = "/api/media/day-report"
+        with patch.object(media_day_report, "overview", return_value={"date": "2026-12-17"}) as overview:
+            self.assertEqual(self.request(path=path, owner=False)["status"], 401)
+            self.assertEqual(self.request(path=path + "?period=invalid")["status"], 400)
+            overview.assert_not_called()
+            self.assertEqual(self.request(path=path + "?period=yesterday")["json"], {"date": "2026-12-17"})
+            overview.assert_called_once_with("yesterday")
 
     def test_owner_can_read_unconfigured_and_queue_one_edition(self):
         self.assertEqual(self.request(path=PATH)["json"]["state"], "unconfigured")

@@ -21,6 +21,7 @@ from . import media_buffer, media_direct_publish, media_factory, media_video
 
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+PARIS = ZoneInfo("Europe/Paris")
 GRACE = timedelta(minutes=10)
 STALE_CLAIM = timedelta(minutes=30)
 # A claim outlives any single send. Link checks run at these ages of the claim; after the last
@@ -155,6 +156,7 @@ COLUMNS = {
     "delivery_check_started_at": "TEXT",
     "restriction_checked": "INTEGER NOT NULL DEFAULT 0",  # old delivery failures still need a read check
     "owner_cancelled": "INTEGER NOT NULL DEFAULT 0",  # retain the delivery reason for duplicate protection
+    "missed_reason": "TEXT",  # cause that displaced a post when no free slot remained
     "cover": "BLOB",  # a small first picture that outlives the draft
     "experiments": "TEXT",  # growth tags, separate from the provider payload
 }
@@ -207,6 +209,13 @@ def _db(db_path: Path | str | None):
                 CREATE TABLE IF NOT EXISTS media_schedule_pauses (
                     account TEXT PRIMARY KEY,
                     paused_until TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS media_schedule_day_moves (
+                    job_id TEXT NOT NULL,
+                    paris_day TEXT NOT NULL,
+                    due_at TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    PRIMARY KEY (paris_day, job_id)
                 );
             """)
             _add_columns(conn)
@@ -734,6 +743,15 @@ def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, rea
             if retry_until is not None and due > retry_until:
                 break
             if due > earliest and slot["due_at"] not in occupied and filled[slot["date"]] < per_day:
+                # The queue overwrites due_at. Keep the displaced day for the owner's report.
+                report_day = datetime.fromisoformat(row["due_at"]).astimezone(PARIS).date()
+                if report_day != due.astimezone(PARIS).date():
+                    conn.execute("""
+                        INSERT INTO media_schedule_day_moves (job_id, paris_day, due_at, reason)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT (paris_day, job_id) DO UPDATE SET
+                            due_at = excluded.due_at, reason = excluded.reason
+                    """, (row["id"], report_day.isoformat(), row["due_at"], reason))
                 conn.execute("""
                     UPDATE media_schedule_queue
                     SET status = 'queued', claimed_at = NULL, lease_until = NULL, due_at = ?, reason = ?
@@ -747,9 +765,10 @@ def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, rea
         """, (row["id"],))
         return False
     conn.execute("""
-        UPDATE media_schedule_queue SET status = 'missed', reason = ?, claimed_at = NULL, lease_until = NULL
+        UPDATE media_schedule_queue SET status = 'missed', reason = 'no_free_slot', missed_reason = ?,
+            claimed_at = NULL, lease_until = NULL
         WHERE id = ?
-    """, ("no_free_slot", row["id"]))
+    """, (reason, row["id"]))
     return False
 
 

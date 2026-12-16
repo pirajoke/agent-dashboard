@@ -48,6 +48,7 @@ function setup(channel) {
     fetch: url => requests[url].promise,
     mediaDirectoryLoad() {}, mediaDirectoryClear() {},
     mediaScheduleLoad() {}, mediaScheduleClear() {},
+    mediaDayReportLoad() {},
     mediaPersonalLoad() {}, mediaRender() {}, mediaShowChannel(next) { context.mediaChannel = next; },
     mediaSetState(text) { node('media-state').textContent = text; },
 """ + DELIVERY_STUBS + r"""

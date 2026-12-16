@@ -103,6 +103,22 @@ def _captures(path, now, first_day):
     return posts, updated, "ready" if updated else "empty"
 
 
+def latest_metrics(now, first_day, metrics_path=None):
+    """Newest measured snapshot per social permalink, excluding missing values."""
+    path = metrics_path or Path.home() / ".agent-bridge" / "media-growth" / "metrics.jsonl"
+    captures, _, _ = _captures(path, now, first_day)
+    latest = {}
+    for (brand, network, _), post in captures.items():
+        key = _social_key(brand, network, post["url"])
+        if not key:
+            continue
+        for captured, sample in post["samples"].items():
+            values = {name: value for name, value in sample.items() if value is not None}
+            if values and (key not in latest or captured > latest[key][0]):
+                latest[key] = (captured, values)
+    return {key: values for key, (_, values) in latest.items()}
+
+
 def _publications(path, first_day, now):
     """Use a read-only connection so visiting Growth cannot create or migrate the queue."""
     try:
