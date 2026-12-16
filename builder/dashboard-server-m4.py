@@ -27,7 +27,7 @@ from dashboard_builder import media_channel_directory
 from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
-from dashboard_builder import media_schedule, media_schedule_runtime, media_video
+from dashboard_builder import media_growth, media_schedule, media_schedule_runtime, media_video
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import iterations as iterations_view
@@ -3960,6 +3960,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/media/factory/schedule/image':
             self._handle_media_schedule_image(parse_qs(parsed.query))
+            return
+        if parsed.path == '/api/media/growth':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            query = parse_qs(parsed.query)
+            filters = {name: query[name][0] for name in ('snapshot', 'period', 'brand', 'network', 'form', 'experiment') if name in query}
+            self._json_response(200, media_growth.overview(**filters))
             return
         if parsed.path == '/api/media/factory':
             if not self._decision_owner_authorized():

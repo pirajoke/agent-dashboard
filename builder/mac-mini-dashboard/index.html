@@ -4327,17 +4327,17 @@ button.mc-open:hover .mc-title { text-decoration: underline; text-underline-offs
 .mc-note.is-bad { color: var(--mm-danger); }
 .mc-note:empty { display: none; }
 /* the painting and the glass */
-#section-media:is([data-media-view="console"], [data-media-view="feed"])::before { content: ''; position: fixed; inset: 0; z-index: -1; }
-#section-media[data-media-view="console"]::before { background: url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #e9d9b8; }
+#section-media:is([data-media-view="console"], [data-media-view="feed"], [data-media-view="growth"])::before { content: ''; position: fixed; inset: 0; z-index: -1; }
+#section-media:is([data-media-view="console"], [data-media-view="growth"])::before { background: url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #e9d9b8; }
 #section-media[data-media-view="feed"]::before { background: #f1f3f5; }
-#section-media[data-media-view="console"] :is(.cc-page-title, .mc-views) { color: #12263f; }
-#section-media[data-media-view="console"] .cc-page-title { justify-self: start; width: fit-content; padding: 4px 16px; border-radius: 16px; background: rgb(250 240 220 / .86); }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) :is(.cc-page-title, .mc-views) { color: #12263f; }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) .cc-page-title { justify-self: start; width: fit-content; padding: 4px 16px; border-radius: 16px; background: rgb(250 240 220 / .86); }
 #section-media:not([data-media-view="channels"]) .cc-page-lede { display: none; }
-#section-media[data-media-view="console"] .mc-views { background: rgb(250 240 220 / .86); border-color: rgb(255 255 255 / .6); }
-#section-media[data-media-view="console"] .mc-views button:not([aria-pressed="true"]) { color: #4a4438; }
-#section-media[data-media-view="console"] .mc-views button[aria-pressed="true"] { background: #12263f; color: #fff; }
-body:has(#section-media.active[data-media-view="console"]) #cc-group-subnav { background: rgb(250 240 220 / .86) !important; }
-body:has(#section-media.active[data-media-view="console"]) #cc-group-subnav button:not([aria-pressed="true"]) { color: #4a4438; }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) .mc-views { background: rgb(250 240 220 / .86); border-color: rgb(255 255 255 / .6); }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) .mc-views button:not([aria-pressed="true"]) { color: #4a4438; }
+#section-media:is([data-media-view="console"], [data-media-view="growth"]) .mc-views button[aria-pressed="true"] { background: #12263f; color: #fff; }
+body:has(#section-media.active:is([data-media-view="console"], [data-media-view="growth"])) #cc-group-subnav { background: rgb(250 240 220 / .86) !important; }
+body:has(#section-media.active:is([data-media-view="console"], [data-media-view="growth"])) #cc-group-subnav button:not([aria-pressed="true"]) { color: #4a4438; }
 .mc-glass { --mm-ink: #fff; --mm-muted: rgb(255 255 255 / .84); --mm-line: rgb(255 255 255 / .17); --mm-control-line: rgb(255 255 255 / .36); --mm-accent: #fff;
   --mc-card: rgb(255 255 255 / .13); --mc-pri: #fff; --mc-pri-ink: #12263f; --mm-danger: #ffd0c4; --mc-why: #ffd0c4; --mm-success: #a9ecc0;
   min-width: 0; padding: 16px 18px; border: 1px solid rgb(255 255 255 / .3); border-radius: 26px; background: rgb(18 34 56 / .72); color: #fff;
@@ -4459,11 +4459,104 @@ button.mc-gap:hover { border-color: var(--mm-ink); color: var(--mm-ink); }
 .is-x .mc-react svg:last-child { margin-left: 0; }
 .mc-post-foot { display: flex; justify-content: flex-end; padding: 0 14px 10px; color: #5d666d; font-size: 13px; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) #section-media[data-media-view="console"]::before { background: linear-gradient(rgb(8 14 26 / .5), rgb(8 14 26 / .5)), url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #14202f; }
+  :root:not([data-theme="light"]) #section-media:is([data-media-view="console"], [data-media-view="growth"])::before { background: linear-gradient(rgb(8 14 26 / .5), rgb(8 14 26 / .5)), url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #14202f; }
   :root:not([data-theme="light"]) #section-media[data-media-view="feed"]::before { background: #15181b; }
 }
-:root[data-theme="dark"] #section-media[data-media-view="console"]::before { background: linear-gradient(rgb(8 14 26 / .5), rgb(8 14 26 / .5)), url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #14202f; }
+:root[data-theme="dark"] #section-media:is([data-media-view="console"], [data-media-view="growth"])::before { background: linear-gradient(rgb(8 14 26 / .5), rgb(8 14 26 / .5)), url("/dashboard-assets/hokusai-great-wave.webp") 34% center / cover, #14202f; }
 :root[data-theme="dark"] #section-media[data-media-view="feed"]::before { background: #15181b; }
+/* «Рост» uses the same painting and glass as «Пульт». */
+#section-media[data-media-view="growth"] #media-state { display: none; }
+#mc-growth { display: grid; min-width: 0; gap: 16px; font-size: 14.5px; }
+#mg-results, #mg-controls { display: grid; gap: 12px; min-width: 0; }
+#mc-growth[hidden], #mc-growth [hidden], .mg-mobile { display: none !important; }
+#mc-growth :is(button, select, a):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.mg-toolbar, .mg-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 9px; border: 1px solid rgb(255 255 255 / .6); border-radius: 17px; background: rgb(250 240 220 / .94); color: #12263f; }
+.mg-toolbar { justify-content: space-between; }
+.mg-toolbar :is(p, small) { margin: 0; }
+.mg-filter { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mg-filter > span { margin-right: 3px; font-size: 12px; font-weight: 650; color: #4a4438; }
+.mg-chip, .mg-filters select { display: inline-flex; min-height: 34px; min-width: 0; max-width: 100%; align-items: center; justify-content: center; gap: 5px; padding: 4px 10px; border: 1px solid rgb(18 38 63 / .15); border-radius: 10px; background: rgb(255 255 255 / .35); color: #12263f; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.mg-chip:hover, .mg-chip[aria-pressed="true"] { background: #12263f; color: #fff; }
+.mg-brands { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.mg-brand { display: grid; align-content: start; gap: 14px; padding: 18px 20px; }
+.mg-brand-head, .mg-list-head { display: flex; align-items: center; gap: 10px; }
+.mg-brand-head h3, .mg-list-head h3 { margin: 0; font-size: 18px; }
+.mg-brand-head > .project-logo { flex: none; width: 38px; height: 38px; margin: 0; }
+.mg-brand-head small { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--mm-muted); }
+.mg-brand-head small span { display: inline-flex; align-items: center; gap: 4px; }
+.mg-brand-head .mg-period { display: block; margin-left: auto; text-align: right; }
+#mc-growth .mc-net { width: 17px; height: 17px; }
+.mg-brand .mc-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mg-brand .mc-stats > div { min-width: 0; padding: 9px 7px; background: rgb(255 255 255 / .09); }
+.mg-brand .mc-stats dt { display: flex; align-items: center; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
+.mg-brand .mc-stats dd { font-size: clamp(18px, 1.7vw, 24px); overflow-wrap: anywhere; }
+.mg-note { margin: 0; color: var(--mm-muted); font-size: 12.5px; line-height: 1.45; }
+.mg-brand h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 7px; font-size: 14px; }
+.mg-brand h4 small { color: var(--mm-muted); font-size: 12px; font-weight: 500; }
+.mg-comparison { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; font-size: 13.5px; }
+.mg-comparison > :nth-child(3n) { text-align: right; }
+.mg-bar { display: block; height: 10px; overflow: hidden; border-radius: 999px; background: rgb(255 255 255 / .14); }
+.mg-bar > i { display: block; height: 100%; border-radius: inherit; background: #fff; }
+.mg-bar.is-carousel > i { background: rgb(255 255 255 / .55); }
+.mg-experiment { display: grid; gap: 6px; padding: 11px 13px; border: 1px dashed rgb(255 255 255 / .42); border-radius: 15px; }
+.mg-experiment > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mg-experiment strong { overflow-wrap: anywhere; }
+.mg-experiment > div small { margin-left: auto; }
+.mg-missing { display: inline-block; max-width: 100%; padding: 1px 5px; border: 1px dashed rgb(255 255 255 / .5); border-radius: 8px; color: var(--mm-muted); font-size: 11.5px; font-weight: 500; }
+.mg-na { color: var(--mm-muted); }
+.mg-list-head { justify-content: space-between; margin-bottom: 8px; }
+.mg-list-head h3 { display: flex; align-items: center; gap: 7px; }
+.mg-table-wrap { overflow: auto; }
+.mg-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mg-table :is(td, th) { padding: 7px 5px; text-align: left; vertical-align: middle; }
+.mg-table thead th { color: var(--mm-muted); white-space: nowrap; }
+.mg-table thead button { min-height: 36px; border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.mg-table thead button span { margin-left: 3px; }
+.mg-table :is(th, td).mg-num { text-align: right; }
+.mg-table .mg-date { white-space: nowrap; }
+.mg-table .mg-row:nth-child(odd) { background: rgb(255 255 255 / .055); }
+.mg-week-title { display: flex; align-items: baseline; gap: 6px 9px; flex-wrap: wrap; margin: 0; padding: 7px 0 2px; font-size: 14px; }
+.mg-week-title::after { content: ''; flex: 1; align-self: center; height: 1px; background: var(--mm-line); }
+.mg-week-title small { font-size: 12px; font-weight: 500; }
+.mg-table .mg-total td { border-top: 1px solid rgb(255 255 255 / .35); font-weight: 650; }
+.mg-post { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.mg-pic { position: relative; flex: none; }
+.mg-pic .mc-pic { width: 40px; height: 40px; background: linear-gradient(135deg, #2f6b59, #163a30); }
+.mg-pic.is-art .mc-pic { background: linear-gradient(135deg, #d4825e, #7a3420); }
+.mg-pic > .mc-net { position: absolute; right: -3px; bottom: -3px; box-shadow: 0 0 0 2px #25354a; }
+.mg-post > div { min-width: 0; }
+.mg-post strong { display: block; max-width: 250px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.mg-post a { color: inherit; text-decoration-color: var(--mm-line); text-underline-offset: 3px; }
+.mg-tags { max-width: 175px; color: var(--mm-muted); overflow-wrap: anywhere; }
+.mg-age { display: inline-block; padding: 2px 6px; border-radius: 8px; background: rgb(255 255 255 / .13); white-space: nowrap; }
+.mg-legend { margin-top: 10px; }
+@media (max-width: 820px) {
+  #mc-growth { gap: 12px; }
+  .mg-mobile { display: block !important; }
+  #mc-growth .mg-desktop { display: none !important; }
+  .mg-mobile-brands { display: flex !important; }
+  .mg-mobile-brands .mg-chip { flex: 1; min-height: 44px; }
+  .mg-brands { grid-template-columns: minmax(0, 1fr); }
+  .mg-brand:not(.is-shown) { display: none; }
+  .mg-brand, .mg-list { padding: 13px; border-radius: 22px; }
+  .mg-brand .mc-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mg-brand .mc-stats > div:nth-child(n+4) { display: none; }
+  .mg-toolbar .mg-filter .mg-chip { padding-inline: 8px; }
+  .mg-filters { display: none; }
+  #mc-growth.mg-filters-open .mg-filters { display: flex; }
+  .mg-filters > .mg-filter { width: 100%; }
+  .mg-filters .mg-chip { min-height: 41px; }
+  .mg-mobile-filter, .mg-sort { min-height: 44px; padding: 0 9px; font-size: 13px; }
+  .mg-sort { width: 100%; margin-bottom: 6px; border: 1px solid var(--mm-control-line); border-radius: 10px; background: #25354a; color: white; }
+  .mg-post strong { max-width: none; }
+  .mg-post-card { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--mm-line); }
+  .mg-post-card .mg-tags { max-width: none; }
+  .mg-card-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; }
+  .mg-card-metrics > div { display: flex; min-width: 0; flex-direction: column-reverse; gap: 2px; padding: 5px; border-radius: 9px; background: rgb(255 255 255 / .08); }
+  .mg-card-metrics dt { color: var(--mm-muted); font-size: 11.5px; }
+  .mg-card-metrics dd { margin: 0; overflow-wrap: anywhere; font-weight: 650; }
+  .mg-post-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+}
 @media (max-width: 1180px) { #mc-console { grid-template-columns: minmax(0, 1fr); } .mc-side { display: contents; } [data-mc-col="plan"] { order: 1; } [data-mc-col="decide"] { order: 2; } [data-mc-col="out"] { order: 3; } [data-mc-col="drafts"] { order: 4; } #mc-jump { display: block; } }
 @media (prefers-reduced-transparency: reduce) { .mc-glass, .mc-film { background: #22344d; -webkit-backdrop-filter: none; backdrop-filter: none; } }
 #mc-toast { position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 60; max-width: min(420px, calc(100vw - 32px)); padding: 12px 16px; border-radius: 14px; background: var(--mc-pri); color: var(--mc-pri-ink); font-weight: 600; box-shadow: var(--mm-shadow); }
@@ -9464,6 +9557,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <button type="button" data-mc-view="feed" aria-pressed="false">Лента</button>
       <button type="button" data-mc-view="week" aria-pressed="false">Неделя</button>
       <button type="button" data-mc-view="channels" aria-pressed="false">Каналы</button>
+      <button type="button" data-mc-view="growth" aria-pressed="false" aria-controls="mc-growth">Рост</button>
     </div>
     <details class="media-panel media-directory" id="media-channel-directory" hidden>
       <summary>Каналы</summary>
@@ -9490,6 +9584,11 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <div class="mc-feed" id="mc-feed-columns"></div>
       </div>
       <div id="mc-calendar" hidden></div>
+    </div>
+    <div id="mc-growth" hidden>
+      <div id="mg-controls"></div>
+      <p class="mg-toolbar" id="mg-status" role="status" hidden></p>
+      <div id="mg-results"></div>
     </div>
     <div id="mc-toast" role="status" aria-live="polite"></div>
     <div class="media-studio" id="media-body" hidden>
@@ -13941,7 +14040,7 @@ function showSection(name) {
   if (name === 'architecture') setTimeout(archLoad, 0);
   if (name === 'agents') setTimeout(liveSessionsLoad, 0);
   if (name === 'platforms') { setTimeout(ccLoadPlatformResources, 0); setTimeout(ccLoadWorkTools, 0); }
-  if (name === 'media') setTimeout(mediaLoad, 0);
+  if (name === 'media') setTimeout(mediaLoadCurrentView, 0);
   window.dispatchEvent(new Event(name === 'tasks' ? 'cc-tasks-open' : 'cc-tasks-close'));
   if (name === 'documents') setTimeout(ccLoadDocxx, 0);
   else window.dispatchEvent(new Event('docxx-lock'));
@@ -15651,7 +15750,7 @@ let mediaScheduleSeq = 0;
 let mediaScheduleGuard = null;
 let mediaScheduleFormPlatform = null;
 let mediaView = 'console';
-try { const saved = localStorage.getItem('media-view'); if (['console', 'feed', 'week', 'channels'].includes(saved)) mediaView = saved; } catch (_) { /* private mode */ }
+try { const saved = localStorage.getItem('media-view'); if (['console', 'feed', 'week', 'channels', 'growth'].includes(saved)) mediaView = saved; } catch (_) { /* private mode */ }
 
 const MC_NETS = {
   instagram: ['Instagram', '<rect x="5" y="5" width="14" height="14" rx="4.5"/><circle cx="12" cy="12" r="3.2"/>'],
@@ -19656,7 +19755,7 @@ function mediaInit() {
   });
   document.getElementById('media-comment-form').addEventListener('submit', mediaCommentCreate);
   document.getElementById('media-comments-list').addEventListener('click', mediaCommentAction);
-  document.getElementById('media-refresh').addEventListener('click', mediaLoad);
+  document.getElementById('media-refresh').addEventListener('click', mediaLoadCurrentView);
   document.getElementById('media-body').addEventListener('click', event => {
     const collectBtn = event.target.closest('[data-factory-collect]');
     if (collectBtn) { mediaFactoryCollect(collectBtn); return; }
@@ -20435,10 +20534,12 @@ function mediaConsoleRender() {
     button.setAttribute('aria-pressed', String(button.dataset.mcView === mediaView));
   }
   const ready = !mediaOwnerDenied && (mediaFactoryData || section.hasAttribute('data-news-ready') || Object.keys(mediaScheduleData).length);
-  root.hidden = !ready;
-  document.getElementById('mc-settings').hidden = !ready || !Object.keys(MEDIA_LIMITS).some(mediaLimitKnown);
+  const growth = mediaView === 'growth';
+  mgWhere().hidden = !growth;
+  root.hidden = !ready || growth;
+  document.getElementById('mc-settings').hidden = growth || !ready || !Object.keys(MEDIA_LIMITS).some(mediaLimitKnown);
   document.getElementById('mc-new').hidden = !ready || !mcLanes().some(lane => mediaScheduleData[lane]?.state === 'ready');
-  if (!ready) return;
+  if (!ready || growth) return;
   mcItems = mcCollect();
   mcSet(document.getElementById('mc-nets'), mcNetBar());
   mcSet(document.getElementById('mc-alert'), mcAlert());
@@ -20992,14 +21093,281 @@ async function mcSendNew(form) {
   }, (text, bad) => { if (bad && mcOnScreen(form)) show(text, true); else mcToast(bad ? `«${title}» не в плане. ${text}` : text); });
 }
 
+// «Рост» fetches a read-only projection of the local capture log on demand.
+const MG_BRANDS = {
+  'ai-singularity': ['AI Singularity', 'instagram-ai', 'x-ai', 'ai_singularitinst', 'ai_singularitx'],
+  'art-euphoria': ['Art Euphoria', 'instagram', 'x', 'art_euphoria_club', 'arteuphoriaclub'],
+};
+const MG_PERIODS = { current: 'Эта', previous: 'Прошлая', four: '4 недели' };
+const MG_SNAPSHOTS = { '24h': '24 ч', '72h': '72 ч', '7d': '7 дн', latest: 'Последний' };
+const MG_FORMATS = { carousel: 'Карусель', reel: 'Ролик', video: 'Видео', post: 'Пост' };
+const MG_ROLES = { variant: 'вариант', control: 'контроль' };
+const MG_COLUMNS = {
+  views: ['Просмотры', 'Показы в X, просмотры в Instagram'], reach: ['Охват', 'Охват в Instagram'],
+  saves: ['Сохр.', 'Сохранения в Instagram'], shares: ['Репосты', 'Репосты в X, отправки в Instagram'],
+  follows: ['Подп.', 'Подписки с поста в Instagram'], comments: ['Комм.', 'Комментарии'],
+  retention: ['Удерж.', 'Удержание отсутствует в источнике замеров'],
+};
+const MG_FLASK = '<svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 4h5M10 4v5.5L5.2 17.6A1.6 1.6 0 0 0 6.6 20h10.8a1.6 1.6 0 0 0 1.4-2.4L14 9.5V4M7.5 14.5h9"/></svg>';
+const mgPhone = matchMedia('(max-width: 820px)');
+const mgFilters = { period: 'current', snapshot: 'latest', brand: 'all', network: 'all', form: 'all', experiment: 'all' };
+let mgPhoneBrand = 'ai-singularity';
+let mgSort = { key: 'date', direction: -1 };
+let mgData = null;
+let mgRequest = null;
+
+const mgDay = at => mediaParis(new Date(at), { day: 'numeric', month: 'short' });
+const mgTime = at => `${mgDay(at)}, ${mcClock(at)}`;
+const mgCount = count => mcCount(count, 'пост', 'поста', 'постов');
+const mgRange = monday => {
+  const start = Date.parse(`${monday}T12:00:00Z`);
+  const end = start + 6 * 864e5;
+  const month = at => mediaParis(new Date(at), { month: 'short' });
+  const day = month(start) === month(end) ? mediaParis(new Date(start), { day: 'numeric' }) : mgDay(start);
+  return `${day}–${mgDay(end)}`;
+};
+const mgNumber = (value, plus = false) => typeof value === 'number'
+  ? `${plus && value > 0 ? '+' : ''}${value.toLocaleString('ru-RU')}`
+  : value === 'na' ? '<span class="mg-na" title="Недоступно в источнике для этой метрики" aria-label="Недоступно">—</span>'
+  : '<span class="mg-missing">нет данных</span>';
+const mgTotal = ({ value, count, eligible }, plus = false) => count > 0 && count < eligible
+  ? `<span title="Есть данные по ${count} из ${eligible} постов">${mgNumber(value, plus)}<sup>*</sup></span>` : mgNumber(value, plus);
+const mgControl = (key, value, label, active) => `<button class="mg-chip" type="button" data-mg-field="${key}" data-mg-value="${value}" aria-pressed="${active}">${label}</button>`;
+const mgGroup = (key, label, choices, active = mgFilters[key], extra = '') =>
+  `<div class="mg-filter ${extra}" role="group" aria-label="${label}">${extra.includes('mg-mobile') ? '' : `<span>${label}</span>`}${Object.entries(choices).map(([value, name]) => mgControl(key, value, name, value === active)).join('')}</div>`;
+const mgWhere = () => document.getElementById('mc-growth');
+
+// Keep keyboard focus on the same filter or sort control across a redraw.
+function mgSet(id, html) {
+  const root = document.getElementById(id);
+  if (root.mgHtml === html) return;
+  const focused = root.contains(document.activeElement) ? document.activeElement : null;
+  root.mgHtml = html;
+  root.innerHTML = html;
+  if (!focused) return;
+  [...root.querySelectorAll('button, select')].find(node => node.id && node.id === focused.id
+    || node.dataset.mgField && node.dataset.mgField === focused.dataset.mgField && node.dataset.mgValue === focused.dataset.mgValue
+    || node.dataset.mgSort && node.dataset.mgSort === focused.dataset.mgSort)?.focus({ preventScroll: true });
+}
+
+function mgControls(data) {
+  const names = Object.fromEntries(Object.entries(MG_BRANDS).map(([key, [name]]) => [key, projectLogo(name) + name]));
+  mgSet('mg-controls', `<div class="mg-toolbar">${mgGroup('period', 'Неделя', MG_PERIODS)}
+    <small>${data?.updated_at ? `Обновлено ${mgTime(data.updated_at)} · Париж` : data ? 'Замеров пока нет' : ''}</small></div>
+    ${mgGroup('phoneBrand', 'Бренд', names, mgPhoneBrand, 'mg-mobile mg-mobile-brands mg-toolbar')}`);
+}
+
+function mgBrandCard(card, weeks) {
+  const [name, igLane, xLane, igHandle, xHandle] = MG_BRANDS[card.brand];
+  const stats = [['reach', 'охват', 'instagram'], ['impressions', 'показы', 'x'], ['follows', 'подписчики'],
+    ['saves', 'сохранения'], ['comments', 'комментарии']];
+  const range = mgFilters.period === 'four' ? '4 недели' : mgRange(weeks[mgFilters.period === 'previous' ? 1 : 0]);
+  const high = Math.max(1, ...Object.values(card.comparison).map(item => item.median || 0));
+  const bars = [['reel', 'Ролики'], ['carousel', 'Карусели']].map(([key, label]) => {
+    const { median, n } = card.comparison[key];
+    return `<span>${label}</span><span class="mg-bar is-${key}" aria-hidden="true"><i style="width:${100 * (median || 0) / high}%"></i></span>
+      <span><b>${mgNumber(median)}</b> <small class="mc-mut">n ${n}</small></span>`;
+  }).join('');
+  const experiment = card.experiment;
+  return `<section class="mc-glass mg-brand${card.brand === mgPhoneBrand ? ' is-shown' : ''}" aria-label="${name}">
+    <div class="mg-brand-head">${projectLogo(name)}<div><h3>${name}</h3><small>
+      <span>${mcNet('instagram')}@${mediaEsc(mediaScheduleData[igLane]?.account || igHandle)}</span>
+      <span>${mcNet('x')}@${mediaEsc(mediaScheduleData[xLane]?.account || xHandle)}</span></small></div>
+      <small class="mg-period">${range}<br>${mgCount(card.posts)}</small></div>
+    <dl class="mc-stats">${stats.map(([key, label, net]) => `<div><dt>${net ? mcNet(net) : ''}${label}</dt><dd>${mgTotal(card.stats[key], key === 'follows')}</dd></div>`).join('')}</dl>
+    ${card.missing ? `<p class="mg-note"><span class="mg-missing">нет данных</span> Без замеров · ${mgCount(card.missing)}</p>` : ''}
+    <div><h4>Ролики против каруселей <small>медиана охвата в Instagram, 4 недели</small></h4><div class="mg-comparison">${bars}</div></div>
+    <div class="mg-experiment">${experiment ? `<div>${MG_FLASK}<strong>${mediaEsc(experiment.name)}</strong><small class="mg-note">${experiment.measured} из ${experiment.total} с замерами</small></div>
+      <span class="mg-bar" role="progressbar" aria-label="Посты эксперимента с замерами" aria-valuemax="${experiment.total}" aria-valuenow="${experiment.measured}"><i style="width:${100 * experiment.measured / experiment.total}%"></i></span>
+      <p class="mg-note">Вариант · ${experiment.variant} Контроль · ${experiment.control}</p>`
+    : `<div>${MG_FLASK}<strong>Эксперименты</strong></div><p class="mg-note">На этой неделе нет постов с тегами.</p>`}</div></section>`;
+}
+
+function mgFilterStrip(experiments) {
+  const choices = [['all', 'Все'], ...experiments.map(name => [name, name]), ['untagged', 'Без тега']];
+  return `<div id="mg-filter-strip" class="mg-filters">
+    ${mgGroup('brand', 'Бренд', { all: 'Все', 'ai-singularity': 'AI Singularity', 'art-euphoria': 'Art Euphoria' }, mgFilters.brand, 'mg-desktop')}
+    ${mgGroup('network', 'Сеть', { all: 'Все', instagram: `${mcNet('instagram')}Instagram`, x: `${mcNet('x')}X` })}
+    ${mgGroup('form', 'Формат', { all: 'Все', carousel: 'Карусель', reel: 'Ролик', video: 'Видео' })}
+    <label class="mg-filter"><span>Эксперимент</span><select id="mg-experiment" data-mg-field="experiment">${choices.map(([value, name]) => `<option value="${mediaEsc(value)}"${value === mgFilters.experiment ? ' selected' : ''}>${mediaEsc(name)}</option>`).join('')}</select></label>
+    ${mgGroup('snapshot', 'Срез', MG_SNAPSHOTS)}</div>`;
+}
+
+function mgPostHeading(post, phone = false) {
+  const network = MC_NETS[post.network][0];
+  const name = MG_BRANDS[post.brand][0];
+  const link = mediaSafeUrl(post.url);
+  const title = mediaEsc(post.title || `Публикация в ${network}`);
+  const form = MG_FORMATS[post.format];
+  const icon = ['reel', 'video'].includes(post.format) ? '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M10.5 9.5l4 2.5-4 2.5z"/>'
+    : '<rect x="7" y="5" width="10" height="14" rx="2"/><path d="M4 7v10M20 7v10"/>';
+  return `<div class="mg-post"><span class="mg-pic${post.brand === 'art-euphoria' ? ' is-art' : ''}">
+    <span class="mc-pic" aria-hidden="true"${post.cover ? ` data-mc-img="${mediaEsc(post.cover)}"` : ''}><svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span>${mcNet(post.network)}</span>
+    <div><strong>${link ? `<a href="${mediaEsc(link)}" target="_blank" rel="noopener noreferrer" title="${title}">${title}</a>` : title}</strong>
+      <small class="mg-note">${[name, network, phone ? mgTime(post.sent_at) : '', form?.toLowerCase()].filter(Boolean).join(' · ')}</small></div></div>`;
+}
+const mgTags = post => Object.entries(post.experiments).map(([name, role]) => `${mediaEsc(name)} · ${MG_ROLES[role]}`).join('<br>');
+const mgReason = post => ({ pending: `рано для среза · с ${mgTime(post.target_at)}`, not_collected: 'этот пост ещё не попал в сбор',
+  no_matching_capture: `нет снимка в течение суток после ${MG_SNAPSHOTS[mgFilters.snapshot]}`, no_metrics: 'в снимке нет метрик',
+  source_missing: 'сбор замеров ещё не сохранил файл', source_empty: 'журнал пока пуст', source_unavailable: 'журнал замеров недоступен' })[post.missing];
+function mgAge(post) {
+  if (!post.captured_at) return post.missing === 'pending' ? `<span class="mg-age">ждём ${MG_SNAPSHOTS[mgFilters.snapshot]}</span>` : '<span class="mg-na">—</span>';
+  const hours = Math.floor((Date.parse(post.captured_at) - Date.parse(post.sent_at)) / 36e5);
+  const days = Math.floor(hours / 24);
+  const age = hours < 24 ? (hours ? `${hours} ч` : '< 1 ч') : `${days} дн${hours % 24 ? ` ${hours % 24} ч` : ''}`;
+  return `<span class="mg-age" title="Снимок ${mgTime(post.captured_at)}">${mediaEsc(age)}</span>`;
+}
+
+function mgSortRows(posts) {
+  if (mgSort.key === 'date') return mgSort.direction === -1 ? posts : [...posts].reverse();
+  return [...posts].sort((a, b) => {
+    const x = a.metrics[mgSort.key], y = b.metrics[mgSort.key];
+    if (typeof x !== 'number') return typeof y === 'number' ? 1 : 0;
+    if (typeof y !== 'number') return -1;
+    return (x - y) * mgSort.direction;
+  });
+}
+
+function mgRender(data) {
+  const columns = Object.entries(MG_COLUMNS);
+  const width = columns.length + 4;
+  const count = data.groups.reduce((sum, group) => sum + group.posts.length, 0);
+  const sort = (key, name, tip) => {
+    const active = mgSort.key === key;
+    return `<th scope="col"${key === 'date' ? '' : ' class="mg-num"'}${active ? ` aria-sort="${mgSort.direction === -1 ? 'descending' : 'ascending'}"` : ''}>
+      <button type="button" data-mg-sort="${key}" title="${tip}">${name}<span aria-hidden="true">${active ? mgSort.direction === -1 ? '↓' : '↑' : '↕'}</span></button></th>`;
+  };
+  const groupHeading = group => {
+    const i = data.weeks.indexOf(group.start);
+    const week = i === 0 ? 'Эта неделя' : i === 1 ? 'Прошлая неделя' : 'Неделя';
+    return `<h4 class="mg-week-title">${week} <small class="mc-mut">${mgRange(group.start)} · ${mgCount(group.posts.length)}</small></h4>`;
+  };
+  const table = data.groups.map(group => `<tbody><tr><td colspan="${width}">${groupHeading(group)}</td></tr>${mgSortRows(group.posts).map(post => {
+    const numbers = post.missing ? `<td colspan="${columns.length}"><span class="mg-missing">нет данных · ${mgReason(post)}</span></td>`
+      : columns.map(([key]) => `<td class="mg-num">${mgNumber(post.metrics[key], key === 'follows')}</td>`).join('');
+    return `<tr class="mg-row"><td class="mg-date"><b>${mgDay(post.sent_at)}</b><br><small class="mg-note">${mcClock(post.sent_at)}</small></td>
+      <td>${mgPostHeading(post)}</td><td class="mg-tags">${mgTags(post) || '—'}</td>${numbers}<td>${mgAge(post)}</td></tr>`;
+  }).join('')}<tr class="mg-total"><td colspan="3">Итого за неделю</td>${columns.map(([key]) => `<td class="mg-num">${mgTotal(group.totals[key], key === 'follows')}</td>`).join('')}<td></td></tr></tbody>`).join('');
+  const cards = values => `<dl class="mg-card-metrics">${columns.filter(([key]) => key !== 'retention').map(([key, [label]]) => `<div><dt>${label}</dt><dd>${values(key)}</dd></div>`).join('')}</dl>`;
+  const mobile = data.groups.map(group => `<section>${groupHeading(group)}${mgSortRows(group.posts).map(post => `<article class="mg-post-card">
+      ${mgPostHeading(post, true)}${post.missing ? `<p class="mg-note"><span class="mg-missing">нет данных · ${mgReason(post)}</span></p>` : cards(key => mgNumber(post.metrics[key], key === 'follows'))}
+      <div class="mg-post-foot">${mgAge(post)}<small class="mg-tags">${mgTags(post)}</small></div></article>`).join('')}
+      <div class="mg-post-card"><b>Итого за неделю</b>${cards(key => mgTotal(group.totals[key], key === 'follows'))}</div></section>`).join('');
+  const sortChoices = [['date:-1', 'Сначала новые'], ['date:1', 'Сначала старые'],
+    ...columns.flatMap(([key, [label]]) => [[`${key}:-1`, `${label} ↓`], [`${key}:1`, `${label} ↑`]])];
+  const sortValue = `${mgSort.key}:${mgSort.direction}`;
+  const expanded = mgWhere().classList.contains('mg-filters-open');
+  mgSet('mg-results', `<div class="mg-brands">${data.brands.map(card => mgBrandCard(card, data.weeks)).join('')}</div>
+    ${mgFilterStrip(data.experiments)}<section class="mc-glass mg-list" aria-label="Посты">
+      <div class="mg-list-head"><h3>Посты <span class="mc-n">${count}</span></h3>
+        <small class="mg-note mg-desktop">Сортировка внутри недели по заголовку столбца</small>
+        <button type="button" class="mc-btn mg-mobile mg-mobile-filter" id="mg-filter-toggle" aria-expanded="${expanded}" aria-controls="mg-filter-strip">Фильтры ${expanded ? '▴' : '▾'}</button></div>
+      ${count ? `<div class="mg-table-wrap mg-desktop"><table class="mg-table"><thead><tr>${sort('date', 'Дата', 'Дата публикации по Парижу')}
+        <th scope="col">Пост</th><th scope="col">Эксперимент · вариант</th>${columns.map(([key, [label, tip]]) => sort(key, label, tip)).join('')}<th scope="col" title="Возраст поста на момент замера">Срез</th></tr></thead>${table}</table></div>
+        <div class="mg-mobile"><select class="mg-sort" id="mg-sort" aria-label="Сортировка внутри недели">${sortChoices.map(([key, label]) => `<option value="${key}"${key === sortValue ? ' selected' : ''}>${label}</option>`).join('')}</select>${mobile}</div>`
+        : '<p class="mg-note">За выбранный период с такими фильтрами публикаций не найдено.</p>'}
+      <p class="mg-note mg-legend">0 · измеренный ноль <span class="mg-missing">нет данных</span> · замер отсутствует — · недоступно * · сумма по постам с замерами</p>
+    </section>`);
+  mediaConsoleImages(mgWhere());
+}
+
+function mgStatus(text) {
+  const status = document.getElementById('mg-status');
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+function mediaLoadCurrentView() {
+  return mediaView === 'growth' ? mediaGrowthLoad() : mediaLoad();
+}
+
+async function mediaGrowthLoad() {
+  mgRequest?.abort();
+  if (IS_FILE_DASHBOARD) { mgStatus('Для замеров нужен сервер Command Center.'); return; }
+  const request = new AbortController();
+  mgRequest = request;
+  mgControls(mgData);
+  mgStatus(mgData ? 'Обновляю данные…' : 'Загружаю замеры…');
+  const results = document.getElementById('mg-results');
+  results.setAttribute('aria-busy', 'true');
+  try {
+    const params = new URLSearchParams({ ...mgFilters, brand: mgPhone.matches ? mgPhoneBrand : mgFilters.brand });
+    const response = await fetch(`${DASHBOARD_API}/api/media/growth?${params}`, { headers: mmHeaders(), cache: 'no-store', signal: request.signal });
+    if (request.signal.aborted) return;
+    if (response.status === 401 || response.status === 403) {
+      mgData = null;
+      mgSet('mg-results', '');
+      mgSet('mg-controls', '');
+      mgStatus('Эта вкладка доступна владельцу.');
+      return;
+    }
+    if (!response.ok) throw new Error('growth_unavailable');
+    const data = await response.json();
+    if (request.signal.aborted) return;
+    mgData = data;
+    mgControls(data);
+    mgRender(data);
+    const note = { missing: 'Файл замеров ещё не появился.', empty: 'В журнале пока нет замеров.', unavailable: 'Журнал замеров недоступен.' }[data.metrics_state];
+    mgStatus([note, data.publications_state === 'unavailable' ? 'Очередь публикаций недоступна.' : ''].filter(Boolean).join(' '));
+  } catch (_) {
+    if (!request.signal.aborted) {
+      mgData = null;
+      mgSet('mg-results', '');
+      mgControls(null);
+      mgStatus('Не удалось загрузить замеры. Нажми «Обновить», чтобы попробовать ещё раз.');
+    }
+  } finally {
+    if (mgRequest === request) {
+      mgRequest = null;
+      results.removeAttribute('aria-busy');
+    }
+  }
+}
+
+function mediaGrowthInit() {
+  mgWhere().addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { mgField, mgValue, mgSort: sortKey } = button.dataset;
+    if (mgField) {
+      if (mgField === 'phoneBrand') mgPhoneBrand = mgValue;
+      else mgFilters[mgField] = mgValue;
+      mediaGrowthLoad();
+    } else if (sortKey) {
+      mgSort = { key: sortKey, direction: mgSort.key === sortKey ? -mgSort.direction : -1 };
+      mgRender(mgData);
+    } else if (button.id === 'mg-filter-toggle') {
+      mgWhere().classList.toggle('mg-filters-open');
+      mgRender(mgData);
+    }
+  });
+  mgWhere().addEventListener('change', event => {
+    if (event.target.id === 'mg-experiment') {
+      mgFilters.experiment = event.target.value;
+      mediaGrowthLoad();
+    } else if (event.target.id === 'mg-sort') {
+      const [key, direction] = event.target.value.split(':');
+      mgSort = { key, direction: Number(direction) };
+      mgRender(mgData);
+    }
+  });
+  mgPhone.addEventListener('change', () => {
+    if (mediaView === 'growth' && document.getElementById('section-media').classList.contains('active')) mediaGrowthLoad();
+  });
+}
+
 function mediaConsoleInit() {
   if (!document.getElementById('section-media')) return;
+  mediaGrowthInit();
   document.getElementById('mc-views').addEventListener('click', event => {
     const view = event.target.closest('[data-mc-view]')?.dataset.mcView;
     if (!view) return;
+    const leavingGrowth = mediaView === 'growth' && view !== 'growth';
     mediaView = view;
     try { localStorage.setItem('media-view', view); } catch (_) { /* private mode */ }
     mediaConsoleRender();
+    if (leavingGrowth) mgRequest?.abort();
+    if (view === 'growth' || (leavingGrowth && !mcLoadedAt)) mediaLoadCurrentView();
   });
   document.getElementById('mc-new').addEventListener('click', event => mcCompose(event.currentTarget));
   // Another layout shows what was hidden, and the pictures of it are not loaded yet.
@@ -21127,7 +21495,7 @@ function mediaConsoleInit() {
     if (document.hidden || !document.getElementById('section-media').classList.contains('active')) return;
     mediaConsoleRender();
     const wait = mcItems.some(item => !item.row && (mcLate(item) || item.sending)) ? 12e4 : 3e5;
-    if (mediaView !== 'channels' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcRunning.size && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
+    if (mediaView !== 'channels' && mediaView !== 'growth' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcRunning.size && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
   }, 30000);
   mediaConsoleRender();
 }

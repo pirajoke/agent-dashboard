@@ -147,6 +147,7 @@ COLUMNS = {
     "refusals": "INTEGER NOT NULL DEFAULT 0",
     "owner_cancelled": "INTEGER NOT NULL DEFAULT 0",  # retain the delivery reason for duplicate protection
     "cover": "BLOB",  # a small first picture that outlives the draft
+    "experiments": "TEXT",  # growth tags, separate from the provider payload
 }
 
 
@@ -336,13 +337,25 @@ def _compact_finished(conn, account: str, now: datetime) -> None:
         conn.execute("UPDATE media_schedule_queue SET payload = ? WHERE id = ?", (_payload_digest(payload), row["id"]))
 
 
+def experiment_tags(raw: object) -> dict:
+    if not isinstance(raw, dict) or len(raw) > 12 or not all(
+        isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) and role in ("variant", "control")
+        and name not in ("all", "untagged") for name, role in raw.items()
+    ):
+        raise ScheduleError("invalid_experiments")
+    return raw
+
+
 def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = None) -> dict:
     """Plan a new post in the owner's slot, or in the next free one when `due_at` is absent."""
     platform = config.get("platform", "instagram")
     if not isinstance(body, dict):
         raise ScheduleError("invalid_draft")
     wanted = body.get("due_at")
-    key, title, payload, cover = _draft({name: value for name, value in body.items() if name != "due_at"}, platform)
+    tags = experiment_tags(body["experiments"]) if "experiments" in body else None
+    experiments = json.dumps(tags, sort_keys=True) if tags is not None else None
+    key, title, payload, cover = _draft({name: value for name, value in body.items()
+                                        if name not in ("due_at", "experiments")}, platform)
     edition = _edition(payload)
     now = _utc(now)
     account = _queue_account(config)
@@ -352,11 +365,12 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            f"SELECT {ROW_COLUMNS}, payload FROM media_schedule_queue WHERE account = ? AND request_key = ?",
+            f"SELECT {ROW_COLUMNS}, payload, experiments FROM media_schedule_queue WHERE account = ? AND request_key = ?",
             (account, key),
         ).fetchone()
         if row is not None:
-            if row["payload"] not in (payload, _payload_digest(payload)):
+            if (row["payload"] not in (payload, _payload_digest(payload))
+                    or (tags is not None and tags != json.loads(row["experiments"] or "{}"))):
                 raise ScheduleError("idempotency_conflict", 409)
             return _public_row(row, now)
         # A reloaded form has a new key. The same text is never queued beside an edition that is
@@ -367,6 +381,8 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
             conn.execute("UPDATE media_schedule_queue SET status = 'cancelled', reason = 'replaced' WHERE id = ?",
                          (row["id"],))
         elif row is not None:
+            if tags is not None and tags != json.loads(row["experiments"] or "{}"):
+                raise ScheduleError("idempotency_conflict", 409)
             return {**_public_row(_row(conn, row["id"]), now), "reused": True}
         # This text is planned again, so its earlier refused copy no longer waits for a decision.
         conn.execute("""
@@ -391,10 +407,10 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         job_id = f"media-scheduled-{uuid4().hex}"
         conn.execute("""
             INSERT INTO media_schedule_queue
-                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover, format)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
+                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover, format, experiments)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)
         """, (job_id, account, key, payload, edition, title, due_at,
-              body["caption"].strip(), len(body.get("images", [])), cover, "video" if video else "images"))
+              body["caption"].strip(), len(body.get("images", [])), cover, "video" if video else "images", experiments))
         return _public_row(_row(conn, job_id), now)
 
 
