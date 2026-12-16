@@ -4347,6 +4347,24 @@ body:has(#section-media.active:is([data-media-view="console"], [data-media-view=
 #mc-console:has(> #mc-jump:empty) > #mc-jump { display: none; }
 #mc-jump { display: none; }
 .mc-side { display: grid; gap: 16px; min-width: 0; }
+.mc-day-report header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+#section-media .mc-day-report .mc-views { margin: 0; background: transparent; }
+.mc-day-report .mc-views button { padding: 0 12px; }
+#section-media .mc-day-report .mc-views button:not([aria-pressed="true"]) { color: var(--mm-muted); }
+#section-media .mc-day-report .mc-views button[aria-pressed="true"] { background: var(--mc-pri); color: var(--mc-pri-ink); }
+.mc-day-report #mc-day-report-results { margin-top: 6px; }
+.mc-day-report .mc-day-lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 4px 16px; }
+.mc-day-report details { min-width: 0; border-top: 1px solid var(--mm-line); }
+.mc-day-report summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; cursor: pointer; }
+.mc-day-report summary::after { content: '›'; flex: none; }
+.mc-day-report details[open] summary::after { transform: rotate(90deg); }
+.mc-day-report summary:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.mc-day-report :is(b, small, a) { overflow-wrap: anywhere; }
+.mc-day-report a { color: inherit; text-decoration-color: var(--mm-muted); text-underline-offset: 3px; }
+.mc-day-report h4 { margin: 10px 0 2px; font-size: inherit; }
+.mc-day-report h5 { margin: 8px 0 0; font-size: 13px; }
+.mc-day-report .mc-day-progress { margin-left: auto; font-size: 13px; text-align: right; }
+.mc-day-report .mc-day-total { padding: 3px 0; }
 .mc-glass .mc-list { padding: 0; }
 .mc-glass .mc-day { margin-top: 14px; }
 #mc-console > *, #mc-next { min-width: 0; }
@@ -9604,6 +9622,17 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <div id="mc-jump"></div>
         <div class="mc-side">
           <div id="mc-next"></div>
+          <section class="mc-glass mc-day-report" id="mc-day-report" aria-labelledby="mc-day-report-title">
+            <header>
+              <h3 id="mc-day-report-title">Итог дня</h3>
+              <div class="mc-views" role="group" aria-label="День отчёта">
+                <button type="button" data-day-report="today" aria-pressed="true" aria-controls="mc-day-report-results">Сегодня</button>
+                <button type="button" data-day-report="yesterday" aria-pressed="false" aria-controls="mc-day-report-results">Вчера</button>
+              </div>
+            </header>
+            <p class="mc-mut" id="mc-day-report-status" role="status"></p>
+            <div id="mc-day-report-results"></div>
+          </section>
           <section class="mc-glass mc-col" data-mc-col="out" aria-label="Вышло"></section>
         </div>
         <div class="mc-side">
@@ -18258,6 +18287,7 @@ async function mediaLoad() {
   const factoryPromise = mediaFactoryLoad(guard);
   mediaDirectoryLoad(guard);
   mediaScheduleLoad(guard);
+  if (document.getElementById('section-media')?.dataset?.mediaView === 'console') mediaDayReportLoad(guard);
   Promise.resolve(mediaPersonalLoad(guard)).catch(() => {});
   const body = document.getElementById('media-body');
   let newsReady = false;
@@ -20822,6 +20852,96 @@ function mcRenderWeek() {
   mcSet(document.getElementById('mc-calendar'), bot + grid + strip);
 }
 
+let mediaDayReportPeriod = 'today';
+let mediaDayReportRequest = null;
+const mediaDayReportGroups = {
+  published: 'Вышло', failed: 'Не вышло', cancelled: 'Снято тобой', queued: 'Ещё в плане', pending: 'В обработке',
+};
+
+function mediaDayReportPost(post, network) {
+  const labels = { views: network === 'x' ? 'Показы' : 'Просмотры', reach: 'Охват', saves: 'Сохранения',
+    shares: network === 'x' ? 'Репосты' : 'Поделились', follows: 'Подписки', comments: 'Комментарии' };
+  const metrics = Object.entries(post.metrics || {}).filter(([key, n]) => labels[key] && Number.isFinite(n))
+    .map(([key, n]) => `${labels[key]} ${n.toLocaleString('ru-RU')}`);
+  const url = mediaSafeUrl(post.url);
+  const title = url ? `<a href="${mediaEsc(url)}" target="_blank" rel="noopener noreferrer">${mediaEsc(post.title)}</a>` : mediaEsc(post.title);
+  const note = [post.note === 'Снято тобой' ? '' : post.note, ...metrics].filter(Boolean).join(' · ');
+  return `<li class="mc-row"><time class="mc-time" datetime="${mediaEsc(post.at)}">${mediaEsc(post.time)}</time>
+    <span class="mc-what"><b>${title}</b>${note ? `<small class="mc-mut">${mediaEsc(note)}</small>` : ''}</span></li>`;
+}
+
+function mediaDayReportRender(report, target) {
+  const totals = report.totals;
+  const progress = (count, plan) => mediaEsc(`${count}/${plan}`);
+  const counts = Object.entries(mediaDayReportGroups).filter(([key]) => key !== 'published' && totals[key])
+    .map(([key, label]) => `${label.toLowerCase()} ${totals[key]}`);
+  const date = report.date.slice(5).split('-').reverse().join('.');
+  const groups = new Map();
+  for (const lane of report.lanes) {
+    if (!groups.has(lane.brand)) groups.set(lane.brand, []);
+    const summary = Object.entries(mediaDayReportGroups).filter(([key]) => lane[key].length)
+      .map(([key, label]) => `<h5>${label}</h5><ul class="mc-list">${lane[key].map(post => mediaDayReportPost(post, lane.network)).join('')}</ul>`).join('');
+    groups.get(lane.brand).push(`<details data-day-report-lane="${mediaEsc(lane.id)}">
+      <summary>${mcNet(lane.network)} <b>${mediaEsc(lane.network_label)}</b>
+        <span class="mc-day-progress">${progress(lane.published.length, lane.plan)}</span></summary>
+      ${lane.pause ? `<p class="mc-why">Ограничение Instagram · пауза до ${mediaEsc(lane.pause)}</p>` : ''}
+      ${summary || '<p class="mc-mut">На этот день постов в очереди нет.</p>'}
+    </details>`);
+  }
+  const html = `<p class="mc-day-total">${mediaEsc(date)} · Вышло ${progress(totals.published, totals.plan)}${counts.length ? ` · ${counts.join(' · ')}` : ''}</p>
+    <div class="mc-day-lanes">${[...groups].map(([brand, lanes]) => `<div><h4>${mediaEsc(brand)}</h4>${lanes.join('')}</div>`).join('')}</div>`;
+  if (target.reportHtml === html) return;
+  const open = new Set([...target.querySelectorAll('details[open]')].map(node => node.dataset.dayReportLane));
+  const focused = document.activeElement?.closest('[data-day-report-lane]')?.dataset.dayReportLane;
+  target.innerHTML = html;
+  target.reportHtml = html;
+  for (const lane of target.querySelectorAll('[data-day-report-lane]')) {
+    lane.open = open.has(lane.dataset.dayReportLane);
+    if (lane.dataset.dayReportLane === focused) lane.querySelector('summary').focus({ preventScroll: true });
+  }
+}
+
+function mediaDayReportClear() {
+  mediaDayReportRequest?.abort();
+  const target = document.getElementById('mc-day-report-results');
+  target.replaceChildren();
+  target.reportHtml = '';
+  target.removeAttribute('aria-busy');
+  document.getElementById('mc-day-report-status').textContent = '';
+}
+
+async function mediaDayReportLoad(guard = mediaLoadGuard) {
+  if (IS_FILE_DASHBOARD || guard?.denied) return;
+  mediaDayReportRequest?.abort();
+  const request = new AbortController();
+  mediaDayReportRequest = request;
+  const target = document.getElementById('mc-day-report-results');
+  const status = document.getElementById('mc-day-report-status');
+  if (!target.reportHtml) status.textContent = 'Загружаю итог дня…';
+  target.setAttribute('aria-busy', 'true');
+  try {
+    const response = await fetch(`${DASHBOARD_API}/api/media/day-report?period=${mediaDayReportPeriod}`,
+      { headers: mmHeaders(), cache: 'no-store', signal: request.signal });
+    if (request.signal.aborted || guard?.denied) return;
+    if (response.status === 401 || response.status === 403) { mediaDenyOwner(guard); return; }
+    if (!response.ok) throw new Error('day_report_unavailable');
+    const data = await response.json();
+    if (request.signal.aborted || guard?.denied) return;
+    mediaDayReportRender(data, target);
+    status.textContent = '';
+  } catch (_) {
+    if (request.signal.aborted || guard?.denied) return;
+    target.replaceChildren();
+    target.reportHtml = '';
+    status.textContent = 'Итог дня не загрузился. Попробуй «Обновить».';
+  } finally {
+    if (mediaDayReportRequest === request) {
+      mediaDayReportRequest = null;
+      target.removeAttribute('aria-busy');
+    }
+  }
+}
+
 function mediaConsoleClear() {
   mcItems = [];
   for (const image of mcImages.values()) image.then(url => url && URL.revokeObjectURL(url));
@@ -20831,6 +20951,7 @@ function mediaConsoleClear() {
   document.getElementById('mc-settings').hidden = true;
   for (const id of ['mc-nets', 'mc-alert', 'mc-jump', 'mc-next', 'mc-accounts', 'mc-calendar']) mcSet(document.getElementById(id), '');
   for (const column of document.querySelectorAll('#mc-console [data-mc-col], #mc-feed-columns > *')) mcSet(column, '');
+  mediaDayReportClear();
   mcToast('');
 }
 
@@ -20860,6 +20981,7 @@ async function mcPost(platform, body) {
     throw Object.assign(new Error(MC_ERRORS[result.error] || 'Не получилось: очередь сейчас недоступна.'), { code: result.error });
   }
   await mediaScheduleLoad(guard);
+  if (mediaView === 'console') mediaDayReportLoad(guard);
   return result;
 }
 
@@ -21453,6 +21575,17 @@ function mediaConsoleInit() {
     mediaConsoleRender();
     if (leavingGrowth) mgRequest?.abort();
     if (view === 'growth' || (leavingGrowth && !mcLoadedAt)) mediaLoad();
+    else if (view === 'console') mediaDayReportLoad();
+  });
+  document.getElementById('mc-day-report').addEventListener('click', event => {
+    const button = event.target.closest('[data-day-report]');
+    if (!button || mediaDayReportPeriod === button.dataset.dayReport) return;
+    mediaDayReportPeriod = button.dataset.dayReport;
+    for (const choice of document.querySelectorAll('#mc-day-report [data-day-report]')) {
+      choice.setAttribute('aria-pressed', String(choice === button));
+    }
+    mediaDayReportClear();
+    mediaDayReportLoad();
   });
   document.getElementById('mc-new').addEventListener('click', event => mcCompose(event.currentTarget));
   // Another layout shows what was hidden, and the pictures of it are not loaded yet.

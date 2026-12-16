@@ -27,7 +27,7 @@ from dashboard_builder import media_channel_directory
 from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
-from dashboard_builder import media_growth, media_schedule, media_schedule_runtime, media_video
+from dashboard_builder import media_day_report, media_growth, media_schedule, media_schedule_runtime, media_video
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import iterations as iterations_view
@@ -4116,6 +4116,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parsed.path == '/api/media/factory/schedule/image':
             self._handle_media_schedule_image(parse_qs(parsed.query))
+            return
+        if parsed.path == '/api/media/day-report':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            period = parse_qs(parsed.query).get('period', ['today'])[0]
+            if period not in ('today', 'yesterday'):
+                self._json_response(400, {'error': 'invalid_period'})
+                return
+            try:
+                self._json_response(200, media_day_report.overview(period))
+            except (OSError, sqlite3.Error):
+                self._json_response(503, {'error': 'day_report_unavailable'})
             return
         if parsed.path == '/api/media/growth':
             if not self._decision_owner_authorized():
