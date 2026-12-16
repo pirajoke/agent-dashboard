@@ -48,6 +48,7 @@ LIVE_FRESH_S = 20          # pushed this recently and still recording → «ид
 LIVE_KEEP_S = 6 * 3600     # older live files are ignored
 LIVE_MATCH_S = 180         # a live chat belongs to the meeting that starts within 3 min of it
 KEEP_JOBS_S = 15 * 60
+WAIT_S = 360               # the page keeps polling this long: the CLI call may take up to 300 s
 MAX_RUNNING = 2
 MAX_PER_HOUR = 60
 
@@ -218,7 +219,7 @@ def load_chat(directory: Path, key: str) -> list[dict]:
     out = []
     for turn in turns if isinstance(turns, list) else []:
         if isinstance(turn, dict) and turn.get('role') in ('user', 'assistant') and isinstance(turn.get('text'), str):
-            out.append({k: turn[k] for k in ('role', 'text', 'at', 'model', 'auto', 'upto', 'id') if k in turn})
+            out.append({k: turn[k] for k in ('role', 'text', 'at', 'model', 'auto', 'upto', 'seen', 'id') if k in turn})
     return out[-CHAT_KEEP:]
 
 
@@ -233,20 +234,21 @@ def append_turns(directory: Path, key: str, turns: list[dict]) -> None:
         _write_private(Path(directory) / f'{key}.json', {'schema': 1, 'key': key, 'turns': kept[-CHAT_KEEP:]})
 
 
-def chat_for_meeting(directory: Path, meeting: dict) -> list[dict]:
-    """The meeting's own chat plus the live chat of the recording it came from (started within 3 min)."""
+def chat_for_meeting(directory: Path, meeting: dict, meetings: list[dict]) -> list[dict]:
+    """The meeting's own chat plus the live chat of the recording it came from.
+
+    A live chat belongs to a meeting only when that meeting is the single catalog meeting starting within 3 min of
+    the recording (match_meeting); two candidates → the live chat is shown on neither (review #376)."""
     turns = load_chat(directory, meeting['id'])
-    start = _date(meeting.get('start'))
-    if start:
-        try:
-            names = os.listdir(directory)
-        except OSError:
-            names = []
-        for name in names:
-            key = name[:-5] if name.endswith('.json') else ''
-            began = live_start(key)
-            if began and abs((began - start).total_seconds()) <= LIVE_MATCH_S:
-                turns += [dict(t, live=True) for t in load_chat(directory, key)]
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        names = []
+    for name in names:
+        key = name[:-5] if name.endswith('.json') else ''
+        began = live_start(key)
+        if began and match_meeting(meetings, _iso(began)) == meeting['id']:
+            turns += [dict(t, live=True) for t in load_chat(directory, key)]
     return sorted(turns, key=lambda t: str(t.get('at', '')))
 
 
@@ -284,9 +286,11 @@ def parse_request(body: Any) -> dict:
     if isinstance(meeting, str) and MID.fullmatch(meeting):
         target = {'kind': 'meeting', 'meeting': meeting, 'key': meeting}
     elif isinstance(live, str) and SESSION.fullmatch(live):
-        upto = body.get('upto')
-        target = {'kind': 'live', 'session': live, 'key': live_key(live),
-                  'upto': upto if isinstance(upto, int) and 0 <= upto <= LIVE_MAX_LINES else None}
+        upto, upto_len = body.get('upto'), body.get('upto_len')
+        upto = upto if isinstance(upto, int) and not isinstance(upto, bool) and 0 <= upto <= LIVE_MAX_LINES else None
+        upto_len = upto_len if isinstance(upto_len, int) and not isinstance(upto_len, bool) and 0 <= upto_len <= 2000 else None
+        target = {'kind': 'live', 'session': live, 'key': live_key(live), 'upto': upto,
+                  'upto_len': upto_len if upto else None}
     elif scope == 'all':
         target = {'kind': 'all', 'key': ''}
     else:
@@ -309,6 +313,32 @@ def parse_task(body: Any) -> dict:
 
 
 # ---------- context ----------
+
+def frozen_lines(lines: list[dict], upto: int | None, upto_len: int | None) -> list[dict]:
+    """The live text as it was at the «стоп-кадр»: the first `upto` lines, the last one cut to its length then
+    (the recorder keeps appending to the last bubble while the same person talks)."""
+    if upto is None:
+        return lines
+    out = [dict(line) for line in lines[:upto]]
+    if out and upto_len is not None:
+        out[-1]['text'] = out[-1]['text'][:upto_len]
+    return out
+
+
+def _seen(lines: list[dict]) -> list[int]:
+    return [len(lines), len(lines[-1]['text']) if lines else 0]
+
+
+def within_freeze(history: list[dict], upto: int | None, upto_len: int | None) -> list[dict]:
+    """Chat turns that saw no more of the call than the frozen part: a question asked later (another tab, or before
+    «К живому») must not bring later words into a frozen answer through the chat history (review #376)."""
+    if upto is None:
+        return history
+    limit = [upto, upto_len if upto_len is not None else 10 ** 6]
+    allowed = {t.get('id') for t in history if t['role'] == 'user' and isinstance(t.get('seen'), list)
+               and len(t['seen']) == 2 and all(type(x) is int for x in t['seen']) and t['seen'] <= limit}
+    return [t for t in history if t.get('id') in allowed]
+
 
 def _turns_text(turns: list[dict], limit: int) -> str:
     lines = []
@@ -369,7 +399,7 @@ def build_prompt(request: dict, now: str, *, history: list[dict], meeting: dict 
                  recent: list[dict] | None = None) -> str:
     parts = [f'Сейчас: {now}.']
     if request['kind'] == 'live' and live is not None:
-        lines = live['lines'] if request.get('upto') is None else live['lines'][:request['upto']]
+        lines = frozen_lines(live['lines'], request.get('upto'), request.get('upto_len'))
         state = 'идёт прямо сейчас' if live.get('recording') else 'запись закончилась, точный текст ещё готовится'
         frozen = ' Макс поставил стоп-кадр: ниже текст до этого момента.' if request.get('upto') is not None else ''
         parts.append(f"## Звонок ({live.get('app') or 'звонок'}, {state}).{frozen}\n<call>\n"
@@ -479,8 +509,21 @@ class CallChat:
         asked = {'role': 'user', 'text': request['question'], 'at': at, 'id': job_id}
         if request.get('upto') is not None:
             asked['upto'] = request['upto']
+        if request.get('seen'):
+            asked['seen'] = request['seen']
+
+        def release() -> None:  # review #376: a failed start must not hold a «thinking» slot for 15 min
+            with self._lock:
+                self._jobs.pop(job_id, None)
+                if now in self._asked:
+                    self._asked.remove(now)
+
         if key:
-            append_turns(self._chats(), key, [asked])
+            try:
+                append_turns(self._chats(), key, [asked])
+            except (OSError, ValueError):
+                release()
+                raise OSError('chat_unwritable') from None
 
         def work() -> None:
             try:
@@ -499,8 +542,12 @@ class CallChat:
                 if job_id in self._jobs:
                     self._jobs[job_id].update(result)
 
-        self._spawn(work)
-        return {'id': job_id, 'state': 'thinking', 'model': model_key}
+        try:
+            self._spawn(work)
+        except RuntimeError:
+            release()
+            raise OSError('spawn_failed') from None
+        return {'id': job_id, 'state': 'thinking', 'model': model_key, 'wait_s': WAIT_S}
 
     def get(self, job_id: str) -> dict | None:
         with self._lock:
@@ -517,15 +564,13 @@ def _brief(m: dict) -> dict:
 
 
 def match_meeting(meetings: list[dict], session: str) -> str | None:
-    """The catalog meeting a live recording became (starts within 3 min of it), once the Mac mini has it."""
+    """The catalog meeting a live recording became: the only one starting within 3 min of it. Ambiguous → None."""
     began = _date(session)
     if not began:
         return None
-    for m in meetings:
-        start = _date(m.get('start'))
-        if start and abs((start - began).total_seconds()) <= LIVE_MATCH_S:
-            return m['id']
-    return None
+    found = [m['id'] for m in meetings if (start := _date(m.get('start')))
+             and abs((start - began).total_seconds()) <= LIVE_MATCH_S]
+    return found[0] if len(found) == 1 else None
 
 
 def view(query: dict, *, meetings: list[dict], live: dict | None, chats: Path) -> dict:
@@ -546,7 +591,7 @@ def view(query: dict, *, meetings: list[dict], live: dict | None, chats: Path) -
         return {'state': 'not_found', 'meeting': None, 'turns': [], 'models': models}
     payload = _brief(meeting) | {'end': meeting.get('end'), 'summary': meeting.get('summary') or '',
                                  'transcript': _meeting_transcript(meeting)}
-    return {'state': 'ok', 'meeting': payload, 'turns': chat_for_meeting(chats, meeting), 'models': models}
+    return {'state': 'ok', 'meeting': payload, 'turns': chat_for_meeting(chats, meeting, meetings), 'models': models}
 
 
 def prompt_for(request: dict, *, meetings: list[dict], live: dict | None, calls: list[dict], chats: Path,
@@ -557,12 +602,13 @@ def prompt_for(request: dict, *, meetings: list[dict], live: dict | None, calls:
         if not meeting:
             raise LookupError('meeting')
         past, steps = related(meetings, meeting, calls)
-        history = chat_for_meeting(chats, meeting)
+        history = chat_for_meeting(chats, meeting, meetings)
         return build_prompt(request, now, history=history, meeting=meeting, past=past, steps=steps), False
     if request['kind'] == 'live':
         if not live or live['session'] != request['session']:
             raise LookupError('live')
-        history = load_chat(chats, request['key'])
+        history = within_freeze(load_chat(chats, request['key']), request.get('upto'), request.get('upto_len'))
+        request['seen'] = _seen(frozen_lines(live['lines'], request.get('upto'), request.get('upto_len')))
         return build_prompt(request, now, history=history, live=live), bool(live['recording'])
     recent = sorted(meetings, key=lambda m: str(m.get('start', '')), reverse=True)
     steps = [f"{c.get('date', '')} · {_clean(c.get('title'), 120)}: {_clean(s['text'], 300)}"

@@ -197,7 +197,14 @@ _HTML = r"""<!doctype html>
     return diff === 0 ? 'Сегодня' : diff === 1 ? 'Вчера' : d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
   }
   function minutes(m) { return Number.isInteger(m) ? (m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60 || ''}`.trim() + (m % 60 ? ' мин' : '') : `${m} мин`) : ''; }
-  function shownLines() { const lines = (S.live && S.live.lines) || []; return S.frozen == null ? lines : lines.slice(0, S.frozen); }
+  function shownLines() {
+    const lines = (S.live && S.live.lines) || [];
+    if (S.frozen == null) return lines;
+    const out = lines.slice(0, S.frozen.n).map(l => Object.assign({}, l));
+    if (out.length) out[out.length - 1].text = out[out.length - 1].text.slice(0, S.frozen.len);
+    return out;
+  }
+  function freezeNow() { const l = (S.live && S.live.lines) || []; return { n: l.length, len: l.length ? l[l.length - 1].text.length : 0 }; }
 
   // ---------- views ----------
   function top(extra) {
@@ -246,7 +253,7 @@ _HTML = r"""<!doctype html>
     const all = L.lines.length;
     const actions = [L.recording || S.frozen != null ? `<button class="pill${S.frozen != null ? ' on' : ''}" type="button" id="freeze">${S.frozen != null ? '▶ К живому' : '⏸ Стоп-кадр'}</button>` : ''];
     if (S.liveMeeting) actions.push(`<a class="pill" href="/call?id=${esc(S.liveMeeting)}">Готовая встреча →</a>`);
-    const banner = S.frozen != null ? `<div class="frozen"><span>⏸ Стоп-кадр: вопросы идут по тексту до этого места. Запись продолжается${all > S.frozen ? ` · новых фраз: ${all - S.frozen}` : ''}.</span></div>` : '';
+    const banner = S.frozen != null ? `<div class="frozen"><span>⏸ Стоп-кадр: вопросы идут по тексту до этого места. Запись продолжается${all > S.frozen.n ? ` · новых фраз: ${all - S.frozen.n}` : ''}.</span></div>` : '';
     const atBottom = innerHeight + scrollY >= document.body.scrollHeight - 80;
     $('main').innerHTML = top() + `<h1>${esc(L.app ? 'Звонок · ' + L.app : 'Звонок')}</h1><div class="chips">${chips.join('')}</div><div class="actions">${actions.join('')}</div>${banner}${linesHtml(shownLines())}`;
     if (atBottom && S.frozen == null) scrollTo(0, document.body.scrollHeight);
@@ -266,8 +273,8 @@ _HTML = r"""<!doctype html>
     $('log').innerHTML = S.turns.map((t, i) => t.role === 'user'
       ? `<div class="q">${esc(t.text)}${t.upto != null ? ' <small style="color:var(--mute)">⏸</small>' : ''}</div>`
       : `<div class="a" data-i="${i}">${t.pending ? '<span class="thinking">Думаю</span>' : t.error ? `<span class="err">${esc(t.error)}</span>` : `<div class="body">${md(t.text)}</div>`}
-          ${t.pending || t.error ? '' : `<div class="meta"><span>${esc(t.auto ? 'Авто → ' + modelLabel(t.model) : modelLabel(t.model || ''))}${t.live ? ' · во время звонка' : ''}</span>${VIEW !== 'home' ? `<button type="button" data-task="${i}">→ задача</button>` : ''}${t.queued ? '<span>✓ поставлено</span>' : ''}</div>`}
-          ${t.taskOpen ? `<div class="taskform"><input data-taskinput="${i}" maxlength="300" value="${esc(firstLine(t.text))}" aria-label="Текст задачи"><button class="pill" type="button" data-taskgo="${i}">Поставить</button></div>` : ''}</div>`).join('');
+          ${t.pending || t.error ? '' : `<div class="meta"><span>${esc(t.auto ? 'Авто → ' + modelLabel(t.model) : modelLabel(t.model || ''))}${t.live ? ' · во время звонка' : ''}</span>${VIEW !== 'home' && t.id && !t.queued ? `<button type="button" data-task="${esc(t.id)}">→ задача</button>` : ''}${t.queued ? '<span>✓ в очереди · появится в карточке встречи</span>' : ''}${t.taskFailed ? '<span class="err">задачу поставить не получилось</span>' : ''}</div>`}
+          ${t.taskOpen && t.id ? `<div class="taskform"><input data-taskinput="${esc(t.id)}" maxlength="300" value="${esc(firstLine(t.text))}" aria-label="Текст задачи"><button class="pill" type="button" data-taskgo="${esc(t.id)}">Поставить</button></div>` : ''}</div>`).join('');
     const log = $('log'); log.scrollTop = log.scrollHeight;
     const sugg = $('sugg');
     sugg.hidden = S.turns.length > 0;
@@ -276,23 +283,25 @@ _HTML = r"""<!doctype html>
   function firstLine(text) { return String(text || '').split('\n').map(s => s.replace(/^[\s\-*•#]+/, '').replace(/\*\*/g, '').trim()).find(Boolean)?.slice(0, 300) || ''; }
   function target() {
     if (VIEW === 'meeting') return { meeting: S.meeting.id };
-    if (VIEW === 'live') return S.live ? { live: S.live.session, upto: S.frozen == null ? null : S.frozen } : null;
+    if (VIEW === 'live') return S.live ? { live: S.live.session, upto: S.frozen == null ? null : S.frozen.n, upto_len: S.frozen == null ? null : S.frozen.len } : null;
     return { scope: 'all' };
   }
   async function ask(question) {
     const t = target();
     if (!t || S.busy) return;
     S.busy = true; S.open = true;
-    const answer = { role: 'assistant', pending: true, auto: S.model === 'auto' };
-    S.turns.push({ role: 'user', text: question, upto: t.upto }, answer);
+    const sid = t.live || null;
+    const answer = { role: 'assistant', pending: true, auto: S.model === 'auto', sid };
+    S.turns.push({ role: 'user', text: question, upto: t.upto, sid }, answer);
     renderChat(); updateSend();
     try {
       const body = Object.assign({ question, model: S.model }, t);
-      if (body.upto == null) delete body.upto;
+      if (body.upto == null) { delete body.upto; delete body.upto_len; }
       const job = await api('POST', '/api/call-chat', body);
-      answer.model = job.model; answer.live = VIEW === 'live';
-      for (let i = 0; i < 200; i++) {
-        await new Promise(r => setTimeout(r, 1200));
+      answer.model = job.model; answer.live = VIEW === 'live'; answer.id = job.id;
+      const until = Date.now() + (job.wait_s || 360) * 1000;
+      while (Date.now() < until) {
+        await new Promise(r => setTimeout(r, 1500));
         const st = await api('GET', '/api/call-chat/job?id=' + encodeURIComponent(job.id));
         if (st.state === 'done') { answer.text = st.answer; break; }
         if (st.state === 'failed') { answer.error = FAIL[st.reason] || FAIL.error; break; }
@@ -301,18 +310,22 @@ _HTML = r"""<!doctype html>
     } catch (e) { answer.error = e.status === 429 ? FAIL.busy : e.status === 401 ? 'Нужен вход владельца Командного центра.' : FAIL.error; }
     answer.pending = false; S.busy = false; renderChat(); updateSend();
   }
-  async function queueTask(i) {
-    const turn = S.turns[i], input = document.querySelector(`[data-taskinput="${i}"]`);
+  function turnById(id) { return S.turns.find(t => t.role === 'assistant' && t.id === id); }
+  async function queueTask(id) {
+    const turn = turnById(id), input = document.querySelector(`[data-taskinput="${CSS.escape(id)}"]`);
+    if (!turn) return;
     const text = (input ? input.value : '').trim(); if (text.length < 3) return;
-    const t = VIEW === 'meeting' ? { meeting: S.meeting.id } : { live: S.live.session };
-    try { await api('POST', '/api/call-chat/task', Object.assign({ text }, t)); turn.queued = true; turn.taskOpen = false; }
-    catch (e) { turn.error = 'Задачу поставить не получилось.'; }
+    // The task goes to the call this answer belongs to, never to whatever call is open now (review #376).
+    const t = VIEW === 'meeting' ? { meeting: S.meeting.id } : turn.sid ? { live: turn.sid } : null;
+    if (!t) return;
+    try { await api('POST', '/api/call-chat/task', Object.assign({ text }, t)); turn.queued = true; turn.taskOpen = false; turn.taskFailed = false; }
+    catch (e) { turn.taskFailed = true; }
     renderChat();
   }
   function updateSend() { $('send').disabled = S.busy || !$('q').value.trim(); }
 
   // ---------- data ----------
-  function absorbTurns(turns) { S.turns = (turns || []).slice(); }
+  function absorbTurns(turns, sid) { S.turns = (turns || []).map(t => Object.assign({}, t, sid ? { sid } : {})); }
   async function load() {
     try {
       if (VIEW === 'home') { const d = await api('GET', '/api/call-chat?home=1'); S.models = d.models || []; renderHome(d); }
@@ -330,12 +343,14 @@ _HTML = r"""<!doctype html>
   async function pollLive(first) {
     try {
       const d = await api('GET', '/api/call-chat?live=1');
-      if (first) { S.models = d.models || []; absorbTurns(d.turns); }
-      const same = S.live && d.live && S.live.session === d.live.session;
-      if (!same && S.live) S.frozen = null;
+      const before = S.live ? S.live.session : null, now = d.live ? d.live.session : null;
+      if (first) S.models = d.models || [];
       S.live = d.live || null; S.liveMeeting = d.meeting_id || null;
-      if (!same && !first && d.live) absorbTurns(d.turns);
-      renderLive(); if (first) renderChat();
+      if (first || before !== now) {
+        // Another call (or none): its own chat, no freeze, no open task forms of the previous call (review #376).
+        S.frozen = null; S.busy = false; absorbTurns(now ? d.turns : [], now); updateSend(); renderChat();
+      }
+      renderLive();
     } catch (e) { if (first) throw e; }
     clearTimeout(liveTimer);
     liveTimer = setTimeout(() => { if (!document.hidden) pollLive(false); else liveTimer = setTimeout(() => pollLive(false), 4000); },
@@ -345,13 +360,13 @@ _HTML = r"""<!doctype html>
   // ---------- events ----------
   document.addEventListener('click', e => {
     const el = e.target.closest('button'); if (!el) { if (!e.target.closest('.model')) { $('model-menu').hidden = true; $('model-btn').setAttribute('aria-expanded', 'false'); } return; }
-    if (el.id === 'freeze') { S.frozen = S.frozen == null ? (S.live ? S.live.lines.length : 0) : null; renderLive(); return; }
+    if (el.id === 'freeze') { S.frozen = S.frozen == null ? freezeNow() : null; renderLive(); return; }
     if (el.dataset.tab) { S.tab = el.dataset.tab; renderMeeting(); return; }
     if (el.id === 'model-btn') { const m = $('model-menu'); m.hidden = !m.hidden; el.setAttribute('aria-expanded', String(!m.hidden)); return; }
     if (el.dataset.model) { S.model = el.dataset.model; try { localStorage.setItem('orange-ask.model', S.model); } catch (x) {} $('model-menu').hidden = true; renderModels(); return; }
     if (el.dataset.sugg) { ask(el.dataset.sugg); return; }
-    if (el.dataset.task) { const t = S.turns[+el.dataset.task]; t.taskOpen = !t.taskOpen; renderChat(); return; }
-    if (el.dataset.taskgo) { queueTask(+el.dataset.taskgo); return; }
+    if (el.dataset.task) { const t = turnById(el.dataset.task); if (t) { t.taskOpen = !t.taskOpen; renderChat(); } return; }
+    if (el.dataset.taskgo) { queueTask(el.dataset.taskgo); return; }
     if (el.id === 'sheet-hide') { S.open = false; renderChat(); return; }
   });
   $('q').addEventListener('input', () => { const q = $('q'); q.style.height = 'auto'; q.style.height = Math.min(q.scrollHeight, 160) + 'px';
@@ -361,7 +376,7 @@ _HTML = r"""<!doctype html>
   $('composer').addEventListener('submit', e => { e.preventDefault(); const q = $('q').value.trim(); if (!q || S.busy) return;
     $('q').value = ''; $('q').dispatchEvent(new Event('input')); ask(q); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('model-menu').hidden = true; } });
-  window.__orangeAsk = { md, firstLine, S };
+  window.__orangeAsk = { md, firstLine, S, pollLive };  // for the Node tests of this page
   load();
 })();
 </script>

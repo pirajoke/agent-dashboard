@@ -1,6 +1,8 @@
 """«Спросить по звонку» (#374): live text, chats, routing, prompts, tasks and the /call page itself."""
 from __future__ import annotations
 
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -9,6 +11,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from dashboard_builder import call_chat as cc
 from dashboard_builder.call_page import PAGE
@@ -120,6 +123,29 @@ class PromptTests(Tmp):
         free = cc.parse_request({'question': 'Что он сказал?', 'live': live['session']})
         self.assertIn('фраза 4', cc.prompt_for(free, meetings=[], live=live, calls=[], chats=self.dir, now='x')[0])
 
+    def test_freeze_is_a_stable_snapshot_and_later_chat_turns_stay_out(self):
+        session = '2026-12-16T14:50:00Z'
+        live = {'session': session, 'key': cc.live_key(session), 'app': 'Telegram', 'recording': True,
+                'lines': [{'t': '00:00', 'who': 'other', 'text': 'Цена 1800 евро и ещё директор 900'}]}
+        chat = cc.CallChat(lambda *a: 'Ответ про директора 900', lambda: self.dir, spawn=lambda work: work())
+        # another tab, not frozen, asks when the whole line is there
+        late = cc.parse_request({'question': 'А директор?', 'live': session})
+        prompt, _ = cc.prompt_for(late, meetings=[], live=live, calls=[], chats=self.dir, now='x')
+        chat.ask(late, prompt, True)
+        early = cc.parse_request({'question': 'Цена?', 'live': session, 'upto': 1, 'upto_len': 4})
+        cc.append_turns(self.dir, early['key'], [{'role': 'user', 'text': 'раньше', 'id': 'e1', 'seen': [1, 3]},
+                                                 {'role': 'assistant', 'text': 'Ответ раньше', 'id': 'e1'},
+                                                 {'role': 'user', 'text': 'старый без seen', 'id': 'o1'},
+                                                 {'role': 'assistant', 'text': 'Старый ответ', 'id': 'o1'}])
+        frozen, _ = cc.prompt_for(early, meetings=[], live=live, calls=[], chats=self.dir, now='x')
+        self.assertIn('Собеседник: Цена\n', frozen)
+        self.assertNotIn('1800', frozen)
+        self.assertNotIn('900', frozen)          # neither from the line nor from the later chat answer
+        self.assertIn('Ответ раньше', frozen)
+        self.assertNotIn('Старый ответ', frozen)
+        self.assertEqual(early['seen'], [1, 4])
+        self.assertIsNone(cc.parse_request({'question': 'q', 'live': session, 'upto': True})['upto'])
+
     def test_a_gone_live_call_or_meeting_is_not_found(self):
         request = cc.parse_request({'question': 'Что?', 'live': '2026-12-16T14:50:00Z'})
         with self.assertRaises(LookupError):
@@ -160,6 +186,7 @@ class ChatTests(Tmp):
         job = chat.ask(request, 'prompt', True)
         self.assertEqual((job['model'], calls), ('haiku', ['claude-haiku-5-5']))
         self.assertEqual(chat.get(job['id'])['answer'], '**Да**, ссылка')
+        self.assertEqual(job['wait_s'], cc.WAIT_S)
         turns = cc.load_chat(self.dir, 'live-20261216T145000Z')
         self.assertEqual([(t['role'], t.get('upto'), t.get('model'), t.get('auto')) for t in turns],
                          [('user', 1, None, None), ('assistant', None, 'haiku', True)])
@@ -182,12 +209,34 @@ class ChatTests(Tmp):
             chat.ask(request, 'p', False)
         self.assertEqual(list(self.dir.iterdir()), [])  # «все встречи» keeps no file
 
+    def test_a_failed_start_frees_its_slot(self):
+        blocked = self.dir / 'file-not-dir'
+        blocked.write_text('x')
+        chat = cc.CallChat(lambda *a: 'ok', lambda: blocked, spawn=lambda work: None)
+        request = cc.parse_request({'question': 'Что?', 'meeting': MID_A})
+        for _ in range(3):
+            with self.assertRaises(OSError):
+                chat.ask(request, 'p', False)   # never ChatBusy: the failed asks hold no slot
+
+        def no_thread(work):
+            raise RuntimeError("can't start new thread")
+        spawnless = cc.CallChat(lambda *a: 'ok', lambda: self.dir, spawn=no_thread)
+        for _ in range(3):
+            with self.assertRaises(OSError):
+                spawnless.ask(cc.parse_request({'question': 'Что?', 'scope': 'all'}), 'p', False)
+
     def test_meeting_shows_the_live_chat_it_came_from(self):
         cc.append_turns(self.dir, 'live-20261216T145000Z', [{'role': 'user', 'text': 'во время', 'at': '2026-12-16T14:55:00Z'}])
         cc.append_turns(self.dir, 'live-20261216T140000Z', [{'role': 'user', 'text': 'другой звонок', 'at': '2026-12-16T14:05:00Z'}])
         cc.append_turns(self.dir, MID_A, [{'role': 'user', 'text': 'после', 'at': '2026-12-16T16:00:00Z'}])
-        turns = cc.chat_for_meeting(self.dir, meeting(MID_A, '2026-12-16T14:51:30Z'))
+        one = meeting(MID_A, '2026-12-16T14:51:30Z')
+        turns = cc.chat_for_meeting(self.dir, one, [one])
         self.assertEqual([(t['text'], t.get('live', False)) for t in turns], [('во время', True), ('после', False)])
+        # two meetings within 3 min of the recording: ambiguous → the live chat goes to neither
+        two = [one, meeting(MID_B, '2026-12-16T14:49:00Z')]
+        self.assertEqual([t['text'] for t in cc.chat_for_meeting(self.dir, one, two)], ['после'])
+        self.assertEqual(cc.chat_for_meeting(self.dir, two[1], two), [])
+        self.assertIsNone(cc.match_meeting(two, '2026-12-16T14:50:00Z'))
         with self.assertRaises(ValueError):
             cc.append_turns(self.dir, '../escape', [])
 
@@ -230,8 +279,9 @@ NODE = shutil.which('node')
 HARNESS = r"""
 const html = require('fs').readFileSync(0, 'utf8');
 const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
-const [search, dataJson] = process.argv.slice(1);
+const [search, dataJson, data2Json] = process.argv.slice(1);
 const DATA = JSON.parse(dataJson);
+let DATA2 = null;
 const els = {}, handlers = {}, posts = [];
 function el(id) {
   if (!els[id]) els[id] = { id, innerHTML: '', textContent: '', hidden: false, value: '', style: {}, dataset: {}, disabled: false, scrollTop: 0,
@@ -243,13 +293,15 @@ global.window = global; global.innerHeight = 800; global.scrollY = 0; global.scr
 global.location = { search };
 global.localStorage = { getItem: () => null, setItem() {} };
 global.document = { getElementById: el, hidden: false, title: '', body: { scrollHeight: 100 },
-  addEventListener(type, fn) { handlers['doc:' + type] = fn; }, querySelector: () => null };
+  addEventListener(type, fn) { handlers['doc:' + type] = fn; },
+  querySelector: sel => sel.includes('data-taskinput') ? { value: 'Скинуть договор' } : null };
 global.Event = function (t) { this.type = t; };
+global.CSS = { escape: s => String(s) };
 global.setTimeout = (fn) => { if (global.__runTimers) fn(); return 0; }; global.clearTimeout = () => {};
 global.fetch = async (url, opts) => {
-  if (opts && opts.method === 'POST') { posts.push({ url, body: JSON.parse(opts.body) }); return { ok: true, json: async () => ({ id: 'j1', state: 'thinking', model: 'haiku' }) }; }
+  if (opts && opts.method === 'POST') { posts.push({ url, body: JSON.parse(opts.body) }); return { ok: true, json: async () => ({ id: 'j1', state: 'thinking', model: 'haiku', wait_s: 360 }) }; }
   if (url.startsWith('/api/call-chat/job')) return { ok: true, json: async () => ({ state: 'done', answer: '**Он предложил** <b>500</b>' }) };
-  return { ok: true, json: async () => DATA };
+  return { ok: true, json: async () => (DATA2 || DATA) };
 };
 const tick = () => new Promise(r => setImmediate(r));
 const click = (button) => handlers['doc:click']({ target: { closest: s => s === 'button' ? button : null } });
@@ -258,13 +310,28 @@ const click = (button) => handlers['doc:click']({ target: { closest: s => s === 
   eval(script);
   await tick(); await tick();
   const out = { main: el('main').innerHTML, model: el('model-btn').textContent, sugg: el('sugg').innerHTML };
-  if (search.includes('live')) {
+  if (search === '?live=1') {
     click({ id: 'freeze', dataset: {} });
     out.frozenMain = el('main').innerHTML;
     el('q').value = 'Что он предложил?';
     global.__runTimers = true;
     handlers['composer:submit']({ preventDefault() {} });
     for (let i = 0; i < 6; i++) await tick();
+    out.posts = posts; out.log = el('log').innerHTML;
+  }
+  if (search.includes('switch')) {
+    click({ dataset: { task: 'a1' } });
+    out.formA = el('log').innerHTML.includes('data-taskinput="a1"');
+    DATA2 = JSON.parse(data2Json);
+    await window.__orangeAsk.pollLive(false);
+    out.afterSwitch = el('log').innerHTML;
+    click({ dataset: { taskgo: 'a1' } });       // a stale button of call A after the switch
+    for (let i = 0; i < 4; i++) await tick();
+    out.posts = posts;
+  }
+  if (search.includes('taskA')) {
+    click({ dataset: { task: 'a1' } }); click({ dataset: { taskgo: 'a1' } });
+    for (let i = 0; i < 4; i++) await tick();
     out.posts = posts; out.log = el('log').innerHTML;
   }
   out.md = window.__orangeAsk.md('# T <img src=x onerror=1>\n- [x] done **b**\n- item\ntext');
@@ -277,8 +344,9 @@ const click = (button) => handlers['doc:click']({ target: { closest: s => s === 
 class PageTests(unittest.TestCase):
     """Runs the /call page's own script against the API answers call_chat.view() gives."""
 
-    def run_page(self, search, data):
-        result = subprocess.run([NODE, '-e', HARNESS, '--', search, json.dumps(data)], input=PAGE.decode('utf-8'),
+    def run_page(self, search, data, data2=None):
+        result = subprocess.run([NODE, '-e', HARNESS, '--', search, json.dumps(data), json.dumps(data2)],
+                                input=PAGE.decode('utf-8'),
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
@@ -306,10 +374,32 @@ class PageTests(unittest.TestCase):
         self.assertIn('⏸ Стоп-кадр', out['main'])
         self.assertIn('▶ К живому', out['frozenMain'])
         self.assertEqual(out['posts'][0]['url'], '/api/call-chat')
-        self.assertEqual(out['posts'][0]['body'], {'question': 'Что он предложил?', 'model': 'auto', 'live': live['session'], 'upto': 3})
+        self.assertEqual(out['posts'][0]['body'], {'question': 'Что он предложил?', 'model': 'auto', 'live': live['session'],
+                                                   'upto': 3, 'upto_len': len('фраза 2')})
         self.assertIn('<b>Он предложил</b> &lt;b&gt;500&lt;/b&gt;', out['log'])
         self.assertIn('Авто → Haiku', out['log'])
         self.assertIn('→ задача', out['log'])
+
+    def live_view(self, session, turns):
+        with tempfile.TemporaryDirectory() as tmp:
+            live_file(Path(tmp), 'MacBook.json', session=session)
+            live = cc.read_live(Path(tmp), NOW)
+            if turns:
+                cc.append_turns(Path(tmp), live['key'], turns)
+            return cc.view({'live': '1'}, meetings=[], live=live, chats=Path(tmp))
+
+    def test_a_task_goes_to_the_call_its_answer_belongs_to(self):
+        a = self.live_view('2026-12-16T14:50:00Z', [{'role': 'user', 'text': 'q', 'id': 'a1'},
+                                                    {'role': 'assistant', 'text': 'Скинуть договор', 'id': 'a1', 'model': 'haiku'}])
+        out = self.run_page('?live=1&taskA', a)
+        self.assertEqual(out['posts'], [{'url': '/api/call-chat/task',
+                                         'body': {'text': 'Скинуть договор', 'live': '2026-12-16T14:50:00Z'}}])
+        self.assertIn('✓ в очереди', out['log'])
+        b = self.live_view('2026-12-16T15:30:00Z', [])
+        out = self.run_page('?live=1&switch', a, b)
+        self.assertTrue(out['formA'])
+        self.assertNotIn('a1', out['afterSwitch'])     # call A's answers and task form are gone
+        self.assertEqual(out['posts'], [])             # the stale button sends nothing, least of all to call B
 
     def test_home_lists_meetings_and_the_live_call(self):
         meetings = [meeting(MID_A, iso(datetime.now(timezone.utc)), ['Влад'], title='Сегодняшняя')]
@@ -320,6 +410,102 @@ class PageTests(unittest.TestCase):
         self.assertIn('href="/call?live=1"', out['main'])
         self.assertIn('Сегодня', out['main'])
         self.assertIn(f'href="/call?id={MID_A}"', out['main'])
+
+
+BUILDER = Path(__file__).resolve().parents[1]
+
+
+def inline(work):
+    work()
+
+
+class RouteTests(Tmp):
+    """The four /api/call-chat operations through the real server handler: owner, Origin, JSON, round trip."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('dashboard_call_chat_test', BUILDER / 'dashboard-server-m4.py')
+        cls.server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.server)
+
+    def setUp(self):
+        super().setUp()
+        self.prompts = []
+        catalog = {'schema': 1, 'generated_at': iso(datetime.now(timezone.utc)), 'meetings': [
+            {'id': MID_A, 'title': 'Кипр', 'start': '2026-12-16T11:00:00Z', 'people': ['Влад'], 'summary': 'Итог: юрлицо',
+             'sources': ['orange'], 'primary': 'orange',
+             'transcripts': {'orange': [{'t': '00:01', 'who': 'Макс', 'text': 'Привет'}]}}]}
+        (self.dir / 'catalog.json').write_text(json.dumps(catalog), encoding='utf-8')
+        (self.dir / 'tasks').mkdir()
+        (self.dir / 'tasks' / 'tasks.json').write_text(json.dumps({'calls': [{'meeting_id': MID_A, 'card': '2026-12-16-kipr.md'}]}))
+        env = patch.dict(os.environ, {'COMMAND_CENTER_ORANGE_CATALOG': str(self.dir / 'catalog.json'),
+                                      'COMMAND_CENTER_ORANGE_LIVE': str(self.dir / 'live'),
+                                      'COMMAND_CENTER_ORANGE_CHATS': str(self.dir / 'chats'),
+                                      'COMMAND_CENTER_CALL_TASKS': str(self.dir / 'tasks')})
+        env.start()
+        self.addCleanup(env.stop)
+        self.chat = cc.CallChat(lambda s, p, m: self.prompts.append((p, m)) or 'Ответ',
+                                lambda: cc.chats_dir(Path.home()), spawn=inline)
+
+    def call(self, method, path, body=None, token='fixture-owner', origin=None, ctype='application/json'):
+        server = self.server
+        handler = server.Handler.__new__(server.Handler)
+        handler.path, handler.command = path, method
+        data = json.dumps(body).encode() if body is not None else b''
+        handler.headers = {'Host': 'localhost:9999', 'Content-Length': str(len(data)), 'Content-Type': ctype}
+        if token:
+            handler.headers['X-Dashboard-Run-Token'] = token
+        if origin:
+            handler.headers['Origin'] = origin
+        handler.rfile = io.BytesIO(data)
+        out = {}
+        handler._json_response = lambda status, payload: out.update(status=status, payload=payload)
+        with (patch.object(server, '_dashboard_run_token', return_value='fixture-owner'),
+              patch.object(server.Handler, '_cloudflare_access_owner', return_value=False),
+              patch.object(server, 'CALL_CHAT', self.chat)):
+            (handler.do_POST if method == 'POST' else handler.do_GET)()
+        return out
+
+    def test_every_operation_is_owner_only(self):
+        ask = {'question': 'q', 'meeting': MID_A}
+        task = {'text': 'Скинуть договор', 'meeting': MID_A}
+        for method, path, body in (('GET', f'/api/call-chat?id={MID_A}', None), ('GET', '/api/call-chat/job?id=x', None),
+                                   ('POST', '/api/call-chat', ask), ('POST', '/api/call-chat/task', task)):
+            self.assertEqual(self.call(method, path, body, token=None)['status'], 401, path)
+        for path, body in (('/api/call-chat', ask), ('/api/call-chat/task', task)):
+            self.assertEqual(self.call('POST', path, body, origin='https://other.example')['status'], 403, path)
+            self.assertEqual(self.call('POST', path, body, ctype='text/plain')['status'], 415, path)
+        self.assertEqual(self.prompts, [])
+        self.assertFalse((self.dir / 'tasks' / 'adds.jsonl').exists())
+        self.assertFalse((self.dir / 'chats').exists())
+
+    def test_round_trip(self):
+        view = self.call('GET', f'/api/call-chat?id={MID_A}')
+        self.assertEqual((view['status'], view['payload']['meeting']['title']), (200, 'Кипр'))
+        started = self.call('POST', '/api/call-chat', {'question': 'Что решили?', 'meeting': MID_A, 'model': 'opus'})
+        self.assertEqual((started['status'], started['payload']['model']), (202, 'opus'))
+        self.assertIn('Итог: юрлицо', self.prompts[0][0])
+        self.assertEqual(self.prompts[0][1], 'claude-opus-5-5')
+        done = self.call('GET', '/api/call-chat/job?id=' + started['payload']['id'])
+        self.assertEqual((done['status'], done['payload']['answer']), (200, 'Ответ'))
+        self.assertEqual(self.call('GET', '/api/call-chat/job?id=nope')['status'], 404)
+        self.assertEqual(self.call('POST', '/api/call-chat', {'question': '', 'meeting': MID_A})['status'], 400)
+        self.assertEqual(self.call('POST', '/api/call-chat', {'question': 'q', 'meeting': 'f' * 32})['status'], 404)
+        self.assertEqual(self.call('POST', '/api/call-chat', {'question': 'q', 'live': '2026-12-16T14:50:00Z'})['status'], 404)
+        queued = self.call('POST', '/api/call-chat/task', {'text': 'Скинуть договор', 'meeting': MID_A})
+        self.assertEqual(queued, {'status': 200, 'payload': {'queued': True, 'card': True}})
+        line = json.loads((self.dir / 'tasks' / 'adds.jsonl').read_text())
+        self.assertEqual((line['card'], line['text']), ('2026-12-16-kipr.md', 'Скинуть договор'))
+        self.assertEqual(self.call('POST', '/api/call-chat/task', {'text': 'x', 'meeting': MID_A})['status'], 400)
+        turns = self.call('GET', f'/api/call-chat?id={MID_A}')['payload']['turns']
+        self.assertEqual([t['role'] for t in turns], ['user', 'assistant'])
+
+    def test_unwritable_chats_answer_503_not_busy(self):
+        blocked = self.dir / 'blocked'
+        blocked.write_text('x')
+        self.chat = cc.CallChat(lambda *a: 'ok', lambda: blocked, spawn=lambda work: None)
+        for _ in range(3):
+            self.assertEqual(self.call('POST', '/api/call-chat', {'question': 'q', 'meeting': MID_A})['status'], 503)
 
 
 if __name__ == '__main__':
