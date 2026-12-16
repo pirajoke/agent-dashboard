@@ -2439,20 +2439,52 @@
                 // Text measured by the pen is in the page's own pixels; the boxes are on the screen, with any zoom.
                 const scale = part.offsetWidth ? clip.width / part.offsetWidth : 1;
                 pen.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-                const dots = pen.measureText('…').width;
-                // A line cut at its side (one line, «…» at the end) shows the letters that fit with the «…» and no more: the
-                // rest of the range runs on, unseen, and the gap after the «…» is empty (#362 review).
+                // The «…» as the browser draws it: a pen may take another face of the font (Chromium: a fifth wider), so it
+                // is set in the name itself, unseen, with the same font, spacing and zoom (#362 review 3).
+                const probe = (labelsEl.dotsProbe ||= document.createElement('span'));
+                probe.textContent = '…';
+                probe.style.cssText = `position:absolute;left:0;top:0;visibility:hidden;white-space:pre;pointer-events:none;font:${style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`};letter-spacing:${style.letterSpacing}`;
+                el.append(probe);
+                const dots = probe.getBoundingClientRect().width || pen.measureText('…').width * scale;
+                probe.remove();
+                // Each letter where the browser laid it out (spaces are no letters: a line wrapped after a word keeps its
+                // space in the range, painted as nothing). Letters past a cut still have their place, unseen.
+                const glyphs = [];
+                for (const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT), one = document.createRange(); walker.nextNode();) {
+                    const text = walker.currentNode.data;
+                    for (let i = 0; i < text.length;) {
+                        const step = text.codePointAt(i) > 0xffff ? 2 : 1;
+                        one.setStart(walker.currentNode, i); one.setEnd(walker.currentNode, i + step);
+                        const {left, right, top, bottom, width} = one.getBoundingClientRect();
+                        if (width) glyphs.push({left, right, top, bottom, space: /\s/u.test(text.slice(i, i + step))});
+                        i += step;
+                    }
+                }
+                const letters = glyphs.filter((b) => !b.space);
+                const near = (line) => (b) => b.top < line.bottom - 1 && b.bottom > line.top + 1 && b.right > line.left - 1 && b.left < line.right + 1;
+                const on = (line) => letters.filter(near(line));
+                // Where the «…» ends on a cut line: after the last letter or space that leaves it room, as the browser
+                // does it, without a margin (Chromium drops a letter that would end the «…» a tenth of a pixel past the edge).
+                const cutEnd = (line) => {
+                    const fit = glyphs.filter((b) => b.top < line.bottom - 1 && b.bottom > line.top + 1
+                        && (rtl ? b.left - dots >= clip.left - 0.01 : b.right + dots <= clip.right + 0.01));
+                    return rtl ? (fit.length ? Math.min(...fit.map((b) => b.left)) : line.right) - dots
+                        : (fit.length ? Math.max(...fit.map((b) => b.right)) : line.left) + dots;
+                };
+                // Chromium may give a cut line twice (the whole line and the part shown): all boxes of that line move together.
+                const row = (line) => lines.filter((other) => other.top < line.bottom - 1 && other.bottom > line.top + 1);
+                // A line reaches as far as its letters do, not its trailing space (#362 review 3).
+                for (const line of lines) {
+                    const mine = on(line);
+                    if (!mine.length) continue;
+                    line.left = Math.max(line.left, Math.min(...mine.map((b) => b.left)));
+                    line.right = Math.min(line.right, Math.max(...mine.map((b) => b.right)));
+                }
+                // A line cut at its side (one line, «…» at the end) shows the letters that fit with the «…» and no more:
+                // the rest runs on, unseen, and the gap after the «…» is empty (#362 review).
                 const oneLine = style.whiteSpace === 'nowrap' || style.textWrapMode === 'nowrap';
                 if (lines.length && oneLine && part.scrollWidth > part.clientWidth + 1) {
-                    const text = part.textContent;
-                    const start = rtl ? lines[0].right : lines[0].left;
-                    const room = (rtl ? start - clip.left : clip.right - start) / scale;
-                    let fit = 0;
-                    for (let lo = 0, hi = text.length; lo <= hi;) {
-                        const mid = (lo + hi) >> 1;
-                        if (pen.measureText(text.slice(0, mid)).width + dots <= room + 0.5) { fit = mid; lo = mid + 1; } else hi = mid - 1;
-                    }
-                    const end = start + (rtl ? -1 : 1) * (pen.measureText(text.slice(0, fit)).width + dots) * scale;
+                    const end = cutEnd(lines[0]);
                     for (const line of lines) {
                         if (rtl) line.left = Math.max(line.left, end); else line.right = Math.min(line.right, end);
                     }
@@ -2466,9 +2498,13 @@
                 }
                 // Nor is the ellipsis of a title cut below its last shown line: it stands right after that line's
                 // letters. A word too wide for its line needs nothing more, its line already reaches the edge.
-                if (lines.length && part.scrollHeight > part.clientHeight + 1) {
-                    const last = lines[lines.length - 1];
-                    if (rtl) last.left = Math.max(clip.left, last.left - dots * scale); else last.right = Math.min(clip.right, last.right + dots * scale);
+                // Only letters left below the cut tell it was cut: a taller mark alone may make the box scroll (#362 review 3).
+                // When the line and its «…» do not fit together, the browser drops letters until they do.
+                if (lines.length && letters.some((b) => b.top >= clip.bottom - 1)) {
+                    const last = lines[lines.length - 1], end = cutEnd(last);
+                    for (const line of row(last)) {
+                        if (rtl) line.left = Math.max(clip.left, end); else line.right = Math.min(clip.right, end);
+                    }
                 }
                 // A long first word may go down a line and leave the mark alone at the top: its own place is counted.
                 if (marked) {
