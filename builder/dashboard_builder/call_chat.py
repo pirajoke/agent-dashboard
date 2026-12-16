@@ -18,6 +18,7 @@ call-tasks/adds.jsonl; call_tasks.py on the Mac mini writes the step into the CR
 from __future__ import annotations
 
 import hashlib
+import errno
 import json
 import os
 import re
@@ -122,7 +123,8 @@ def tasks_dir(home: Path) -> Path:
 
 
 def _read_small(path: Path, limit: int) -> bytes:
-    fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    # O_NONBLOCK: a named pipe in the folder never blocks the open; fstat below then refuses it (review #378 r3).
+    fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
     with os.fdopen(fd, 'rb') as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
@@ -160,19 +162,39 @@ def _live_lines(items) -> list[dict]:
 
 
 def read_live(directory: Path, now: datetime | None = None) -> dict | None:
-    """The newest live call pushed by Orange Audio, or None. Odd files are skipped, never trusted."""
+    """The live call pushed by Orange Audio, or None: a call still recording wins over an ended one (two Macs),
+    then the newest. Odd files are skipped, never trusted. Orange Audio 2.10 writes one file per call and leaves
+    markers next to it (HQ #800): `.<call>.gone` — the call was dropped («Не сохранять»), never shown;
+    `.<call>.final` — its last word, read instead of the JSON, so a late update cannot reopen an ended call.
+    The marks are looked up on disk *after* the JSON is read (review #378): the writer leaves a mark before it
+    touches the JSON again, so a late text read here always finds its mark, even one made after the listing."""
     current = now or datetime.now(timezone.utc)
     best = None
     try:
         names = sorted(os.listdir(directory))
     except OSError:
         return None
-    for name in names:
-        if not name.endswith('.json') or name.startswith('.'):
+    folder = Path(directory)
+    # A call is listed by its JSON or by its final alone (the copy to JSON may not have happened yet).
+    stems = sorted({n[:-len('.json')] for n in names if n.endswith('.json') and not n.startswith('.')}
+                   | {n[1:-len('.final')] for n in names if n.startswith('.') and n.endswith('.final') and len(n) > 7})
+    for stem in stems:
+        try:
+            raw = _read_small(folder / f'{stem}.json', LIVE_MAX_BYTES)
+        except (OSError, ValueError):
+            raw = None                                   # gone meanwhile, or never there: its marks still decide
+        try:
+            if _has_mark(folder, stem, 'gone'):
+                continue
+            if _has_mark(folder, stem, 'final'):
+                raw = _read_small(folder / f'.{stem}.final', LIVE_MAX_BYTES)
+        except (OSError, ValueError):
+            continue                                     # one odd call never hides the others
+        if raw is None:
             continue
         try:
-            data = json.loads(_read_small(Path(directory) / name, LIVE_MAX_BYTES))
-        except (OSError, ValueError, UnicodeError):
+            data = json.loads(raw)
+        except (ValueError, UnicodeError):
             continue
         if not isinstance(data, dict) or data.get('schema') != 1 or not SESSION.fullmatch(str(data.get('session', ''))):
             continue
@@ -188,9 +210,21 @@ def read_live(directory: Path, now: datetime | None = None) -> dict | None:
             'recording': data.get('recording') is True and (current - updated).total_seconds() <= LIVE_FRESH_S,
             'lines': _live_lines(data.get('lines')),
         }
-        if best is None or live['updated_at'] > best['updated_at']:
+        if best is None or (live['recording'], live['updated_at']) > (best['recording'], best['updated_at']):
             best = live
     return best
+
+
+def _has_mark(folder: Path, stem: str, kind: str) -> bool:
+    """`.<call>.<kind>` exists. Absent only when the system says so (or the name is too long for a mark, an old
+    long file name); any other error (no permission…) is raised, so the caller skips just that call (review #378 r3)."""
+    try:
+        os.lstat(folder / f'.{stem}.{kind}')
+        return True
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENAMETOOLONG):
+            return False
+        raise
 
 
 def live_key(session: str) -> str:

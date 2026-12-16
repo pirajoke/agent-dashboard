@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -88,6 +89,81 @@ class LiveTests(Tmp):
             shutil.rmtree(self.dir.parent / (self.dir.name + '-x'), ignore_errors=True)
         self.assertEqual(live['session'], '2026-12-16T14:50:00Z')
         self.assertFalse(target.exists())
+
+    def test_markers_of_orange_audio_2_10_win_over_a_late_update(self):
+        live_file(self.dir, 'Mac-A.json', session='2026-12-16T14:00:00Z', updated=NOW, recording=True)
+        (self.dir / '.Mac-A.gone').write_text('')                      # «Не сохранять»: never shown
+        self.assertIsNone(cc.read_live(self.dir, NOW + timedelta(seconds=1)))
+        live_file(self.dir, 'Mac-B.json', session='2026-12-16T14:50:00Z', updated=NOW, recording=True,
+                  lines=[{'t': '00:01', 'who': 'other', 'text': 'поздно'}])  # a late update after the final
+        live_file(self.dir, '.Mac-B.final', session='2026-12-16T14:50:00Z', updated=NOW - timedelta(seconds=2),
+                  recording=False, lines=[{'t': '00:01', 'who': 'other', 'text': 'итог'}])
+        live = cc.read_live(self.dir, NOW + timedelta(seconds=1))
+        self.assertEqual((live['session'], live['recording'], live['lines'][0]['text']), ('2026-12-16T14:50:00Z', False, 'итог'))
+
+    def test_a_mark_made_after_the_listing_still_wins(self):
+        # The writer marks the call, then a late update rewrites the JSON — both after read_live listed the folder.
+        for mark, expected in (('gone', None), ('final', 'итог')):
+            with self.subTest(mark=mark):
+                live_file(self.dir, 'Mac-C.json', session='2026-12-16T14:30:00Z', updated=NOW, recording=True)
+                for old in self.dir.glob('.Mac-C.*'):
+                    old.unlink()
+                real = cc._read_small
+                def racing(path, limit, _mark=mark):
+                    if path.name == 'Mac-C.json' and not (self.dir / f'.Mac-C.{_mark}').exists():
+                        if _mark == 'gone':
+                            (self.dir / '.Mac-C.gone').write_text('')
+                        else:
+                            live_file(self.dir, '.Mac-C.final', session='2026-12-16T14:30:00Z', updated=NOW, recording=False,
+                                      lines=[{'t': '00:01', 'who': 'other', 'text': 'итог'}])
+                        live_file(self.dir, 'Mac-C.json', session='2026-12-16T14:30:00Z', updated=NOW, recording=True,
+                                  lines=[{'t': '00:02', 'who': 'other', 'text': 'поздно'}])
+                    return real(path, limit)
+                with mock.patch.object(cc, '_read_small', side_effect=racing):
+                    live = cc.read_live(self.dir, NOW + timedelta(seconds=1))
+                self.assertEqual(live and (live['recording'], live['lines'][0]['text']), expected and (False, expected))
+
+    def test_a_final_alone_is_shown(self):
+        live_file(self.dir, '.Mac-D.final', session='2026-12-16T14:20:00Z', updated=NOW, recording=False,
+                  lines=[{'t': '00:01', 'who': 'other', 'text': 'итог'}])
+        live = cc.read_live(self.dir, NOW + timedelta(seconds=1))
+        self.assertEqual((live['session'], live['recording'], live['lines'][0]['text']), ('2026-12-16T14:20:00Z', False, 'итог'))
+
+    def test_a_long_old_file_name_neither_breaks_nor_hides_the_scan(self):
+        long_name = 'x' * 250 + '.json'                      # a valid name whose mark would be too long
+        live_file(self.dir, long_name, session='2026-12-16T14:10:00Z', updated=NOW, recording=True)
+        live_file(self.dir, 'Mac-E.json', session='2026-12-16T14:05:00Z', updated=NOW - timedelta(seconds=1), recording=True)
+        self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=1))['session'], '2026-12-16T14:10:00Z')
+        (self.dir / long_name).unlink()
+        self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=1))['session'], '2026-12-16T14:05:00Z')
+
+    def test_a_named_pipe_never_blocks_the_scan(self):
+        import threading
+        live_file(self.dir, 'Mac-F.json', session='2026-12-16T14:15:00Z', updated=NOW, recording=True)
+        os.mkfifo(self.dir / '.pipe.final')
+        os.mkfifo(self.dir / 'pipe2.json')
+        got = []
+        worker = threading.Thread(target=lambda: got.append(cc.read_live(self.dir, NOW + timedelta(seconds=1))), daemon=True)
+        worker.start(); worker.join(5)
+        self.assertFalse(worker.is_alive(), 'read_live blocked on a named pipe')
+        self.assertEqual(got[0]['session'], '2026-12-16T14:15:00Z')
+
+    def test_a_mark_that_cannot_be_checked_skips_only_its_call(self):
+        live_file(self.dir, 'Mac-G.json', session='2026-12-16T14:25:00Z', updated=NOW, recording=True)
+        live_file(self.dir, 'Mac-H.json', session='2026-12-16T14:20:00Z', updated=NOW - timedelta(seconds=1), recording=True)
+        real = os.lstat
+        def denied(path, *args, **kwargs):
+            if str(path).endswith('.Mac-G.gone'):
+                raise PermissionError(13, 'Permission denied', str(path))
+            return real(path, *args, **kwargs)
+        with mock.patch.object(cc.os, 'lstat', side_effect=denied):
+            self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=1))['session'], '2026-12-16T14:20:00Z')
+
+    def test_a_call_still_recording_wins_over_a_newer_ended_one(self):
+        live_file(self.dir, 'MacBook-x.json', session='2026-12-16T14:40:00Z', updated=NOW, recording=True)
+        live_file(self.dir, 'MacMini-y.json', session='2026-12-16T14:50:00Z', updated=NOW + timedelta(seconds=1), recording=False)
+        self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=2))['session'], '2026-12-16T14:40:00Z')
+        self.assertEqual(cc.read_live(self.dir, NOW + timedelta(seconds=cc.LIVE_FRESH_S + 5))['session'], '2026-12-16T14:50:00Z')
 
     def test_missing_folder(self):
         self.assertIsNone(cc.read_live(self.dir / 'nope', NOW))
