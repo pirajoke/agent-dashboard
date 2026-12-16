@@ -277,7 +277,7 @@ def _ru_vpn_view() -> dict:
     except (TypeError, ValueError):
         age = None
     agent = "ok" if age is not None and age <= CLAUDE_MODE_STALE_SECONDS else "stale"
-    keep = ("schema", "state", "services", "pac", "exit", "observed_at", "last_ok_at", "last_request", "recent")
+    keep = ("schema", "state", "services", "pac", "exit", "routes", "own_info", "observed_at", "last_ok_at", "last_request", "recent")
     return {**{key: state.get(key) for key in keep}, "agent": agent, "pending": pending}
 
 

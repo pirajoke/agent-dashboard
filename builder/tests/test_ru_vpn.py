@@ -119,7 +119,18 @@ class SwitchTests(unittest.TestCase):
         state = SWITCH.observe(own_down)
         self.assertEqual((state["exit"]["route"], state["routes"]["own"]["ok"]), ("friend", False))
         self.assertIn("ru-vpn-routes", PAGE)
-        self.assertIn("155.212.208.35", PAGE)
+        # Public repo: no server address or panel login in the page, only in own.json on the Mac mini.
+        for leak in ("155.212.208.35", "thegre7h", "nonpareil", "root@"):
+            self.assertNotIn(leak, PAGE)
+
+    def test_routes_and_own_info_reach_the_card(self):
+        (self.home / ".config" / "ru-proxy").mkdir(parents=True)
+        (self.home / ".config" / "ru-proxy" / "own.json").write_text(json.dumps({"ip": "198.51.100.7", "city": "СПб", "secret": "x"}))
+        state = SWITCH.process(self.home, lambda t: "o", self.now, FakeMac(on=True))
+        self.assertEqual(state["own_info"], {"ip": "198.51.100.7", "city": "СПб"})
+        with patch.object(SERVER, "RU_VPN_DIR", self.home / ".ru-vpn"):
+            view = SERVER._ru_vpn_view()
+        self.assertEqual((view["routes"]["own"]["ok"], view["own_info"]["ip"]), (True, "198.51.100.7"))
 
     def test_services_that_unload_a_moment_later_count_as_switched(self):
         # Seen live 04.12: launchctl still listed the services right after ru-proxy off returned.

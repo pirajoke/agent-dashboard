@@ -9187,11 +9187,10 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <details class="cm-sub" id="ru-vpn-info">
           <summary>Что это и как подключиться</summary>
           <ul>
-            <li><b>Основной — свой сервер:</b> Beget, Санкт‑Петербург, IP <code>155.212.208.35</code>, Ubuntu 24.04 (<a href="https://cp.beget.com/cloud/servers/nonpareil-marian" target="_blank" rel="noopener">панель Beget</a>, аккаунт thegre7h). Там же ретранслятор звонков Анны (Asterisk → Новофон).</li>
-            <li><b>Запасной — сервер Артёма:</b> Outline, Москва. Включается сам, если свой не отвечает.</li>
-            <li><b>На Mac mini:</b> через Россию идут только сайты .ru, .su, .рф и 2ip.io, остальное напрямую. Проверка: <code>~/.local/ru-proxy-bin/ru-proxy check</code>.</li>
-            <li><b>Телефон и Mac:</b> приложение WireGuard, профили iphone, mac, macmini. QR для профиля — в Терминале Mac mini: <code>ssh -t root@155.212.208.35 vpn-qr iphone</code>. QR не пересылать: в нём ключ.</li>
-            <li><b>Стоимость:</b> 4,80 ₽/день до 31.12.2026, с 01.01.2027 около 16 ₽/день (≈480 ₽/мес).</li>
+            <li><b>Основной — свой сервер</b> в России. <span id="ru-vpn-own"></span></li>
+            <li><b>Запасной — сервер Артёма</b> (Outline, Москва). Включается сам, если свой не отвечает.</li>
+            <li><b>На Mac mini</b> через Россию идут только сайты .ru, .su, .рф и 2ip.io, остальное напрямую. Проверка: <code>~/.local/ru-proxy-bin/ru-proxy check</code>.</li>
+            <li><b>Телефон и Mac:</b> приложение WireGuard, профили iphone, mac, macmini. QR показывается в Терминале Mac mini<span id="ru-vpn-qr"></span>. QR не пересылать: в нём ключ.</li>
           </ul>
         </details>
       </div>
@@ -25562,8 +25561,21 @@ function renderRuVpn(data) {
   if (routesLine) {
     const routes = data.routes || {};
     const mark = (route) => (route && route.ok ? '✅' : route && route.reason === 'service_off' ? '⏸' : '⚠️');
-    routesLine.textContent = data.state === 'off' || !data.routes ? '' : `Свой (СПб) ${mark(routes.own)} · запасной Артёма (Москва) ${mark(routes.friend)}`;
+    routesLine.textContent = data.state === 'off' || !data.routes ? '' : `Свой ${mark(routes.own)} · запасной Артёма (Москва) ${mark(routes.friend)}`;
   }
+  // Server facts come from the Mac mini (~/.config/ru-proxy/own.json) behind sign-in, never from this public page.
+  const info = data.own_info || {};
+  const ownEl = document.getElementById('ru-vpn-own');
+  if (ownEl) {
+    ownEl.textContent = [info.provider, info.city, info.ip && `IP ${info.ip}`, info.price].filter(Boolean).join(' · ');
+    if (info.panel_url && /^https:\/\//.test(info.panel_url)) {
+      const link = document.createElement('a');
+      link.href = info.panel_url; link.target = '_blank'; link.rel = 'noopener'; link.textContent = ' панель';
+      ownEl.append(link);
+    }
+  }
+  const qrEl = document.getElementById('ru-vpn-qr');
+  if (qrEl) qrEl.textContent = info.qr_command ? `: ${info.qr_command}` : '';
 }
 
 async function ruVpnLoad() {
