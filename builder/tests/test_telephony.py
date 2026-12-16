@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
 from datetime import date
@@ -151,11 +153,93 @@ class GroupsAndTravelTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in sims], ["trip", "ns", "airalo"])
         self.assertEqual([s["operator_name"] for s in sims], ["Trip.com eSIM", "Network School", "Airalo"])
 
-    def test_page_groups_and_new_form_fields(self):
-        for marker in ("Мои номера", "🧳 Поездки", 'name="activate_by"', "function telTrip", 'name="data_only"', 'name="bought_on"',
-                       'name="country"', 'name="operator_label"', '<option value="virtual">', "novofon:", "tripcom:"):
-            self.assertIn(marker, PAGE)
+    def test_sfr_hint_has_no_empty_unlock_link(self):
+        self.path.write_text(json.dumps({"sims": [{"id": "sfr", "operator": "sfr", "status": "no_sms"}]}))
+        text = telephony.overview(self.path, today=TODAY)["sims"][0]["hints"][0]["text"]
+        self.assertIn("быстрее — позвонить 1023.", text)
+        self.assertNotIn("открыть", text)
 
+
+def _js(name: str) -> str:
+    marker = f"function {name}("
+    block = PAGE[PAGE.index(marker):]
+    return block[:block.index("\n}") + 2]
+
+
+@unittest.skipUnless(shutil.which("node"), "Node required for actual UI rendering")
+class PageRenderTests(unittest.TestCase):
+    """Runs the page's own tel* functions in Node on API output: «Мои номера» cards, then the trips timeline."""
+
+    def run_page(self, sims: list, assertions: str):
+        path = Path(tempfile.mkdtemp()) / "telephony.json"
+        path.write_text(json.dumps({"sims": sims}))
+        data = telephony.overview(path, today=TODAY)
+        block = PAGE[PAGE.index("const TEL_STATUS"):PAGE.index("let telOpenId = null;")]
+        money = next(line for line in PAGE.splitlines() if line.startswith("const MONEY_SYM"))
+        functions = "\n".join(_js(n) for n in ("mediaEsc", "moneyFmt", "telRender", "telSlug", "telOpenForm", "telFormSim"))
+        script = """const assert = require('node:assert/strict');
+const field = () => ({ value: '', checked: false, options: [], innerHTML: '', focus() {} });
+const form = { hidden: true, reset() { for (const k of Object.keys(this)) if (this[k] && typeof this[k] === 'object') { this[k].value = ''; this[k].checked = false; } } };
+for (const k of ['sim_id', 'operator', 'number', 'label', 'kind', 'status', 'currency', 'balance', 'balance_on', 'last_activity_on',
+  'note', 'operator_label', 'country', 'bought_on', 'activate_by', 'data_only']) form[k] = field();
+const els = { 'tel-form': form };
+const document = { getElementById: id => (els[id] ||= { hidden: true, innerHTML: '', textContent: '', className: '' }) };
+let telOpenId = null; function telShow() {}
+""" + money + "\n" + block + "\n" + functions + "\nconst DATA = " + json.dumps(data, ensure_ascii=False) + ";\ntelRender(DATA);\n"
+        script += "const html = document.getElementById('tel-list').innerHTML;\n" + assertions
+        result = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_wallet_cards_then_trips_timeline(self):
+        self.run_page([
+            {"id": "sfr", "operator": "sfr", "number": "+33 6 00 00 00 00", "status": "unknown"},
+            {"id": "megafon", "operator": "megafon", "number": "+79000000001", "status": "active"},
+            {"id": "novofon", "operator": "novofon", "kind": "virtual", "status": "active", "balance": 2900, "currency": "RUB"},
+            {"id": "jp", "operator": "tripcom", "country": "JP", "data_only": True, "status": "archived",
+             "bought_on": "2026-08-02", "label": "<img src=x onerror=alert(1)>"},
+            {"id": "eu", "operator": "tripcom", "country": "EU", "data_only": True, "status": "unknown",
+             "bought_on": "2026-07-01", "activate_by": "2027-02-24"},
+            {"id": "ge", "operator": "airalo", "country": "GE", "data_only": True, "status": "archived", "bought_on": "2023-08-28"},
+        ], """
+const wallet = html.slice(0, html.indexOf('tel-trips'));
+const trips = html.slice(html.indexOf('tel-trips'));
+assert.match(wallet, /Мои номера <span>3<\/span>/);
+const order = id => wallet.indexOf(`data-tel-open="${id}"`);
+assert.ok(order('megafon') >= 0 && order('novofon') >= 0 && order('sfr') > Math.max(order('megafon'), order('novofon')), 'Russian numbers first');
+assert.match(wallet, /2\u00a0900 ₽|2 900 ₽/);
+assert.match(wallet, /🇫🇷/);
+assert.match(trips, /🧳 Поездки <span>3<\/span>/);
+const ids = [...trips.matchAll(/data-tel-open="([^"]+)"/g)].map(m => m[1]);
+assert.deepEqual(ids, ['eu', 'jp', 'ge'], 'usable eSIM on top, then newest purchase');
+assert.match(trips, /data-usable="true"[^]*можно включить до/);
+assert.equal((trips.match(/можно включить/g) || []).length, 1);
+assert.doesNotMatch(html, /<img src=x/);
+assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+""")
+
+    def test_edit_form_keeps_new_fields(self):
+        self.run_page([
+            {"id": "eu", "operator": "tripcom", "country": "EU", "data_only": True, "status": "unknown",
+             "kind": "esim", "bought_on": "2026-11-27", "activate_by": "2027-02-24", "label": "Европа"},
+            {"id": "ns", "operator": "other", "operator_label": "Network School", "country": "MY", "status": "archived"},
+        ], """
+for (const id of ['eu', 'ns']) {
+  const sim = DATA.sims.find(s => s.id === id);
+  telOpenForm(sim);
+  assert.equal(form.hidden, false);
+  const saved = telFormSim(form);
+  for (const key of ['id', 'operator', 'kind', 'status', 'label', 'operator_label', 'country', 'bought_on', 'activate_by', 'data_only'])
+    assert.deepEqual(saved[key] ?? null, (sim[key] === '' ? '' : sim[key]) ?? null, `${id}.${key}`);
+}
+form.country.value = ' fr '; assert.equal(telFormSim(form).country, 'FR');
+""")
+
+    def test_empty_list_shows_notice(self):
+        self.run_page([], """
+assert.equal(html, '');
+assert.equal(document.getElementById('tel-state').hidden, false);
+assert.match(document.getElementById('tel-state').textContent, /Пока ни одной SIM/);
+""")
 
 class RouteAndPageTests(unittest.TestCase):
     def test_routes_are_owner_only(self):

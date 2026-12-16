@@ -16790,11 +16790,7 @@ async function telSend(body) {
   telRender(data);
   return true;
 }
-document.getElementById('tel-add')?.addEventListener('click', () => telOpenForm(null));
-document.getElementById('tel-cancel')?.addEventListener('click', () => { document.getElementById('tel-form').hidden = true; });
-document.getElementById('tel-form')?.addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
+function telFormSim(form) {
   const raw = form.balance.value.trim().replace(',', '.');
   const sim = { id: form.sim_id.value || telSlug(form.operator.value), operator: form.operator.value, number: form.number.value.trim(),
     label: form.label.value.trim(), kind: form.kind.value, status: form.status.value, currency: form.currency.value.trim(),
@@ -16802,6 +16798,14 @@ document.getElementById('tel-form')?.addEventListener('submit', async event => {
     last_activity_on: form.last_activity_on.value || null, note: form.note.value.trim(),
     operator_label: form.operator_label.value.trim(), country: form.country.value.trim().toUpperCase(),
     bought_on: form.bought_on.value || null, activate_by: form.activate_by.value || null, data_only: form.data_only.checked };
+  return sim;
+}
+document.getElementById('tel-add')?.addEventListener('click', () => telOpenForm(null));
+document.getElementById('tel-cancel')?.addEventListener('click', () => { document.getElementById('tel-form').hidden = true; });
+document.getElementById('tel-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const sim = telFormSim(form);
   if (await telSend({ action: 'save', sim })) form.hidden = true;
 });
 document.getElementById('tel-list')?.addEventListener('click', event => {

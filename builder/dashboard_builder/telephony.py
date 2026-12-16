@@ -159,7 +159,8 @@ def _hints(sim: dict, today: date) -> list[dict]:
         return hints
     info = OPERATORS[sim["operator"]]
     if sim["status"] in ("cooling", "no_sms"):
-        how = f"позвонить {info['support']} или открыть {info['unlock_url']}" if info["support"] else "позвонить оператору"
+        ways = [f"позвонить {info['support']}" if info["support"] else "", f"открыть {info['unlock_url']}" if info["unlock_url"] else ""]
+        how = " или ".join(w for w in ways if w) or "позвонить оператору"
         hints.append({"level": "warn", "text": f"SMS не приходят. Если это «период охлаждения», он снимется сам через 24 часа; быстрее — {how}."})
     if sim["status"] == "blocked":
         hints.append({"level": "bad", "text": "Номер заблокирован оператором. Нужен звонок в поддержку или салон."})
