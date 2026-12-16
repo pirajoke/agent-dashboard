@@ -176,14 +176,20 @@ class PageRenderTests(unittest.TestCase):
         data = telephony.overview(path, today=TODAY)
         block = PAGE[PAGE.index("const TEL_STATUS"):PAGE.index("let telOpenId = null;")]
         money = next(line for line in PAGE.splitlines() if line.startswith("const MONEY_SYM"))
-        functions = "\n".join(_js(n) for n in ("mediaEsc", "moneyFmt", "telRender", "telSlug", "telOpenForm", "telFormSim"))
+        functions = "\n".join(_js(n) for n in ("mediaEsc", "moneyFmt", "telCountries", "telFilterBar", "telRender",
+                                                 "telListClick", "telSlug", "telOpenForm", "telFormSim"))
         script = """const assert = require('node:assert/strict');
 const field = () => ({ value: '', checked: false, options: [], innerHTML: '', focus() {} });
 const form = { hidden: true, reset() { for (const k of Object.keys(this)) if (this[k] && typeof this[k] === 'object') { this[k].value = ''; this[k].checked = false; } } };
 for (const k of ['sim_id', 'operator', 'number', 'label', 'kind', 'status', 'currency', 'balance', 'balance_on', 'last_activity_on',
   'note', 'operator_label', 'country', 'bought_on', 'activate_by', 'data_only']) form[k] = field();
 const els = { 'tel-form': form };
-const document = { getElementById: id => (els[id] ||= { hidden: true, innerHTML: '', textContent: '', className: '' }) };
+let focused = null;
+const document = { getElementById: id => (els[id] ||= { hidden: true, innerHTML: '', textContent: '', className: '' }),
+  // Only the chips exist as "elements": rebuilt from the rendered HTML, so focus lands on what telRender just drew.
+  querySelectorAll: sel => sel === '#tel-list [data-tel-country]'
+    ? [...(els['tel-list'] || { innerHTML: '' }).innerHTML.matchAll(/data-tel-country="([^"]*)"/g)].map(m => ({ dataset: { telCountry: m[1] }, focus() { focused = m[1]; } }))
+    : [] };
 let telOpenId = null; function telShow() {}
 """ + money + "\n" + block + "\n" + functions + "\nconst DATA = " + json.dumps(data, ensure_ascii=False) + ";\ntelRender(DATA);\n"
         script += "const html = document.getElementById('tel-list').innerHTML;\n" + assertions
@@ -203,18 +209,18 @@ let telOpenId = null; function telShow() {}
         ], """
 const wallet = html.slice(0, html.indexOf('tel-trips'));
 const trips = html.slice(html.indexOf('tel-trips'));
-assert.match(wallet, /Мои номера <span>3<\/span>/);
+assert.match(wallet, /Мои номера <span>3<\\/span>/);
 const order = id => wallet.indexOf(`data-tel-open="${id}"`);
 assert.ok(order('megafon') >= 0 && order('novofon') >= 0 && order('sfr') > Math.max(order('megafon'), order('novofon')), 'Russian numbers first');
 assert.match(wallet, /2\u00a0900 ₽|2 900 ₽/);
 assert.match(wallet, /🇫🇷/);
-assert.match(trips, /🧳 Поездки <span>3<\/span>/);
+assert.match(trips, /🧳 Поездки <span>3<\\/span>/);
 const ids = [...trips.matchAll(/data-tel-open="([^"]+)"/g)].map(m => m[1]);
 assert.deepEqual(ids, ['eu', 'jp', 'ge'], 'usable eSIM on top, then newest purchase');
 assert.match(trips, /data-usable="true"[^]*можно включить до/);
 assert.equal((trips.match(/можно включить/g) || []).length, 1);
 assert.doesNotMatch(html, /<img src=x/);
-assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+assert.match(html, /&lt;img src=x onerror=alert\\(1\\)&gt;/);
 """)
 
     def test_edit_form_keeps_new_fields(self):
@@ -232,6 +238,50 @@ for (const id of ['eu', 'ns']) {
     assert.deepEqual(saved[key] ?? null, (sim[key] === '' ? '' : sim[key]) ?? null, `${id}.${key}`);
 }
 form.country.value = ' fr '; assert.equal(telFormSim(form).country, 'FR');
+""")
+
+    def test_country_filter_narrows_cards_and_trips(self):
+        """Max 2026-12-16 «можно сделать фильтр по странам»."""
+        self.run_page([
+            {"id": "megafon", "operator": "megafon", "status": "active"},
+            {"id": "novofon", "operator": "novofon", "kind": "virtual", "status": "active"},
+            {"id": "kz", "operator": "other", "operator_label": "Казахстан", "country": "KZ", "status": "unknown"},
+            {"id": "az", "operator": "other", "operator_label": "Азербайджан", "country": "AZ", "status": "unknown"},
+            {"id": "my", "operator": "other", "operator_label": "Малайзия", "country": "MY", "status": "unknown"},
+            {"id": "ns", "operator": "other", "operator_label": "Network School", "country": "MY", "status": "archived",
+             "bought_on": "2026-05-02"},
+            {"id": "nocountry", "operator": "other", "status": "unknown"},
+        ], """
+const chips = [...html.matchAll(/data-tel-country="([^"]*)" aria-pressed="(true|false)">([^<]*)<span>(\\d+)<\\/span>/g)].map(m => [m[1], m[2], m[4]]);
+assert.deepEqual(chips, [['', 'true', '7'], ['RU', 'false', '2'], ['MY', 'false', '2'], ['AZ', 'false', '1'], ['KZ', 'false', '1']]);
+const click = code => telListClick({ target: { closest: sel => sel === '[data-tel-country]' ? { dataset: { telCountry: code } } : null } });
+const ids = () => [...document.getElementById('tel-list').innerHTML.matchAll(/data-tel-open="([^"]+)"/g)].map(m => m[1]);
+click('MY');
+assert.deepEqual(ids(), ['my', 'ns']);
+assert.equal(focused, 'MY', 'focus goes back to the pressed chip after re-render');
+assert.match(document.getElementById('tel-list').innerHTML, /data-tel-country="MY" aria-pressed="true"/);
+assert.match(document.getElementById('tel-list').innerHTML, /Мои номера <span>1<\\/span>[^]*Поездки <span>1<\\/span>/);
+click('KZ');
+assert.deepEqual(ids(), ['kz']);
+assert.match(document.getElementById('tel-list').innerHTML, /data-operator="other" data-country="KZ"/);
+assert.doesNotMatch(document.getElementById('tel-list').innerHTML, /tel-trips/);
+click('');
+assert.equal(ids().length, 7);
+telCountryPick = 'KZ'; telRender({ ...DATA, sims: DATA.sims.filter(s => s.country !== 'KZ') });
+assert.equal(telCountryPick, '', 'a country that disappeared resets the filter');
+// Down to one country: the bar goes away, so the filter must go too — SIMs without a country stay visible.
+telCountryPick = 'RU'; telRender({ ...DATA, sims: DATA.sims.filter(s => s.country === 'RU' || !s.country) });
+assert.equal(telCountryPick, '');
+assert.doesNotMatch(document.getElementById('tel-list').innerHTML, /tel-filter/);
+assert.deepEqual(ids().sort(), ['megafon', 'nocountry', 'novofon']);
+let opened = null; telShow = id => { opened = id; };
+telListClick({ target: { closest: sel => sel === '[data-tel-open]' ? { dataset: { telOpen: 'az' } } : null } });
+assert.equal(opened, 'az');
+""")
+
+    def test_one_country_needs_no_filter(self):
+        self.run_page([{"id": "megafon", "operator": "megafon", "status": "active"}], """
+assert.doesNotMatch(html, /tel-filter/);
 """)
 
     def test_empty_list_shows_notice(self):
