@@ -6158,6 +6158,9 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .oa-card { transition:none; } .oa-card:hover { transform:none; } }
 .oa-dialog { width:min(820px, calc(100vw - 32px)); }
 .oa-head { align-items:flex-start; }
+.oa-ask { flex:none; display:inline-flex; align-items:center; gap:4px; padding:5px 12px; margin-right:6px; border:1px solid var(--mm-line); border-radius:999px; font-size:13px; font-weight:500; text-decoration:none; color:inherit; background:var(--mm-surface); }
+.oa-ask:hover { border-color:#e8732c; }
+.oa-ask-all { margin:4px 0 16px 10px; vertical-align:top; }
 .oa-head-text { min-width:0; flex:1; }
 .oa-title { margin:0; font-size:20px; line-height:1.3; font-weight:700; overflow-wrap:anywhere; }
 .platform-archive-head p.oa-meta { margin:4px 0 0; font-size:13px; }
@@ -8682,6 +8685,8 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <button type="button" role="tab" id="oa-tab-meetings" aria-selected="true" aria-controls="oa-view">Встречи</button>
       <button type="button" role="tab" id="oa-tab-archive" aria-selected="false" aria-controls="context-archive">Обновления и архив</button>
     </div>
+    <!-- Max 2026-12-16 (#374): «Спросить по звонку» — Granola-like window with a model picker. -->
+    <a class="oa-ask oa-ask-all" href="/call" target="_blank" rel="noopener">💬 Спросить по встречам</a>
     <div id="oa-view" class="oa" role="tabpanel" aria-labelledby="oa-tab-meetings">
       <!-- Mark 2026-12-07 «тут тоже не понятно»: no list + empty pane; meetings are cards, a card opens a window. -->
       <label class="oa-search"><span class="cc-visually-hidden">Найти во встречах</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="oa-search" type="search" maxlength="1000" placeholder="Найти: человек, тема, фраза" autocomplete="off"></label>
@@ -8691,6 +8696,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <dialog class="platform-archive-dialog oa-dialog" id="oa-note" aria-labelledby="oa-title">
       <header class="platform-archive-head oa-head">
         <div class="oa-head-text"><h3 id="oa-title" class="oa-title"></h3><p id="oa-meta" class="oa-meta"></p></div>
+        <a class="oa-ask" id="oa-ask" href="/call" target="_blank" rel="noopener">💬 Спросить</a>
         <button class="platform-archive-close" id="oa-close" type="button" aria-label="Закрыть встречу">✕</button>
       </header>
       <div class="platform-archive-body oa-dialog-body">
@@ -15142,6 +15148,7 @@ async function oaOpen(id) {
     if (data.state === 'owner_required') throw new Error('owner_required');
     const m = data.meeting; if (!m || m.id !== id) throw new Error('unavailable');
     oaMeeting = m;
+    document.getElementById('oa-ask').href = `/call?id=${encodeURIComponent(m.id)}`;
     document.getElementById('oa-title').textContent = m.title || 'Встреча';
     const start = new Date(m.start);
     document.getElementById('oa-meta').textContent = [`${oaDayLabel(start)}, ${oaTime(start)}`, oaMinutes(m.duration_min), ...(m.people || [])].filter(Boolean).join(' · ');
