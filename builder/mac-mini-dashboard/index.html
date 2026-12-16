@@ -20096,7 +20096,7 @@ function mcRow(item) {
   const time = item.at ? mcClock(item.at) : '—';
   const note = item.state === 'stopped' ? 'Остановлен, не выйдет' : item.sending ? 'Отправляется…' : mcLate(item) ? 'Время прошло, проверяем'
     : item.state === 'out' ? `<b class="mc-ok">Вышло</b>${item.views != null ? ` · ${mediaEsc(item.views.toLocaleString('ru-RU'))} ${mediaPluralViews(item.views, item.pub?.metric_label)}` : ''}`
-    : mcBrand(item.account, [item.handed && item.net === 'linkedin' && 'уже в Buffer', item.moved, item.story && MC_MAY_CHANGE].filter(Boolean).join(' · '));
+    : mcBrand(item.account, [item.row?.format === 'video' && 'видео', item.handed && item.net === 'linkedin' && 'уже в Buffer', item.moved, item.story && MC_MAY_CHANGE].filter(Boolean).join(' · '));
   const control = mcControl(item);
   const body = `<b class="mc-time">${time}</b>${mcPic(item)}<span class="mc-what"><span class="mc-title">${mediaEsc(item.title)}</span>${mcSub(item, note)}</span>`;
   return `<li class="mc-row is-${mcLook(item)}">${open
@@ -20115,8 +20115,11 @@ function mcByDay(items) {
   }).join('');
 }
 
-const mcSize = item => item.row?.image_count
-  ? mcCount(item.row.image_count, ...(item.net === 'x' ? ['картинка', 'картинки', 'картинок'] : ['слайд', 'слайда', 'слайдов'])) : '';
+function mcSize(item) {
+  if (item.row?.format === 'video') return 'видео';
+  return item.row?.image_count
+    ? mcCount(item.row.image_count, ...(item.net === 'x' ? ['картинка', 'картинки', 'картинок'] : ['слайд', 'слайда', 'слайдов'])) : '';
+}
 
 // One material made for several networks is one card; each version keeps its own time and its own button.
 function mcWork(versions) {
@@ -20421,7 +20424,8 @@ function mcAccounts() {
 function mcSources(item) {
   const { row } = item;
   const draft = Number.isInteger(item.preview) ? mediaFactoryData?.editorial_previews?.[item.preview] : null;
-  if (row) return row.has_draft ? Array.from({ length: row.image_count }, (_, index) => `queue|${item.platform}|${row.id}|${index + 1}`) : item.image ? [item.image] : [];
+  if (row?.has_draft && row.format !== 'video') return Array.from({ length: row.image_count }, (_, index) => `queue|${item.platform}|${row.id}|${index + 1}`);
+  if (row) return item.image ? [item.image] : [];
   if (draft?.slides) return draft.slides.map((_, index) => `carousel|${draft.id}|${index + 1}`);
   return item.image ? [item.image] : [];
 }

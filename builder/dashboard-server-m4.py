@@ -27,7 +27,7 @@ from dashboard_builder import media_channel_directory
 from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
-from dashboard_builder import media_schedule, media_schedule_runtime
+from dashboard_builder import media_schedule, media_schedule_runtime, media_video
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import iterations as iterations_view
@@ -3224,10 +3224,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def _handle_media_schedule(self, *, write=False, platform="instagram"):
         if write:
             # X takes up to four 1 MiB images as base64, Instagram up to ten 2 MiB slides.
-            body = self._platform_owner_body((6 if media_schedule_runtime.LANES[platform].network == "x" else 28) * 1024 * 1024)
+            network = media_schedule_runtime.LANES[platform].network
+            image_limit = (6 if network == "x" else 28) * 1024 * 1024
+            video_limit = media_schedule.video_body_limit(network)
+            body = self._platform_owner_body(max(image_limit, video_limit))
             if body is None:
                 return
             if not isinstance(body, dict):
+                self._json_response(400, {"error": "invalid_request"})
+                return
+            video = media_video.FIELDS <= body.keys() and "images" not in body
+            limit = video_limit if video else image_limit
+            if int(self.headers["Content-Length"]) > limit:
                 self._json_response(400, {"error": "invalid_request"})
                 return
         elif not self._decision_owner_authorized():
