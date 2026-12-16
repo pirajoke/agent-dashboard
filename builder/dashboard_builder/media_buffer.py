@@ -70,10 +70,24 @@ _PERMANENT = re.compile(
     r"(?:http|status(?: code)?|error|code)[ _:=/-]*4\d{2})\b",
     re.IGNORECASE,
 )
+_RESTRICTION = re.compile(
+    r"\b(?:flagged this post as potential spam|restrict certain activity|action (?:was )?blocked|"
+    r"temporarily blocked|application request limit reached)\b", re.IGNORECASE,
+)
+_NETWORK_RATE_LIMIT = re.compile(
+    r"\b(?:instagram(?:'s)?(?: api)?[\s:,-]+|(?:error broadcasting to|failed to publish(?: to)?|from|by)"
+    r" instagram\b[^\n]*\b)rate[ -]limit(?:s|ed|ing)?\b",
+    re.IGNORECASE,
+)
 
 
 class RetryDelivery(Rejected):
     """The first post failed and Buffer's sent history is clear."""
+
+
+class ProviderRestricted(Rejected):
+    def __init__(self):
+        super().__init__("provider_restricted")
 
 
 class RateLimited(PublishError):
@@ -357,11 +371,22 @@ def _receipt_details(manifest: dict, post: dict) -> dict | None:
     }
 
 
-def _retryable(error: object) -> bool:
-    if not isinstance(error, dict):
+def _error_fields(error: object) -> list[str]:
+    return [re.sub(r'[_"]+', " ", value).strip() for key in ("message", "rawError")
+            if isinstance(value := error.get(key), str)] if isinstance(error, dict) else []
+
+
+def is_restriction(error: object, platform: str) -> bool:
+    if platform != "instagram":
         return False
-    fields = [re.sub(r'[_"]+', " ", value).strip() for key in ("message", "rawError")
-              if isinstance(value := error.get(key), str)]
+    fields = _error_fields(error)
+    return any(_RESTRICTION.search(value) or _NETWORK_RATE_LIMIT.search(value) for value in fields)
+
+
+def _retryable(error: object, platform: str = "instagram") -> bool:
+    if is_restriction(error, platform):
+        return False
+    fields = _error_fields(error)
     return not any(_PERMANENT.search(value) or re.fullmatch(r"4\d{2}", value) for value in fields) and any(
         _TRANSIENT.search(value) or re.fullmatch(r"5\d{2}", value) for value in fields)
 
@@ -371,6 +396,19 @@ def _post(client, post_id: str, channel_id: str, query: str = _POST) -> dict:
     if not isinstance(post, dict) or post.get("id") != post_id or post.get("channelId") != channel_id:
         return {}
     return post
+
+
+def check_restriction(journal_path: Path, platform: str, settings: dict, client) -> bool:
+    """Inspect an existing delivery only. The journal and the Buffer post are left alone."""
+    try:
+        state = media_direct_publish._Journal(journal_path, None).state
+    except (OSError, PublishError):
+        return False
+    post_id = state.get("buffer_post")
+    if state.get("transport") != "buffer" or not isinstance(post_id, str) or not _ID.fullmatch(post_id):
+        return False
+    post = _post(client, post_id, settings["channels"][platform])
+    return post.get("status") == "error" and is_restriction(post.get("error"), platform)
 
 
 def _delivery_assets(manifest, journal, client, post_id, channel_id, compacted) -> list:
@@ -504,7 +542,10 @@ def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | 
 
 def _recover_delivery(manifest, settings, journal, client, post, channel_id, compacted) -> dict | None:
     previous = journal.state.get("previous_buffer_post")
-    if not _retryable(post.get("error")):
+    error, platform = post.get("error"), manifest["platform"]
+    if is_restriction(error, platform):
+        raise ProviderRestricted()
+    if not _retryable(error, platform):
         raise Rejected("delivery_failed")
     if compacted and _lines(post.get("text")) != _lines(manifest.get("text", manifest.get("caption"))):
         raise Rejected("delivery_failed")
@@ -525,7 +566,7 @@ def _recover_delivery(manifest, settings, journal, client, post, channel_id, com
 
 def publish(manifest: dict, journal_path: Path, settings: dict, client, record: Callable[[dict], dict], *,
             guard: Callable[[], None] = lambda: None, sleep: Callable[[float], None] = time.sleep,
-            delivery_retry: str | None = None, compacted: bool = False) -> dict:
+            delivery_retry: str | None = None, compacted: bool = False, check_only: bool = False) -> dict:
     """Send once, then return a verified receipt; safe to call again for the same queue row."""
     # The slot may move after a NotSent, so it is not part of the post identity.
     manifest = {key: value for key, value in manifest.items() if key != "publish_at"}
@@ -535,7 +576,7 @@ def publish(manifest: dict, journal_path: Path, settings: dict, client, record: 
     try:
         with media_direct_publish._locked_journal(journal_path):
             return _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep,
-                                   delivery_retry, compacted)
+                                   delivery_retry, compacted, check_only)
     except PublishError as exc:
         if str(exc) == "publication_in_progress":
             # Another run holds this post; its journal will answer the next check.
@@ -544,7 +585,7 @@ def publish(manifest: dict, journal_path: Path, settings: dict, client, record: 
 
 
 def _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep,
-                    delivery_retry, compacted) -> dict:
+                    delivery_retry, compacted, check_only) -> dict:
     journal = media_direct_publish._Journal(journal_path, digest)
     transport = journal.state.get("transport")
     if delivery_retry == "sweep" and transport != "buffer":
@@ -589,12 +630,16 @@ def _publish_locked(manifest, digest, files, journal_path, settings, client, rec
                 # Only a staged retry can send without an active post on these paths.
                 raise Rejected("delivery_failed")
             if published is None:
+                if check_only:
+                    raise NotSent("paused_restriction")
                 _create(manifest, files, settings, journal, client, guard, replay_assets=replay_assets,
                         retrying=previous is not None)
                 sleep(FIRST_CHECK)
         if published is None:
             post = _post(client, journal.state["buffer_post"], channel_id)
             if post.get("status") == "error":
+                if is_restriction(post.get("error"), manifest["platform"]):
+                    raise ProviderRestricted()
                 if previous or delivery_retry not in ("eligible", "sweep"):
                     raise Rejected("delivery_failed")
                 published = _recover_delivery(manifest, settings, journal, client, post, channel_id, compacted)

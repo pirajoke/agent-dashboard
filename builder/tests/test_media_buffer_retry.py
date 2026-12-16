@@ -17,6 +17,10 @@ from test_media_schedule import config_input
 
 TEMPORARY = {"message": "An unknown error occurred. Please retry the post."}
 PERMANENT = {"message": "Please try again.", "rawError": "Media rejected: unsupported aspect ratio"}
+SPAM = "Instagram flagged this post as potential spam. Please edit the content and try again."
+RESTRICTED = ("Error broadcasting to Instagram: Application request limit reached: Failed to publish Instagram media: "
+              "Request failed with status code 403: We restrict certain activity to protect our community. "
+              "Tell us if you think we made a mistake.")
 FIRST, SECOND = "bufferpost000001", "bufferpost000002"
 NOW = datetime(2026, 12, 14, 10, tzinfo=timezone.utc)
 LINK = "https://www.instagram.com/p/Example123/"
@@ -73,7 +77,7 @@ class MediaBufferRetryTest(unittest.TestCase):
             "images": images if images is not None else [image(1), image(2)],
         }, db_path=self.db, now=NOW)
 
-    def tick(self, at=None, *, enabled=True, per_day=None):
+    def tick(self, at=None, *, enabled=True, per_day=None, check_restriction=None):
         now = at or self.due
 
         def publish(manifest, **options):
@@ -81,12 +85,13 @@ class MediaBufferRetryTest(unittest.TestCase):
                 if now > datetime.fromisoformat(manifest["publish_at"]) + media_schedule.GRACE:
                     raise media_direct_publish.NotSent("slot_expired")
 
-            return media_buffer.publish(manifest, self.journal, SETTINGS, self.buffer, self.record,
+            journal = self.journal.with_name(f"{manifest['id']}.json")
+            return media_buffer.publish(manifest, journal, SETTINGS, self.buffer, self.record,
                                         guard=guard, sleep=lambda _: None, **options)
 
         return media_schedule.dispatch_due(self.schedule, publish, db_path=self.db, now=now,
                                            provider_configured=True, resumable=True, recover_delivery=enabled,
-                                           per_day=per_day)
+                                           per_day=per_day, check_restriction=check_restriction)
 
     def attempt(self):
         return json.loads(self.journal.read_text())
@@ -451,3 +456,166 @@ class MediaBufferRetryTest(unittest.TestCase):
                       {"message": "Temporary failure: caption too long"}, {"message": "Violates content policy"}):
             with self.subTest(error=error):
                 self.assertFalse(media_buffer._retryable(error))
+
+    def test_instagram_post_restrictions_override_retry_hints(self):
+        for error in ({"message": SPAM}, {"rawError": RESTRICTED}, {**TEMPORARY, "rawError": RESTRICTED},
+                      {"message": "Action blocked. Please try again later."},
+                      {"message": "You are temporarily blocked."},
+                      {"rawError": "Error broadcasting to Instagram: rate limit exceeded"},
+                      {"rawError": "HTTP 403 from Instagram: rate limit exceeded"},
+                      {"message": "Instagram API rate limit reached"}):
+            with self.subTest(error=error):
+                self.assertTrue(media_buffer.is_restriction(error, "instagram"))
+                self.assertFalse(media_buffer._retryable(error))
+                self.assertFalse(media_buffer.is_restriction(error, "x"))
+        for error in ({"message": "An unknown error occurred: request timeout. Try again."}, PERMANENT,
+                      {"message": "Invalid caption"}, {"rawError": "HTTP 403"}, None,
+                      {"message": "Buffer API rate limit for Instagram channels"}):
+            with self.subTest(error=error):
+                self.assertFalse(media_buffer.is_restriction(error, "instagram"))
+        self.assertTrue(media_buffer._retryable({"message": "An unknown error occurred: request timeout. Try again."}))
+
+    def test_restriction_pauses_just_this_lane_and_displaced_posts_resume_in_order(self):
+        queued = [self.enqueue(f"draft-{i}", f"Example caption {i}.") for i in range(3)]
+        self.buffer.failures[FIRST] = {"message": SPAM, "rawError": RESTRICTED}
+        [failed] = self.tick()
+        self.assertEqual((failed["status"], failed["reason"], failed["actions"]),
+                         ("blocked", "provider_restricted", ["edit", "cancel"]))
+        until = self.due + timedelta(hours=24)
+        overview = media_schedule.overview(self.schedule, db_path=self.db, now=self.due)
+        self.assertEqual(datetime.fromisoformat(overview["paused_until"]), until)
+        rows = [row for row in overview["queue"] if row["status"] == "queued"]
+        self.assertEqual([row["id"] for row in rows], [row["id"] for row in queued])
+        expected = [slot for due, slot in media_schedule._calendar(self.schedule, until, 2) if due > until][:3]
+        self.assertEqual([row["due_at"] for row in rows], [slot["due_at"] for slot in expected])
+        self.assertTrue(all(row["reason"] == "paused_restriction" for row in rows))
+        self.assertTrue(any(slot["status"] == "paused" for slot in overview["slots"]))
+        self.assertEqual(self.tick(until - timedelta(seconds=1)), [])
+        self.assertEqual(len(self.buffer.created), 1)
+        for config in ({**self.schedule, "account": "other_account"}, {**self.schedule, "platform": "x"}):
+            self.assertFalse(media_schedule.lane_paused(config, db_path=self.db, now=self.due))
+        with self.assertRaisesRegex(media_schedule.ScheduleError, "paused_restriction"):
+            media_schedule.publish_now(self.schedule, rows[0]["id"], db_path=self.db, now=self.due)
+        next_time = datetime.fromisoformat(rows[0]["due_at"])
+        self.assertIsNone(media_schedule.overview(self.schedule, db_path=self.db, now=next_time)["paused_until"])
+        [published] = self.tick(next_time)
+        self.assertEqual((published["id"], published["status"]), (rows[0]["id"], "published"))
+
+    def test_spent_retry_can_report_a_restriction(self):
+        [moved] = self.tick()
+        self.buffer.failures[SECOND] = {"rawError": RESTRICTED}
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        [blocked] = self.tick(retry_at)
+        self.assertEqual(blocked["reason"], "provider_restricted")
+        self.assertTrue(media_schedule.lane_paused(self.schedule, db_path=self.db, now=retry_at))
+        self.assertEqual(self.tick(retry_at + timedelta(hours=2)), [])
+        self.assertEqual(len(self.buffer.created), 2)
+
+    def test_sending_checks_continue_during_a_pause_and_can_extend_it(self):
+        self.buffer.sent_error = media_buffer.RateLimited("900")
+        [waiting] = self.tick()
+        self.assertEqual(waiting["status"], "sending")
+        with media_schedule._db(self.db) as conn, conn:
+            media_schedule._pause_lane(conn, self.schedule["account"], self.due)
+        checked_at = self.due + timedelta(minutes=15)
+        self.buffer.failures[FIRST] = {"message": SPAM}
+        [blocked] = self.tick(checked_at)
+        self.assertEqual(blocked["reason"], "provider_restricted")
+        with media_schedule._db(self.db) as conn, conn:
+            media_schedule._pause_lane(conn, self.schedule["account"], self.due)
+            self.assertEqual(media_schedule._pause_deadline(conn, self.schedule["account"]),
+                             checked_at + timedelta(hours=24))
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_pause_defers_staged_retries_and_prevents_the_legacy_retry_sweep(self):
+        legacy = self.enqueue("legacy", "An earlier draft.")
+        [moved] = self.tick()
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        with media_schedule._db(self.db) as conn, conn:
+            conn.execute("UPDATE media_schedule_queue SET status = 'blocked', reason = 'delivery_failed' WHERE id = ?",
+                         (legacy["id"],))
+            media_schedule._pause_lane(conn, self.schedule["account"], self.due)
+        self.assertEqual(self.tick(retry_at), [])
+        self.assertEqual(len(self.buffer.created), 1)
+        self.assertEqual(len(self.buffer.sent_checks), 1)
+        rows = {row["id"]: row for row in media_schedule.overview(self.schedule, db_path=self.db, now=retry_at)["queue"]}
+        self.assertEqual(rows[legacy["id"]]["reason"], "delivery_failed")
+        self.assertEqual(rows[moved["id"]]["reason"], "paused_restriction")
+        [published] = self.tick(datetime.fromisoformat(rows[moved["id"]]["due_at"]))
+        self.assertEqual(published["status"], "published")
+        self.assertEqual(len(self.buffer.created), 2)
+
+    def test_a_claim_with_no_buffer_post_cannot_create_during_a_pause(self):
+        [moved] = self.tick()
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        with media_schedule._db(self.db) as conn, conn:
+            media_schedule._claim(conn, self.schedule["account"], retry_at, True, True, check_only=False)
+            media_schedule._pause_lane(conn, self.schedule["account"], retry_at)
+        [deferred] = self.tick(retry_at + media_schedule.CLAIM_LEASE)
+        self.assertEqual((deferred["status"], deferred["reason"]), ("queued", "paused_restriction"))
+        self.assertEqual(len(self.buffer.created), 1)
+        self.assertEqual(len(self.buffer.uploads), 2)
+
+    def test_restriction_past_planning_window_marks_the_original_slot_missed(self):
+        saturday = NOW + timedelta(days=5, hours=5)
+        row = media_schedule.enqueue(self.schedule, {
+            "idempotency_key": "last-in-week", "title": "Example", "caption": "Last draft this week.",
+            "images": [image(1), image(2)],
+        }, db_path=self.db, now=saturday)
+        with media_schedule._db(self.db) as conn, conn:
+            media_schedule._pause_lane(conn, self.schedule["account"], saturday)
+        self.assertEqual(self.tick(saturday), [])
+        rows = {row["id"]: row for row in media_schedule.overview(self.schedule, db_path=self.db, now=saturday)["queue"]}
+        self.assertEqual((rows[row["id"]]["status"], rows[row["id"]]["reason"]), ("missed", "no_free_slot"))
+
+    def test_edited_restriction_uses_a_new_draft_and_keeps_original_text_protected(self):
+        self.buffer.failures[FIRST] = {"message": SPAM}
+        [blocked] = self.tick()
+        self.assertEqual(self.enqueue("same-edition")["id"], blocked["id"])
+        with self.assertRaisesRegex(media_schedule.ScheduleError, "job_already_claimed"):
+            media_schedule.restore(self.schedule, blocked["id"], db_path=self.db, now=self.due)
+        with self.assertRaisesRegex(media_schedule.ScheduleError, "restriction_edit_text"):
+            media_schedule.edit(self.schedule, blocked["id"], "New title", "Example  caption.",
+                                db_path=self.db, now=self.due)
+        edited = media_schedule.edit(self.schedule, blocked["id"], "New title", "Changed caption.",
+                                     db_path=self.db, now=self.due)
+        self.assertNotEqual(edited["id"], blocked["id"])
+        self.assertEqual(self.enqueue("same-edition-new-key")["id"], blocked["id"])
+        returned = media_schedule.restore(self.schedule, edited["id"], db_path=self.db, now=self.due)
+        self.assertEqual(returned["status"], "queued")
+        self.assertGreater(datetime.fromisoformat(returned["due_at"]), self.due + timedelta(hours=24))
+
+    def test_backfill_checks_a_recent_spent_retry_before_any_new_claim(self):
+        [moved] = self.tick()
+        self.buffer.failures[SECOND] = PERMANENT  # Simulate the old worker's generic reason.
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        [failed] = self.tick(retry_at)
+        self.assertEqual(failed["reason"], "delivery_failed")
+        self.buffer.failures[SECOND] = {"message": SPAM, "rawError": RESTRICTED}
+        now = retry_at + timedelta(hours=2)
+        queued = self.enqueue("before-backfill", "Another draft.")
+        media_schedule.publish_now(self.schedule, queued["id"], db_path=self.db, now=now)
+        journal_before = self.journal.read_bytes()
+        check = Mock(side_effect=lambda _: media_buffer.check_restriction(
+            self.journal, "instagram", SETTINGS, self.buffer))
+        self.assertEqual(self.tick(now, check_restriction=check), [])
+        self.assertEqual(self.tick(now + timedelta(minutes=1), check_restriction=check), [])
+        check.assert_called_once_with(failed["id"])
+        self.assertEqual(self.journal.read_bytes(), journal_before)
+        self.assertEqual(len(self.buffer.created), 2)
+        overview = media_schedule.overview(self.schedule, db_path=self.db, now=now)
+        self.assertEqual(datetime.fromisoformat(overview["paused_until"]), retry_at + timedelta(hours=24))
+        self.assertIn("provider_restricted", {row.get("reason") for row in overview["queue"]})
+        self.assertEqual(self.enqueue("protected-after-backfill")["id"], failed["id"])
+
+    def test_backfill_skips_expired_failures_and_does_not_restart_their_pause_in_the_sweep(self):
+        self.buffer.failures[FIRST] = PERMANENT
+        [failed] = self.tick(enabled=False)
+        self.assertEqual(failed["reason"], "delivery_failed")
+        self.buffer.failures[FIRST] = {"message": SPAM}
+        check = Mock()
+        after = self.due + timedelta(hours=25)
+        [blocked] = self.tick(after, check_restriction=check)
+        check.assert_not_called()
+        self.assertEqual(blocked["reason"], "provider_restricted")
+        self.assertFalse(media_schedule.lane_paused(self.schedule, db_path=self.db, now=after))

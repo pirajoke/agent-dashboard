@@ -157,9 +157,10 @@ class MediaScheduleLanesTest(unittest.TestCase):
             media_schedule.publish_now(schedule, row["id"])
             sent = []
 
-            def publish(manifest, journal, settings, client, record, *, guard, delivery_retry, compacted):
+            def publish(manifest, journal, settings, client, record, *, guard, delivery_retry, compacted, check_only):
                 self.assertEqual(delivery_retry, "eligible")
                 self.assertFalse(compacted)
+                self.assertFalse(check_only)
                 guard()
                 sent.append((manifest["account"], settings["channels"][manifest["platform"]]))
                 saved = record({"external_id": "77", "url": link, "title": manifest["title"], "status": "published",

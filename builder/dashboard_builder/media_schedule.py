@@ -30,6 +30,7 @@ CHECK_LEASE = timedelta(minutes=3)
 CHECKS = (timedelta(minutes=5), STALE_CLAIM)
 CHECK_PATIENCE = timedelta(days=1)
 DELIVERY_SWEEP_MAX_AGE = timedelta(days=14)
+RESTRICTION_PAUSE = timedelta(hours=24)
 MAX_QUEUED = 90
 # Finished posts shown with the queue. A post that waits or needs the owner is never left out.
 DISPLAY_LIMIT = 100
@@ -37,7 +38,9 @@ ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url,
                "owner_cancelled, format, delivery_retries, substr(payload, 1, 1) = '{' AS has_draft, "
                "cover IS NOT NULL AS has_cover")
 # The post reached the provider, or may have: it never goes back into the plan from here.
-SENT_REASONS = ("reconciliation_required", "delivery_failed")
+SENT_REASONS = ("reconciliation_required", "delivery_failed", "provider_restricted")
+PROTECTED_REASONS = (*SENT_REASONS, "delivery_retry")
+PROTECTED_PARAMS = ", ".join("?" for _ in PROTECTED_REASONS)
 # A stopped or refused draft keeps its media this long, so the owner can still bring it back.
 RESTORE_FOR = timedelta(days=7)
 JOB_ID = re.compile(r"media-scheduled-[a-f0-9]{32}")
@@ -150,6 +153,7 @@ COLUMNS = {
     "delivery_retries": "INTEGER NOT NULL DEFAULT 0",
     "delivery_checked": "INTEGER NOT NULL DEFAULT 0",
     "delivery_check_started_at": "TEXT",
+    "restriction_checked": "INTEGER NOT NULL DEFAULT 0",  # old delivery failures still need a read check
     "owner_cancelled": "INTEGER NOT NULL DEFAULT 0",  # retain the delivery reason for duplicate protection
     "cover": "BLOB",  # a small first picture that outlives the draft
     "experiments": "TEXT",  # growth tags, separate from the provider payload
@@ -200,6 +204,10 @@ def _db(db_path: Path | str | None):
                 );
                 CREATE UNIQUE INDEX IF NOT EXISTS media_schedule_occupied_slot
                     ON media_schedule_queue (account, due_at) WHERE status <> 'cancelled';
+                CREATE TABLE IF NOT EXISTS media_schedule_pauses (
+                    account TEXT PRIMARY KEY,
+                    paused_until TEXT NOT NULL
+                );
             """)
             _add_columns(conn)
             yield conn
@@ -270,7 +278,9 @@ def _actions(row) -> list[str]:
     if row["status"] not in ("missed", "blocked", "cancelled"):
         return []
     again = []
-    if row["has_draft"] and row["reason"] not in SENT_REASONS:
+    if row["has_draft"] and row["reason"] == "provider_restricted" and row["status"] == "blocked":
+        again = ["edit"]
+    elif row["has_draft"] and row["reason"] not in SENT_REASONS:
         if row["reason"] == "delivery_retry":
             again = ["restore"]
         elif not row["delivery_retries"]:
@@ -310,10 +320,11 @@ def _same_post(conn, config: dict, edition: str, payload: str, job_id: str = "")
         SELECT * FROM media_schedule_queue WHERE (substr(account, 1, 2) = 'x:') = ?
             AND {"account = ?" if account in OWN_PROJECT else "account NOT IN (?, ?)"} AND (edition = ? OR payload = ?)
             AND (status IN ('queued', 'sending', 'published') OR delivery_retries > 0
-                 OR reason IN ('reconciliation_required', 'delivery_failed', 'delivery_retry')) AND id <> ?
+                 OR reason IN ({PROTECTED_PARAMS})) AND id <> ?
         ORDER BY due_at DESC LIMIT 1
     """, (config.get("platform") == "x", *((account,) if account in OWN_PROJECT else OWN_PROJECT),
-          edition, payload if payload.startswith("sha256:") else _payload_digest(payload), job_id)).fetchone()
+          edition, payload if payload.startswith("sha256:") else _payload_digest(payload),
+          *PROTECTED_REASONS, job_id)).fetchone()
 
 
 def _cover(images: list) -> bytes | None:
@@ -396,11 +407,11 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
                 raise ScheduleError("idempotency_conflict", 409)
             return {**_public_row(_row(conn, row["id"]), now), "reused": True}
         # This text is planned again, so its earlier refused copy no longer waits for a decision.
-        conn.execute("""
+        conn.execute(f"""
             UPDATE media_schedule_queue SET status = 'cancelled', reason = 'replaced'
             WHERE account = ? AND edition = ? AND status IN ('missed', 'blocked')
-                AND COALESCE(reason, '') NOT IN ('reconciliation_required', 'delivery_failed', 'delivery_retry')
-        """, (account, edition))
+                AND COALESCE(reason, '') NOT IN ({PROTECTED_PARAMS})
+        """, (account, edition, *PROTECTED_REASONS))
         if platform == "x":
             _check_x_length(config, body["caption"].strip())
         count = conn.execute(
@@ -429,7 +440,26 @@ def _row(conn, job_id: str):
     return conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (job_id,)).fetchone()
 
 
+def _pause_deadline(conn, account: str) -> datetime | None:
+    row = conn.execute("SELECT paused_until FROM media_schedule_pauses WHERE account = ?", (account,)).fetchone()
+    return datetime.fromisoformat(row["paused_until"]) if row else None
+
+
+def _pause_lane(conn, account: str, failure_at: datetime) -> None:
+    conn.execute("""
+        INSERT INTO media_schedule_pauses (account, paused_until) VALUES (?, ?)
+        ON CONFLICT(account) DO UPDATE SET paused_until = MAX(paused_until, excluded.paused_until)
+    """, (account, _stamp(failure_at + RESTRICTION_PAUSE)))
+
+
+def lane_paused(config: dict, *, db_path=None, now: datetime | None = None) -> bool:
+    with _db(db_path) as conn:
+        until = _pause_deadline(conn, _queue_account(config))
+    return until is not None and until > _utc(now)
+
+
 def _free_slots(conn, config: dict, account: str, now: datetime):
+    now = max(now, _pause_deadline(conn, account) or now)
     occupied = {row[0] for row in conn.execute(
         "SELECT due_at FROM media_schedule_queue WHERE account = ? AND due_at > ? AND status <> 'cancelled'",
         (account, _stamp(now)),
@@ -511,6 +541,8 @@ def publish_now(config: dict, job_id: str, *, db_path=None, now: datetime | None
     """Make a planned post due at once. The worker sends it like any other, exactly once."""
     now = _utc(now)
     with _owned_row(config, job_id, "now", db_path, now) as (conn, row):
+        if (_pause_deadline(conn, _queue_account(config)) or now) > now:
+            raise ScheduleError("paused_restriction", 409)
         if datetime.fromisoformat(row["due_at"]) > now:
             _plan(conn, row["id"], _stamp(now))
         return _public_row(_row(conn, row["id"]), now)
@@ -522,8 +554,8 @@ def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None
     now = _utc(now)
     platform = config.get("platform", "instagram")
     with _owned_row(config, job_id, "edit", db_path, now) as (conn, row):
-        draft = json.loads(conn.execute(
-            "SELECT payload FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()[0])
+        saved = conn.execute("SELECT payload, edition FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
+        draft = json.loads(saved["payload"])
         files = media_video.FIELDS if row["format"] == "video" else {"images"}
         _, title, payload, _ = _draft(
             {"idempotency_key": "owner-edit", "title": title, "caption": text,
@@ -533,9 +565,21 @@ def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None
             _check_x_length(config, text)
         if _same_post(conn, config, edition, payload, row["id"]):
             raise ScheduleError("duplicate_post", 409)
+        job_id = f"media-scheduled-{uuid4().hex}"
+        if row["reason"] == "provider_restricted":
+            if edition == saved["edition"]:
+                raise ScheduleError("restriction_edit_text", 409)
+            # Keep the original Buffer identity protected. Only the changed text is a new draft.
+            conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (row["id"],))
+            conn.execute("""
+                INSERT INTO media_schedule_queue (id, account, request_key, payload, edition, title, due_at,
+                    status, reason, text, image_count, cover, format, experiments)
+                SELECT ?, account, ?, ?, ?, ?, due_at, 'blocked', 'restriction_edited', ?,
+                    image_count, cover, format, experiments FROM media_schedule_queue WHERE id = ?
+            """, (job_id, job_id, payload, edition, title, text, row["id"]))
+            return _public_row(_row(conn, job_id), now)
         # The delivery journal belongs to one exact text. Nothing was sent under the old id, so
         # the new wording gets its own, and a page that still shows the old one cannot act on it.
-        job_id = f"media-scheduled-{uuid4().hex}"
         conn.execute("""
             UPDATE media_schedule_queue SET id = ?, title = ?, text = ?, payload = ?, edition = ?, refusals = 0
             WHERE id = ?
@@ -586,6 +630,9 @@ def overview(config: dict, *, db_path=None, now: datetime | None = None, provide
     account = _queue_account(config)
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN")
+        paused_until = _pause_deadline(conn, account)
+        if paused_until is not None and paused_until <= now:
+            paused_until = None
         queue = [_public_row(row, now) for row in conn.execute(f"""
             SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE account = ? AND (
                 status IN ('queued', 'sending', 'blocked', 'missed') OR id IN (
@@ -602,9 +649,10 @@ def overview(config: dict, *, db_path=None, now: datetime | None = None, provide
     slots = []
     for due, slot in calendar:
         row = occupied.get(slot["due_at"])
-        status = "free" if due > now else "passed"
+        status = "passed" if due <= now else "paused" if paused_until and due <= paused_until else "free"
         slots.append({**slot, "status": status, **(row or {})})
-    return {**config, "slots": slots, "queue": queue, "provider_configured": bool(provider_configured)}
+    return {**config, "slots": slots, "queue": queue, "provider_configured": bool(provider_configured),
+            "paused_until": _stamp(paused_until) if paused_until else None}
 
 
 def _verified_receipt(receipt: object, manifest: dict) -> bool:
@@ -638,21 +686,34 @@ def _roll_forward(conn, config: dict, account: str, now: datetime, reason: str, 
                            "delivery_retry" if row["delivery_retries"] else reason, per_day)
 
 
-def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, reason: str, per_day: int) -> bool:
+def _defer_paused(conn, config: dict, account: str, now: datetime, until: datetime, per_day: int) -> None:
+    # Reserve the next free slots in the order the displaced posts would have run.
+    displaced = conn.execute("""
+        SELECT id, due_at, delivery_retries FROM media_schedule_queue
+        WHERE account = ? AND status = 'queued' AND due_at <= ? ORDER BY due_at, id
+    """, (account, _stamp(until))).fetchall()
+    for row in displaced:
+        _move_to_free_slot(conn, config, account, now, row, "paused_restriction", per_day, paused_until=until)
+
+
+def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, reason: str, per_day: int, *,
+                       paused_until: datetime | None = None) -> bool:
+    earliest = max(now, paused_until or now)
     zone = ZoneInfo(config["timezone"])
-    today = now.astimezone(zone).date()
+    today = earliest.astimezone(zone).date()
     original_day = datetime.fromisoformat(row["due_at"]).astimezone(zone).date()
     # Weekly planning starts on Sunday. A late worker must not displace the next week's posts.
     end = original_day + timedelta(days=7 - (original_day.weekday() + 1) % 7)
     retry_until = None
-    if reason == "delivery_retry":
+    retry = reason == "delivery_retry" or (reason == "paused_restriction" and row["delivery_retries"])
+    if retry:
         end = today + timedelta(days=35)  # A provider failure can be discovered after its planning week.
         # Moves that don't spend the retry are bounded: two weeks after the failure, the owner decides.
         started = conn.execute("SELECT delivery_check_started_at FROM media_schedule_queue WHERE id = ?",
                                (row["id"],)).fetchone()
         started = started["delivery_check_started_at"] if started is not None else None
         retry_until = (datetime.fromisoformat(started) if started else now) + DELIVERY_SWEEP_MAX_AGE
-        if retry_until <= now:
+        if retry_until <= earliest:
             end = today
     days = max(0, (end - today).days)
     occupied, filled = set(), Counter()
@@ -664,20 +725,22 @@ def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, rea
             WHERE account = ? AND id <> ? AND due_at >= ? AND due_at < ? AND status <> 'cancelled'
         """, (account, row["id"], _stamp(start), _stamp(stop))):
             occupied.add(slot["due_at"])
+            if paused_until is not None and slot["status"] == "queued" and slot["due_at"] <= _stamp(paused_until):
+                continue  # These reservations are also moving, so they do not fill the day's quota.
             if slot["status"] in ("queued", "sending", "published"):
                 day = datetime.fromisoformat(slot["due_at"]).astimezone(zone).date()
                 filled[day.isoformat()] += 1
-        for due, slot in _calendar(config, now, days):
+        for due, slot in _calendar(config, earliest, days):
             if retry_until is not None and due > retry_until:
                 break
-            if due > now and slot["due_at"] not in occupied and filled[slot["date"]] < per_day:
+            if due > earliest and slot["due_at"] not in occupied and filled[slot["date"]] < per_day:
                 conn.execute("""
                     UPDATE media_schedule_queue
                     SET status = 'queued', claimed_at = NULL, lease_until = NULL, due_at = ?, reason = ?
                     WHERE id = ?
                 """, (slot["due_at"], reason, row["id"]))
                 return True
-    if reason == "delivery_retry":
+    if retry:
         conn.execute("""
             UPDATE media_schedule_queue SET status = 'blocked', reason = 'delivery_failed',
                 delivery_checked = 1, lease_until = NULL WHERE id = ?
@@ -699,7 +762,7 @@ def _refused(reason: str) -> bool:
             or media_buffer.REFUSED.fullmatch(reason) is not None)
 
 
-def _claim(conn, account: str, now: datetime, resumable: bool, recover_delivery: bool):
+def _claim(conn, account: str, now: datetime, resumable: bool, recover_delivery: bool, *, check_only: bool):
     """Lease one row: a claimed one whose check is due, otherwise the next post in its slot."""
     row, lease = None, _stamp(now + CHECK_LEASE)
     if resumable:
@@ -710,6 +773,8 @@ def _claim(conn, account: str, now: datetime, resumable: bool, recover_delivery:
     if row is not None:
         conn.execute("UPDATE media_schedule_queue SET lease_until = ? WHERE id = ?", (lease, row["id"]))
         return row, lease
+    if check_only:
+        return None, lease
     row = conn.execute("""
         SELECT * FROM media_schedule_queue WHERE account = ? AND status = 'queued' AND due_at <= ?
         ORDER BY due_at LIMIT 1
@@ -735,32 +800,67 @@ def _claim(conn, account: str, now: datetime, resumable: bool, recover_delivery:
     return row, lease
 
 
+def _backfill_restrictions(account: str, now: datetime, db_path, check_restriction) -> bool:
+    """Check recent legacy failures before the first new claim, including spent retries."""
+    with _db(db_path) as conn:
+        candidates = conn.execute("""
+            SELECT id, COALESCE(claimed_at, due_at) AS failed_at FROM media_schedule_queue
+            WHERE account = ? AND status = 'blocked' AND reason = 'delivery_failed'
+                AND restriction_checked = 0 AND COALESCE(claimed_at, due_at) > ?
+            ORDER BY failed_at DESC
+        """, (account, _stamp(now - RESTRICTION_PAUSE))).fetchall()
+    for row in candidates:
+        try:
+            restricted = check_restriction(row["id"])
+        except media_direct_publish.CheckLater:
+            return True
+        with _db(db_path) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            updated = conn.execute("""
+                UPDATE media_schedule_queue SET reason = ?, restriction_checked = 1
+                WHERE id = ? AND status IN ('blocked', 'cancelled') AND reason = 'delivery_failed'
+                    AND restriction_checked = 0
+            """, ("provider_restricted" if restricted else "delivery_failed", row["id"]))
+            if updated.rowcount and restricted:
+                # The older worker kept the time of the actual claim, but no failure timestamp.
+                _pause_lane(conn, account, datetime.fromisoformat(row["failed_at"]))
+    return False
+
+
 def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = None,
                  provider_configured=False, unavailable_reason: str = "waiting_provider",
                  resumable=False, per_day: int | None = None, on_provider_outcome=None,
-                 recover_delivery=False) -> list[dict]:
+                 recover_delivery=False, check_restriction=None) -> list[dict]:
     """Send or check one post. `resumable` means that publish() never sends the same row twice."""
     if unavailable_reason not in UNAVAILABLE_REASONS:
         raise ScheduleError("invalid_unavailable_reason")
-    now = _utc(now)
+    fixed_now, now = now, _utc(now)
     is_x = config.get("platform") == "x"
     account = _queue_account(config)
     if per_day is None:
         per_day = min(len(slots) for slots in config["week"].values())
+    checking_legacy = (provider_configured and check_restriction is not None
+                       and _backfill_restrictions(account, now, db_path, check_restriction))
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
+        until = _pause_deadline(conn, account)
+        paused = until is not None and until > now
+        if until is not None:
+            _defer_paused(conn, config, account, now, until, per_day)
         if not resumable:
             conn.execute("""
                 UPDATE media_schedule_queue SET status = 'blocked', reason = 'reconciliation_required'
                 WHERE account = ? AND status = 'sending' AND claimed_at <= ?
                     AND COALESCE(reason, '') <> 'awaiting_confirmation'
             """, (account, _stamp(now - STALE_CLAIM)))
-        _roll_forward(conn, config, account, now,
-                      unavailable_reason if not provider_configured else "slot_missed", per_day)
+        if not (paused or checking_legacy):
+            _roll_forward(conn, config, account, now,
+                          unavailable_reason if not provider_configured else "slot_missed", per_day)
         _compact_finished(conn, account, now)
         if not provider_configured:
             return []
-        row, lease = _claim(conn, account, now, resumable, recover_delivery)
+        check_only = paused or checking_legacy
+        row, lease = _claim(conn, account, now, resumable, recover_delivery, check_only=check_only)
         if row is None:
             return []
 
@@ -782,6 +882,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             manifest["video"] = None
     status, reason, url, publication_id = "blocked", "reconciliation_required", None, None
     receipt, not_sent, lease_until = None, None, None
+    restriction_at = None
     move_retry = False
     try:
         if draft is None and not (recover_delivery and (sweep or retry)):
@@ -795,9 +896,14 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         try:
             if recover_delivery:
                 mode = "retry" if retry else ("sweep" if sweep else "eligible")
-                receipt = publish(manifest, delivery_retry=mode, compacted=draft is None)
+                receipt = publish(manifest, delivery_retry=mode, compacted=draft is None,
+                                  **({"check_only": True} if check_only else {}))
             else:
-                receipt = publish(manifest)
+                receipt = publish(manifest, check_only=True) if check_only else publish(manifest)
+        except media_buffer.ProviderRestricted:
+            reason = "provider_restricted"
+            restriction_at = (datetime.fromisoformat(row["claimed_at"] or row["due_at"])
+                              if sweep else _utc(fixed_now))
         except media_buffer.RetryDelivery:
             move_retry = recover_delivery and not retry
         except media_direct_publish.CheckLater as error:
@@ -823,7 +929,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             reason = (str(error) if str(error) in known else "delivery_failed" if retry else "provider_rejected")
         except media_direct_publish.NotSent as error:
             local_reason = str(error)
-            if local_reason in ("slot_expired", "schedule_inactive", "waiting_provider"):
+            if local_reason in ("slot_expired", "schedule_inactive", "waiting_provider", "paused_restriction"):
                 not_sent = local_reason
             elif retry:
                 reason = "delivery_failed"
@@ -836,7 +942,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
             pass
     if _verified_receipt(receipt, manifest):
         status, reason, url, publication_id = "published", None, receipt["url"], receipt["publication_id"]
-    elif sweep:
+    elif sweep and reason != "provider_restricted":
         status, reason = "blocked", "delivery_failed"
 
     outcome = None
@@ -846,6 +952,11 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         owned = conn.execute(
             "SELECT 1 FROM media_schedule_queue WHERE id = ? AND status = ? AND lease_until = ?",
             (row["id"], "blocked" if sweep else "sending", lease)).fetchone()
+        until = _pause_deadline(conn, account)
+        new_pause = owned and restriction_at is not None and restriction_at + RESTRICTION_PAUSE > now
+        if new_pause:
+            _pause_lane(conn, account, restriction_at)
+            until = _pause_deadline(conn, account)
         if owned and move_retry:
             conn.execute("""
                 UPDATE media_schedule_queue SET delivery_check_started_at = COALESCE(delivery_check_started_at, ?)
@@ -856,8 +967,11 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
                     UPDATE media_schedule_queue SET status = 'blocked', reason = 'delivery_failed',
                         lease_until = NULL, delivery_checked = 1 WHERE id = ?
                 """, (row["id"],))
-            elif _move_to_free_slot(conn, config, account, now, row, "delivery_retry", per_day):
+            elif _move_to_free_slot(conn, config, account, now, row, "delivery_retry", per_day,
+                                    paused_until=until if until and until > now else None):
                 conn.execute("UPDATE media_schedule_queue SET delivery_retries = 1 WHERE id = ?", (row["id"],))
+        elif owned and not_sent == "paused_restriction":
+            _move_to_free_slot(conn, config, account, now, row, "paused_restriction", per_day, paused_until=until)
         elif owned and not_sent == "provider_refused":
             refusals = row["refusals"] + 1
             conn.execute("UPDATE media_schedule_queue SET refusals = ? WHERE id = ?", (refusals, row["id"]))
@@ -881,10 +995,14 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
                 outcome = "published"
             conn.execute("""
                 UPDATE media_schedule_queue SET status = ?, reason = ?, url = ?, publication_id = ?, lease_until = ?,
-                    delivery_checked = ?
+                    delivery_checked = ?, restriction_checked = MAX(restriction_checked, ?)
                 WHERE id = ?
             """, (status, reason, url, publication_id, lease_until,
-                  int(recover_delivery and reason == "delivery_failed" and lease_until is None), row["id"]))
+                  int(recover_delivery and reason == "delivery_failed" and lease_until is None),
+                  int(check_restriction is not None and reason == "delivery_failed" and lease_until is None),
+                  row["id"]))
+        if new_pause:
+            _defer_paused(conn, config, account, now, until, per_day)
         _compact_finished(conn, account, now)
         saved = conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
     if outcome is not None and on_provider_outcome is not None:
