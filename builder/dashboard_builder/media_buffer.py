@@ -43,11 +43,35 @@ _CHANNEL = ("query($id: ChannelId!) { channel(input: {id: $id}) "
             "{ id name service type isDisconnected isLocked organizationId } }")
 _CREATE = ("mutation($input: CreatePostInput!) { createPost(input: $input) { __typename "
            "... on PostActionSuccess { post { id } } ... on MutationError { message } } }")
-_POST = "query($id: PostId!) { post(input: {id: $id}) { id status externalLink sentAt channelId } }"
+_POST = ("query($id: PostId!) { post(input: {id: $id}) "
+         "{ id status externalLink sentAt channelId text error { message rawError } } }")
+_POST_ASSETS = ("query($id: PostId!) { post(input: {id: $id}) { id channelId assets "
+                "{ id source status ... on VideoAsset { video { thumbnailOffset } } } } }")
 
 
 _RECENT = ("query($input: PostsInput!) { posts(first: 50, input: $input) "
            "{ edges { node { id text channelId assets { id } } } } }")
+_SENT = ("query($input: PostsInput!, $after: String) { posts(first: 50, input: $input, after: $after) "
+         "{ edges { node { id status text channelId externalLink sentAt assets { id source } } } "
+         "pageInfo { hasNextPage endCursor } } }")
+_TRANSIENT = re.compile(
+    r"\b(?:unknown error|please retry|try again|temporar(?:y|ily)|transient|"
+    r"time[ -]?outs?|timed out|connection reset|internal server error|bad gateway|"
+    r"service unavailable|(?:http|status(?: code)?|error|code)[ _:=/-]*5(?:\d{2}|xx))\b",
+    re.IGNORECASE,
+)
+_PERMANENT = re.compile(
+    r"\b(?:aspect ratio|dimensions?|caption|too long|too (?:large|small)|rejected|"
+    r"unsupported|not supported|invalid|permissions?|auth(?:entication|orization)?|unauthori[sz]ed|"
+    r"forbidden|credentials?|tokens?|disconnect(?:ed|ion)?|reconnect|account locked|"
+    r"policy|guidelines?|copyright|violat\w*|not allowed|access denied|"
+    r"(?:http|status(?: code)?|error|code)[ _:=/-]*4\d{2})\b",
+    re.IGNORECASE,
+)
+
+
+class RetryDelivery(Rejected):
+    """The first post failed and Buffer's sent history is clear."""
 
 
 class RateLimited(PublishError):
@@ -197,7 +221,8 @@ def _created_id(result: object) -> str | None:
     return post_id if isinstance(post_id, str) and _ID.fullmatch(post_id) else None
 
 
-def _create(manifest: dict, files: list[bytes], settings: dict, journal, client, guard) -> None:
+def _create(manifest: dict, files: list[bytes], settings: dict, journal, client, guard, *,
+            replay_assets: list | None = None, retrying: bool = False) -> None:
     platform = manifest["platform"]
     video = "video" in manifest
     channel_id = settings["channels"][platform]
@@ -206,7 +231,9 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
         problem = channel_problem(channel, platform=platform, account=manifest["account"])
         if problem:
             raise NotSent(problem)
-        if files:
+        if replay_assets is not None:
+            assets = replay_assets
+        elif files:
             ids = _upload_all(files, settings, journal, client, video=video)
             assets = [{"video" if video else "image": {"id": asset}} for asset in ids]
             if video and platform == "instagram":
@@ -248,12 +275,13 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
         journal.save(pending=None, buffer_post=post_id)
         return
     kind = result.get("__typename") if isinstance(result, dict) else None
+    clear_pending = {"pending": None, "retry_failed": True} if retrying else {"pending": None}
     if refused or kind in REFUSED_TYPES:
-        journal.save(pending=None)
+        journal.save(**clear_pending)
         raise NotSent("provider_refused")
     if kind == "InvalidInputError":
         # Buffer will never accept this text or media, so another slot cannot help.
-        journal.save(pending=None)
+        journal.save(**clear_pending)
         raise Rejected("provider_rejected")
     # A lost, partial or unexpected reply does not prove that Buffer did not take the post.
     # The entry stays pending, and the next checks look for the post instead of sending again.
@@ -301,20 +329,16 @@ def _find_created(manifest: dict, settings: dict, journal, client) -> None:
             continue
         attached = [asset.get("id") for asset in node.get("assets") or [] if isinstance(asset, dict)]
         if attached == assets and _lines(node.get("text")) == _lines(text):
-            matches.add(_created_id({"post": node}))
+            post_id = _created_id({"post": node})
+            if post_id != (journal.state.get("previous_buffer_post") or {}).get("id") or post_id is None:
+                matches.add(post_id)
     if len(matches) != 1 or None in matches:
         raise AwaitingDelivery("awaiting_confirmation")
     journal.save(pending=None, buffer_post=matches.pop())
 
 
-def _delivered(manifest: dict, settings: dict, journal, client) -> dict | None:
+def _receipt_details(manifest: dict, post: dict) -> dict | None:
     platform = manifest["platform"]
-    post = _read(client, _POST, {"id": journal.state["buffer_post"]}).get("post")
-    if (not isinstance(post, dict) or post.get("id") != journal.state["buffer_post"]
-            or post.get("channelId") != settings["channels"][platform]):
-        return None
-    if post.get("status") == "error":
-        raise Rejected("delivery_failed")
     link = _public_link(platform, manifest["account"], post.get("externalLink"))
     if post.get("status") != "sent" or link is None:
         return None
@@ -331,17 +355,161 @@ def _delivered(manifest: dict, settings: dict, journal, client) -> dict | None:
     }
 
 
+def _retryable(error: object) -> bool:
+    if not isinstance(error, dict):
+        return False
+    fields = [re.sub(r'[_"]+', " ", value).strip() for key in ("message", "rawError")
+              if isinstance(value := error.get(key), str)]
+    return not any(_PERMANENT.search(value) or re.fullmatch(r"4\d{2}", value) for value in fields) and any(
+        _TRANSIENT.search(value) or re.fullmatch(r"5\d{2}", value) for value in fields)
+
+
+def _post(client, post_id: str, channel_id: str, query: str = _POST) -> dict:
+    post = _read(client, query, {"id": post_id}).get("post")
+    if not isinstance(post, dict) or post.get("id") != post_id or post.get("channelId") != channel_id:
+        return {}
+    return post
+
+
+def _delivery_assets(manifest, journal, client, post_id, channel_id, compacted) -> list:
+    if not compacted:
+        if "video" in manifest or journal.state.get("buffer_assets"):
+            kind = "video" if "video" in manifest else "image"
+            assets = [{kind: {"id": asset}} for asset in journal.state["buffer_assets"]]
+            if kind == "video" and manifest["platform"] == "instagram":
+                assets[0][kind]["metadata"] = {"thumbnailOffset": manifest["thumbnailOffset"]}
+            return assets
+        return [{"image": {"url": url}} for url in manifest["images"]]
+
+    # Older workers compacted failed drafts. Recover their exact attachments from Buffer.
+    attachments = _post(client, post_id, channel_id, _POST_ASSETS).get("assets")
+    kind = "video" if "video" in manifest else "image"
+    if (not isinstance(attachments, list) or not attachments
+            or (kind == "video" and len(attachments) != 1)):
+        raise Rejected("delivery_failed")
+    uploaded = journal.state.get("buffer_assets")
+    assets = []
+    for asset in attachments:
+        if not isinstance(asset, dict) or asset.get("status") != "ready":
+            raise Rejected("delivery_failed")
+        asset_id = asset.get("id")
+        if uploaded and isinstance(asset_id, str) and _ID.fullmatch(asset_id):
+            attachment = {"id": asset_id}
+        elif not uploaded and kind == "image" and media_direct_publish._https_url(asset.get("source")):
+            attachment = {"url": asset["source"]}
+        else:
+            raise Rejected("delivery_failed")
+        if kind == "video" and manifest["platform"] == "instagram":
+            offset = (asset.get("video") or {}).get("thumbnailOffset")
+            if type(offset) is int and offset >= 0:
+                attachment["metadata"] = {"thumbnailOffset": offset}
+        assets.append({kind: attachment})
+    if uploaded:
+        if [asset[kind]["id"] for asset in assets] != uploaded:
+            raise Rejected("delivery_failed")
+    else:
+        linked = {**manifest, "images": [asset["image"]["url"] for asset in assets]}
+        try:
+            digest, _ = media_direct_publish._digest(linked)
+        except PublishError:
+            raise Rejected("delivery_failed") from None
+        if digest != journal.state["digest"]:
+            raise Rejected("delivery_failed")
+    return assets
+
+
+def _matching_assets(expected: list, attached: object) -> bool:
+    if not isinstance(attached, list) or not all(isinstance(asset, dict) for asset in attached):
+        raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+    if len(expected) != len(attached):
+        return False
+    for asset, actual in zip(expected, attached):
+        expected_asset = next(iter(asset.values()))
+        key, field = ("id", "id") if "id" in expected_asset else ("url", "source")
+        value = actual.get(field)
+        if not isinstance(value, str) or not value:
+            raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+        if expected_asset[key] != value:
+            return False
+    return True
+
+
+def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | None:
+    text = _lines(manifest.get("text", manifest.get("caption")))
+    variables = {"input": {"organizationId": settings["organization_id"],
+                           "filter": {"channelIds": [channel_id], "status": ["sent"]},
+                           "sort": [{"field": "createdAt", "direction": "desc"}]}}
+    cursors = set()
+    # Buffer filters on creation and scheduled time, not sentAt. A post created before this
+    # attempt can have gone out after it, so check sentAt while paging the channel history.
+    while True:
+        found = _read(client, _SENT, variables).get("posts")
+        edges = found.get("edges") if isinstance(found, dict) else None
+        page = found.get("pageInfo") if isinstance(found, dict) else None
+        if not isinstance(edges, list) or not isinstance(page, dict):
+            raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+        for edge in edges:
+            node = edge.get("node") if isinstance(edge, dict) else None
+            if (not isinstance(node, dict) or not isinstance(node.get("text"), str)
+                    or not isinstance(node.get("channelId"), str) or not isinstance(node.get("status"), str)):
+                raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+            if (node.get("channelId") != channel_id or node.get("status") != "sent"
+                    or _lines(node["text"]) != text):
+                continue
+            try:
+                when = media_direct_publish.parse_timestamp(node.get("sentAt"))
+                if when.tzinfo is None:
+                    raise ValueError
+            except ValueError:
+                raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT) from None
+            if when >= since and _matching_assets(assets, node.get("assets")):
+                published = _receipt_details(manifest, node)
+                if published is None:
+                    raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+                return published
+        if page.get("hasNextPage") is False:
+            return None
+        cursor = page.get("endCursor")
+        if page.get("hasNextPage") is not True or not isinstance(cursor, str) or not cursor or cursor in cursors:
+            raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+        cursors.add(cursor)
+        variables["after"] = cursor
+
+
+def _recover_delivery(manifest, settings, journal, client, post, channel_id, compacted) -> dict | None:
+    previous = journal.state.get("previous_buffer_post")
+    if not _retryable(post.get("error")):
+        raise Rejected("delivery_failed")
+    if compacted and _lines(post.get("text")) != _lines(manifest.get("text", manifest.get("caption"))):
+        raise Rejected("delivery_failed")
+    attempt = previous or {"id": post["id"], "at": journal.state.get("pending_at"),
+                           "assets": _delivery_assets(manifest, journal, client, post["id"], channel_id, compacted)}
+    try:
+        since = media_direct_publish.parse_timestamp(attempt["at"]).replace(microsecond=0)
+        if since.tzinfo is None:
+            raise ValueError
+    except ValueError:
+        raise Rejected("delivery_failed") from None
+    published = _find_sent(manifest, settings, client, channel_id, since, attempt["assets"])
+    if published is None and previous is None:
+        # If the queue transaction is interrupted, the original claim still cannot send again.
+        journal.save(previous_buffer_post=attempt, buffer_post=None, pending=None, pending_at=None)
+    return published
+
+
 def publish(manifest: dict, journal_path: Path, settings: dict, client, record: Callable[[dict], dict], *,
-            guard: Callable[[], None] = lambda: None, sleep: Callable[[float], None] = time.sleep) -> dict:
+            guard: Callable[[], None] = lambda: None, sleep: Callable[[float], None] = time.sleep,
+            delivery_retry: str | None = None, compacted: bool = False) -> dict:
     """Send once, then return a verified receipt; safe to call again for the same queue row."""
     # The slot may move after a NotSent, so it is not part of the post identity.
     manifest = {key: value for key, value in manifest.items() if key != "publish_at"}
-    digest, files = media_direct_publish._digest(manifest, allow_video=True)
+    digest, files = (None, []) if compacted else media_direct_publish._digest(manifest, allow_video=True)
     if "posts" in manifest:
         raise Rejected("buffer_threads_unsupported")
     try:
         with media_direct_publish._locked_journal(journal_path):
-            return _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep)
+            return _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep,
+                                   delivery_retry, compacted)
     except PublishError as exc:
         if str(exc) == "publication_in_progress":
             # Another run holds this post; its journal will answer the next check.
@@ -349,23 +517,60 @@ def publish(manifest: dict, journal_path: Path, settings: dict, client, record: 
         raise
 
 
-def _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep) -> dict:
+def _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep,
+                    delivery_retry, compacted) -> dict:
     journal = media_direct_publish._Journal(journal_path, digest)
     transport = journal.state.get("transport")
+    if delivery_retry == "sweep" and transport != "buffer":
+        raise Rejected("delivery_failed")
     if transport != "buffer" and set(journal.state) != {"digest"}:
         raise PublishError("publication_requires_reconciliation")
+    if compacted and (transport != "buffer"
+                      or journal.state.get("format") != ("video" if "video" in manifest else "images")):
+        raise Rejected("delivery_failed")
     if journal.state.get("receipt") is not None:
         return journal.state["receipt"]
+    if journal.state.get("retry_failed"):
+        raise Rejected("delivery_failed")
     if journal.state.get("media_record") is None:
         if transport is None:
             # From here on the direct Meta and X path refuses this post.
             journal.save(transport="buffer", format="video" if "video" in manifest else "images")
+        previous = journal.state.get("previous_buffer_post")
+        channel_id = settings["channels"][manifest["platform"]]
+        published = None
         if journal.state.get("pending"):
             _find_created(manifest, settings, journal, client)
         elif journal.state.get("buffer_post") is None:
-            _create(manifest, files, settings, journal, client, guard)
-            sleep(FIRST_CHECK)
-        published = _delivered(manifest, settings, journal, client)
+            replay_assets = None
+            if previous:
+                original = _post(client, previous["id"], channel_id)
+                published = _receipt_details(manifest, original)
+                if published is None:
+                    if original.get("status") != "error":
+                        raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+                    published = _recover_delivery(manifest, settings, journal, client, original, channel_id, compacted)
+                if published is None and delivery_retry != "retry":
+                    raise RetryDelivery("delivery_retry")
+                if compacted:
+                    replay_assets = previous["assets"]
+            elif compacted or delivery_retry in ("sweep", "retry"):
+                # Only a staged retry can send without an active post on these paths.
+                raise Rejected("delivery_failed")
+            if published is None:
+                _create(manifest, files, settings, journal, client, guard, replay_assets=replay_assets,
+                        retrying=previous is not None)
+                sleep(FIRST_CHECK)
+        if published is None:
+            post = _post(client, journal.state["buffer_post"], channel_id)
+            if post.get("status") == "error":
+                if previous or delivery_retry not in ("eligible", "sweep"):
+                    raise Rejected("delivery_failed")
+                published = _recover_delivery(manifest, settings, journal, client, post, channel_id, compacted)
+                if published is None:
+                    raise RetryDelivery("delivery_retry")
+            else:
+                published = _receipt_details(manifest, post)
         if published is None:
             raise AwaitingDelivery("awaiting_confirmation")
         journal.save(media_record={

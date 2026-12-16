@@ -88,7 +88,7 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     def record(row: dict) -> dict:
         return media_factory.create_publication({**row, "platform": lane.publication}, db_path=db)
 
-    def publish(manifest: dict) -> dict:
+    def publish(manifest: dict, *, delivery_retry: str | None = None, compacted: bool = False) -> dict:
         text = manifest["text"] if is_x else manifest["caption"]
 
         def topic_guard() -> None:
@@ -109,7 +109,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
         if buffer is not None:
             try:
                 return media_buffer.publish(manifest, journal, buffer, media_buffer.Client(buffer["api_key"]),
-                                            record, guard=buffer_guard)
+                                            record, guard=buffer_guard, delivery_retry=delivery_retry,
+                                            compacted=compacted)
             except media_direct_publish.PublishError as error:
                 # Reason codes are fixed strings without post text or credentials.
                 if str(error) != "awaiting_confirmation":
@@ -149,7 +150,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     # Degraded health is reported to the panel. Scheduled sends still run so a recovered lane
     # can prove it works and clear the refusal streak with a verified publication.
     media_schedule.dispatch_due(schedule, publish, db_path=db, provider_configured=True,
-                                resumable=buffer is not None, per_day=per_day, on_provider_outcome=record_outcome)
+                                resumable=buffer is not None, recover_delivery=buffer is not None,
+                                per_day=per_day, on_provider_outcome=record_outcome)
     return 0
 
 

@@ -225,11 +225,13 @@ def _locked_journal(path: Path) -> Iterator[None]:
 
 
 class _Journal:
-    def __init__(self, path: Path, digest: str):
+    def __init__(self, path: Path, digest: str | None):
         self.path = path
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
+            if digest is None:
+                raise Rejected("delivery_failed") from None
             self.state = {"digest": digest}
             return
         with os.fdopen(fd, "rb") as source:
@@ -244,7 +246,7 @@ class _Journal:
             raise PublishError("invalid_journal") from None
         if not isinstance(saved, dict) or not isinstance(saved.get("digest"), str):
             raise PublishError("invalid_journal")
-        if saved["digest"] != digest:
+        if digest is not None and saved["digest"] != digest:
             raise PublishError("manifest_changed")
         self.state = saved
 

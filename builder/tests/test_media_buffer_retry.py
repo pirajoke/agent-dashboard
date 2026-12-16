@@ -1,0 +1,287 @@
+"""Reconcile a failed Buffer delivery before using its only automatic retry."""
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import tempfile
+from threading import Event
+import unittest
+from unittest.mock import Mock, patch
+
+from dashboard_builder import media_buffer, media_schedule
+from test_media_art_x_schedule import image
+from test_media_buffer import FakeBuffer, PublishError, SETTINGS
+from test_media_schedule import config_input
+
+
+TEMPORARY = {"message": "An unknown error occurred. Please retry the post."}
+PERMANENT = {"message": "Please try again.", "rawError": "Media rejected: unsupported aspect ratio"}
+FIRST, SECOND = "bufferpost000001", "bufferpost000002"
+NOW = datetime(2026, 12, 14, 10, tzinfo=timezone.utc)
+LINK = "https://www.instagram.com/p/Example123/"
+
+
+class RetryBuffer(FakeBuffer):
+    def __init__(self):
+        super().__init__("instagram")
+        self.failures = {FIRST: TEMPORARY}
+        self.sent_pages = {None: ([], None)}
+        self.sent_checks = []
+        self.sent_error = None
+
+    def graphql(self, query, variables):
+        if query == media_buffer._POST:
+            data = super().graphql(query, variables)["post"]
+            post_id = variables["id"]
+            error = self.failures.get(post_id)
+            return {"post": {**data, "text": "Example caption.", "externalLink": LINK,
+                             "status": "error" if error else "sent", "error": error}}
+        if query == media_buffer._POST_ASSETS:
+            return {"post": {"id": variables["id"], "channelId": self.channel["id"], "assets": [
+                {"id": f"asset{n:08d}", "status": "ready"} for n in (1, 2)]}}
+        if query == media_buffer._SENT:
+            self.sent_checks.append(variables.copy())
+            if self.sent_error:
+                raise self.sent_error
+            nodes, cursor = self.sent_pages[variables.get("after")]
+            return {"posts": {"edges": [{"node": node} for node in nodes],
+                              "pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor}}}
+        if query == media_buffer._CREATE and self.created:
+            self.create_reply = {"__typename": "PostActionSuccess", "post": {"id": SECOND}}
+        return super().graphql(query, variables)
+
+
+class MediaBufferRetryTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.db = Path(folder.name) / "factory.db"
+        self.buffer = RetryBuffer()
+        self.schedule = media_schedule.validate_config({**config_input(), "account": self.buffer.channel["name"]})
+        self.record = Mock(return_value={"id": 81})
+        self.use_row(self.enqueue())
+
+    def use_row(self, row):
+        self.row = row
+        self.due = datetime.fromisoformat(row["due_at"])
+        self.journal = self.db.parent / "journal" / f"{row['id']}.json"
+
+    def enqueue(self, key="example", caption="Example caption.", images=None):
+        return media_schedule.enqueue(self.schedule, {
+            "idempotency_key": f"test-retry-{key}", "title": "Example draft", "caption": caption,
+            "images": images if images is not None else [image(1), image(2)],
+        }, db_path=self.db, now=NOW)
+
+    def tick(self, at=None, *, enabled=True, per_day=None):
+        def publish(manifest, **options):
+            return media_buffer.publish(manifest, self.journal, SETTINGS, self.buffer, self.record,
+                                        sleep=lambda _: None, **options)
+
+        return media_schedule.dispatch_due(self.schedule, publish, db_path=self.db, now=at or self.due,
+                                           provider_configured=True, resumable=True, recover_delivery=enabled,
+                                           per_day=per_day)
+
+    def attempt(self):
+        return json.loads(self.journal.read_text())
+
+    def sent(self, **fields):
+        return {
+            "id": "differentpost001", "status": "sent", "channelId": self.buffer.channel["id"],
+            "text": "Example caption.\r\n", "externalLink": LINK,
+            # Use UTC in Buffer's wire format, including its trailing Z.
+            "sentAt": (datetime.now(timezone.utc) + timedelta(seconds=5)).isoformat().replace("+00:00", "Z"),
+            "assets": [{"id": f"asset{n:08d}"} for n in (1, 2)],
+            **fields,
+        }
+
+    def test_confirmed_absence_requeues_once_and_sends_a_new_buffer_post(self):
+        occupied = self.enqueue("another", "A different draft.")
+        [moved] = self.tick()
+        self.assertEqual((moved["status"], moved["reason"]), ("queued", "delivery_retry"))
+        self.assertGreater(moved["due_at"], occupied["due_at"])
+        self.assertEqual(self.attempt()["previous_buffer_post"]["id"], FIRST)
+        self.assertIsNone(self.attempt()["buffer_post"])
+        self.assertEqual(len(self.buffer.created), 1)
+        self.assertEqual(self.enqueue("same-edition")["id"], self.row["id"])
+        self.assertEqual(self.tick(), [])
+        self.assertEqual(len(self.buffer.sent_checks), 1)
+        self.assertEqual(self.buffer.sent_checks[0]["input"]["filter"],
+                         {"channelIds": [self.buffer.channel["id"]], "status": ["sent"]})
+        media_schedule.cancel(self.schedule, occupied["id"], db_path=self.db, now=self.due)
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        [published] = self.tick(retry_at)
+        self.assertEqual((published["status"], published["url"]), ("published", LINK))
+        self.assertEqual(len(self.buffer.created), 2)
+        self.assertEqual(self.attempt()["buffer_post"], SECOND)
+        self.assertEqual(self.attempt()["previous_buffer_post"]["id"], FIRST)
+        self.assertEqual(self.tick(retry_at), [])
+
+    def test_sent_match_uses_a_later_page_and_no_second_create(self):
+        self.buffer.sent_pages = {
+            None: ([self.sent(assets=[{"id": "otherasset01"}, {"id": "otherasset02"}]),
+                    self.sent(sentAt="2020-01-01T00:00:00Z")], "more"),
+            "more": ([self.sent()], None),
+        }
+        [published] = self.tick()
+        self.assertEqual((published["status"], published["url"]), ("published", LINK))
+        self.assertEqual(len(self.buffer.created), 1)
+        self.assertNotIn("previous_buffer_post", self.attempt())
+        self.assertEqual([query.get("after") for query in self.buffer.sent_checks], [None, "more"])
+
+    def test_uncertain_absence_is_rechecked_without_archiving_or_sending(self):
+        self.buffer.sent_error = PublishError("provider_response_unavailable")
+        [waiting] = self.tick()
+        self.assertEqual((waiting["status"], waiting["reason"]), ("sending", "awaiting_confirmation"))
+        self.assertEqual(self.attempt()["buffer_post"], FIRST)
+        self.assertEqual(self.tick(self.due + timedelta(minutes=1)), [])
+        self.assertEqual(len(self.buffer.created), 1)
+        self.buffer.sent_error = None
+        [moved] = self.tick(self.due + timedelta(minutes=15))
+        self.assertEqual(moved["reason"], "delivery_retry")
+
+    def test_repeat_hint_does_not_override_media_failure(self):
+        self.buffer.failures[FIRST] = PERMANENT
+        [blocked] = self.tick()
+        self.assertEqual((blocked["status"], blocked["reason"], blocked["actions"]),
+                         ("blocked", "delivery_failed", ["cancel"]))
+        self.assertEqual(self.tick(), [])
+        self.assertEqual(len(self.buffer.created), 1)
+        self.assertEqual(self.buffer.sent_checks, [])
+
+    def test_second_delivery_failure_stays_blocked(self):
+        [moved] = self.tick()
+        self.buffer.failures[SECOND] = TEMPORARY
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        [blocked] = self.tick(retry_at)
+        self.assertEqual((blocked["status"], blocked["reason"], blocked["actions"]),
+                         ("blocked", "delivery_failed", ["cancel"]))
+        self.assertEqual(self.tick(retry_at + timedelta(hours=1)), [])
+        self.assertEqual(len(self.buffer.created), 2)
+        self.assertEqual(len(self.buffer.sent_checks), 2)
+
+    def test_compacted_failure_from_an_older_worker_is_recovered_in_a_later_week(self):
+        with patch.object(media_schedule, "COMPACT_ABOVE", 100):
+            [blocked] = self.tick(enabled=False)
+        self.assertEqual((blocked["status"], blocked["reason"], blocked["has_draft"]),
+                         ("blocked", "delivery_failed", False))
+        later = self.due + timedelta(days=8)
+        [moved] = self.tick(later)
+        self.assertEqual((moved["status"], moved["reason"]), ("queued", "delivery_retry"))
+        self.assertGreater(datetime.fromisoformat(moved["due_at"]), later)
+        [published] = self.tick(datetime.fromisoformat(moved["due_at"]))
+        self.assertEqual(published["status"], "published")
+        self.assertEqual(self.buffer.created[0]["assets"], self.buffer.created[1]["assets"])
+        self.assertEqual(len(self.buffer.uploads), 2)
+
+    def test_legacy_sweep_defers_on_query_failure_and_rechecks_later(self):
+        self.tick(enabled=False)
+        self.buffer.sent_error = media_buffer.RateLimited("900")
+        [blocked] = self.tick()
+        self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "delivery_failed"))
+        self.assertEqual(self.tick(self.due + timedelta(minutes=1)), [])
+        self.buffer.sent_error = None
+        [moved] = self.tick(self.due + timedelta(minutes=15))
+        self.assertEqual(moved["reason"], "delivery_retry")
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_compacted_linked_slides_match_by_ordered_source_urls(self):
+        media_schedule.cancel(self.schedule, self.row["id"], db_path=self.db, now=NOW)
+        urls = ["https://example.com/first.jpg", "https://example.com/second.jpg"]
+        self.use_row(self.enqueue("linked", images=urls))
+        with patch.object(media_schedule, "COMPACT_ABOVE", 100):
+            [blocked] = self.tick(enabled=False)
+        self.assertFalse(blocked["has_draft"])
+        graphql = self.buffer.graphql
+
+        def linked(query, variables):
+            if query == media_buffer._POST_ASSETS:
+                return {"post": {"id": variables["id"], "channelId": self.buffer.channel["id"],
+                                 "assets": [{"id": None, "source": url, "status": "ready"} for url in urls]}}
+            return graphql(query, variables)
+
+        self.buffer.sent_pages = {None: ([self.sent(assets=[{"source": url} for url in urls])], None)}
+        with patch.object(self.buffer, "graphql", linked):
+            [published] = self.tick()
+        self.assertEqual(published["status"], "published")
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_other_worker_cannot_recover_the_same_row_during_the_lease(self):
+        self.tick(enabled=False)
+        entered, release = Event(), Event()
+        graphql = self.buffer.graphql
+
+        def hold(query, variables):
+            if query == media_buffer._SENT:
+                entered.set()
+                if not release.wait(5):
+                    raise AssertionError("test timed out waiting for the second worker")
+            return graphql(query, variables)
+
+        with patch.object(self.buffer, "graphql", hold), ThreadPoolExecutor(max_workers=1) as workers:
+            first = workers.submit(self.tick)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertEqual(self.tick(), [])
+            finally:
+                release.set()
+            [moved] = first.result(timeout=5)
+        self.assertEqual(moved["reason"], "delivery_retry")
+        self.assertEqual(len(self.buffer.sent_checks), 1)
+        self.assertEqual(self.tick(), [])
+
+    def test_retry_respects_daily_limit_and_rechecks_at_the_new_slot(self):
+        occupied = self.enqueue("another", "A different draft.")
+        [moved] = self.tick(per_day=1)
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        self.assertGreater(retry_at.date(), self.due.date())
+        media_schedule.cancel(self.schedule, occupied["id"], db_path=self.db, now=self.due)
+        self.buffer.sent_pages = {None: ([self.sent()], None)}
+        [published] = self.tick(retry_at)
+        self.assertEqual(published["status"], "published")
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_interrupted_slot_update_cannot_turn_the_original_claim_into_a_send(self):
+        with patch.object(media_schedule, "_move_to_free_slot", side_effect=RuntimeError("interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                self.tick()
+        self.assertIsNone(self.attempt()["buffer_post"])
+        [moved] = self.tick(self.due + media_schedule.CLAIM_LEASE)
+        self.assertEqual(moved["reason"], "delivery_retry")
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_interrupted_worker_does_not_repeat_a_second_create_that_buffer_refused(self):
+        [moved] = self.tick()
+        retry_at = datetime.fromisoformat(moved["due_at"])
+        self.buffer.create_error = "provider_http_403"
+        with patch.object(media_schedule, "_verified_receipt", side_effect=RuntimeError("interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                self.tick(retry_at)
+        [blocked] = self.tick(retry_at + media_schedule.CLAIM_LEASE)
+        self.assertEqual((blocked["status"], blocked["reason"]), ("blocked", "delivery_failed"))
+        self.assertEqual(len(self.buffer.created), 2)
+
+    def test_incomplete_sent_history_never_proves_absence(self):
+        graphql = self.buffer.graphql
+
+        def partial(query, variables):
+            if query == media_buffer._SENT:
+                return {"posts": {"edges": []}}
+            return graphql(query, variables)
+
+        with patch.object(self.buffer, "graphql", partial):
+            [waiting] = self.tick()
+        self.assertEqual(waiting["status"], "sending")
+        self.assertEqual(self.attempt()["buffer_post"], FIRST)
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_error_classification(self):
+        for error in (TEMPORARY, {"rawError": "HTTP_503"}, {"message": "Connection timed out"},
+                      {"message": "Temporarily unavailable"}, {"rawError": "502"}):
+            with self.subTest(error=error):
+                self.assertTrue(media_buffer._retryable(error))
+        for error in (PERMANENT, None, {"message": "Something failed"}, {"message": "Please retry",
+                      "rawError": '{"status": 403}'}, {"message": "Please try again: account disconnected"},
+                      {"message": "Temporary failure: caption too long"}, {"message": "Violates content policy"}):
+            with self.subTest(error=error):
+                self.assertFalse(media_buffer._retryable(error))
