@@ -5,6 +5,8 @@
 
   ~/.agent-bridge/subscriptions-mail.json   сервисы из обеих почт: статус, цена, цикл, следующее продление, тревоги
   ~/.agent-bridge/spend-sms.json            траты из SMS банков: сегодня / неделя / месяц, где больше всего, последние
+  ~/.agent-bridge/money-stats.json          статистика по месяцам в ₽ (копейки): итоги, категории, среднее
+  ~/.agent-bridge/money-advice.json         советы агента, куда тратить лучше (Макс 16.12)
 
 Command Center ничего не отменяет и не оплачивает: кнопок действий с деньгами нет.
 """
@@ -451,6 +453,96 @@ def mark(body: Any, base: Path | None = None) -> dict:
     return {"state": "ready", "id": did, "status": status}
 
 
+# Статистика и советы агента (Макс 16.12: «статистику веди и агент чтобы мог давать советы куда тратить лучше").
+# Суммы — целые копейки в рублях; Jarvis считает их сам, здесь только проверка формы и лимиты.
+MAX_STAT_MONTHS = 24
+MAX_STAT_CATEGORIES = 30
+MAX_STAT_TOP = 10
+MAX_UNCONVERTED = 8
+MAX_ADVICE = 5
+MAX_CENTS = 10 ** 15 - 1  # тот же предел, что у страницы (MONEY_MAX_CENTS) и у Jarvis
+ADVICE_STATUSES = {"ok", "error", "stale"}
+_MONTH_RE = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def _cents(value: Any, signed: bool = False) -> int | None:
+    """Целые копейки: только int (не bool и не float), в пределах MAX_CENTS; без signed — не меньше нуля."""
+    if isinstance(value, bool) or not isinstance(value, int) or abs(value) > MAX_CENTS:
+        return None
+    return value if signed or value >= 0 else None
+
+
+def _pct(value: Any) -> float | None:
+    number = _num(value)
+    return None if number is None or abs(number) > 1e6 else round(number, 1)
+
+
+def _month_row(m: dict) -> dict | None:
+    month, total = m.get("month"), _cents(m.get("total_cents"), signed=True)
+    if not isinstance(month, str) or not _MONTH_RE.fullmatch(month) or total is None:
+        return None
+    days = m.get("days_with_data")
+    categories = [{"label": _text(c.get("label"), 30), "cents": _cents(c.get("cents"), signed=True)}
+                  for c in _list(m.get("categories"), MAX_STAT_CATEGORIES)]
+    top = [{"merchant": _text(t.get("merchant"), 40), "cents": _cents(t.get("cents"), signed=True)}
+           for t in _list(m.get("top"), MAX_STAT_TOP)]
+    return {"month": month, "total_cents": total, "complete": m.get("complete") is True,
+            "days_with_data": days if isinstance(days, int) and not isinstance(days, bool) and 0 <= days <= 31 else None,
+            "categories": [c for c in categories if c["label"] and c["cents"] is not None],
+            "top": [t for t in top if t["merchant"] and t["cents"] is not None]}
+
+
+def stats(base: Path | None = None) -> dict | None:
+    """~/.agent-bridge/money-stats.json от Jarvis. Нет файла, он битый или не в рублях — None: карточки нет."""
+    raw = _read((base or _base()) / "money-stats.json")
+    if not raw or _cur(raw.get("currency")) != "RUB":
+        return None
+    months = {}
+    raw_months = raw.get("months")
+    for m in _list(raw_months[-MAX_STAT_MONTHS * 2:] if isinstance(raw_months, list) else None, MAX_STAT_MONTHS * 2):
+        row = _month_row(m)
+        if row:
+            months[row["month"]] = row  # повтор месяца — берём последний
+    categories = []
+    for c in _list(raw.get("categories"), MAX_STAT_CATEGORIES):
+        label, avg, last = _text(c.get("label"), 30), _cents(c.get("avg_cents"), signed=True), _cents(c.get("last_cents"), signed=True)
+        if not label or avg is None or last is None:
+            continue
+        share = _pct(c.get("share_pct"))
+        categories.append({"label": label, "avg_cents": avg, "last_cents": last, "change_pct": _pct(c.get("change_pct")),
+                           "share_pct": share if share is not None and 0 <= share <= 100 else None})
+    unconverted = [{"currency": _cur(u.get("currency")), "cents": _cents(u.get("cents"), signed=True)}
+                   for u in _list(raw.get("unconverted"), MAX_UNCONVERTED)]
+    return {"updated_at": _stamp(raw.get("updated_at")), "currency": "RUB", "since": _day(raw.get("since")),
+            "months": [months[k] for k in sorted(months)][-MAX_STAT_MONTHS:],
+            "average_month_cents": _cents(raw.get("average_month_cents"), signed=True),
+            "categories": categories,
+            "unconverted": [u for u in unconverted if u["currency"] and u["currency"] != "RUB" and u["cents"]]}
+
+
+def advice(base: Path | None = None) -> dict | None:
+    """~/.agent-bridge/money-advice.json: советы агента. Нет файла или он битый — None, остаются советы-правила."""
+    raw = _read((base or _base()) / "money-advice.json")
+    if not raw:
+        return None
+    items = []
+    for a in _list(raw.get("items"), MAX_ADVICE * 4):
+        title, text = _text(a.get("title"), 80), _text(a.get("text"), 400)
+        if not title and not text:
+            continue
+        items.append({"title": title, "text": text, "category": _text(a.get("category"), 30) or None,
+                      "saving_cents": _cents(a.get("saving_cents")) or None})
+        if len(items) >= MAX_ADVICE:
+            break
+    out = {"updated_at": _stamp(raw.get("updated_at")), "based_on": _day(raw.get("based_on")),
+           "status": _pick(raw.get("status"), ADVICE_STATUSES) or "stale", "model": _text(raw.get("model"), 40),
+           "items": items}
+    if out["status"] == "error":
+        out["error"] = _text(raw.get("error"), 160)
+    return out
+
+
 def overview(base: Path | None = None) -> dict:
     finances = finance(base)
-    return {"state": "ready", "subscriptions": subscriptions(base, finances), "spend": spend(base), "finance": finances}
+    return {"state": "ready", "subscriptions": subscriptions(base, finances), "spend": spend(base), "finance": finances,
+            "stats": stats(base), "advice": advice(base)}

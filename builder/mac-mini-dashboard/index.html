@@ -5077,6 +5077,38 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-tip-go:hover, .money-tip-go:focus-visible { color: var(--g-ink); border-color: currentColor; }
 .money-tip-go:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 .money-flow .money-card-head { align-items: center; margin-bottom: 4px; }
+/* Советы агента (16.12): своя группа над правилами, подпись «агент · обновлено …» */
+.money-advice { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--g-line); }
+.money-advice-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 2px; font-size: 12px; color: var(--g-muted); }
+.money-advice-stale { font-style: italic; }
+.money-advice-list p b { display: block; font-weight: 650; }
+.money-advice-list .money-advice-foot { display: block; margin-top: 2px; font-size: 12px; color: var(--g-muted); }
+.money-advice-list .money-advice-foot b { display: inline; font-weight: 600; color: var(--mm-success); }
+.money-advice-list .money-ico { color: var(--g-line-chart); }
+/* «Статистика» (16.12): месяцы столбиками, среднее пунктиром, категории списком */
+.money-stats-sum { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.money-stats-sum:empty { display: none; }
+.money-stats-sum > div { flex: 1 1 140px; min-width: 0; padding: 8px 12px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
+.money-stats-sum span { display: block; font-size: 12px; color: var(--g-muted); }
+.money-stats-sum b { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.money-stats-chart { min-height: 0; }
+.money-stats-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; font-size: 12px; color: var(--g-muted); }
+.money-stats-legend:empty { display: none; }
+.money-stats-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.money-stats-legend i { display: inline-block; width: 12px; height: 10px; border-radius: 3px; background: var(--g-line-chart); }
+.money-stats-legend i[data-kind="partial"] { background: transparent; border: 1.5px dashed var(--g-line-chart); }
+.money-stats-legend i[data-kind="avg"] { height: 0; border-radius: 0; background: none; border-top: 2px dashed var(--g-ink); }
+.money-stats-sub { margin: 16px 0 4px; font-size: 13px; font-weight: 650; color: var(--g-muted); }
+.money-stats-cats { margin: 0; padding: 0; list-style: none; }
+.money-stats-cats > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; padding: 8px 0; }
+.money-stats-cats > li + li { border-top: 1px solid var(--g-line); }
+.money-stats-cats > li > b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.money-stats-cats > li > span:last-child { grid-column: 1 / -1; font-size: 12px; color: var(--g-muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.money-stats-cats > li > .money-muted:only-child { grid-column: 1 / -1; }
+.money-stats-chg { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--g-muted); }
+.money-stats-chg[data-dir="up"] { color: var(--mm-warning); }
+.money-stats-chg[data-dir="down"] { color: var(--mm-success); }
+.money-stats .money-fx-note { margin-top: 10px; }
 .money-flow-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .money-flow > .money-muted { margin-bottom: 8px; }
 .money-activity-total { display: grid; min-width: 0; gap: 4px; }
@@ -5204,7 +5236,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 @media (max-width: 1180px) {
   .money-console, .money-side, .money-main { display: contents; }
   .money-hero { order: 1; } .money-kpis-wrap { order: 2; } .money-tips { order: 3; } #money-attention { order: 4; } .money-split { order: 5; }
-  .money-budget { order: 6; } .money-flow { order: 7; } .money-activity { order: 8; }
+  .money-budget { order: 6; } .money-flow, .money-stats { order: 7; } .money-activity { order: 8; }
   #money-scheduled { order: 9; } .money-subs { order: 10; } #money-archive { order: 11; } .money-src { order: 12; }
 }
 @media (max-width: 560px), (pointer: coarse) {
@@ -9278,6 +9310,11 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           </section>
           <article class="money-card money-tips" aria-labelledby="money-tips-title">
             <header class="money-card-head"><h3 id="money-tips-title">Советы</h3></header>
+            <!-- Макс 16.12 «агент чтобы мог давать советы куда тратить лучше»: советы Jarvis (money-advice.json) — над правилами -->
+            <div class="money-advice" id="money-advice-box" hidden>
+              <p class="money-advice-meta"><span id="money-advice-meta"></span><span class="money-advice-stale" id="money-advice-stale" hidden>советы агента устарели</span></p>
+              <ul class="money-tips-list money-advice-list" id="money-advice" aria-label="Советы агента"></ul>
+            </div>
             <ul class="money-tips-list" id="money-tips"></ul>
           </article>
           </div>
@@ -9305,6 +9342,19 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
           </header>
           <p class="money-muted">По дням, без вычета возвратов</p>
           <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
+        </article>
+        <!-- Макс 16.12 «статистику веди»: месяцы, среднее и категории из money-stats.json (Jarvis), всё в рублях -->
+        <article class="money-card money-stats" id="money-stats" aria-labelledby="money-stats-title" hidden>
+          <header class="money-card-head"><h3 id="money-stats-title">Статистика</h3><span class="money-muted" id="money-stats-note"></span></header>
+          <p class="money-muted money-stats-empty" id="money-stats-empty" hidden>Статистика копится: нужен хотя бы один полный месяц</p>
+          <div class="money-stats-body" id="money-stats-body">
+            <div class="money-stats-sum" id="money-stats-sum"></div>
+            <div class="money-chart money-stats-chart" id="money-stats-chart" role="img" aria-label="Расходы по месяцам"></div>
+            <p class="money-stats-legend" id="money-stats-legend"></p>
+            <h4 class="money-stats-sub">По категориям</h4>
+            <ol class="money-stats-cats" id="money-stats-cats" aria-label="Категории: в среднем за месяц и в этом месяце"></ol>
+          </div>
+          <p class="money-fx-note" id="money-stats-fx" hidden></p>
         </article>
         <div class="money-console">
           <article class="money-card money-activity" aria-labelledby="money-ops-title">
@@ -16757,6 +16807,7 @@ const MONEY_ICONS = {
   clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
   tag: '<path d="M3 12V4h8l10 10-8 8L3 12Z"/><circle cx="7.5" cy="7.5" r="1.4"/>',
   calm: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  idea: '<path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/>',
 };
 const moneyIcon = key => `<span class="money-ico" aria-hidden="true"><svg viewBox="0 0 24 24">${MONEY_ICONS[key] || MONEY_ICONS.purchase}</svg></span>`;
 function moneyFmt(amount, currency, digits = 2) {
@@ -17339,6 +17390,113 @@ function moneyRenderDept(data, now) {
     if (focused) tipsBox.querySelector(`[data-money-goto="${focused}"]`)?.focus({ preventScroll: true });
   }
 }
+// «Статистика» (Макс 16.12 «статистику веди»): money-stats.json от Jarvis — месяцы, среднее за полный месяц, категории.
+// Суммы — целые копейки и только в рублях: при «€»/«$» карточка честно подписана «в ₽», без пересчёта по сегодняшнему курсу.
+const moneyRub = (cents, digits = 2) => moneyFmt(cents / 100, 'RUB', digits);
+const moneyIsCents = value => Number.isInteger(value) && Math.abs(value) <= MONEY_MAX_CENTS;
+function moneyMonth(ym, style = 'short') {
+  const match = /^(\d{4})-(\d{2})$/.exec(ym || '');
+  if (!match) return '—';
+  const when = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
+  return style === 'long' ? when.toLocaleDateString('ru-RU', { timeZone: 'UTC', month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '')
+    : when.toLocaleDateString('ru-RU', { timeZone: 'UTC', month: 'short' }).replace(/\.$/, '');
+}
+function moneyStatsChart(box, months, avg) {
+  const W = Math.max(280, Math.round(box.clientWidth || 640)), H = 180, L = 56, R = 8, T = 16, B = 24;
+  const max = Math.max(...months.map(m => Math.max(m.total_cents, 0)), avg || 0, 100);
+  const nice = (() => { const e = 10 ** Math.floor(Math.log10(max)); for (const k of [1, 2, 2.5, 5, 7.5, 10]) if (k * e >= max) return k * e; return 10 * e; })();
+  const slot = (W - L - R) / months.length, bw = Math.max(4, Math.min(44, slot * .64));
+  const y = v => T + (H - T - B) * (1 - Math.max(v, 0) / nice);
+  const grid = [0, .5, 1].map(f => `<line x1="${L}" x2="${W - R}" y1="${y(nice * f)}" y2="${y(nice * f)}" stroke="currentColor" stroke-opacity=".12" stroke-dasharray="3 4"/>`
+    + `<text x="${L - 8}" y="${y(nice * f) + 4}" text-anchor="end">${mediaEsc(moneyRub(nice * f, 0))}</text>`).join('');
+  const step = Math.max(1, Math.ceil(months.length / Math.max(2, Math.floor((W - L - R) / 46))));
+  const bars = months.map((m, i) => {
+    const x = L + i * slot + (slot - bw) / 2, top = y(m.total_cents), h = Math.max(y(0) - top, m.total_cents > 0 ? 1.5 : 0);
+    const days = Number.isInteger(m.days_with_data) && !m.complete ? `, данные за ${m.days_with_data} дн.` : '';
+    const title = `${moneyMonth(m.month, 'long')}: ${moneyRub(m.total_cents)}${m.complete ? '' : ` — неполный${days}`}`;
+    const shape = m.complete
+      ? `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--g-line-chart)"/>`
+      : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
+        + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - 5).toFixed(1)}" text-anchor="middle">неполный</text>` : '');
+    const label = i % step === 0 || i === months.length - 1
+      ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${mediaEsc(moneyMonth(m.month) + (i === 0 || m.month.endsWith('-01') ? ` ’${m.month.slice(2, 4)}` : ''))}</text>` : '';
+    return `<g><title>${mediaEsc(title)}</title>${shape}</g>${label}`;
+  }).join('');
+  const line = moneyIsCents(avg) && avg > 0
+    ? `<line x1="${L}" x2="${W - R}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}" stroke="var(--g-ink)" stroke-width="1.5" stroke-dasharray="6 4" data-avg="1"><title>В среднем за полный месяц: ${mediaEsc(moneyRub(avg))}</title></line>` : '';
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="color:var(--g-muted)">${grid}${bars}${line}</svg>`;
+}
+function moneyRenderStats(stats) {
+  const card = document.getElementById('money-stats');
+  if (!stats || typeof stats !== 'object' || !Array.isArray(stats.months)) { card.hidden = true; return; }
+  card.hidden = false;
+  const months = stats.months.filter(m => m && /^\d{4}-\d{2}$/.test(m.month) && moneyIsCents(m.total_cents));
+  const avg = moneyIsCents(stats.average_month_cents) ? stats.average_month_cents : null;
+  const since = moneyValidDay(stats.since);
+  document.getElementById('money-stats-note').textContent = `в ₽${since ? ` · с ${moneyDay(since, true)}` : ''}`;
+  const unconverted = (Array.isArray(stats.unconverted) ? stats.unconverted : [])
+    .filter(u => u && typeof u.currency === 'string' && /^[A-Z]{3}$/.test(u.currency) && moneyIsCents(u.cents) && u.cents);
+  const fxNote = document.getElementById('money-stats-fx');
+  fxNote.textContent = unconverted.length ? `Нет курса — не вошло в суммы: ${unconverted.map(u => moneyFmt(u.cents / 100, u.currency)).join(', ')}` : '';
+  fxNote.hidden = !unconverted.length;
+  const ready = months.some(m => m.complete === true);
+  document.getElementById('money-stats-empty').hidden = ready;
+  document.getElementById('money-stats-body').hidden = !ready;
+  const chart = document.getElementById('money-stats-chart');
+  if (!ready) {
+    for (const id of ['sum', 'chart', 'legend', 'cats']) document.getElementById(`money-stats-${id}`).textContent = '';
+    chart.setAttribute('aria-label', 'Расходы по месяцам');
+    return;
+  }
+  const last = months[months.length - 1];
+  document.getElementById('money-stats-sum').innerHTML = (avg !== null ? `<div><span>В среднем за месяц</span> <b>${mediaEsc(moneyRub(avg))}</b></div>` : '')
+    + `<div><span>${mediaEsc(moneyMonth(last.month, 'long'))}${last.complete ? '' : ', неполный'}</span> <b>${mediaEsc(moneyRub(last.total_cents))}</b></div>`;
+  moneyStatsChart(chart, months, avg);
+  const partial = months.filter(m => m.complete !== true);
+  chart.setAttribute('aria-label', `Расходы по месяцам в рублях: ${months.map(m => `${moneyMonth(m.month, 'long')} ${moneyRub(m.total_cents)}${m.complete ? '' : ' (неполный)'}`).join('; ')}`
+    + (avg !== null ? `. В среднем за полный месяц ${moneyRub(avg)}` : ''));
+  document.getElementById('money-stats-legend').innerHTML = ['<span><i aria-hidden="true"></i>полный месяц</span>',
+    partial.length ? '<span><i data-kind="partial" aria-hidden="true"></i>неполный</span>' : '',
+    avg !== null ? `<span><i data-kind="avg" aria-hidden="true"></i>среднее ${mediaEsc(moneyRub(avg, 0))}</span>` : ''].filter(Boolean).join(' ');
+  const cats = (Array.isArray(stats.categories) ? stats.categories : [])
+    .filter(c => c && typeof c.label === 'string' && c.label && moneyIsCents(c.avg_cents) && moneyIsCents(c.last_cents));
+  const change = pct => {
+    if (typeof pct !== 'number' || !Number.isFinite(pct)) return '<span class="money-stats-chg" data-dir="none">—<span class="cc-visually-hidden"> нет сравнения</span></span>';
+    const value = Math.round(pct), dir = value > 0 ? 'up' : value < 0 ? 'down' : 'same';
+    return `<span class="money-stats-chg" data-dir="${dir}"><span aria-hidden="true">${{ up: '▲', down: '▼', same: '=' }[dir]} </span>${Math.abs(value)}%`
+      + `<span class="cc-visually-hidden">${{ up: ' больше среднего', down: ' меньше среднего', same: ' как обычно' }[dir]}</span></span>`;
+  };
+  document.getElementById('money-stats-cats').innerHTML = cats.length ? cats.map(c => `<li><b>${mediaEsc(c.label)}</b> ${change(c.change_pct)} `
+    + `<span>в среднем ${mediaEsc(moneyRub(c.avg_cents))} в месяц · в этом месяце ${mediaEsc(moneyRub(c.last_cents))}</span></li>`).join('')
+    : '<li><span class="money-muted">Категорий пока нет.</span></li>';
+}
+// «Советы агента» (Макс 16.12): money-advice.json от Jarvis — отдельной группой над советами-правилами.
+// Ошибка, «stale» или снимок старше 48 часов — тихая пометка «советы агента устарели», старые советы остаются.
+const MONEY_ADVICE_FRESH_MS = 48 * 3600 * 1000;
+function moneyRenderAdvice(advice, now) {
+  const box = document.getElementById('money-advice-box');
+  const items = advice && typeof advice === 'object' && Array.isArray(advice.items)
+    ? advice.items.filter(a => a && ((typeof a.title === 'string' && a.title) || (typeof a.text === 'string' && a.text))).slice(0, 5) : [];
+  const at = advice && typeof advice.updated_at === 'string' ? new Date(advice.updated_at) : null;
+  const fresh = at && Number.isFinite(at.getTime()) && now - at <= MONEY_ADVICE_FRESH_MS;
+  const stale = Boolean(advice) && (advice.status !== 'ok' || !fresh);
+  box.hidden = !advice || typeof advice !== 'object' || (!items.length && !stale);
+  if (box.hidden) { document.getElementById('money-advice').textContent = ''; return; }
+  const when = at && Number.isFinite(at.getTime())
+    ? at.toLocaleString('ru-RU', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const meta = `агент${when ? ` · обновлено ${when}` : ''}`;
+  const metaBox = document.getElementById('money-advice-meta');
+  if (metaBox.textContent !== meta) metaBox.textContent = meta;
+  document.getElementById('money-advice-stale').hidden = !stale;
+  const html = items.map(a => {
+    const saving = moneyIsCents(a.saving_cents) && a.saving_cents > 0 ? `можно сэкономить ≈ <b>${mediaEsc(moneyRub(a.saving_cents, 0))}</b>` : '';
+    const foot = [typeof a.category === 'string' && a.category ? mediaEsc(a.category) : '', saving].filter(Boolean).join(' · ');
+    return `<li>${moneyIcon('idea')}<p>${a.title ? `<b>${mediaEsc(a.title)}</b> ` : ''}${a.text ? mediaEsc(a.text) : ''}`
+      + `${foot ? ` <span class="money-advice-foot">${foot}</span>` : ''}</p></li>`;
+  }).join('');
+  const list = document.getElementById('money-advice');
+  if (list.innerHTML !== html) list.innerHTML = html;
+}
 function moneyRenderPeriod(spend, now) {
   moneyRenderOperations(spend, now);
   if (moneyData) moneyRenderDept(moneyData, now);
@@ -17399,6 +17557,8 @@ function moneyRender(data) {
   acc.title = warn ? `${warn} — подробности в «Источниках данных»` : '';
   acc.hidden = !warn;
   moneyRenderPeriod(spend, now);
+  moneyRenderStats(data.stats);
+  moneyRenderAdvice(data.advice, now);
   const totals = moneyCurrencies(subs.monthly_totals || {}).map(c => moneyFmt(subs.monthly_totals[c], c)).join(' + ');
   document.getElementById('money-subs-note').textContent = totals ? `≈ ${totals} в месяц` : 'из обеих почт';
   document.getElementById('money-subs').innerHTML = services.length ? services.map(s => `<li data-status="${mediaEsc(s.status)}">${moneyIcon('sub')}`
@@ -17410,7 +17570,7 @@ function moneyRender(data) {
 }
 // Max 2026-12-08 «ограничить объём карточек тем, что можно скрыть и развернуть»: each list shows its first rows
 // and the rest behind «Ещё N»; an opened list stays open on re-render.
-const MONEY_FOLDS = { 'money-due': 4, 'money-planned': 4, 'money-budget': 5, 'money-spend-ops': 4, 'money-subs': 4 };
+const MONEY_FOLDS = { 'money-due': 4, 'money-planned': 4, 'money-budget': 5, 'money-spend-ops': 4, 'money-subs': 4, 'money-stats-cats': 6 };
 const moneyOpen = new Set();
 function moneyFoldAll() {
   Object.entries(MONEY_FOLDS).forEach(([id, shown]) => {
@@ -17623,10 +17783,11 @@ function moneyClear(message) {
   for (const id of ['agent', 'alerts', 'archive-alerts', 'hero-amount', 'hero-compare', 'today', 'week', 'access', 'cur',
     'chart', 'due-note', 'due', 'planned', 'hidden-sum', 'hidden-list', 'budget-note', 'budget', 'period-total', 'period-dates', 'ops-note', 'spend-ops', 'split-cur',
     'donut', 'legend', 'subs-note', 'subs', 'sources', 'access-detail', 'fx-note', 'internal-note', 'delta', 'tips',
-    'kpi-today', 'kpi-today-note', 'kpi-week', 'kpi-week-note', 'kpi-income', 'kpi-income-note', 'kpi-subs', 'kpi-subs-note']) {
+    'kpi-today', 'kpi-today-note', 'kpi-week', 'kpi-week-note', 'kpi-income', 'kpi-income-note', 'kpi-subs', 'kpi-subs-note',
+    'advice', 'advice-meta', 'stats-note', 'stats-sum', 'stats-chart', 'stats-legend', 'stats-cats', 'stats-fx']) {
     document.getElementById(`money-${id}`).textContent = '';
   }
-  for (const id of ['sources', 'access', 'access-detail', 'fx-note', 'internal-note', 'delta']) document.getElementById(`money-${id}`).hidden = true;
+  for (const id of ['sources', 'access', 'access-detail', 'fx-note', 'internal-note', 'delta', 'advice-box', 'stats', 'stats-fx']) document.getElementById(`money-${id}`).hidden = true;
   for (const id of ['today', 'week', 'income', 'subs']) document.getElementById(`money-kpi-${id}-tile`).removeAttribute('title');
   document.getElementById('money-period-total').removeAttribute('title');
   document.getElementById('money-spend-ops').removeAttribute('data-paged');
@@ -17692,6 +17853,7 @@ async function moneyFetch(request) {
     // Тот же ответ после парижской полуночи всё равно перерисовываем: «вчера», «Сегодня» и границы периода.
     // Открытая порция списка (moneyOpsLimit) при этом сохраняется.
     if (JSON.stringify(data) !== JSON.stringify(moneyData) || moneyParisDay(new Date()) !== moneyRenderedDay) moneyRender(data);
+    else moneyRenderAdvice(data.advice, new Date());  // пометка «устарели» появляется через 48 часов и без новых данных
     const state = document.getElementById('money-state');
     state.textContent = '';
     state.hidden = true;

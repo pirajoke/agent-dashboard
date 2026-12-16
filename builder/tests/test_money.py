@@ -418,6 +418,112 @@ class OverviewTests(unittest.TestCase):
         self.assertIn("_decision_owner_authorized", block)
 
 
+class StatsAdviceTests(unittest.TestCase):
+    """Статистика по месяцам и советы агента (Макс 16.12) — синтетика, только форма и лимиты."""
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp())
+
+    def write(self, name, data):
+        (self.base / name).write_text(data if isinstance(data, str) else json.dumps(data))
+
+    def test_missing_or_broken_files_give_null(self):
+        data = money.overview(self.base)
+        self.assertIsNone(data["stats"])
+        self.assertIsNone(data["advice"])
+        for broken in ("{", "[1, 2]", '"x"', "null"):
+            self.write("money-stats.json", broken)
+            self.write("money-advice.json", broken)
+            data = money.overview(self.base)
+            self.assertEqual((data["stats"], data["advice"]), (None, None), broken)
+        self.write("money-stats.json", {"currency": "EUR", "months": []})  # статистика только в рублях
+        self.assertIsNone(money.stats(self.base))
+
+    def test_stats_sanitized(self):
+        month = lambda m, total, complete=True: {"month": m, "total_cents": total, "complete": complete, "days_with_data": 30,
+                                                  "categories": [{"label": "Fixture Food", "cents": 1000}], "top": []}
+        self.write("money-stats.json", {
+            "updated_at": "2026-12-16T08:00:00+01:00", "currency": "rub", "since": "2026-10-01", "secret": "x",
+            "months": [
+                month("2026-10", 1234567),
+                month("2026-13", 5),  # нет такого месяца
+                month("2026-11", 7654321),
+                {"month": "2026-09", "total_cents": 1.5},  # не целые копейки
+                {"month": "2026-08", "total_cents": True},
+                {"month": "2026-07", "total_cents": 10 ** 16},
+                dict(month("2026-12", 50000, complete="yes"), days_with_data=40,
+                     categories=[{"label": {"x": 1}, "cents": 5}, {"label": "Fixture Rent", "cents": "10"}, {"label": "Fixture Bus", "cents": 300}],
+                     top=[{"merchant": "Fixture Shop", "cents": 200, "card": "1234"}, {"merchant": "", "cents": 1}]),
+                "oops",
+            ],
+            "average_month_cents": 4444444,
+            "categories": [
+                {"label": "Fixture Food", "avg_cents": 300000, "last_cents": 120000, "change_pct": 12.345, "share_pct": 40},
+                {"label": "Fixture Bus", "avg_cents": 1000, "last_cents": 0, "change_pct": None, "share_pct": 250},
+                {"label": "Fixture Bad", "avg_cents": "1", "last_cents": 0},
+                {"label": "", "avg_cents": 1, "last_cents": 1},
+                {"label": "Fixture Inf", "avg_cents": 1, "last_cents": 1, "change_pct": 1e400},
+            ],
+            "unconverted": [{"currency": "eur", "cents": 1250}, {"currency": "RUB", "cents": 5}, {"currency": "<b>", "cents": 1},
+                            {"currency": "USD", "cents": 0}],
+        })
+        stats = money.overview(self.base)["stats"]
+        self.assertEqual([m["month"] for m in stats["months"]], ["2026-10", "2026-11", "2026-12"])  # по возрастанию
+        last = stats["months"][-1]
+        self.assertEqual((last["complete"], last["days_with_data"], last["total_cents"]), (False, None, 50000))
+        self.assertEqual(last["categories"], [{"label": "Fixture Bus", "cents": 300}])
+        self.assertEqual(last["top"], [{"merchant": "Fixture Shop", "cents": 200}])
+        self.assertEqual((stats["currency"], stats["since"], stats["average_month_cents"]), ("RUB", "2026-10-01", 4444444))
+        self.assertNotIn("secret", stats)
+        self.assertEqual([c["label"] for c in stats["categories"]], ["Fixture Food", "Fixture Bus", "Fixture Inf"])
+        self.assertEqual(stats["categories"][0]["change_pct"], 12.3)
+        self.assertIsNone(stats["categories"][1]["share_pct"])  # больше 100 % — не верим
+        self.assertIsNone(stats["categories"][2]["change_pct"])
+        self.assertEqual(stats["unconverted"], [{"currency": "EUR", "cents": 1250}])
+        json.dumps(stats, allow_nan=False)
+
+    def test_stats_limits(self):
+        months = [{"month": f"{2020 + i // 12}-{i % 12 + 1:02d}", "total_cents": i, "complete": True} for i in range(40)]
+        cats = [{"label": f"Fixture {i}", "avg_cents": i, "last_cents": i} for i in range(50)]
+        self.write("money-stats.json", {"currency": "RUB", "months": months, "categories": cats,
+                                        "average_month_cents": None, "unconverted": "x"})
+        stats = money.stats(self.base)
+        self.assertEqual(len(stats["months"]), money.MAX_STAT_MONTHS)
+        self.assertEqual(stats["months"][-1]["month"], "2023-04")  # последние месяцы, не первые
+        self.assertEqual(len(stats["categories"]), money.MAX_STAT_CATEGORIES)
+        self.assertEqual((stats["average_month_cents"], stats["unconverted"], stats["since"]), (None, [], None))
+
+    def test_advice_sanitized(self):
+        self.write("money-advice.json", {
+            "updated_at": "2026-12-16T09:00:00+01:00", "based_on": "2026-12-15", "status": "ok", "model": "fixture-model",
+            "prompt": "секрет", "error": "не показывать при ok",
+            "items": [{"title": "Fixture title " + "x" * 200, "text": "Fixture  text\nwith   spaces", "category": "Fixture Food",
+                       "saving_cents": 150000, "raw": 1}]
+                     + [{"title": "", "text": ""}, "x", {"title": "Fixture bad saving", "saving_cents": -5}]
+                     + [{"title": f"Fixture {i}", "saving_cents": 1.5} for i in range(10)],
+        })
+        advice = money.overview(self.base)["advice"]
+        self.assertEqual((advice["status"], advice["based_on"], advice["model"]), ("ok", "2026-12-15", "fixture-model"))
+        self.assertNotIn("prompt", advice)
+        self.assertNotIn("error", advice)
+        self.assertEqual(len(advice["items"]), money.MAX_ADVICE)
+        first = advice["items"][0]
+        self.assertEqual(len(first["title"]), 80)
+        self.assertEqual(first["text"], "Fixture text with spaces")
+        self.assertEqual((first["category"], first["saving_cents"]), ("Fixture Food", 150000))
+        self.assertNotIn("raw", first)
+        self.assertEqual((advice["items"][1]["saving_cents"], advice["items"][1]["category"]), (None, None))
+        self.assertIsNone(advice["items"][2]["saving_cents"])
+
+    def test_advice_error_and_unknown_status(self):
+        self.write("money-advice.json", {"status": "error", "error": "Fixture timeout", "updated_at": "вчера", "items": "x"})
+        advice = money.advice(self.base)
+        self.assertEqual((advice["status"], advice["error"], advice["updated_at"], advice["items"]),
+                         ("error", "Fixture timeout", None, []))
+        self.write("money-advice.json", {"status": "great", "items": [{"title": "Fixture"}]})
+        self.assertEqual(money.advice(self.base)["status"], "stale")  # неизвестный статус — честно «устарели»
+
+
 class PageTests(unittest.TestCase):
     def test_tab_section_and_loader(self):
         self.assertIn('id="section-money"', PAGE)
