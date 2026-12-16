@@ -24,7 +24,8 @@ _TOKENS = [
     re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{20,}"),  # токен Telegram-бота
 ]
 # «Authorization: Bearer …», «Proxy-Authorization: Basic …», «Cookie: …» — вся строка после имени.
-_AUTH_HEADER = re.compile(r"\b((?:proxy-)?authorization|cookie|set-cookie|x-api-key|x-auth-token)\b\s*[:=]\s*[^\n]*",
+# Имя в кавычках тоже (ревью #367, круг 6): «"Cookie": "…"» в JSON.
+_AUTH_HEADER = re.compile(r"\b((?:proxy-)?authorization|cookie|set-cookie|x-api-key|x-auth-token)\b[\"'»”]?\s*[:=]\s*[^\n]*",
                           re.IGNORECASE)
 _AUTH_SCHEME = re.compile(r"\b(bearer|basic|digest|token)\b(\s+)[A-Za-z0-9._~+/=\-]{6,}", re.IGNORECASE)
 # «token=…», «api_key: …», «"password": "…"», «пароль — …»: имя остаётся, значения нет целиком (ревью #367, круг 2):
@@ -32,7 +33,10 @@ _AUTH_SCHEME = re.compile(r"\b(bearer|basic|digest|token)\b(\s+)[A-Za-z0-9._~+/=
 _KEY_VALUE = re.compile(
     r"(?<![\w-])(?P<key>[\w-]*?(?:api[_-]?key|apikey|access[_-]?key|secret|token|passw(?:or)?d|passwd|pwd|passphrase|"
     r"credential|private[_-]?key|key|session[_-]?id|auth[_-]?code|pin[_-]?code)[\w-]*|пароль|пин-код|секрет|"
-    r"токен|ключ|код доступа)"
+    r"токен|ключ|код доступа|"
+    # Короткие коды (ревью #367, круг 6): «PIN: 1234», «OTP code = 123456», «пин: …», «код из смс: …».
+    r"(?:pin|otp|totp|mfa|2fa|cvv2?|cvc)(?:[_ -]?code|[_-][\w-]*)?|пин|одноразовый код|код подтверждения|"
+    r"код из смс|смс-код|sms[_ -]?code|verification[_ -]?code|one[_ -]?time[_ -]?(?:code|password))"
     r"(?P<sep>[\"'»”]?(?:[ \t]*(?:=>|:|=)[ \t]*|[ \t]+[—-][ \t]+))"  # тире — только с пробелами: «key-029» не пара
     # Значение в кавычках — до настоящей закрывающей кавычки: «\"» и «\\» внутри его не заканчивают (ревью #367, круг 3).
     # Перевод строки значение не заканчивает (ревью #367, круг 4): в кавычках — до закрывающей кавычки или до конца
@@ -41,14 +45,23 @@ _KEY_VALUE = re.compile(
     r"(?P<value>\"(?:\\[\s\S]|[^\"\\])*\"?|'(?:\\[\s\S]|[^'\\])*'?|«(?:\\[\s\S]|[^»\\])*»?"
     r"|“(?:\\[\s\S]|[^”\\])*”?|[^\s\"'«“\[,;][^\n,;]*(?:\n[ \t]+[^\n]*)*)",
     re.IGNORECASE)
+# «PIN 1234», «код подтверждения 482913» без двоеточия: цифры после такой метки — код, а не число из отчёта.
+_SHORT_CODE = re.compile(r"(?<![\w-])(?P<key>(?:pin|otp|totp|2fa|mfa|cvv2?|cvc|пин|пин-код|смс-код)(?:[ _-]?(?:code|код))?"
+                         r"|код из смс|код подтверждения|одноразовый код|verification code|sms code)"
+                         r"(?P<sep>[ \t]*[#№]?[ \t]*)\d{3,8}\b", re.IGNORECASE)
 _HEX = re.compile(r"\b[A-Fa-f0-9]{24,}\b")
-_LONG_TOKEN = re.compile(r"(?<![\w/])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{32,}")
+# Начало — только в начале серии знаков (круг 6): иначе «-----…» без цифр проверялся бы с каждой позиции.
+_LONG_TOKEN = re.compile(r"(?<![\w/\-+=])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{32,}")
 _URL = re.compile(r"\b(?:[a-z][a-z0-9+.-]{1,15}://|www\.)[^\s<>\"'»)\]]+", re.IGNORECASE)
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _PATH = re.compile(
     r"(?:(?<![\w.:/\\])(?:~|\$HOME|\$\{HOME\}|\.{1,2})?/[^\s/,;)\]»\"'<>|]+(?:/[^\s/,;)\]»\"'<>|]*)+"
     r"|(?<![\w/])~/[^\s,;)\]»\"'<>|]+"
-    r"|\b[A-Za-z]:\\[^\s,;)\]»\"'<>|]+)")
+    r"|\b[A-Za-z]:\\[^\s,;)\]»\"'<>|]+"
+    # Относительный путь (ревью #367, круг 6): «notes/review-fixture.txt» — сегменты через «/» и расширение файла,
+    # или три и больше латинских сегмента с буквой («src/app/main»). «10/16 ГБ» и «и/или» остаются.
+    r"|(?<![\w./\\-])[\w.-]+(?:/[\w.-]+)+\.[A-Za-z][A-Za-z0-9]{0,7}\b(?![\w/])"
+    r"|(?<![\w./\\-])(?=[A-Za-z0-9_.-]*[A-Za-z_])[A-Za-z0-9_.-]+(?:/(?=[A-Za-z0-9_.-]*[A-Za-z_])[A-Za-z0-9_.-]+){2,})")
 _CHAT_HANDLE = re.compile(r"(?:\bchat[_ -]?id|\bchat|\buser[_ -]?id|\bpeer)\s*[:=#]?\s*-?\d{5,}", re.IGNORECASE)
 # Даты и время прячутся от поиска номеров и возвращаются как были.
 _DATES = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
@@ -110,6 +123,7 @@ def scrub(text: object) -> str:
     text = _URL.sub("[ссылка]", text)
     text = _EMAIL.sub("[почта]", text)
     text = _KEY_VALUE.sub(lambda m: f"{m.group('key')}{m.group('sep')}{HIDDEN}", text)
+    text = _SHORT_CODE.sub(lambda m: f"{m.group('key')}{m.group('sep')}{HIDDEN}", text)
     text = _CHAT_HANDLE.sub(lambda m: re.sub(r"-?\d{5,}", NUMBER, m.group(0)), text)
     text = _PATH.sub("[путь]", text)
     text = _HEX.sub(HIDDEN, text)

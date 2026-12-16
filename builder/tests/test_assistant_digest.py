@@ -183,6 +183,29 @@ class ScrubTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 2.0)
         self.assertNotIn("fixture", cleaned)
 
+    def test_pin_otp_cookie_json_and_relative_paths_are_hidden(self):
+        # Ревью #367, круг 6: PIN/OTP, «"Cookie": …» в JSON и относительный путь не доходят до модели.
+        cases = {
+            "PIN: 4821 дальше": "4821", "pin=4821, дальше": "4821", "OTP code = 482913": "482913",
+            '"otp": "482913"': "482913", "PIN 4821": "4821", "код подтверждения 482913": "482913",
+            "пин: 4821": "4821", "2FA: 482913": "482913",
+            '{"Cookie": "sid=fixture-sess; a=b"}': "fixture-sess", "'set-cookie': 'sid=fixture-sess'": "fixture-sess",
+            "смотри notes/review-fixture.txt тут": "review-fixture", "src/app/fixture-main и дальше": "fixture-main",
+        }
+        for text, leak in cases.items():
+            with self.subTest(text=text):
+                cleaned = scrubber.scrub(text)
+                self.assertNotIn(leak, cleaned)
+                self.assertEqual(scrubber.scrub(cleaned), cleaned)
+        for text in ("spinner: on", "pinned: yes", "память 10/16 ГБ", "и/или", "km/h 1.5/2.0", "Q4/2026 итог",
+                     "[Деньги](?tab=money)"):
+            self.assertEqual(scrubber.scrub(text), text)
+        import time
+        for text in ("-" * 300000, "a/" * 150000, "pin " * 75000, "x." * 150000):
+            started = time.monotonic()
+            scrubber.scrub(text)
+            self.assertLess(time.monotonic() - started, 2.0)
+
     def test_digit_groups_are_amounts_only_next_to_a_currency(self):
         # Ревью #367, круг 3: «Телефон 916 000 000» — номер; сумма — только с валютой рядом и без метки телефона.
         for text in ("Телефон 916 000 000", "Телефон: 916 000 000 ₽", "тел. 916 000 000", "номер — 916 000 000",
