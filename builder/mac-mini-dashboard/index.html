@@ -5267,7 +5267,28 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   .money-budget-row span:last-child { text-align: left; }
 }
 /* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
-.tel-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.tel-groups { display: grid; gap: 26px; }
+.tel-group h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; color: var(--mm-ink); font-size: 17px; font-weight: 750; }
+.tel-group h3 span { color: var(--mm-muted); font-size: 14px; font-weight: 600; }
+.tel-check { display: flex; align-items: center; gap: 8px; }
+/* Max 2026-12-16 picked mockup #5 «с лентой»: wallet cards on top, a trips timeline below. */
+.tel-trips summary { display: flex; align-items: baseline; gap: 8px; color: var(--mm-ink); font-size: 17px; font-weight: 750; cursor: pointer; list-style: none; }
+.tel-trips summary::-webkit-details-marker { display: none; }
+.tel-trips summary::before { content: "▸"; color: var(--mm-muted); transition: transform .15s; }
+.tel-trips[open] summary::before { transform: rotate(90deg); }
+.tel-trips summary span { color: var(--mm-muted); font-size: 14px; font-weight: 600; }
+.tel-timeline { position: relative; margin: 12px 0 0 6px; padding: 0 0 0 18px; list-style: none; border-left: 2px solid var(--mm-line); }
+.tel-timeline li { position: relative; }
+.tel-timeline li::before { content: ""; position: absolute; left: -25px; top: 13px; width: 10px; height: 10px; background: var(--mm-muted); border-radius: 50%; }
+.tel-timeline li[data-usable="true"]::before { background: #1f9d55; box-shadow: 0 0 0 3px rgb(31 157 85 / .2); }
+.tel-trip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; padding: 7px 8px; color: var(--mm-ink); font: inherit; font-size: 14px; text-align: left; background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.tel-trip:hover { background: var(--mm-surface-hover, var(--mm-surface)); }
+.tel-trip:focus-visible { outline: 3px solid var(--mm-accent); outline-offset: 1px; }
+.tel-trip time { flex: none; width: 118px; white-space: nowrap; color: var(--mm-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tel-trip b { font-weight: 650; }
+.tel-trip small { color: var(--mm-muted); font-size: 13px; }
+.tel-trip em { padding: 1px 8px; color: #1f9d55; font-size: 12px; font-style: normal; font-weight: 700; border: 1px solid currentColor; border-radius: 999px; }
+.tel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
 /* A SIM looks like a bank card: operator colour, logo, chip, number. */
 .tel-card { --tel-a: #5b5f6b; --tel-b: #2e3038; --tel-ink: #fff; position: relative; display: grid; grid-template-rows: auto 1fr auto; gap: 10px; width: 100%; aspect-ratio: 1.586; min-width: 0; padding: 18px 20px;
   color: var(--tel-ink); font: inherit; text-align: left; background: linear-gradient(135deg, var(--tel-a), var(--tel-b)); border: 0; border-radius: 20px;
@@ -5279,6 +5300,12 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .tel-card[data-operator="beeline"] { --tel-a: #ffc800; --tel-b: #e3a100; --tel-ink: #1b1b1b; }
 .tel-card[data-operator="t2"] { --tel-a: #262626; --tel-b: #0b0b0b; }
 .tel-card[data-operator="mts"] { --tel-a: #e30611; --tel-b: #8d0a10; }
+.tel-card[data-operator="novofon"] { --tel-a: #7b3ff2; --tel-b: #3a1d8c; }
+.tel-card[data-operator="sfr"] { --tel-a: #e2001a; --tel-b: #7d0010; }
+.tel-card[data-operator="tripcom"] { --tel-a: #287dfa; --tel-b: #0d3f8f; }
+.tel-card[data-operator="airalo"] { --tel-a: #3b3f46; --tel-b: #15171b; }
+.tel-card[data-operator="klook"] { --tel-a: #ff5b00; --tel-b: #a83a00; }
+.tel-flag { font-size: 18px; line-height: 1; }
 .tel-card[data-status="archived"] { filter: grayscale(.8); opacity: .65; }
 .tel-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .tel-top b { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
@@ -9220,7 +9247,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
     <header class="cc-page-head">
       <div>
         <h2 class="cc-page-title" id="telephony-title">Телефония</h2>
-        <p class="cc-page-lede">Все SIM-карты: жив ли номер, баланс и что делать, если не приходят SMS. Пополнять и менять тарифы — сам, у оператора.</p>
+        <p class="cc-page-lede">Все номера и eSIM: российские, иностранные и из поездок. Жив ли номер, баланс и что делать, если не приходят SMS. Пополнять и менять тарифы — сам, у оператора.</p>
       </div>
       <div class="weekly-actions" id="tel-actions" hidden>
         <button class="platform-archive-open" id="tel-add" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#cc-icon-plus"/></svg><span>Добавить SIM</span></button>
@@ -9232,7 +9259,12 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
       <label>Оператор<select name="operator" required></select></label>
       <label>Номер<input name="number" inputmode="tel" autocomplete="off" placeholder="+7 …" maxlength="22"></label>
       <label>Подпись<input name="label" maxlength="40" placeholder="основной, для банков…"></label>
-      <label>Тип<select name="kind"><option value="sim">SIM</option><option value="esim">eSIM</option></select></label>
+      <label>Тип<select name="kind"><option value="sim">SIM</option><option value="esim">eSIM</option><option value="virtual">Виртуальный номер</option></select></label>
+      <label>Название, если «Другой»<input name="operator_label" maxlength="30" placeholder="Network School…"></label>
+      <label>Страна<input name="country" maxlength="2" pattern="[A-Za-z]{2}" title="Две латинские буквы: RU, FR, EU" placeholder="RU, FR, EU…"></label>
+      <label>Куплена<input name="bought_on" type="date"></label>
+      <label>Включить до<input name="activate_by" type="date"></label>
+      <label class="tel-check"><input name="data_only" type="checkbox"> Только интернет, без номера</label>
       <label>Статус<select name="status"></select></label>
       <label>Баланс<input name="balance" inputmode="decimal" placeholder="неизвестен"></label>
       <label>Валюта<input name="currency" maxlength="3" placeholder="RUB"></label>
@@ -9244,7 +9276,7 @@ html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
         <button type="button" id="tel-cancel">Отмена</button>
       </div>
     </form>
-    <ul class="tel-list" id="tel-list"></ul>
+    <div class="tel-groups" id="tel-list"></div>
     <dialog class="platform-archive-dialog tel-dialog" id="tel-dialog" aria-labelledby="tel-dialog-title">
       <header class="platform-archive-head">
         <h3 id="tel-dialog-title">SIM</h3>
@@ -16619,9 +16651,24 @@ const TEL_LOGOS = {
   beeline: { word: true, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="tel-bee"><circle cx="12" cy="12" r="10"/></clipPath></defs><g clip-path="url(#tel-bee)"><rect width="24" height="24" fill="#ffc800"/><rect y="5" width="24" height="2.6" fill="#1b1b1b"/><rect y="10.7" width="24" height="2.6" fill="#1b1b1b"/><rect y="16.4" width="24" height="2.6" fill="#1b1b1b"/></g></svg><span class="tel-word tel-word-beeline">билайн</span>' },
   mts: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#e30611"/><ellipse cx="12" cy="13.2" rx="5.2" ry="6.6" fill="#fff"/></svg>' },
   t2: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#0b0b0b"/><text x="12" y="16.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#fff">t2</text></svg>' },
+  novofon: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#7b3ff2"/><path d="M7 17V7l10 10V7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
+  sfr: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#e2001a"/><text x="12" y="15.8" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="9" font-weight="800" fill="#fff">SFR</text></svg>' },
+  tripcom: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#287dfa"/><text x="12" y="15.8" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="8.5" font-weight="800" fill="#fff">trip</text></svg>' },
+  airalo: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#15171b"/><text x="12" y="16.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#fff">a</text></svg>' },
+  klook: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#ff5b00"/><text x="12" y="16.5" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="800" fill="#fff">K</text></svg>' },
   other: { word: false, html: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#5b5f6b"/><path d="M8 5h6l3 3v11H8z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>' },
 };
-function telNumber(number) {
+const TEL_KIND = { sim: 'SIM', esim: 'eSIM', virtual: 'Виртуальный' };
+// Max 2026-12-16: российские и иностранные номера отдельно, с флагом страны.
+function telFlag(country) {
+  return /^[A-Z]{2}$/.test(country || '') ? String.fromCodePoint(...[...country].map(c => 0x1f1a5 + c.charCodeAt(0))) : '';
+}
+function telCountry(country) {
+  if (!country) return '';
+  try { return new Intl.DisplayNames(['ru'], { type: 'region' }).of(country) || country; } catch (_) { return country; }
+}
+function telNumber(number, sim) {
+  if (!number && sim && sim.data_only) return 'только интернет';
   const digits = String(number || '').replace(/[^0-9]/g, '');
   return /^\+7\d{10}$/.test(String(number || '').replace(/[\s()-]/g, ''))
     ? `+7 ${digits.slice(1, 4)} ${digits.slice(4, 7)}-${digits.slice(7, 9)}-${digits.slice(9, 11)}` : (number || 'номер не указан');
@@ -16634,9 +16681,18 @@ function telCard(sim) {
   const status = TEL_STATUS[sim.status] || sim.status;
   const logo = TEL_LOGOS[sim.operator] || TEL_LOGOS.other;
   return `<li><button type="button" class="tel-card" data-status="${e(sim.status)}" data-operator="${e(sim.operator)}" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
-    + `<span class="tel-top"><span class="tel-logo" aria-hidden="true">${logo.html}</span>${logo.word ? `<b class="tel-sr">${e(sim.operator_name)}</b>` : `<b>${e(sim.operator_name)}</b>`}<span class="tel-badge">${e(status)}</span></span>`
-    + `<span class="tel-number">${e(telNumber(sim.number))}</span>`
-    + `<span class="tel-bottom"><span>${e(sim.label || (sim.kind === 'esim' ? 'eSIM' : 'SIM'))}</span><span>${sim.kind === 'esim' ? 'eSIM' : 'SIM'} · ${e(telBalance(sim))}</span></span>`
+    + `<span class="tel-top"><span class="tel-logo" aria-hidden="true">${logo.html}</span>${logo.word ? `<b class="tel-sr">${e(sim.operator_name)}</b>` : `<b>${e(sim.operator_name)}</b>`}${telFlag(sim.country) ? `<span class="tel-flag" title="${e(telCountry(sim.country))}">${telFlag(sim.country)}</span>` : ''}<span class="tel-badge">${e(status)}</span></span>`
+    + `<span class="tel-number">${e(telNumber(sim.number, sim))}</span>`
+    + `<span class="tel-bottom"><span>${e(sim.label || TEL_KIND[sim.kind] || 'SIM')}</span><span>${e(TEL_KIND[sim.kind] || 'SIM')}${sim.data_only ? '' : ` · ${e(telBalance(sim))}`}</span></span>`
+    + `</button></li>`;
+}
+function telTrip(sim) {
+  const e = mediaEsc;
+  const flag = telFlag(sim.country);
+  return `<li data-usable="${sim.usable ? 'true' : 'false'}"><button type="button" class="tel-trip" data-tel-open="${e(sim.id)}" aria-haspopup="dialog" aria-controls="tel-dialog">`
+    + `<time${sim.bought_on ? ` datetime="${e(sim.bought_on)}"` : ''}>${e(sim.bought_on ? telDay(sim.bought_on) : 'дата ?')}</time>`
+    + `<span>${flag ? `${flag} ` : ''}<b>${e(sim.operator_name)}</b>${sim.label ? ` — ${e(sim.label)}` : ''}</span>`
+    + (sim.usable ? `<em>можно включить до ${e(telDay(sim.activate_by))}</em>` : (sim.number ? `<small>${e(telNumber(sim.number, sim))}</small>` : ''))
     + `</button></li>`;
 }
 function telWindow(sim) {
@@ -16644,9 +16700,12 @@ function telWindow(sim) {
   const help = sim.help || {};
   const rows = [
     ['Статус', TEL_STATUS[sim.status] || sim.status],
-    ['Номер', telNumber(sim.number)],
-    ['Тип', sim.kind === 'esim' ? 'eSIM' : 'SIM-карта'],
-    ['Баланс', `${telBalance(sim)}${typeof sim.balance === 'number' && sim.balance_on ? ` на ${telDay(sim.balance_on)}` : ''}`],
+    ['Номер', telNumber(sim.number, sim)],
+    ['Тип', { sim: 'SIM-карта', esim: 'eSIM', virtual: 'Виртуальный номер' }[sim.kind] || 'SIM-карта'],
+    ['Страна', sim.country ? `${telFlag(sim.country)} ${telCountry(sim.country)}`.trim() : ''],
+    ['Куплена', sim.bought_on ? telDay(sim.bought_on) : ''],
+    ['Включить до', sim.activate_by ? telDay(sim.activate_by) : ''],
+    ['Баланс', sim.data_only ? '' : `${telBalance(sim)}${typeof sim.balance === 'number' && sim.balance_on ? ` на ${telDay(sim.balance_on)}` : ''}`],
     ['Пользовался', sim.last_activity_on ? telDay(sim.last_activity_on) : ''],
     ['Заметка', sim.note],
   ].filter(row => row[1]);
@@ -16694,7 +16753,11 @@ function telRender(data) {
   state.hidden = Boolean(sims.length);
   state.className = 'mm-notice';
   state.textContent = sims.length ? '' : 'Пока ни одной SIM. Нажми «Добавить SIM».';
-  list.innerHTML = sims.map(telCard).join('');
+  // Max 2026-12-16 «5 супер и с лентой топ»: «Мои номера» картами (российские первыми), под ними лента поездок.
+  const wallet = sims.filter(sim => sim.section !== 'trips').sort((a, b) => (a.group === 'ru' ? 0 : 1) - (b.group === 'ru' ? 0 : 1));
+  const trips = sims.filter(sim => sim.section === 'trips').sort((a, b) => (Number(b.usable) - Number(a.usable)) || String(b.bought_on || '').localeCompare(String(a.bought_on || '')));
+  list.innerHTML = (wallet.length ? `<section class="tel-group"><h3>Мои номера <span>${wallet.length}</span></h3><ul class="tel-grid">${wallet.map(telCard).join('')}</ul></section>` : '')
+    + (trips.length ? `<details class="tel-group tel-trips" open><summary>🧳 Поездки <span>${trips.length}</span></summary><ol class="tel-timeline">${trips.map(telTrip).join('')}</ol></details>` : '');
   if (telOpenId) telShow(telOpenId);
 }
 function telSlug(operator) {
@@ -16707,8 +16770,9 @@ function telOpenForm(sim) {
   form.reset();
   const s = sim || { status: 'unknown', kind: 'sim', currency: 'RUB' };
   form.sim_id.value = s.id || '';
-  ['operator', 'number', 'label', 'kind', 'status', 'currency', 'balance_on', 'last_activity_on', 'note']
+  ['operator', 'number', 'label', 'kind', 'status', 'currency', 'balance_on', 'last_activity_on', 'note', 'operator_label', 'country', 'bought_on', 'activate_by']
     .forEach(key => { if (form[key]) form[key].value = s[key] || (key === 'operator' ? form.operator.value : ''); });
+  form.data_only.checked = Boolean(s.data_only);
   form.balance.value = typeof s.balance === 'number' ? String(s.balance) : '';
   form.hidden = false;
   form.operator.focus();
@@ -16726,16 +16790,22 @@ async function telSend(body) {
   telRender(data);
   return true;
 }
+function telFormSim(form) {
+  const raw = form.balance.value.trim().replace(',', '.');
+  const sim = { id: form.sim_id.value || telSlug(form.operator.value), operator: form.operator.value, number: form.number.value.trim(),
+    label: form.label.value.trim(), kind: form.kind.value, status: form.status.value, currency: form.currency.value.trim(),
+    balance: raw === '' ? null : Number(raw), balance_on: form.balance_on.value || null,
+    last_activity_on: form.last_activity_on.value || null, note: form.note.value.trim(),
+    operator_label: form.operator_label.value.trim(), country: form.country.value.trim().toUpperCase(),
+    bought_on: form.bought_on.value || null, activate_by: form.activate_by.value || null, data_only: form.data_only.checked };
+  return sim;
+}
 document.getElementById('tel-add')?.addEventListener('click', () => telOpenForm(null));
 document.getElementById('tel-cancel')?.addEventListener('click', () => { document.getElementById('tel-form').hidden = true; });
 document.getElementById('tel-form')?.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
-  const raw = form.balance.value.trim().replace(',', '.');
-  const sim = { id: form.sim_id.value || telSlug(form.operator.value), operator: form.operator.value, number: form.number.value.trim(),
-    label: form.label.value.trim(), kind: form.kind.value, status: form.status.value, currency: form.currency.value.trim(),
-    balance: raw === '' ? null : Number(raw), balance_on: form.balance_on.value || null,
-    last_activity_on: form.last_activity_on.value || null, note: form.note.value.trim() };
+  const sim = telFormSim(form);
   if (await telSend({ action: 'save', sim })) form.hidden = true;
 });
 document.getElementById('tel-list')?.addEventListener('click', event => {
