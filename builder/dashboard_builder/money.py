@@ -521,10 +521,18 @@ def stats(base: Path | None = None) -> dict | None:
             "unconverted": [u for u in unconverted if u["currency"] and u["currency"] != "RUB" and u["cents"]]}
 
 
+ADVICE_TEMPLATES = 2
+
+
 def advice(base: Path | None = None) -> dict | None:
     """~/.agent-bridge/money-advice.json: советы агента. Нет файла или он битый — None, остаются советы-правила."""
     raw = _read((base or _base()) / "money-advice.json")
     if not raw:
+        return None
+    # Советы показываем только от шаблонной версии Jarvis (HQ #791, «templates: 2»): текст старой версии, который
+    # писала модель, не выводится, даже если старый процесс успел дописать файл после установки.
+    templates = raw.get("templates")
+    if isinstance(templates, bool) or not isinstance(templates, int) or templates < ADVICE_TEMPLATES:
         return None
     items = []
     for a in _list(raw.get("items"), MAX_ADVICE * 4):
