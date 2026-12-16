@@ -15,9 +15,9 @@ LANES = {
     "instagram-ai": ("ai-singularity", "AI Singularity", "instagram", "Instagram"),
     "x-ai": ("ai-singularity", "AI Singularity", "x", "X"),
 }
-GROUPS = ("published", "failed", "cancelled", "queued", "pending")
+GROUPS = ("published", "failed", "moved", "cancelled", "queued", "pending")
 ART_DISPLAY_NAME = "Art Euphoria Club"
-RESTRICTION_MOVE = "Перенесено: Instagram ограничил публикации"
+RESTRICTION_MISS = "Не вышло: Instagram ограничил публикации"
 PLAN_NOTES = {
     "yesterday": "из вчерашнего плана",
     "earlier": "из плана прошлых дней",
@@ -63,23 +63,52 @@ def _title(row, brand):
     names = {brand.casefold(), row.get("display_name", "").casefold()}
     if brand == "Art Euphoria":
         names.add(ART_DISPLAY_NAME.casefold())
-    return title.strip() if title.strip() and prefix.strip().casefold() in names else row["title"]
+    return title.strip() if prefix.strip() and title.strip() and prefix.strip().casefold() in names else row["title"]
 
 
 def _progress(stats, *, closed):
-    published, plan = stats["published_count"], stats["due"]
+    extras = stats["off_plan"]
+    published, plan = stats["published_count"] - sum(extras.values()), stats["due"]
     parts = []
     if closed:
         parts.append(f"{published}/{plan}")
+    elif plan and any(extras.values()):
+        parts.append(f"Вышло {published}/{plan}")
     elif plan or published:
         parts.append(f"Вышло {published} из {plan}" if plan else f"Вышло {published}")
     for key, label in PLAN_NOTES.items():
-        if stats["off_plan"].get(key):
-            parts.append(f"{stats['off_plan'][key]} {label}")
+        if extras[key]:
+            parts.append(f"+{extras[key]} {label}")
     if stats["ahead"]:
         parts.append(f"{'впереди' if parts else 'Впереди'} {stats['ahead']}")
         parts.append(f"ближайший {stats['next_time']}")
+    if stats["moved_count"]:
+        parts.append(f"{'перенесено' if parts else 'Перенесено'} {stats['moved_count']}")
     return " · ".join(parts) or "Публикаций в плане нет"
+
+
+def _move_note(row):
+    next_due = media_growth._timestamp(row.get("next_due_at"))
+    when = f" на {next_due.astimezone(PARIS):%d.%m}" if next_due else ""
+    reason = row.get("reason")
+    why = REASONS["provider_restricted"] if reason == "paused_restriction" else REASONS.get(reason)
+    return f"Перенесено{when}" + (f": {why}" if why else "")
+
+
+def _headline(lanes, counts, active_pauses, now):
+    parts = []
+    for brand, until in active_pauses:
+        tomorrow = until.astimezone(PARIS).date() > now.astimezone(PARIS).date()
+        parts.append(f"⏸ Instagram на паузе до {_clock(until)}{' завтра' if tomorrow else ''} · {brand}")
+    failures = list(dict.fromkeys(post["note"] for lane in lanes for post in lane["failed"]))
+    if failures:
+        reasons = " · ".join(note.removeprefix("Не вышло: ") for note in failures[:2])
+        parts.append(f"⚠️ Не вышло {counts['failed']} · {reasons}")
+    if not parts and counts["moved"]:
+        parts.append(f"⏸ Перенесено {counts['moved']}")
+    if not parts:
+        return "✅ Всё по плану", "ok"
+    return " · ".join(parts), "pause" if active_pauses or not failures else "warning"
 
 
 def summarize(day, *, now, rows, pauses, metrics):
@@ -98,9 +127,15 @@ def summarize(day, *, now, rows, pauses, metrics):
     start = datetime.combine(day, time.min, tzinfo=PARIS)
     stop = datetime.combine(day + timedelta(days=1), time.min, tzinfo=PARIS)
     closed = day < now.astimezone(PARIS).date()
+    active_pauses = []
     for lane, until in pauses.items():
-        if lane in lanes and until > start and until - media_schedule.RESTRICTION_PAUSE < stop:
+        if lane not in lanes:
+            continue
+        began = until - media_schedule.RESTRICTION_PAUSE
+        if until > start and began < stop:
             lanes[lane]["pause"] = _stamp_local(until)
+        if began <= now < until:
+            active_pauses.append((lanes[lane]["brand"], until))
 
     included = set()
     already_out = set()
@@ -121,7 +156,7 @@ def summarize(day, *, now, rows, pauses, metrics):
         plan_note = None
         if due_today and not cancelled and row["id"] not in planned[key]:
             planned[key][row["id"]] = due
-            if due > now and not arrived and row["id"] not in already_out:
+            if due > now and status not in ("moved", "missed") and not arrived and row["id"] not in already_out:
                 future[key][row["id"]] = due
         if status == "moved" and row["id"] in included:
             continue
@@ -146,7 +181,9 @@ def summarize(day, *, now, rows, pauses, metrics):
             continue
         elif cancelled:
             group, note = "cancelled", REASONS["owner_cancelled"]
-        elif due > now:
+        elif status == "moved":
+            group, note = "moved", _move_note(row)
+        elif due > now and status != "missed":
             group = "queued"
             if paused:
                 note = REASONS["paused_restriction"]
@@ -159,8 +196,12 @@ def summarize(day, *, now, rows, pauses, metrics):
         elif status in ("blocked", "missed", "cancelled"):
             group = "failed"
             note = REASONS.get(reason, "Пропущено время публикации" if status == "missed" else "Отправка остановлена")
-            if reason == "no_free_slot" and (paused or row.get("missed_reason") == "paused_restriction"):
-                note = RESTRICTION_MOVE
+            if reason == "no_free_slot":
+                missed_reason = row.get("missed_reason")
+                if missed_reason == "paused_restriction" or (missed_reason is None and paused):
+                    note = RESTRICTION_MISS
+                elif missed_reason:
+                    note = REASONS.get(missed_reason, note)
         elif status == "sending":
             lease = media_growth._timestamp(row.get("lease_until")) or due
             claimed = media_growth._timestamp(row.get("claimed_at")) or due
@@ -174,9 +215,6 @@ def summarize(day, *, now, rows, pauses, metrics):
             else:
                 group = "failed"
                 note = REASONS["paused_restriction"] if paused else "Время прошло, пост остался в очереди"
-        elif status == "moved":
-            group, note = "failed", REASONS.get(reason, "Время публикации изменилось")
-            note += " · перенесено на другой день"
         else:
             continue
 
@@ -207,19 +245,19 @@ def summarize(day, *, now, rows, pauses, metrics):
             next_slots.append(next_at)
         lane["next_time"] = _clock(next_at) if next_at is not None else None
         lane["published_count"] = len(lane["published"])
+        lane["moved_count"] = len(lane["moved"])
         lane["off_plan"] = {note: sum(post.get("plan_note") == note for post in lane["published"]) for note in PLAN_NOTES}
         lane["progress"] = _progress(lane, closed=closed)
         for group in GROUPS:
             lane[group].sort(key=lambda item: media_growth._timestamp(item["at"]))
     counts = {group: sum(len(lane[group]) for lane in lanes.values()) for group in GROUPS}
-    for field in ("plan", "due", "ahead", "published_count"):
+    for field in ("plan", "due", "ahead", "published_count", "moved_count"):
         counts[field] = sum(lane[field] for lane in lanes.values())
     counts["off_plan"] = {note: sum(lane["off_plan"][note] for lane in lanes.values()) for note in PLAN_NOTES}
     counts["next_time"] = _clock(min(next_slots)) if next_slots else None
     counts["progress"] = _progress(counts, closed=closed)
-    failures = list(dict.fromkeys(post["note"] for lane in lanes.values() for post in lane["failed"]))
-    status_text = f"⚠️ Не вышло {counts['failed']} · {' · '.join(failures[:2])}" if failures else "✅ Всё по плану"
-    return {"date": day.isoformat(), "closed": closed, "status": status_text,
+    status_text, tone = _headline(lanes.values(), counts, active_pauses, now)
+    return {"date": day.isoformat(), "closed": closed, "status": status_text, "tone": tone,
             "lanes": list(lanes.values()), "totals": counts}
 
 
@@ -252,7 +290,7 @@ def _read_queue(db, day):
         if "media_schedule_day_moves" in tables:
             owner_cancelled = "q.owner_cancelled" if "owner_cancelled" in columns else "NULL AS owner_cancelled"
             rows.extend(dict(row) for row in conn.execute(f"""
-                SELECT q.id, q.account, q.title, m.due_at, 'moved' AS status, {owner_cancelled},
+                SELECT q.id, q.account, q.title, m.due_at, q.due_at AS next_due_at, 'moved' AS status, {owner_cancelled},
                        CASE WHEN q.reason = 'owner_cancelled' THEN q.reason ELSE m.reason END AS reason
                 FROM media_schedule_day_moves m JOIN media_schedule_queue q ON q.id = m.job_id
                 WHERE m.paris_day = ?

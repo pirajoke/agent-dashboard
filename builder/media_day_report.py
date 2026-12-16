@@ -32,16 +32,18 @@ def render(report):
         lines.append(f"{name} · {lane['progress']}")
         if lane.get("pause"):
             lines.append(f"Пауза {name} до {lane['pause']} по Парижу")
-        for group, label in (("failed", "Не вышло"), ("cancelled", "Снято тобой")):
+        for group, label in (("failed", "Не вышло"), ("moved", "Перенесено"), ("cancelled", "Снято тобой")):
             posts = lane[group]
             by_reason = {}
             for post in posts:
-                reason = post["note"] if group == "failed" else ""
+                reason = post["note"] if group != "cancelled" else ""
                 by_reason.setdefault(reason, []).append(post["title"])
             for reason, titles in by_reason.items():
                 sample = ", ".join(" ".join(title.split())[:55] for title in titles[:2])
                 extra = f" и ещё {len(titles) - 2}" if len(titles) > 2 else ""
-                where = f"{label} · {brand}, {name}"
+                where = f"{brand}, {name}"
+                if group != "moved" and not reason.startswith("Не вышло: "):
+                    where = f"{label} · {where}"
                 details.append((f"{where} · {reason}" if reason else where, sample + extra))
     totals = report["totals"]
     progress = totals["progress"]

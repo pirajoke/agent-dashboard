@@ -4365,6 +4365,7 @@ body:has(#section-media.active:is([data-media-view="console"], [data-media-view=
 .mc-day-report h5 { margin: 8px 0 0; font-size: 13px; }
 .mc-day-report .mc-day-progress { margin-left: auto; font-size: 13px; text-align: right; }
 .mc-day-report .mc-day-total { padding: 3px 0; }
+.mc-day-report .mc-day-pause { color: #ffe08a; font-weight: 650; }
 .mc-glass .mc-list { padding: 0; }
 .mc-glass .mc-day { margin-top: 14px; }
 #mc-console > *, #mc-next { min-width: 0; }
@@ -20855,7 +20856,7 @@ function mcRenderWeek() {
 let mediaDayReportPeriod = 'today';
 let mediaDayReportRequest = null;
 const mediaDayReportGroups = {
-  published: 'Вышло', failed: 'Не вышло', cancelled: 'Снято тобой', queued: 'Впереди', pending: 'В обработке',
+  published: 'Вышло', failed: 'Не вышло', moved: 'Перенесено', cancelled: 'Снято тобой', queued: 'Впереди', pending: 'В обработке',
 };
 
 function mediaDayReportPost(post, network) {
@@ -20878,7 +20879,7 @@ function mediaDayReportRender(report, target) {
   const groups = new Map();
   for (const lane of report.lanes) {
     if (!groups.has(lane.brand)) groups.set(lane.brand, []);
-    const summary = Object.entries(mediaDayReportGroups).filter(([key]) => lane[key].length)
+    const summary = Object.entries(mediaDayReportGroups).filter(([key]) => lane[key]?.length)
       .map(([key, label]) => `<h5>${label}</h5><ul class="mc-list">${lane[key].map(post => mediaDayReportPost(post, lane.network)).join('')}</ul>`).join('');
     groups.get(lane.brand).push(`<details data-day-report-lane="${mediaEsc(lane.id)}">
       <summary>${mcNet(lane.network)} <b>${mediaEsc(lane.network_label)}</b>
@@ -20887,7 +20888,8 @@ function mediaDayReportRender(report, target) {
       ${summary || '<p class="mc-mut">На этот день постов в очереди нет.</p>'}
     </details>`);
   }
-  const html = `<p class="${totals.failed ? 'mc-why' : 'mc-ok'}">${mediaEsc(report.status)}</p>
+  const tone = { ok: 'mc-ok', warning: 'mc-why', pause: 'mc-day-pause' }[report.tone];
+  const html = `<p class="${tone || ''}">${mediaEsc(report.status)}</p>
     <p class="mc-day-total">${mediaEsc(date)} · ${report.closed ? 'Вышло ' : ''}${mediaEsc(totals.progress)}${counts.length ? ` · ${counts.join(' · ')}` : ''}</p>
     <div class="mc-day-lanes">${[...groups].map(([brand, lanes]) => `<div><h4>${mediaEsc(brand)}</h4>${lanes.join('')}</div>`).join('')}</div>`;
   if (target.reportHtml === html) return;
