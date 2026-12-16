@@ -154,7 +154,7 @@ _HTML = r"""<!doctype html>
   const $ = id => document.getElementById(id);
   const P = new URLSearchParams(location.search);
   const VIEW = P.get('live') ? 'live' : (/^[a-f0-9]{32}$/.test(P.get('id') || '') ? 'meeting' : 'home');
-  const S = { meeting: null, live: null, turns: [], models: [], model: 'auto', frozen: null, tab: 'notes', open: true, busy: false, liveMeeting: null };
+  const S = { meeting: null, live: null, turns: [], models: [], model: 'auto', frozen: null, tab: 'notes', open: true, busy: false, req: 0, liveMeeting: null };
   try { S.model = localStorage.getItem('orange-ask.model') || 'auto'; } catch (e) {}
   const FAIL = { limit: 'Лимит Claude закончился. Попробуй позже или другую модель.', auth: 'Claude на Mac mini не вошёл в аккаунт.',
     timeout: 'Модель думала слишком долго. Спроси короче.', no_cli: 'Claude Code на Mac mini не найден.', busy: 'Слишком много вопросов сразу. Подожди минуту.',
@@ -201,10 +201,11 @@ _HTML = r"""<!doctype html>
     const lines = (S.live && S.live.lines) || [];
     if (S.frozen == null) return lines;
     const out = lines.slice(0, S.frozen.n).map(l => Object.assign({}, l));
-    if (out.length) out[out.length - 1].text = out[out.length - 1].text.slice(0, S.frozen.len);
+    if (out.length) out[out.length - 1].text = Array.from(out[out.length - 1].text).slice(0, S.frozen.len).join('');
     return out;
   }
-  function freezeNow() { const l = (S.live && S.live.lines) || []; return { n: l.length, len: l.length ? l[l.length - 1].text.length : 0 }; }
+  // Code points, like Python's len(): «👍» is 1 here and on the server, not 2 UTF-16 units (review #376 r2).
+  function freezeNow() { const l = (S.live && S.live.lines) || []; return { n: l.length, len: l.length ? Array.from(l[l.length - 1].text).length : 0 }; }
 
   // ---------- views ----------
   function top(extra) {
@@ -289,6 +290,9 @@ _HTML = r"""<!doctype html>
   async function ask(question) {
     const t = target();
     if (!t || S.busy) return;
+    // Only the newest request may end «busy»: an answer of call A that lands after the switch to B must not
+    // unlock the composer while B's question still runs (review #376 r2).
+    const req = ++S.req;
     S.busy = true; S.open = true;
     const sid = t.live || null;
     const answer = { role: 'assistant', pending: true, auto: S.model === 'auto', sid };
@@ -300,7 +304,7 @@ _HTML = r"""<!doctype html>
       const job = await api('POST', '/api/call-chat', body);
       answer.model = job.model; answer.live = VIEW === 'live'; answer.id = job.id;
       const until = Date.now() + (job.wait_s || 360) * 1000;
-      while (Date.now() < until) {
+      while (Date.now() < until && S.req === req) {
         await new Promise(r => setTimeout(r, 1500));
         const st = await api('GET', '/api/call-chat/job?id=' + encodeURIComponent(job.id));
         if (st.state === 'done') { answer.text = st.answer; break; }
@@ -308,7 +312,9 @@ _HTML = r"""<!doctype html>
       }
       if (!answer.text && !answer.error) answer.error = FAIL.timeout;
     } catch (e) { answer.error = e.status === 429 ? FAIL.busy : e.status === 401 ? 'Нужен вход владельца Командного центра.' : FAIL.error; }
-    answer.pending = false; S.busy = false; renderChat(); updateSend();
+    answer.pending = false;
+    if (S.req !== req) return;          // a stale request of a previous call: its chat is gone, touch nothing
+    S.busy = false; renderChat(); updateSend();
   }
   function turnById(id) { return S.turns.find(t => t.role === 'assistant' && t.id === id); }
   async function queueTask(id) {
@@ -348,7 +354,7 @@ _HTML = r"""<!doctype html>
       S.live = d.live || null; S.liveMeeting = d.meeting_id || null;
       if (first || before !== now) {
         // Another call (or none): its own chat, no freeze, no open task forms of the previous call (review #376).
-        S.frozen = null; S.busy = false; absorbTurns(now ? d.turns : [], now); updateSend(); renderChat();
+        S.frozen = null; S.busy = false; S.req++; absorbTurns(now ? d.turns : [], now); updateSend(); renderChat();
       }
       renderLive();
     } catch (e) { if (first) throw e; }

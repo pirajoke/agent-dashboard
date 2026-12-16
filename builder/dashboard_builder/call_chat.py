@@ -44,6 +44,7 @@ TASK_LIMIT = 300
 MAX_BODY_BYTES = 64 * 1024
 LIVE_MAX_BYTES = 2 * 1024 * 1024
 LIVE_MAX_LINES = 5000
+LINE_LIMIT = 2000           # characters (code points) per live line, as the recorder sends it
 LIVE_FRESH_S = 20          # pushed this recently and still recording → «идёт запись»
 LIVE_KEEP_S = 6 * 3600     # older live files are ignored
 LIVE_MATCH_S = 180         # a live chat belongs to the meeting that starts within 3 min of it
@@ -148,7 +149,7 @@ def _live_lines(items) -> list[dict]:
     for item in items[:LIVE_MAX_LINES]:
         if not isinstance(item, dict) or not isinstance(item.get('text'), str):
             continue
-        text = _clean(item['text'], 2000)
+        text = _clean(item['text'], LINE_LIMIT)
         if text:
             who = 'me' if item.get('who') == 'me' else 'other'
             out.append({'t': _clean(item.get('t'), 8), 'who': who, 'text': text})
@@ -286,16 +287,27 @@ def parse_request(body: Any) -> dict:
     if isinstance(meeting, str) and MID.fullmatch(meeting):
         target = {'kind': 'meeting', 'meeting': meeting, 'key': meeting}
     elif isinstance(live, str) and SESSION.fullmatch(live):
-        upto, upto_len = body.get('upto'), body.get('upto_len')
-        upto = upto if isinstance(upto, int) and not isinstance(upto, bool) and 0 <= upto <= LIVE_MAX_LINES else None
-        upto_len = upto_len if isinstance(upto_len, int) and not isinstance(upto_len, bool) and 0 <= upto_len <= 2000 else None
-        target = {'kind': 'live', 'session': live, 'key': live_key(live), 'upto': upto,
-                  'upto_len': upto_len if upto else None}
+        target = {'kind': 'live', 'session': live, 'key': live_key(live), **_freeze(body)}
     elif scope == 'all':
         target = {'kind': 'all', 'key': ''}
     else:
         raise ValueError('target')
     return {'question': question, 'model': model, **target}
+
+
+def _count(value: Any, top: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= top
+
+
+def _freeze(body: dict) -> dict:
+    """The «стоп-кадр» bounds: both or neither. A half or broken pair is a 400, never a silent «no freeze» that
+    would hand the model the words said after the pause (review #376 r2). Lengths count code points on both sides."""
+    upto, upto_len = body.get('upto'), body.get('upto_len')
+    if upto is None and upto_len is None:
+        return {'upto': None, 'upto_len': None}
+    if not (_count(upto, LIVE_MAX_LINES) and _count(upto_len, LINE_LIMIT)) or (upto == 0 and upto_len != 0):
+        raise ValueError('freeze')
+    return {'upto': upto, 'upto_len': upto_len}
 
 
 def parse_task(body: Any) -> dict:
@@ -334,10 +346,18 @@ def within_freeze(history: list[dict], upto: int | None, upto_len: int | None) -
     «К живому») must not bring later words into a frozen answer through the chat history (review #376)."""
     if upto is None:
         return history
-    limit = [upto, upto_len if upto_len is not None else 10 ** 6]
-    allowed = {t.get('id') for t in history if t['role'] == 'user' and isinstance(t.get('seen'), list)
-               and len(t['seen']) == 2 and all(type(x) is int for x in t['seen']) and t['seen'] <= limit}
-    return [t for t in history if t.get('id') in allowed]
+    limit = [upto, upto_len if upto_len is not None else 0]
+
+    def ids(t: dict) -> str | None:
+        return t['id'] if isinstance(t.get('id'), str) and t['id'] else None
+
+    def saw_less(t: dict) -> bool:
+        seen = t.get('seen')
+        return (isinstance(seen, list) and len(seen) == 2 and _count(seen[0], LIVE_MAX_LINES)
+                and _count(seen[1], LINE_LIMIT) and seen <= limit)
+
+    allowed = {ids(t) for t in history if t.get('role') == 'user' and ids(t) and saw_less(t)}
+    return [t for t in history if ids(t) in allowed]
 
 
 def _turns_text(turns: list[dict], limit: int) -> str:

@@ -96,9 +96,8 @@ class LiveTests(Tmp):
 class RequestTests(unittest.TestCase):
     def test_targets(self):
         self.assertEqual(cc.parse_request({'question': ' Что? ', 'meeting': MID_A})['key'], MID_A)
-        live = cc.parse_request({'question': 'Что?', 'live': '2026-12-16T14:50:00Z', 'upto': 3, 'model': 'opus'})
+        live = cc.parse_request({'question': 'Что?', 'live': '2026-12-16T14:50:00Z', 'upto': 3, 'upto_len': 5, 'model': 'opus'})
         self.assertEqual((live['kind'], live['key'], live['upto'], live['model']), ('live', 'live-20261216T145000Z', 3, 'opus'))
-        self.assertIsNone(cc.parse_request({'question': 'Что?', 'live': '2026-12-16T14:50:00Z', 'upto': -1})['upto'])
         self.assertEqual(cc.parse_request({'question': 'Что?', 'scope': 'all', 'model': 'gpt'})['model'], 'auto')
         for bad in ({'question': '', 'meeting': MID_A}, {'question': 'Что?'}, {'question': 'Что?', 'meeting': '../x'},
                     {'question': 'Что?', 'live': '../../etc'}, []):
@@ -113,7 +112,7 @@ class PromptTests(Tmp):
     def test_freeze_cuts_the_call_at_the_frozen_line(self):
         live = {'session': '2026-12-16T14:50:00Z', 'key': 'live-20261216T145000Z', 'app': 'Telegram', 'recording': True,
                 'lines': self.lines(5)}
-        request = cc.parse_request({'question': 'Что он сказал?', 'live': live['session'], 'upto': 2})
+        request = cc.parse_request({'question': 'Что он сказал?', 'live': live['session'], 'upto': 2, 'upto_len': 7})
         prompt, is_live = cc.prompt_for(request, meetings=[], live=live, calls=[], chats=self.dir, now='сейчас')
         self.assertTrue(is_live)
         self.assertIn('[00:00] Собеседник: фраза 0', prompt)
@@ -144,7 +143,30 @@ class PromptTests(Tmp):
         self.assertIn('Ответ раньше', frozen)
         self.assertNotIn('Старый ответ', frozen)
         self.assertEqual(early['seen'], [1, 4])
-        self.assertIsNone(cc.parse_request({'question': 'q', 'live': session, 'upto': True})['upto'])
+
+    def test_a_broken_freeze_is_refused_not_dropped(self):
+        session = '2026-12-16T14:50:00Z'
+        ok = cc.parse_request({'question': 'q', 'live': session, 'upto': 0, 'upto_len': 0})
+        self.assertEqual((ok['upto'], ok['upto_len']), (0, 0))
+        self.assertIsNone(cc.parse_request({'question': 'q', 'live': session})['upto'])
+        for bad in ({'upto': True, 'upto_len': 1}, {'upto': 2}, {'upto': 2, 'upto_len': True}, {'upto': 2, 'upto_len': -1},
+                    {'upto': 2, 'upto_len': 2001}, {'upto_len': 3}, {'upto': -1, 'upto_len': 0}, {'upto': 0, 'upto_len': 4},
+                    {'upto': '2', 'upto_len': 1}):
+            with self.assertRaises(ValueError, msg=bad):
+                cc.parse_request({'question': 'q', 'live': session, **bad})
+
+    def test_broken_chat_history_is_skipped_not_fatal(self):
+        history = [{'role': 'user', 'text': 'a', 'id': [], 'seen': [1, 1]},
+                   {'role': 'assistant', 'text': 'A', 'id': []},
+                   {'role': 'user', 'text': 'x', 'id': ['x'], 'seen': [1, 1]},
+                   {'role': 'assistant', 'text': 'X', 'id': {'x': 1}},
+                   {'role': 'user', 'text': 'b', 'seen': [1, 1]},
+                   {'role': 'assistant', 'text': 'B'},
+                   {'role': 'user', 'text': 'c', 'id': 'c1', 'seen': [1, -5]},
+                   {'role': 'user', 'text': 'd', 'id': 'd1', 'seen': [True, 1]},
+                   {'role': 'user', 'text': 'e', 'id': 'e1', 'seen': [1, 2]},
+                   {'role': 'assistant', 'text': 'E', 'id': 'e1'}]
+        self.assertEqual([t['text'] for t in cc.within_freeze(history, 1, 3)], ['e', 'E'])
 
     def test_a_gone_live_call_or_meeting_is_not_found(self):
         request = cc.parse_request({'question': 'Что?', 'live': '2026-12-16T14:50:00Z'})
@@ -182,7 +204,7 @@ class ChatTests(Tmp):
         calls = []
         chat = cc.CallChat(lambda system, prompt, model: calls.append(model) or '**Да**, [ссылка](https://x.example)',
                            lambda: self.dir, clock=lambda: NOW.timestamp(), spawn=lambda work: work())
-        request = cc.parse_request({'question': 'Что он сказал?', 'live': '2026-12-16T14:50:00Z', 'upto': 1})
+        request = cc.parse_request({'question': 'Что он сказал?', 'live': '2026-12-16T14:50:00Z', 'upto': 1, 'upto_len': 6})
         job = chat.ask(request, 'prompt', True)
         self.assertEqual((job['model'], calls), ('haiku', ['claude-haiku-5-5']))
         self.assertEqual(chat.get(job['id'])['answer'], '**Да**, ссылка')
@@ -297,14 +319,21 @@ global.document = { getElementById: el, hidden: false, title: '', body: { scroll
   querySelector: sel => sel.includes('data-taskinput') ? { value: 'Скинуть договор' } : null };
 global.Event = function (t) { this.type = t; };
 global.CSS = { escape: s => String(s) };
-global.setTimeout = (fn) => { if (global.__runTimers) fn(); return 0; }; global.clearTimeout = () => {};
+// __runTimers: every timer fires at once; __hold: only the answer polls run, one per turn of the event loop.
+global.setTimeout = (fn, ms) => { if (global.__runTimers) fn(); else if (global.__hold && ms === 1500) setImmediate(fn); return 0; };
+global.clearTimeout = () => {};
+const done = {};
 global.fetch = async (url, opts) => {
-  if (opts && opts.method === 'POST') { posts.push({ url, body: JSON.parse(opts.body) }); return { ok: true, json: async () => ({ id: 'j1', state: 'thinking', model: 'haiku', wait_s: 360 }) }; }
-  if (url.startsWith('/api/call-chat/job')) return { ok: true, json: async () => ({ state: 'done', answer: '**Он предложил** <b>500</b>' }) };
+  if (opts && opts.method === 'POST') { posts.push({ url, body: JSON.parse(opts.body) }); return { ok: true, json: async () => ({ id: 'j' + posts.length, state: 'thinking', model: 'haiku', wait_s: 360 }) }; }
+  if (url.startsWith('/api/call-chat/job')) {
+    if (global.__hold && !done[url.split('id=')[1]]) return { ok: true, json: async () => ({ state: 'thinking' }) };
+    return { ok: true, json: async () => ({ state: 'done', answer: '**Он предложил** <b>500</b>' }) };
+  }
   return { ok: true, json: async () => (DATA2 || DATA) };
 };
 const tick = () => new Promise(r => setImmediate(r));
 const click = (button) => handlers['doc:click']({ target: { closest: s => s === 'button' ? button : null } });
+const askNow = async (q) => { el('q').value = q; handlers['composer:submit']({ preventDefault() {} }); for (let i = 0; i < 6; i++) await tick(); };
 (async () => {
   // The page's own inline script (from call_page.PAGE in this repo), run so the test checks real behaviour.
   eval(script);
@@ -334,8 +363,37 @@ const click = (button) => handlers['doc:click']({ target: { closest: s => s === 
     for (let i = 0; i < 4; i++) await tick();
     out.posts = posts; out.log = el('log').innerHTML;
   }
+  if (search.includes('emoji')) {               // freeze on «👍», the line then grows to «👍X»
+    click({ id: 'freeze', dataset: {} });
+    DATA2 = JSON.parse(data2Json);
+    await window.__orangeAsk.pollLive(false);
+    out.shown = el('main').innerHTML;
+    global.__runTimers = true;
+    await askNow('Что он ответил?');
+    out.posts = posts;
+  }
+  if (search.includes('race')) {                // call A → no call → call B; A's answer lands while B's runs
+    global.__hold = true;
+    await askNow('Вопрос по A');
+    DATA2 = { live: null, turns: [], models: DATA.models };
+    await window.__orangeAsk.pollLive(false);
+    DATA2 = JSON.parse(data2Json);
+    await window.__orangeAsk.pollLive(false);
+    await askNow('Вопрос по B');
+    done.j1 = true;
+    for (let i = 0; i < 10; i++) await tick();
+    out.busyAfterA = window.__orangeAsk.S.busy;
+    out.sendDisabled = el('send').disabled;
+    await askNow('Ещё вопрос по B');            // must not start while B's first question still runs
+    out.postsWhileB = posts.length;
+    done.j2 = true;
+    for (let i = 0; i < 10; i++) await tick();
+    out.busyAfterB = window.__orangeAsk.S.busy;
+    out.log = el('log').innerHTML;
+  }
   out.md = window.__orangeAsk.md('# T <img src=x onerror=1>\n- [x] done **b**\n- item\ntext');
   console.log(JSON.stringify(out));
+  process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
 """
 
@@ -379,6 +437,34 @@ class PageTests(unittest.TestCase):
         self.assertIn('<b>Он предложил</b> &lt;b&gt;500&lt;/b&gt;', out['log'])
         self.assertIn('Авто → Haiku', out['log'])
         self.assertIn('→ задача', out['log'])
+
+    def test_freeze_on_an_emoji_keeps_later_letters_out(self):
+        session = '2026-12-16T14:50:00Z'
+        with tempfile.TemporaryDirectory() as tmp:
+            live_file(Path(tmp), 'MacBook.json', session=session, lines=[{'t': '00:01', 'who': 'other', 'text': '👍'}])
+            before = cc.view({'live': '1'}, meetings=[], live=cc.read_live(Path(tmp), NOW), chats=Path(tmp))
+            live_file(Path(tmp), 'MacBook.json', session=session, lines=[{'t': '00:01', 'who': 'other', 'text': '👍X'}])
+            grown = cc.read_live(Path(tmp), NOW)
+            after = cc.view({'live': '1'}, meetings=[], live=grown, chats=Path(tmp))
+            out = self.run_page('?live=1&emoji', before, after)
+            self.assertNotIn('👍X', out['shown'])
+            body = out['posts'][0]['body']
+            self.assertEqual((body['upto'], body['upto_len']), (1, 1))
+            request = cc.parse_request(body)
+            prompt, _ = cc.prompt_for(request, meetings=[], live=grown, calls=[], chats=Path(tmp), now='x')
+        self.assertIn('Собеседник: 👍\n', prompt)
+        self.assertNotIn('👍X', prompt)
+
+    def test_an_old_answer_does_not_unlock_the_next_call(self):
+        a = self.live_view('2026-12-16T14:50:00Z', [])
+        b = self.live_view('2026-12-16T15:30:00Z', [])
+        out = self.run_page('?live=1&race', a, b)
+        self.assertTrue(out['busyAfterA'])
+        self.assertTrue(out['sendDisabled'])
+        self.assertEqual(out['postsWhileB'], 2)       # A's question and B's first one, not the third
+        self.assertFalse(out['busyAfterB'])
+        self.assertIn('Вопрос по B', out['log'])
+        self.assertNotIn('Вопрос по A', out['log'])
 
     def live_view(self, session, turns):
         with tempfile.TemporaryDirectory() as tmp:
