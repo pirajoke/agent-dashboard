@@ -1,46 +1,41 @@
 """«Спросить» по всему Командному центру (Макс 16.12: «агент по команд центру должен отвечать по всей инфе по команд
 центру»): короткая сводка всех вкладок для подсказки модели.
 
-Сервер даёт список источников: вкладка → функция, которая уже отдаёт данные этой вкладки владельцу, и функция,
-которая превращает их в несколько строк простого текста (числа, названия, статусы, даты — не JSON). Здесь:
-- каждый раздел пишет только выбранные поля своей вкладки (не весь ответ API); вкладка SIM-карт — только счёт
-  и статусы, без номеров, подписей и балансов;
-- каждый источник читается в своём потоке; вся сводка вместе с текстом и очисткой укладывается в общий дедлайн
-  (TIME_BUDGET), опоздавший или упавший источник становится «нет данных» и ответу не мешает;
-- у раздела свой предел SECTION_LIMIT, у всей сводки TOTAL_LIMIT; разделы идут в порядке списка (самое полезное
-  первым), не влезший раздел остаётся строкой «не влезло»;
-- текст каждого раздела проходит assistant_scrub.scrub (вторая линия: ключи, токены, пути, ссылки, почты, телефоны,
-  id чатов, длинные номера);
-- источники только читают: ничего не создают и не пишут (тест test_assistant_digest_readonly);
-- готовая сводка живёт CACHE_SECONDS секунд: несколько вопросов подряд не перечитывают все вкладки.
+Устройство (упрощено по ревью #367, круг 2, Макс 16.12: «Упростить и круг»):
+- один фоновый поток (`Digest.start`) пересобирает сводку раз в REFRESH_SECONDS, первый раз — при старте сервера;
+- вопрос не ждёт ничего: подсказка берёт последнюю готовую сводку (`Digest.text`) или строку PENDING;
+- каждая часть источника читается в своём потоке, и у части не бывает двух чтений сразу: пока прошлое не закончилось,
+  новое не ставится. Упавшее чтение оставляет прошлые данные, медленное — тоже; раздел со старыми данными помечен
+  временем. Круг ждёт чтения не дольше ROUND_WAIT и собирает текст из того, что есть;
+- раздел пишут только render_*-функции из выбранных полей вкладки (числа, статусы, названия, даты, счёт) — без
+  заметок, сырых сообщений, токенов, настроек, номеров и подписей SIM-карт. assistant_scrub.scrub — страховка поверх;
+- у раздела предел SECTION_LIMIT, у всей сводки TOTAL_LIMIT; не влезший раздел остаётся строкой «не влезло»;
+- источники только читают (тест test_assistant_digest_readonly).
 """
 from __future__ import annotations
 
 import re
 import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from .assistant_scrub import scrub
 
-__all__ = ["Digest", "Source", "build", "result_by", "scrub"]
+__all__ = ["Digest", "Source", "build", "scrub"]
 
 SECTION_LIMIT = 2500
 TOTAL_LIMIT = 30000
-TIME_BUDGET = 3.0
-RENDER_SHARE = 0.25  # часть бюджета, оставленная на текст разделов и очистку после ожидания источников
-CACHE_SECONDS = 60
-LATE_KEEP = 15 * 60  # опоздавший раздел берётся из прошлой сводки не старше 15 минут
-MAX_WORKERS = 32
+REFRESH_SECONDS = 60
+ROUND_WAIT = 20.0  # сколько круг ждёт свежих чтений; опоздавшие допишутся к следующему кругу
 NO_DATA = "нет данных"
+PENDING = "сводка вкладок ещё собирается (сервер только что запустился): цифр других вкладок пока нет"
 
 
 @dataclass(frozen=True)
 class Source:
-    """Раздел сводки. `load` — одна функция или словарь частей {имя: функция}: части читаются параллельно, и опоздавшая
-    или упавшая часть приходит в `render` как None, не опустошая весь раздел."""
+    """Раздел сводки. `load` — одна функция или словарь частей {имя: функция}: части читаются отдельно, и часть без
+    данных приходит в `render` как None, не опустошая весь раздел."""
     key: str
     title: str
     load: Callable[[], Any] | dict[str, Callable[[], Any]]
@@ -61,162 +56,132 @@ def _clip(text: str, limit: int) -> str:
     return cut.rstrip() + tail
 
 
-def _ok(future: Future) -> bool:
-    return future.done() and not future.cancelled() and future.exception() is None
-
-
-def _seq(futures: dict[str, Future]) -> int:
-    return max((getattr(f, "cc_seq", 0) for f in futures.values()), default=0)
-
-
 class Digest:
-    """Сводка всех вкладок (ревью #367):
+    """Сводка всех вкладок, которую собирает один фоновый поток. `text()` и `extra()` отдают готовое и не ждут."""
 
-    - общий дедлайн: `text(deadline)` возвращается не позже дедлайна, вместе с текстом разделов и очисткой — сборка
-      идёт в своём потоке, а опоздавшая сборка ложится в кэш для следующего вопроса;
-    - у каждой части источника не больше одного незавершённого чтения: пока прошлое не закончилось, новое не ставится,
-      поэтому очередь пула не растёт (частей ~25, потоков MAX_WORKERS); сборка тоже одна за раз;
-    - запись в кэш и в память разделов — по номеру: у каждого чтения и каждой сборки свой растущий номер, и более
-      старые данные никогда не заменяют более новые;
-    - кэш живёт `ttl` секунд: несколько вопросов подряд не перечитывают все вкладки."""
-
-    def __init__(self, sources: Callable[[], list[Source]], *, clock: Callable[[], float] = time.monotonic,
-                 ttl: float = CACHE_SECONDS, budget: float = TIME_BUDGET, section_limit: int = SECTION_LIMIT,
-                 total_limit: int = TOTAL_LIMIT, max_workers: int = MAX_WORKERS):
+    def __init__(self, sources: Callable[[], list[Source]], *, extras: dict[str, Callable[[], Any]] | None = None,
+                 interval: float = REFRESH_SECONDS, round_wait: float = ROUND_WAIT,
+                 clock: Callable[[], float] = time.time, section_limit: int = SECTION_LIMIT,
+                 total_limit: int = TOTAL_LIMIT):
         self._sources = sources
-        self._clock = clock  # возраст кэша и памяти разделов; ожидание всегда по time.monotonic
-        self._ttl = ttl
-        self._budget = budget
+        self._extras = dict(extras or {})  # данные рядом со сводкой (например «Архитектура»), без своего раздела
+        self._interval = interval
+        self._round_wait = round_wait
+        self._clock = clock  # время данных: возраст раздела и пометка «данные на ЧЧ:ММ»
         self._section_limit = section_limit
         self._total_limit = total_limit
         self._lock = threading.Lock()
-        self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="cc-digest")
-        self._builder = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cc-digest-build")
-        self._number = 0
-        self._inflight: dict[str, Future] = {}
-        self._sections: dict[str, tuple[str, float, int]] = {}  # ключ → (текст, когда, номер данных)
+        self._round = threading.Lock()  # круг сборки один за раз
+        self._thread: threading.Thread | None = None
+        self._loading: dict[str, threading.Thread] = {}
+        self._payloads: dict[str, tuple[Any, float]] = {}  # часть → (данные, когда прочитаны)
         self._text: str | None = None
-        self._text_at = 0.0
-        self._text_seq = 0
-        self._build: Future | None = None
 
-    def close(self) -> None:
-        self._builder.shutdown(wait=False, cancel_futures=True)
-        self._pool.shutdown(wait=False, cancel_futures=True)
+    # ── для подсказки: только готовое ──
 
-    def _next(self) -> int:
-        self._number += 1
-        return self._number
-
-    def read(self, key: str, loader: Callable[[], Any]) -> Future:
-        """Чтение одной части. Пока прошлое чтение той же части идёт, отдаётся оно, а не новое."""
+    def text(self) -> str:
         with self._lock:
-            current = self._inflight.get(key)
-            if current is not None and not current.done():
-                return current
-            number = self._next()
-            future = self._pool.submit(loader)
-            future.cc_seq = number  # type: ignore[attr-defined]
-            self._inflight[key] = future
-            return future
+            return self._text or PENDING
 
-    def text(self, deadline: float | None = None) -> str:
-        deadline = time.monotonic() + self._budget if deadline is None else deadline
+    def extra(self, name: str) -> Any:
         with self._lock:
-            if self._text is not None and self._clock() - self._text_at < self._ttl:
-                return self._text
-            if self._build is None or self._build.done():
-                self._build = self._builder.submit(self._run, deadline)
-            build, fallback = self._build, self._text
+            kept = self._payloads.get(f"extra:{name}")
+        return kept[0] if kept else None
+
+    # ── фоновый поток ──
+
+    def start(self) -> None:
+        """Запустить фоновую сборку (повторный вызов ничего не делает)."""
+        with self._lock:
+            if self._thread is not None:
+                return
+            self._thread = threading.Thread(target=self._loop, name="cc-digest", daemon=True)
+        self._thread.start()
+
+    def _loop(self) -> None:
+        while True:
+            try:
+                self.refresh()
+            except Exception:  # noqa: BLE001 - the next round tries again
+                pass
+            time.sleep(self._interval)
+
+    def refresh(self) -> bool:
+        """Один круг: поставить чтения, подождать их до ROUND_WAIT, собрать текст. Круг идёт уже — False."""
+        if not self._round.acquire(blocking=False):
+            return False
         try:
-            return build.result(timeout=max(0.0, deadline - time.monotonic()))
-        except Exception:  # noqa: BLE001 - late build: the previous digest or «нет данных»; the next question gets it
-            return fallback or NO_DATA
+            try:
+                sources = list(self._sources())
+            except Exception:  # noqa: BLE001 - no digest is still an answer: the page text and the map remain
+                sources = []
+            loads = {f"{s.key}:{name}": loader for s in sources for name, loader in s.parts().items()}
+            loads.update({f"extra:{name}": loader for name, loader in self._extras.items()})
+            threads = [self._kick(key, loader) for key, loader in loads.items()]
+            until = time.monotonic() + self._round_wait
+            for thread in threads:
+                thread.join(max(0.0, until - time.monotonic()))
+            text = self._assemble(sources) or NO_DATA
+            with self._lock:
+                self._text = text
+            return True
+        finally:
+            self._round.release()
 
-    # ── сборка (в потоке сборки) ──
-
-    def _run(self, deadline: float) -> str:
+    def join(self, timeout: float) -> bool:
+        """Дождаться всех идущих чтений (для тестов). True — все закончились."""
+        until = time.monotonic() + timeout
         with self._lock:
-            number = self._next()
+            threads = list(self._loading.values())
+        for thread in threads:
+            thread.join(max(0.0, until - time.monotonic()))
+        return not any(thread.is_alive() for thread in threads)
+
+    def _kick(self, key: str, loader: Callable[[], Any]) -> threading.Thread:
+        with self._lock:
+            running = self._loading.get(key)
+            if running is not None and running.is_alive():
+                return running  # прошлое чтение ещё идёт: второе не ставим
+            thread = threading.Thread(target=self._load, args=(key, loader), name=f"cc-digest:{key}", daemon=True)
+            self._loading[key] = thread
+            thread.start()
+            return thread
+
+    def _load(self, key: str, loader: Callable[[], Any]) -> None:
         try:
-            sources = list(self._sources())
-        except Exception:  # noqa: BLE001 - no digest is still an answer: the page text and the map remain
-            return NO_DATA
-        reserve = max(0.0, deadline - time.monotonic()) * RENDER_SHARE
-        reads = {s.key: {name: self.read(f"{s.key}:{name}", loader) for name, loader in s.parts().items()}
-                 for s in sources}
-        wait([f for futures in reads.values() for f in futures.values()],
-             timeout=max(0.0, deadline - reserve - time.monotonic()))
-        bodies = []
-        for source in sources:
-            futures = reads[source.key]
-            if all(f.done() for f in futures.values()):
-                body = self._render(source, futures)
-                if body:
-                    self._store(source.key, body, _seq(futures))
-            else:
-                self._render_when_done(source, futures)
-                body = self._fresh(source.key) or self._render(source, futures)
-            bodies.append((source, body))
-        text = self._assemble(bodies)
+            value = loader()
+        except Exception:  # noqa: BLE001 - a failed read keeps the previous data
+            return
         with self._lock:
-            if number > self._text_seq:
-                self._text, self._text_at, self._text_seq = text, self._clock(), number
-        return text
+            self._payloads[key] = (value, self._clock())
 
-    def _render(self, source: Source, futures: dict[str, Future]) -> str | None:
-        if isinstance(source.load, dict):
-            payload: Any = {name: f.result() if _ok(f) else None for name, f in futures.items()}
-            if all(value is None for value in payload.values()):
-                return None
-        else:
-            future = futures[""]
-            if not _ok(future):
-                return None
-            payload = future.result()
+    # ── текст (в фоновом потоке) ──
+
+    def _section(self, source: Source) -> str | None:
+        with self._lock:
+            kept = {name: self._payloads.get(f"{source.key}:{name}") for name in source.parts()}
+        present = [k for k in kept.values() if k is not None]
+        if not present:
+            return None
+        payload: Any = ({name: k[0] if k else None for name, k in kept.items()} if isinstance(source.load, dict)
+                        else present[0][0])
         try:
             raw = str(source.render(payload) or "")[: self._section_limit * 20]
-            return _clip(scrub(raw), self._section_limit) or None
+            body = _clip(scrub(raw), self._section_limit)
         except Exception:  # noqa: BLE001 - a broken renderer only empties its own section
             return None
+        if not body:
+            return None
+        oldest = min(at for _, at in present)
+        if self._clock() - oldest > 3 * self._interval:
+            stamp = time.strftime("%d.%m %H:%M", time.localtime(oldest))
+            body = _clip(body, self._section_limit - 60) + f"\n(данные раздела на {stamp}: свежее чтение не пришло)"
+        return body
 
-    def _store(self, key: str, body: str, number: int) -> None:
-        with self._lock:
-            kept = self._sections.get(key)
-            if kept is None or number >= kept[2]:
-                self._sections[key] = (body, self._clock(), number)
-
-    def _fresh(self, key: str) -> str | None:
-        with self._lock:
-            kept = self._sections.get(key)
-            return kept[0] if kept and self._clock() - kept[1] < LATE_KEEP else None
-
-    def _render_when_done(self, source: Source, futures: dict[str, Future]) -> None:
-        """Опоздавший раздел дописывается в память, когда все его части закончат: следующий вопрос его уже увидит.
-        Берутся самые свежие чтения частей, и запись идёт по номеру — старое не затирает новое."""
-        left = [len(futures)]
-        lock = threading.Lock()
-
-        def done(_future: Future) -> None:
-            with lock:
-                left[0] -= 1
-                if left[0]:
-                    return
-            with self._lock:
-                latest = {name: self._inflight.get(f"{source.key}:{name}") for name in source.parts()}
-            if any(f is None or not f.done() for f in latest.values()):
-                return  # идёт более новое чтение: раздел запишет оно
-            body = self._render(source, latest)  # type: ignore[arg-type]
-            if body:
-                self._store(source.key, body, _seq(latest))  # type: ignore[arg-type]
-
-        for future in futures.values():
-            future.add_done_callback(done)
-
-    def _assemble(self, bodies: list[tuple[Source, str | None]]) -> str:
+    def _assemble(self, sources: list[Source]) -> str:
         parts, used = [], 0
-        for source, body in bodies:
-            section = f"### {source.title} (?tab={source.key})\n{_clip(body or NO_DATA, self._section_limit)}"
+        for source in sources:
+            section = f"### {source.title} (?tab={source.key})\n{self._section(source) or NO_DATA}"
             if used + len(section) + 2 > self._total_limit:
                 section = f"### {source.title} (?tab={source.key})\nне влезло в сводку — смотри вкладку"
                 if used + len(section) + 2 > self._total_limit:
@@ -226,22 +191,12 @@ class Digest:
         return "\n\n".join(parts)
 
 
-def result_by(future: Future, deadline: float) -> Any:
-    """Результат чтения, если оно успело к дедлайну, иначе None (например «Архитектура» рядом со сводкой)."""
-    try:
-        return future.result(timeout=max(0.0, deadline - time.monotonic()))
-    except Exception:  # noqa: BLE001 - late or broken source is simply absent
-        return None
-
-
-def build(sources: list[Source], *, budget: float = TIME_BUDGET, section_limit: int = SECTION_LIMIT,
+def build(sources: list[Source], *, round_wait: float = 5.0, section_limit: int = SECTION_LIMIT,
           total_limit: int = TOTAL_LIMIT) -> str:
-    """Одна сводка без кэша, не дольше `budget` секунд вместе с текстом и очисткой."""
-    digest = Digest(lambda: sources, ttl=0, budget=budget, section_limit=section_limit, total_limit=total_limit)
-    try:
-        return digest.text()
-    finally:
-        digest.close()
+    """Одна сводка без фонового потока (тесты): один круг, ждёт чтения не дольше `round_wait`."""
+    digest = Digest(lambda: sources, round_wait=round_wait, section_limit=section_limit, total_limit=total_limit)
+    digest.refresh()
+    return digest.text()
 
 # ── Формат ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -476,7 +431,7 @@ def render_money(p: dict) -> str:
                            + (f", следующая {s.get('next_on')}" if s.get("next_on") else "") for s in services], 12, "подписок ещё")
     alerts = [a for a in _list(subs.get("alerts")) + _list(subs.get("failures")) if isinstance(a, dict)]
     if alerts:
-        lines.append("Сигналы подписок: " + "; ".join(f"{_t(a.get('service'), 30)}: {_t(a.get('text'), 60)}" for a in alerts[:6]))
+        lines.append(f"Сигналы подписок ({len(alerts)}): " + ", ".join(_t(a.get("service"), 30) for a in alerts[:6]))
     return "\n".join(lines)
 
 
@@ -533,25 +488,22 @@ def render_documents(p: dict) -> str:
              f"на проверке у Макса {p.get('review_count', 0)}, состояние {p.get('state', '?')}."]
     if counts:
         lines.append("Операции: " + ", ".join(f"{k} {v}" for k, v in counts.items() if v))
-    lines += _bullets([_t(w, 120) for w in _list(p.get("warnings"))], 3)
+    warnings = _list(p.get("warnings"))
+    if warnings:
+        lines.append(f"Предупреждений: {len(warnings)} — смотри вкладку [Документы](?tab=documents).")
     records = [r for r in _list(p.get("records")) if isinstance(r, dict)]
-    if records:
-        lines.append("Последние:")
-        lines += _bullets([f"{_t(r.get('name'), 60)} — {_t(r.get('label') or r.get('status'), 40)}" for r in records], 6)
+    if records:  # имена файлов документов не идут: только счёт по видам
+        lines.append(f"Последние записи ({len(records)}): " + _counts([_t(r.get("label") or r.get("status"), 40) for r in records]) + ".")
     return "\n".join(lines)
 
 
+MEDIA_FACTORY_NOTE = "Контент-завод (публикации, метрики, цепочки): в сводке нет — смотри вкладку [Медиа](?tab=media)."
+
+
 def render_media(payload: dict) -> str:
-    factory, linkedin, personal = (_dict(payload.get(k)) for k in ("factory", "linkedin", "personal"))
-    lines = []
-    kpi = _dict(factory.get("kpi"))
-    if kpi:
-        pubs = _dict(kpi.get("publications"))
-        lines.append(f"Контент-завод: публикаций {pubs.get('total', 0)}, с метриками {pubs.get('with_metrics', 0)}, площадки: "
-                     + ", ".join(map(str, _list(_dict(kpi.get("platforms")).get("names")))))
-        chain = _dict(kpi.get("active_chain"))
-        if chain:
-            lines.append(f"Текущая цепочка: {_t(chain.get('title'), 80)} ({chain.get('status', '?')}).")
+    linkedin, personal = (_dict(_dict(payload).get(k)) for k in ("linkedin", "personal"))
+    # Счётчики контент-завода сводка не читает: вкладка читает базу через open_db, а он пишет (ревью #367, круг 2).
+    lines = [MEDIA_FACTORY_NOTE]
     schedule = _dict(linkedin.get("schedule"))
     posts = [p for p in _list(schedule.get("posts")) if isinstance(p, dict)]
     if posts:
@@ -582,7 +534,6 @@ def render_agents(payload: dict) -> str:
         lines.append(f"Сессии агентов сейчас: {len(sessions)} (" + ", ".join(f"{k} {v}" for k, v in states.items()) + ").")
         lines += _bullets([f"{_t(s.get('title'), 70)} — {s.get('tool')}, {_t(s.get('project'), 30)}, {s.get('machine')}, "
                            f"{_SESSION_STATE.get(s.get('state'), s.get('state'))}"
-                           + (f", ждёт: {_t(s.get('need'), 60)}" if s.get("need") else "")
                            for s in sessions if not s.get("quiet")], 12, "сессий ещё")
     for column in _list(board.get("columns")):
         column = _dict(column)

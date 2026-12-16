@@ -16,9 +16,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
-import time
 import urllib.request
-from concurrent.futures import wait
 from pathlib import Path
 
 BUILDER = Path(__file__).resolve().parents[1]
@@ -97,19 +95,18 @@ def main() -> None:
     spec = importlib.util.spec_from_file_location("dashboard_readonly_probe", BUILDER / "dashboard-server-m4.py")
     server = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(server)
-    if "--old-media-reader" in sys.argv:  # self-check: the pre-review reader must be caught
-        server.media_factory.digest_kpi = server.media_factory.overview
+    if "--old-media-reader" in sys.argv:  # self-check: the media tab's own reader writes and must be caught
+        real = server._assistant_digest_sources
+        server._assistant_digest_sources = lambda: real() + [server.cc_digest.Source(
+            "media-factory", "Контент-завод", server.media_factory.overview, server.cc_digest.render_media)]
+        server.CC_DIGEST = server.cc_digest.Digest(server._assistant_digest_sources,
+                                                   extras={"architecture": server._architecture_payload})
     before = tree()
     guard()
     request = server.cc_assistant.parse_request({"question": "Что сейчас важно?", "page": "work", "page_text": "x"})
-    server.cc_digest.TIME_BUDGET = 8.0
+    server.CC_DIGEST.refresh()
+    server.CC_DIGEST.join(15)  # late readers must not write either
     prompt = server._assistant_prompt(request, "2025-01-01 10:00")
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:  # late readers must not write either
-        pending = [f for f in list(server.CC_DIGEST._inflight.values()) if not f.done()]
-        if not pending:
-            break
-        wait(pending, timeout=1)
     after = tree()
     changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
     print(json.dumps({"events": events, "outside": outside, "changed": changed, "prompt_chars": len(prompt),

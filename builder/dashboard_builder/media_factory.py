@@ -1507,41 +1507,6 @@ def overview(*, platform: str | None = None, q: str | None = None, db_path: Path
         conn.close()
 
 
-def _open_readonly(target: Path) -> sqlite3.Connection:
-    """The existing database, strictly read-only: no file, table, WAL or schema is created and nothing is written.
-
-    With a writer running (its -wal/-shm files exist) ``mode=ro`` sees its latest commits. Without one ``mode=ro``
-    would leave fresh -wal/-shm files behind, so the file is opened ``immutable``: nobody is writing it right now."""
-    wal = target.with_name(target.name + "-wal")
-    shm = target.with_name(target.name + "-shm")
-    mode = "mode=ro" if wal.exists() and shm.exists() else "mode=ro&immutable=1"
-    conn = sqlite3.connect(f"{target.resolve().as_uri()}?{mode}", uri=True, timeout=2.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA query_only = ON")
-    return conn
-
-
-def digest_kpi(*, db_path: Path | str | None = None) -> dict:
-    """Counts for the «Спросить» digest (review #367): read-only, unlike overview(), which opens the database for
-    writing and refreshes the platform rows. A missing database is «no data», never a new file."""
-    target = Path(db_path) if db_path is not None else default_db_path()
-    if not target.is_file():
-        return {"state": "missing"}
-    conn = _open_readonly(target)
-    try:
-        total = conn.execute("SELECT COUNT(*) FROM publications").fetchone()[0]
-        with_metrics = conn.execute("SELECT COUNT(DISTINCT publication_id) FROM metric_snapshots").fetchone()[0]
-        names = [row["name"] for row in conn.execute("SELECT name FROM platforms ORDER BY sort_order").fetchall()]
-        chain = conn.execute("SELECT title, status FROM chains ORDER BY COALESCE(date, '') DESC, id DESC LIMIT 1").fetchone()
-    finally:
-        conn.close()
-    return {"state": "ready", "kpi": {
-        "publications": {"total": total, "with_metrics": with_metrics},
-        "platforms": {"count": len(names), "names": names},
-        "active_chain": {"title": chain["title"], "status": chain["status"]} if chain else None,
-    }}
-
-
 def detail(pub_id: int, *, db_path: Path | str | None = None) -> dict:
     if isinstance(pub_id, bool) or not isinstance(pub_id, int) or pub_id <= 0:
         raise FactoryError(400, "Неверный id публикации")

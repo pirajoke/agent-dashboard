@@ -7,7 +7,8 @@ summaries: no tools, no MCP servers, token kept away from subprocesses), togethe
 - the text of the page Max has open (he already sees it; at most PAGE_LIMIT characters);
 - the public «Архитектура» projection (no paths, chat ids or task text);
 - a short digest of every tab (Max 2026-12-16: «агент по команд центру должен отвечать по всей инфе по команд центру»),
-  built by assistant_digest.py from chosen fields of the same data the tabs show the owner;
+  rebuilt in the background by assistant_digest.py from chosen fields of the same data the tabs show the owner; the
+  question takes the latest finished digest and never waits for it;
 - the last few turns of this chat.
 Every one of these blocks goes through assistant_scrub.scrub (keys, tokens, auth headers, links, emails, paths, phone
 numbers, chat ids, long numbers) and assistant_scrub.fence (data cannot close its block), and the finished prompt is
@@ -22,7 +23,7 @@ import re
 import secrets
 import threading
 import time
-from typing import Any, Callable, Union
+from typing import Any, Callable
 
 from .assistant_scrub import fence, scrub
 
@@ -158,8 +159,7 @@ class Assistant:
             del self._jobs[key]
         self._asked = [t for t in self._asked if now - t < 3600]
 
-    def ask(self, request: dict, prompt: Union[str, Callable[[], str]]) -> str:
-        """`prompt` may be a function: then it is built in the background, with the model call."""
+    def ask(self, request: dict, prompt: str) -> str:
         now = self._clock()
         with self._lock:
             self._prune(now)
@@ -172,8 +172,7 @@ class Assistant:
 
         def work() -> None:
             try:
-                text = prompt() if callable(prompt) else prompt
-                answer = tidy_answer(self._runner(SYSTEM, text))
+                answer = tidy_answer(self._runner(SYSTEM, prompt))
                 result = {"state": "done", "answer": answer or "Не получилось ответить. Спроси иначе."}
             except Exception as error:  # noqa: BLE001 - every failure becomes a calm message on the page
                 result = {"state": "failed", "reason": failure_reason(error)}

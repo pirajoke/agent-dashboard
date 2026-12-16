@@ -13,7 +13,7 @@ import re
 HIDDEN = "[скрыто]"
 NUMBER = "[номер]"
 
-_SEP = r"[ \t  ]"
+_SEP = r"[ \t   ]"  # пробел, таб, неразрывный, тонкий, узкий неразрывный
 # Ключи и токены по виду.
 _TOKENS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.IGNORECASE | re.DOTALL),
@@ -27,12 +27,14 @@ _TOKENS = [
 _AUTH_HEADER = re.compile(r"\b((?:proxy-)?authorization|cookie|set-cookie|x-api-key|x-auth-token)\b\s*[:=]\s*[^\n]*",
                           re.IGNORECASE)
 _AUTH_SCHEME = re.compile(r"\b(bearer|basic|digest|token)\b(\s+)[A-Za-z0-9._~+/=\-]{6,}", re.IGNORECASE)
-# «token=…», «api_key: …», «"password": "…"», «пароль — …»: имя остаётся, значение — нет.
+# «token=…», «api_key: …», «"password": "…"», «пароль — …»: имя остаётся, значения нет целиком (ревью #367, круг 2):
+# значение в кавычках — до закрывающей кавычки, со всеми пробелами; без кавычек — до конца строки или «,;».
 _KEY_VALUE = re.compile(
-    r"(?P<key>\b[\w-]*?(?:api[_-]?key|apikey|access[_-]?key|secret|token|passw(?:or)?d|passwd|pwd|passphrase|"
+    r"(?<![\w-])(?P<key>[\w-]*?(?:api[_-]?key|apikey|access[_-]?key|secret|token|passw(?:or)?d|passwd|pwd|passphrase|"
     r"credential|private[_-]?key|key|session[_-]?id|auth[_-]?code|pin[_-]?code)[\w-]*|пароль|пин-код|секрет|"
     r"токен|ключ|код доступа)"
-    r"(?P<sep>[\"']?\s*(?::|=|=>|—|-)\s*[\"']?)(?P<value>[^\s\"',;)}\[\]]{3,})",
+    r"(?P<sep>[\"'»”]?(?:[ \t]*(?:=>|:|=)[ \t]*|[ \t]+[—-][ \t]+))"  # тире — только с пробелами: «key-029» не пара
+    r"(?P<value>\"[^\"\n]*\"?|'[^'\n]*'?|«[^»\n]*»?|“[^”\n]*”?|[^\s\"'«“\[,;][^\n,;]*)",
     re.IGNORECASE)
 _HEX = re.compile(r"\b[A-Fa-f0-9]{24,}\b")
 _LONG_TOKEN = re.compile(r"(?<![\w/])(?=[A-Za-z0-9_\-+/=]*\d)(?=[A-Za-z0-9_\-+/=]*[A-Za-z])[A-Za-z0-9_\-+/=]{32,}")
@@ -50,15 +52,17 @@ _DATES = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?
                     r"|\b\d{1,2}:\d{2}(?::\d{2})?\b")
 _DIGIT_RUN = re.compile(r"\d{9,}")
 _PHONE_LIKE = re.compile(r"(?<![\d\w])\+?\(?\d(?:[\d().\-/]|" + _SEP + r")+\d")
+_SEP_RE = re.compile(_SEP)
 _LOCAL_PHONE = re.compile(r"\d{3}[-.]\d{2}[-.]\d{2}")
-_THOUSANDS = re.compile(r"\d{1,3}(?:" + _SEP + r"\d{3})+")
+# Суммы, как их пишут сводка и вкладки: «1 234 567», «1 234 567,89», «1 234 567.89», «4 990.00», «12.50».
+_AMOUNT = re.compile(r"(?:\d{1,3}(?:" + _SEP + r"\d{3})+|\d{1,7})(?:[.,]\d{1,2})?")
 
 
 def _phone(match: re.Match) -> str:
     value = match.group(0)
     digits = sum(c.isdigit() for c in value)
-    if not value.startswith("+") and _THOUSANDS.fullmatch(value):
-        return value  # «1 234 567» — так сводка пишет суммы
+    if not value.startswith("+") and _AMOUNT.fullmatch(value) and (_SEP_RE.search(value) or re.search(r"[.,]", value)):
+        return value  # «1 234 567» и «1 234 567.89» — суммы, а не телефоны
     if digits >= 9 or (value.startswith("+") and digits >= 7) or _LOCAL_PHONE.search(value):
         return NUMBER
     return value

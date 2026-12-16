@@ -1991,9 +1991,8 @@ def _assistant_digest_sources() -> list:
         S("telephony", "SIM-карты", telephony_view.overview, cc_digest.render_telephony),
         S("platforms", "Платформы", lambda: owner_projects_projection(registry, owner=True), cc_digest.render_platforms),
         S("documents", "Документы", lambda: docxx_projection(docxx_state_path(HOME), owner=True), cc_digest.render_documents),
-        # Контент-завод — только чтение готовой базы (ревью #367): overview() открывает её на запись.
-        S("media", "Медиа", dict(
-            factory=media_factory.digest_kpi, linkedin=media_linkedin.overview, personal=media_personal.overview),
+        # Контент-завод сюда не входит: вкладка читает его базу через open_db, а он пишет (ревью #367, круг 2).
+        S("media", "Медиа", dict(linkedin=media_linkedin.overview, personal=media_personal.overview),
           cc_digest.render_media),
         S("rules", "Настройки и правила", dict(
             rules=lambda: rules_library.projection(HOME, owner=True), claude_mode=_claude_mode_view,
@@ -2002,16 +2001,13 @@ def _assistant_digest_sources() -> list:
     ]
 
 
-CC_DIGEST = cc_digest.Digest(_assistant_digest_sources)
+# Сводку и «Архитектуру» для «Спросить» собирает один фоновый поток (старт в __main__), вопрос их не ждёт.
+CC_DIGEST = cc_digest.Digest(_assistant_digest_sources, extras={"architecture": lambda: _architecture_payload()})
 
 
 def _assistant_prompt(request: dict, now: str) -> str:
-    """Подсказка для «Спросить»: собирается в фоне вопроса, чтобы чтение всех вкладок не держало запрос страницы.
-    «Архитектура» и сводка вкладок читаются параллельно под одним дедлайном (ревью #367): опоздавшее — «нет данных»."""
-    deadline = time.monotonic() + cc_digest.TIME_BUDGET
-    architecture = CC_DIGEST.read("extra:architecture", _architecture_payload)
-    digest = CC_DIGEST.text(deadline)
-    return cc_assistant.build_prompt(request, cc_digest.result_by(architecture, deadline), now, digest)
+    """Подсказка для «Спросить» из последней готовой сводки (ревью #367, круг 2): ничего не читает и не ждёт."""
+    return cc_assistant.build_prompt(request, CC_DIGEST.extra("architecture"), now, CC_DIGEST.text())
 
 
 def _architecture_payload() -> dict:
@@ -2446,7 +2442,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 request = cc_assistant.parse_request(body)
                 now = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z')
-                job_id = CC_ASSISTANT.ask(request, lambda: _assistant_prompt(request, now))
+                job_id = CC_ASSISTANT.ask(request, _assistant_prompt(request, now))
             except ValueError:
                 self._json_response(400, {'error': 'invalid_question'})
             except cc_assistant.AssistantBusy:
@@ -4564,5 +4560,6 @@ class DashboardHTTPServer(http.server.ThreadingHTTPServer):
 if __name__ == '__main__':
     server = DashboardHTTPServer(('127.0.0.1', PORT), Handler)
     threading.Thread(target=personal_kanban_warm, daemon=True).start()
+    CC_DIGEST.start()
     print(f"Dashboard server on http://localhost:{PORT}")
     server.serve_forever()
