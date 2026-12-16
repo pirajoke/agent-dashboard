@@ -93,6 +93,20 @@ def _preview(summary):
     return ''
 
 
+def load_meetings(path):
+    """Every valid meeting with its summary and transcripts (and a one-line preview); [] when unreadable.
+
+    For «Спросить по звонку» (call_chat.py): the caller has already checked the owner."""
+    try:
+        data = _load(path)
+    except (OSError, ValueError, UnicodeError):
+        return []
+    meetings = [m for m in (_meeting(raw) for raw in data['meetings']) if m]
+    for m in meetings:
+        m['preview'] = _preview(m['summary'])
+    return meetings
+
+
 def orange_audio_projection(path, owner=False, query='', meeting_id=None, now=None):
     if not owner:
         return {'state': 'owner_required', 'meetings': []}
