@@ -157,6 +157,23 @@ class ScrubTests(unittest.TestCase):
                 self.assertTrue(cleaned.endswith(tail), cleaned)
                 self.assertEqual(scrubber.scrub(cleaned), cleaned)
 
+    def test_multiline_secret_value_is_hidden(self):
+        # Ревью #367, круг 4: перевод строки значение не заканчивает — ни в кавычках, ни у продолжения с отступом.
+        cases = {
+            'password: "fixture first\ntail-leak second"\nдальше': "дальше",
+            "token = 'fixture\ntail-leak'\nдальше": "дальше",
+            "secret: fixture first\n  tail-leak continued\n\tmore-leak\nдальше": "дальше",
+        }
+        for text, tail in cases.items():
+            with self.subTest(text=text):
+                cleaned = scrubber.scrub(text)
+                for leak in ("tail-leak", "more-leak", "fixture"):
+                    self.assertNotIn(leak, cleaned)
+                self.assertTrue(cleaned.endswith(tail), cleaned)
+        # Незакрытая кавычка: маска не дальше 4000 знаков, остальной текст не теряется целиком
+        long = 'password: "fixture ' + "x" * 5000 + "\nвидимый хвост"
+        self.assertNotIn("fixture", scrubber.scrub(long))
+
     def test_digit_groups_are_amounts_only_next_to_a_currency(self):
         # Ревью #367, круг 3: «Телефон 916 000 000» — номер; сумма — только с валютой рядом и без метки телефона.
         for text in ("Телефон 916 000 000", "Телефон: 916 000 000 ₽", "тел. 916 000 000", "номер — 916 000 000",
@@ -453,18 +470,27 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("средний месяц", text)
 
     def test_telephony_is_counts_only(self):
-        payload = {"problems": 1, "sims": [
-            {"label": "Fixture +7 916 000-00-00", "number": "+7 916 000-00-00", "operator_name": "Fixture Op",
+        # Название оператора — из справочника по коду; `operator_name` (подпись «Другого оператора») не идёт (круг 4)
+        payload = {"problems": 1, "operators": {"fx_op": "Fixture Op", "fx_fr": "Fixture FR Op", "other": "Другой"}, "sims": [
+            {"label": "Fixture +7 916 000-00-00", "number": "+7 916 000-00-00", "operator": "fx_op", "operator_name": "Fixture Op",
              "country": "RU", "status": "active", "balance": 12.5, "currency": "RUB",
              "hints": [{"text": "Позвонить 8 800 000-00-00"}]},
-            {"label": "Fixture FR", "number": "+33 6 00 00 00 04", "operator_name": "Fixture FR Op", "country": "FR",
-             "status": "cooling", "balance": 3.0, "currency": "EUR", "hints": []}]}
+            {"label": "Fixture FR", "number": "+33 6 00 00 00 04", "operator": "fx_fr", "operator_name": "Fixture FR Op",
+             "country": "FR", "status": "cooling", "balance": 3.0, "currency": "EUR", "hints": []}]}
         text = digest.build([S("telephony", "SIM-карты", lambda: payload, digest.render_telephony)])
         for part in ("SIM-карт 2, с проблемами 1.", "По статусу: активна 1, охлаждение 1.",
                      "Операторы: Fixture Op 1, Fixture FR Op 1.", "Страны: RU 1, FR 1."):
             self.assertIn(part, text)
         for leak in ("000-00-00", "00 00 00 04", "916", "Fixture +7", "Fixture FR\n", "12,50", "3 €", "Позвонить"):
             self.assertNotIn(leak, text)
+
+    def test_telephony_owner_label_of_other_operator_never_shown(self):
+        payload = {"problems": 0, "operators": {"other": "Другой"}, "sims": [
+            {"operator": "other", "operator_name": "Fixture private label 916", "status": "active", "country": "RU"},
+            {"operator": "unknown_code", "operator_name": "Fixture label two", "status": "active"}]}
+        text = digest.render_telephony(payload)
+        self.assertIn("Операторы: Другой 1, другой 1.", text)
+        self.assertNotIn("Fixture", text)
 
     def test_every_renderer_survives_empty_data(self):
         renderers = [getattr(digest, name) for name in dir(digest) if name.startswith("render_")]
@@ -506,9 +532,14 @@ class WeeklyTests(unittest.TestCase):
         text = digest.render_weekly(weeks)
         for leak in ("raw report", "fixture-private-note", "tail-leak", "xxxx"):
             self.assertNotIn(leak, text)
-        self.assertIn("Fixture W50 (2026-12-07 — 2026-12-13): короткой сводки нет, отчёт — на вкладке "
+        # Ревью #367, круг 4: заголовок — из проверенных дат, `title` (у Markdown-недели — первая строка отчёта) не идёт
+        self.assertNotIn("Fixture W5", text)
+        self.assertIn("Неделя 2026-12-07 — 2026-12-13: короткой сводки нет, отчёт — на вкладке "
                       "[Итоги недели](?tab=weekly)", text)
-        self.assertIn("Fixture W51 (2026-12-14 — 2026-12-20): Fixture gist", text)
+        self.assertIn("Неделя 2026-12-14 — 2026-12-20: Fixture gist", text)
+        bad = digest.render_weekly({"weeks": [{"title": "Fixture", "from": "fixture-private 2026", "to": None}]})
+        self.assertIn("Неделя ? — ?", bad)
+        self.assertNotIn("fixture-private", bad)
         self.assertIn("- Fixture: шаг", text)
         built = digest.build([S("weekly", "Итоги недели", lambda: weeks, digest.render_weekly)])
         self.assertNotIn("tail-leak", built)
@@ -678,7 +709,8 @@ class AllowListTests(unittest.TestCase):
                                                   "people": ["fixtureRawMessage"]}], **x()},
             digest.render_weekly: {"weeks": [{"title": "Fixture неделя", **x(), "story": {"gist": "Fixture", **x()}}]},
             digest.render_growth: {"growth": {"areas": [{"title": "Fixture рост", **x()}]}, "iterations": x()},
-            digest.render_telephony: {"problems": 0, "sims": [{"status": "active", "operator_name": "Fixture Op", **x(),
+            digest.render_telephony: {"problems": 0, "operators": {"fx": "Fixture Op"},
+                                      "sims": [{"status": "active", "operator": "fx", "operator_name": "Fixture Op", **x(),
                                                                "hints": [{"text": "+7 916 000-00-00"}]}]},
             digest.render_platforms: {"projects": [{"name": "Fixture проект", "status": "ok", **x()}]},
             digest.render_documents: {"catalog_count": 3, **x(), "warnings": ["fixtureWarning"],

@@ -333,6 +333,9 @@ def render_today(payload: dict) -> str:
     return "\n".join(lines)
 
 
+_WEEK_DAY = re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}(?:\.\d{2,4})?")
+
+
 def render_weekly(weeks: Any) -> str:
     weeks = _dict(weeks).get("weeks") if isinstance(weeks, dict) else weeks
     lines = []
@@ -340,7 +343,10 @@ def render_weekly(weeks: Any) -> str:
         if not isinstance(week, dict):
             continue
         story = _dict(week.get("story"))
-        head = f"{_t(week.get('title'), 80)} ({_t(week.get('from', '?'), 20)} — {_t(week.get('to', '?'), 20)})"
+        # Заголовок — из проверенных дат, не `title` (ревью #367, круг 4): у старой недели из одного Markdown
+        # `title` — первая строка отчёта.
+        start, end = (v if isinstance(v, str) and _WEEK_DAY.fullmatch(v) else "?" for v in (week.get("from"), week.get("to")))
+        head = f"Неделя {start} — {end}"
         # Только поля сводки недели (story). Сырой отчёт недели (`text`, Markdown заметок) сюда не идёт никогда
         # (ревью #367, круг 3): у старой недели без сводки — только название и даты.
         gist = _t(story.get("gist"), 400)
@@ -635,7 +641,10 @@ def render_telephony(payload: dict) -> str:
     problems = _num(_dict(payload).get("problems"))
     lines = [f"SIM-карт {len(sims)}, с проблемами {int(problems) if problems is not None else '?'}."]
     lines.append("По статусу: " + _counts([_SIM_STATUS.get(s.get("status"), "неизвестно") for s in sims]) + ".")
-    operators = [s.get("operator_name") for s in sims if isinstance(s.get("operator_name"), str)]
+    # Название — только из фиксированного справочника по коду оператора (ревью #367, круг 4): `operator_name`
+    # у «Другого оператора» — подпись, которую ввёл владелец, в ней может быть что угодно.
+    names = {k: v for k, v in _dict(_dict(payload).get("operators")).items() if isinstance(k, str) and isinstance(v, str)}
+    operators = [names.get(s.get("operator"), "другой") for s in sims if s.get("operator") is not None]
     if operators:
         lines.append("Операторы: " + _counts([_t(o, 20) for o in operators]) + ".")
     countries = [s.get("country") for s in sims if isinstance(s.get("country"), str) and re.fullmatch(r"[A-Z]{2}", s["country"])]
