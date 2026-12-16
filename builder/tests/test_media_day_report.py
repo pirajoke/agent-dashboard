@@ -243,8 +243,10 @@ class SendTest(unittest.TestCase):
         self.assertEqual(self.route.api.call_count, 2)
 
     def test_paris_quiet_hours_and_both_test_checks(self):
-        for now in (NOW - timedelta(hours=15), NOW + timedelta(minutes=30)):
-            with self.assertRaisesRegex(cli.ReportError, "с 08:00 до 23:00"):
+        # 07:30, a morning catch-up run at 09:30, 21:59 and 23:00 Paris are all refused.
+        for now in (NOW - timedelta(hours=15), NOW - timedelta(hours=13),
+                    NOW - timedelta(minutes=31), NOW + timedelta(minutes=30)):
+            with self.assertRaisesRegex(cli.ReportError, "с 22:00 до 23:00"):
                 self.send(now)
         self.loader.assert_not_called()
         for answers in ((True,), (False, True)):

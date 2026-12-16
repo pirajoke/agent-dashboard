@@ -79,8 +79,10 @@ def load_route():
 
 
 def check_hours(now):
-    if not 8 <= now.astimezone(media_day_report.PARIS).hour < 23:
-        raise ReportError("Отчёт можно отправить с 08:00 до 23:00 по Парижу")
+    # Only the evening window: a run launchd catches up after the Mac slept would
+    # otherwise report an unfinished day and use up that day's receipt.
+    if not 22 <= now.astimezone(media_day_report.PARIS).hour < 23:
+        raise ReportError("Отчёт отправляется только с 22:00 до 23:00 по Парижу")
 
 
 def notify(text, *, now, state, route_loader):
