@@ -278,6 +278,23 @@ class ScrubTests(unittest.TestCase):
                 self.assertLess(time.monotonic() - started, 2.0)
         self.assertEqual(scrubber.scrub("my_secret_token: abc"), f"my_secret_token: {scrubber.HIDDEN}")
 
+    def test_round11_every_regex_linear_on_label_and_separator_runs(self):
+        # Ревью #367, круг 11: «chat» + длинная серия пробелов без номера была квадратичной. Каждое выражение очистки
+        # на метке, за которой 6000 одинаковых разделителей, — меньше 0,2 с.
+        import re as _re
+        import time
+        patterns = [v for v in vars(scrubber).values() if isinstance(v, _re.Pattern)]
+        for sep in (" ", "\u00a0", "\t", " \u00a0", "\n", " \n ", "-", " -", "/", ".", ":", " :", "=", '"', "—"):
+            for label in ("chat", "PIN", "код", "password", "token", "Bearer", "Authorization", "пароль от", "1234",
+                          "tel", "+7", "key", "x", "a.b", "~", "@", "Телефон"):
+                text = label + sep * 6000 + "x"
+                for pattern in patterns:
+                    started = time.monotonic()
+                    pattern.sub("", text)
+                    self.assertLess(time.monotonic() - started, 0.2, (repr(sep), label, pattern.pattern[:40]))
+        self.assertEqual(scrubber.scrub("PIN:   1234"), f"PIN:   {scrubber.HIDDEN}")
+        self.assertEqual(scrubber.scrub('"chat_id": "7654321"'), f'"chat_id": "{scrubber.NUMBER}"')
+
     def test_digit_groups_are_amounts_only_next_to_a_currency(self):
         # Ревью #367, круг 3: «Телефон 916 000 000» — номер; сумма — только с валютой рядом и без метки телефона.
         for text in ("Телефон 916 000 000", "Телефон: 916 000 000 ₽", "тел. 916 000 000", "номер — 916 000 000",
