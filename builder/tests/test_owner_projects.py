@@ -109,9 +109,9 @@ class EndpointTests(unittest.TestCase):
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps(registry(card())))
 
-    def call(self, host="command.meshly.fr", token=None, cloud_owner=False):
+    def call(self, host="command.meshly.fr", token=None, cloud_owner=False, query=""):
         handler = SERVER.Handler.__new__(SERVER.Handler)
-        handler.path, handler.command = "/api/owner-projects", "GET"
+        handler.path, handler.command = "/api/owner-projects" + query, "GET"
         handler.headers = {"Host": host}
         if token is not None:
             handler.headers["X-Dashboard-Run-Token"] = token
@@ -132,7 +132,7 @@ class EndpointTests(unittest.TestCase):
         keys = list("abcdefg")
         config = self.home / ".config/dashboard-workspaces.json"
         config.parent.mkdir()
-        self.assertIsNone(json.loads(self.call(cloud_owner=True)["body"])["workspaces"])
+        self.assertIsNone(json.loads(self.call(cloud_owner=True, query="?view=workspaces")["body"])["workspaces"])
         config.write_text(json.dumps(dict(folder="sample", keys=keys, labels=["A", "B", "C"])))
         path = self.home / ".local/share/sample/overview.json"
         path.parent.mkdir(parents=True)
@@ -141,10 +141,14 @@ class EndpointTests(unittest.TestCase):
                       tasks=2, bad=[2, 3], rows={k: [1, 2, 3, 4] for k in keys})
         path.write_text(json.dumps(sample))
         with patch.object(SERVER, "workspace_counts", side_effect=AssertionError):
-            self.assertEqual(json.loads(self.call()["body"]), PUBLIC)
+            for token in (None, "wrong"):
+                self.assertEqual(json.loads(self.call(token=token, query="?view=workspaces")["body"]), {})
         def read():
-            return json.loads(self.call(cloud_owner=True)["body"])["workspaces"]
-        result = read()
+            return json.loads(self.call(cloud_owner=True, query="?view=workspaces")["body"])["workspaces"]
+        with patch.object(SERVER, "owner_projects_projection", side_effect=AssertionError):
+            result = read()
+            self.assertEqual(json.loads(self.call(token="synthetic-owner-token", query="?view=workspaces")["body"])["workspaces"], result)
+        self.assertNotIn("workspaces", json.loads(self.call(cloud_owner=True)["body"]))
         self.assertEqual(result["pending"], 1)
         self.assertNotIn("private-ref", str(result))
         self.assertEqual(result["failures"], [2, 3])
