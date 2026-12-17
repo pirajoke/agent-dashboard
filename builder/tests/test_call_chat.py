@@ -560,6 +560,22 @@ class PageTests(unittest.TestCase):
         self.assertEqual(out['md'], '<h2>T &lt;img src=x onerror=1&gt;</h2><ul><li class="task done">done <b>b</b></li>'
                                     '<li>item</li></ul><p>text</p>')
 
+    def test_back_button_returns_to_the_command_center_home(self):
+        """«← Назад» (HQ#809): заметная кнопка на главную Командного центра, в этой же вкладке, на всех видах."""
+        meetings = [meeting(MID_A, '2026-12-16T11:00:00Z', ['Влад'], '## Итог', title='Кипр')]
+        with tempfile.TemporaryDirectory() as chats:
+            views = {'': cc.view({}, meetings=meetings, live=None, chats=Path(chats)),
+                     f'?id={MID_A}': cc.view({'id': MID_A}, meetings=meetings, live=None, chats=Path(chats))}
+        for search, data in views.items():
+            main = self.run_page(search, data)['main']
+            back = main.split('<a class="home" id="home" href="/"', 1)
+            self.assertEqual(len(back), 2, search)
+            tag = back[1].split('</a>', 1)[0]
+            self.assertIn('← Назад', tag)
+            self.assertNotIn('target=', tag)
+            self.assertTrue(main.startswith('<div class="top"><a class="home"'), search)  # первой, слева
+        self.assertIn('<a href="/call">Orange Audio</a>', self.run_page(f'?id={MID_A}', views[f'?id={MID_A}'])['main'])
+
     def test_live_freeze_sends_only_the_frozen_part(self):
         with tempfile.TemporaryDirectory() as tmp:
             live_file(Path(tmp), 'MacBook.json', lines=[{'t': f'00:0{i}', 'who': 'other', 'text': f'фраза {i}'} for i in range(3)])

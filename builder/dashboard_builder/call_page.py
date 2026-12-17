@@ -40,6 +40,10 @@ _HTML = r"""<!doctype html>
   .top a { text-decoration:none; padding:4px 8px; margin-left:-8px; border-radius:8px; }
   .top a:hover { background:var(--panel); color:var(--fg); }
   .top .sp { flex:1; }
+  /* «← Назад» на главную Командного центра (Макс 17.12, HQ#809): заметная кнопка, в этой же вкладке. */
+  .top a.home { display:inline-flex; align-items:center; gap:6px; margin:0 4px 0 0; padding:6px 14px 6px 10px; border-radius:999px;
+    border:1px solid var(--line2); background:var(--raised); color:var(--fg); font-weight:600; font-size:14px; }
+  .top a.home:hover { border-color:var(--acc); background:var(--raised); }
   h1 { font-family:var(--serif); font-weight:500; font-size:30px; line-height:1.2; letter-spacing:-.01em; margin:4px 0 12px; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
   .chip { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border:1px solid var(--line2); border-radius:999px;
@@ -210,7 +214,8 @@ _HTML = r"""<!doctype html>
 
   // ---------- views ----------
   function top(extra) {
-    return `<div class="top"><a href="/call">← Orange Audio</a><span class="sp"></span>${extra || ''}<a href="/?tab=context" target="_blank" rel="noopener">Командный центр ↗</a></div>`;
+    const sub = location.search ? '<a href="/call">Orange Audio</a>' : '';
+    return `<div class="top"><a class="home" id="home" href="/" title="Вернуться в Командный центр">← Назад</a>${sub}<span class="sp"></span>${extra || ''}<a href="/?tab=context">Встречи в Командном центре</a></div>`;
   }
   function renderHome(data) {
     const live = data.live;
