@@ -4332,11 +4332,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/api/owner-projects':
             # Private project cards (status + document links) for MAIN MANAGER; owner only, same registry.
             owner = self._decision_owner_authorized()
+            # The cloud registry can stall independently of the local aggregate.
+            if parse_qs(parsed.query).get("view") == ["workspaces"]:
+                self._json_response(200, {"workspaces": workspace_counts(HOME)} if owner else {})
+                return
             registry = JARVIS_VAULT_ROOT / "35-Systems" / "PORTFOLIO-REGISTRY.json"
-            payload = dict(owner_projects_projection(registry, owner=owner))
-            if owner:
-                payload['workspaces'] = workspace_counts(HOME)
-            self._json_response(200, payload)
+            self._json_response(200, owner_projects_projection(registry, owner=owner))
             return
         if parsed.path in {'/api/manager/decisions', '/api/manager/decisions/responses'}:
             self._handle_manager_decisions(responses=parsed.path.endswith('/responses'))

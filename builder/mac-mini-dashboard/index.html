@@ -28677,7 +28677,6 @@ function mmRenderWorkspaces(data) {
 }
 
 function mmRenderOwnerProjects(payload) {
-  mmRenderWorkspaces(payload?.workspaces);
   const host = document.getElementById('mm-owner-projects');
   if (!host) return;
   host.replaceChildren();
@@ -28739,14 +28738,20 @@ function mmInitOwnerProjects() {
 
 async function mmLoadOwnerProjects() {
   const generation = ++mmOwnerProjectsGeneration;
-  if (!OWNER_PROJECTS_API) return mmRenderOwnerProjects(null);
-  try {
-    const response = await fetch(OWNER_PROJECTS_API, { headers: mmHeaders(), cache: 'no-store' });
-    const payload = response.ok ? await response.json() : null;
-    if (generation === mmOwnerProjectsGeneration) mmRenderOwnerProjects(payload);
-  } catch (_) {
-    if (generation === mmOwnerProjectsGeneration) mmRenderOwnerProjects(null);
+  async function load(url, render) {
+    let payload = null;
+    try {
+      if (url) {
+        const response = await fetch(url, { headers: mmHeaders(), cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (response.ok) payload = await response.json();
+      }
+    } catch (_) { /* Clear the affected view on timeout or lost access. */ }
+    if (generation === mmOwnerProjectsGeneration) render(payload);
   }
+  await Promise.all([
+    load(OWNER_PROJECTS_API && OWNER_PROJECTS_API + '?view=workspaces', data => mmRenderWorkspaces(data?.workspaces)),
+    load(OWNER_PROJECTS_API, mmRenderOwnerProjects),
+  ]);
 }
 
 // ─── «Всё ли живо» (Mark 2026-10-22) ───
