@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Командный центр · макет единого дизайна v1</title>
+<!--
+  Макет единого дизайна (HQ#810). Только прототип: живой Командный центр не меняется,
+  пока Макс не утвердит. Данные в макете вымышленные.
+  Экраны: #overview · #tasks · #call · #media. Ширина < 720px — телефонный вид.
+-->
+<style>
+:root {
+  /* Поверхности: тёплый графит, без картинок и градиентов на фоне */
+  --bg: #14110e;
+  --surface: #1d1915;
+  --surface-2: #26211c;
+  --surface-3: #312a23;
+  --line: #3a3229;
+  --line-strong: #4d4337;
+  /* Текст */
+  --text: #f3ebe1;
+  --text-2: #b8ab9a;
+  --text-3: #8a7e70;
+  /* Один акцент — янтарь; смысловые цвета только для статусов */
+  --accent: #e6a23c;
+  --accent-ink: #1b1308;
+  --accent-soft: #3a2b16;
+  --ok: #6cc28a;
+  --warn: #e6a23c;
+  --bad: #e5684f;
+  --info: #7fa8d9;
+  /* Шрифты */
+  --font: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+  /* Шкала */
+  --r-sm: 8px; --r-md: 12px; --r-pill: 999px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Каркас ---------- */
+.app { display: grid; grid-template-columns: 248px 1fr; grid-template-rows: 60px 1fr; min-height: 100vh; }
+.topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s5) 0 var(--s4); border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: 5; }
+.brand { display: flex; align-items: center; gap: 10px; width: 232px; font-weight: 650; }
+.brand-mark { width: 30px; height: 30px; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
+.crumbs { display: flex; align-items: center; gap: var(--s2); color: var(--text-2); font-size: 14px; }
+.crumbs b { color: var(--text); font-weight: 600; }
+.top-actions { margin-left: auto; display: flex; gap: var(--s2); align-items: center; }
+.side { border-right: 1px solid var(--line); padding: var(--s4) var(--s3); display: flex; flex-direction: column; gap: 2px; }
+.side-label { font-size: 12px; color: var(--text-3); padding: var(--s4) var(--s3) var(--s1); }
+.nav-item { display: flex; align-items: center; gap: var(--s3); height: 38px; padding: 0 var(--s3); border-radius: var(--r-sm); color: var(--text-2); font-weight: 500; border: 0; background: none; text-align: left; width: 100%; white-space: nowrap; }
+.nav-item:hover { background: var(--surface-2); color: var(--text); }
+.nav-item[aria-current="page"] { background: var(--surface-2); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.nav-item .count { margin-left: auto; font: 12px var(--mono); color: var(--text-3); }
+.main { padding: var(--s5) var(--s6) 96px; max-width: 1240px; width: 100%; }
+
+/* ---------- Заголовок страницы ---------- */
+.page-head { display: flex; align-items: flex-end; gap: var(--s4); margin-bottom: var(--s4); }
+.page-head h1 { margin: 0; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+.page-head p { margin: 6px 0 0; color: var(--text-2); }
+.page-head .actions { margin-left: auto; display: flex; gap: var(--s2); }
+.back { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 14px; margin-bottom: var(--s3); background: none; border: 0; padding: 0; }
+.back:hover { color: var(--text); }
+
+/* ---------- Вкладки: один уровень ---------- */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: var(--s5); }
+.tab { background: none; border: 0; padding: 10px 14px; color: var(--text-2); font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.tab .n { font: 12px var(--mono); color: var(--text-3); margin-left: 4px; }
+/* Фильтры внутри вкладки — чипы, а не третий ряд вкладок */
+.chips { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s4); }
+.chip { height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--line); background: none; color: var(--text-2); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.chip[aria-pressed="true"] { background: var(--surface-3); color: var(--text); border-color: var(--line-strong); }
+
+/* ---------- Кнопки: три вида, два размера ---------- */
+.btn { height: 36px; padding: 0 14px; border-radius: var(--r-sm); border: 1px solid transparent; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.btn-primary { background: var(--accent); color: var(--accent-ink); }
+.btn-secondary { background: var(--surface-2); border-color: var(--line); color: var(--text); }
+.btn-secondary:hover { border-color: var(--line-strong); }
+.btn-ghost { background: none; color: var(--text-2); }
+.btn-ghost:hover { color: var(--text); background: var(--surface-2); }
+.btn-sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.btn-oa .i { color: var(--accent); }
+
+/* ---------- Карточки: одна форма ---------- */
+.grid { display: grid; gap: var(--s4); }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s4) var(--s5) var(--s5); min-width: 0; }
+.card-head { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); min-height: 30px; }
+.card-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.card-head .meta { color: var(--text-3); font-size: 13px; }
+.card-head .right { margin-left: auto; display: flex; gap: var(--s2); }
+.card-foot { display: flex; gap: var(--s2); margin-top: var(--s4); flex-wrap: wrap; }
+.stat { display: flex; flex-direction: column; gap: 2px; }
+.stat .v { font-size: 28px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.stat .l { color: var(--text-2); font-size: 13px; }
+
+/* Строки списков */
+.rows { display: flex; flex-direction: column; }
+.row { display: flex; gap: var(--s3); padding: 10px 0; border-top: 1px solid var(--line); align-items: flex-start; }
+.row:first-child { border-top: 0; }
+.row .t { font-weight: 500; }
+.row .s { color: var(--text-3); font-size: 13px; margin-top: 2px; }
+.check { width: 18px; height: 18px; border-radius: 50%; border: 1.6px solid var(--line-strong); margin-top: 2px; flex: none; }
+.time { font: 13px var(--mono); color: var(--text-3); width: 44px; flex: none; padding-top: 1px; }
+
+/* Статус: всегда точка + слово */
+.badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
+.badge.ok::before { background: var(--ok); } .badge.warn::before { background: var(--warn); } .badge.bad::before { background: var(--bad); } .badge.info::before { background: var(--info); }
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
+
+.bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--accent); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; text-align: center; }
+.week div { padding: 8px 0; border-radius: var(--r-sm); background: var(--surface-2); font: 13px var(--mono); color: var(--text-2); }
+.week div small { display: block; font: 11px var(--font); color: var(--text-3); }
+.week .today { outline: 1.5px solid var(--accent); color: var(--text); }
+.week .done { background: var(--accent-soft); color: var(--accent); }
+
+/* Канбан */
+.kanban { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); align-items: start; }
+.col-head { display: flex; align-items: center; gap: var(--s2); padding: 0 2px var(--s3); font-weight: 600; }
+.col-head .n { font: 12px var(--mono); color: var(--text-3); }
+.col-head .btn { margin-left: auto; }
+.kcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s4); margin-bottom: var(--s3); }
+.kcard .id { font: 12px var(--mono); color: var(--text-3); }
+.kcard .t { font-weight: 550; margin: 4px 0 8px; }
+.kcard .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.empty { border: 1px dashed var(--line); border-radius: var(--r-md); padding: var(--s4); color: var(--text-3); text-align: center; font-size: 13px; }
+
+/* Orange Audio */
+.call-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s4); align-items: start; }
+.day-label { font-size: 13px; color: var(--text-3); margin: var(--s4) 0 var(--s1); }
+.ask { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
+.ask textarea { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text); font: inherit; padding: 10px 12px; min-height: 76px; resize: none; }
+.ask textarea::placeholder { color: var(--text-3); }
+
+/* Медиа */
+.slot { display: grid; grid-template-columns: 1fr 200px; gap: var(--s4); }
+.slot .big { font-size: 44px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; margin: 6px 0 10px; }
+.thumb { border-radius: var(--r-sm); background: var(--surface-3); aspect-ratio: 4/3; display: grid; place-items: center; color: var(--text-3); font-size: 12px; }
+.notice { display: flex; gap: var(--s3); align-items: center; padding: 10px var(--s4); border-radius: var(--r-md); border: 1px solid #5a3a2c; background: #2a1c16; color: #f2c3b4; margin-bottom: var(--s4); font-size: 14px; }
+
+/* ---------- Телефон ---------- */
+.phone-only { display: none; }
+@media (max-width: 720px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: 56px 1fr; }
+  .side, .desk-only { display: none !important; }
+  .phone-only { display: flex; }
+  .topbar { padding: 0 var(--s3); gap: var(--s2); }
+  .brand { width: auto; }
+  .brand .name { display: none; }
+  .main { padding: var(--s4) var(--s4) 96px; }
+  .page-head { flex-wrap: wrap; }
+  .page-head h1 { font-size: 24px; }
+  .page-head .actions { margin-left: 0; width: 100%; }
+  .g2, .g3, .g4 { grid-template-columns: 1fr 1fr; }
+  .g2.stack, .g3.stack { grid-template-columns: 1fr; }
+  .kanban { grid-template-columns: 1fr; }
+  .call-layout, .slot { grid-template-columns: 1fr; }
+  .tabs { overflow-x: auto; }
+  .card { padding: var(--s4); }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: 68px; background: var(--surface); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); z-index: 6; }
+  .tabbar button { background: none; border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: var(--text-3); }
+  .tabbar button[aria-current="page"] { color: var(--accent); }
+  .icon-btn { width: 36px; padding: 0; justify-content: center; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></symbol>
+  <symbol id="i-tasks" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2M21 12h0"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M4 18V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H8z"/><path d="M10 9.5a2 2 0 1 1 2.5 1.9c-.4.1-.5.4-.5.8M12 14h.01"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+  <symbol id="i-campus" viewBox="0 0 24 24"><path d="M3 20h18M5 20V9l7-5 7 5v11M10 20v-5h4v5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="topbar">
+    <button class="btn btn-ghost icon-btn phone-only" data-back aria-label="Назад" hidden><svg class="i"><use href="#i-back"/></svg></button>
+    <div class="brand"><span class="brand-mark">G</span><span class="name">Командный центр</span></div>
+    <div class="crumbs desk-only" id="crumbs"></div>
+    <div class="top-actions">
+      <a class="btn btn-secondary btn-oa" href="#call" title="Orange Audio"><svg class="i"><use href="#i-wave"/></svg><span class="desk-only">Orange Audio</span></a>
+      <button class="btn btn-secondary" title="Jarvis"><span class="dot"></span><span>Jarvis</span></button>
+      <button class="btn btn-primary desk-only"><svg class="i"><use href="#i-ask"/></svg>Спросить</button>
+    </div>
+  </header>
+
+  <nav class="side" aria-label="Разделы">
+    <button class="nav-item" data-go="overview"><svg class="i"><use href="#i-home"/></svg>Обзор</button>
+    <button class="nav-item" data-go="tasks"><svg class="i"><use href="#i-tasks"/></svg>Задачи и встречи<span class="count">10</span></button>
+    <button class="nav-item" data-go="media"><svg class="i"><use href="#i-grid"/></svg>Проекты</button>
+    <button class="nav-item" data-go="system"><svg class="i"><use href="#i-bot"/></svg>Система</button>
+    <div class="side-label">Сервисы</div>
+    <button class="nav-item" data-go="call"><svg class="i"><use href="#i-wave"/></svg>Orange Audio</button>
+    <button class="nav-item"><svg class="i"><use href="#i-spark"/></svg>Jarvis</button>
+    <button class="nav-item"><svg class="i"><use href="#i-campus"/></svg>Кампус</button>
+  </nav>
+
+  <main class="main" id="main"></main>
+
+  <nav class="tabbar phone-only" aria-label="Разделы">
+    <button data-go="overview"><svg class="i"><use href="#i-home"/></svg>Обзор</button>
+    <button data-go="tasks"><svg class="i"><use href="#i-tasks"/></svg>Задачи</button>
+    <button data-go="media"><svg class="i"><use href="#i-grid"/></svg>Проекты</button>
+    <button data-go="system"><svg class="i"><use href="#i-bot"/></svg>Система</button>
+    <button><svg class="i"><use href="#i-more"/></svg>Ещё</button>
+  </nav>
+</div>
+
+<template id="t-overview">
+  <div class="page-head">
+    <div><h1>Доброе утро, Максим</h1><p>Четверг, 17 декабря · 3 дела на сегодня, 2 решения ждут тебя</p></div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true">Сегодня</button>
+    <button class="tab" role="tab">Итоги недели</button>
+    <button class="tab" role="tab">Точки роста</button>
+    <button class="tab" role="tab">Деньги</button>
+  </div>
+  <div class="grid g4" style="margin-bottom:16px">
+    <div class="card"><div class="stat"><span class="v">32%</span><span class="l">твой день</span></div><div class="bar" style="margin-top:12px"><i style="width:32%"></i></div></div>
+    <div class="card"><div class="stat"><span class="v">8</span><span class="l">ждут тебя</span></div></div>
+    <div class="card"><div class="stat"><span class="v">0 / 3</span><span class="l">тренировки за неделю</span></div></div>
+    <div class="card"><div class="stat"><span class="v">3</span><span class="l">агента закончили</span></div></div>
+  </div>
+  <div class="grid g2 stack">
+    <section class="card">
+      <div class="card-head"><h2>Ждёт тебя</h2><span class="meta">из звонков · 8</span><div class="right"><button class="btn btn-ghost btn-sm">Все</button></div></div>
+      <div class="rows">
+        <div class="row"><span class="check"></span><div><div class="t">Сравнить два сервиса выплат и выбрать формат контракта</div><div class="s">Звонок «Новая стратегия» · 16 дек.</div></div></div>
+        <div class="row"><span class="check"></span><div><div class="t">Посмотреть, что умеет агент «Радар»</div><div class="s">Звонок «Планёрка» · 16 дек.</div></div></div>
+        <div class="row"><span class="check"></span><div><div class="t">Добавить свои вопросы к списку консультанта</div><div class="s">Звонок «Планёрка» · 14 дек.</div></div></div>
+      </div>
+      <div class="card-foot"><button class="btn btn-secondary btn-sm"><svg class="i"><use href="#i-plus"/></svg>Добавить</button><button class="btn btn-ghost btn-sm">Сделано · 4</button></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Твой день</h2><span class="meta">2 из 3 уровней</span></div>
+      <div class="rows">
+        <div class="row"><span class="badge warn">Тело</span><div><div class="t">0 из 3 тренировок на неделе</div></div></div>
+        <div class="row"><span class="badge info">Дела</span><div><div class="t">На сегодня дел в канбане нет</div></div></div>
+        <div class="row"><span class="badge bad">Общение</span><div><div class="t">19 из 53 чатов ждут ответа дольше суток</div></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Спорт</h2><span class="meta">0 из 3 на неделе</span><div class="right"><button class="btn btn-ghost btn-sm">Весь месяц</button></div></div>
+      <div class="week">
+        <div class="done"><small>Пн</small>14</div><div><small>Вт</small>15</div><div class="done"><small>Ср</small>16</div><div class="today"><small>Чт</small>17</div><div><small>Пт</small>18</div><div><small>Сб</small>19</div><div><small>Вс</small>20</div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Итерации</h2><span class="meta">неделя · осталось 3 дня</span></div>
+      <div class="rows">
+        <div class="row"><span class="check"></span><div class="t">Посчитать реальный доход и расходы в месяц</div></div>
+        <div class="row"><span class="check"></span><div class="t">Открыть отдельный накопительный счёт</div></div>
+        <div class="row"><span class="check"></span><div class="t">Обсудить объём работы на 2027</div></div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<template id="t-tasks">
+  <div class="page-head">
+    <div><h1>Задачи</h1><p>Все дела из звонков, Jarvis и проектов</p></div>
+    <div class="actions"><button class="btn btn-ghost"><svg class="i"><use href="#i-refresh"/></svg></button><button class="btn btn-primary"><svg class="i"><use href="#i-plus"/></svg>Новая задача</button></div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true">Задачи</button>
+    <button class="tab" role="tab">Встречи и контекст</button>
+  </div>
+  <div class="chips">
+    <button class="chip" aria-pressed="true">Дела <span>10</span></button><button class="chip">Идеи <span>25</span></button><button class="chip">Цели <span>4</span></button><button class="chip">Жду <span>12</span></button>
+    <span style="flex:1"></span>
+    <button class="chip" aria-pressed="true">Все</button><button class="chip">План дня</button><button class="chip">Просрочено</button><button class="chip">Все проекты ▾</button>
+  </div>
+  <div class="kanban">
+    <div><div class="col-head">Из звонков <span class="n">8</span></div>
+      <div class="kcard"><div class="id">Звонок · 16 дек.</div><div class="t">Сравнить два сервиса выплат</div><div class="tags"><span class="tag">EmployUs</span></div></div>
+      <div class="kcard"><div class="id">Звонок · 14 дек.</div><div class="t">Почистить свои задачи в CRM</div><div class="tags"><span class="tag">EmployUs</span></div></div>
+    </div>
+    <div><div class="col-head">Сделать <span class="n">10</span><button class="btn btn-ghost btn-sm" aria-label="Добавить"><svg class="i"><use href="#i-plus"/></svg></button></div>
+      <div class="kcard"><div class="id">CC-767</div><div class="t">Продлить договор аренды</div><div class="tags"><span class="tag">Дом</span><span class="badge warn">14 янв.</span></div></div>
+      <div class="kcard"><div class="id">CC-709</div><div class="t">Записаться на анализы</div><div class="tags"><span class="tag">Личное</span></div></div>
+      <div class="kcard"><div class="id">CC-368</div><div class="t">Декларация оборота за квартал</div><div class="tags"><span class="tag">Финансы</span><span class="badge">30 апр.</span></div></div>
+    </div>
+    <div><div class="col-head">В процессе <span class="n">0</span></div><div class="empty">Задач нет</div></div>
+    <div><div class="col-head">Готово <span class="n">147</span></div>
+      <div class="kcard"><div class="id">CC-762</div><div class="t">Оплатить работу мастеров</div><div class="tags"><span class="badge ok">Готово</span></div></div>
+      <div class="kcard"><div class="id">CC-711</div><div class="t">Попросить фото счётчика</div><div class="tags"><span class="badge ok">Готово</span></div></div>
+    </div>
+  </div>
+</template>
+
+<template id="t-call">
+  <button class="back desk-only" data-back><svg class="i"><use href="#i-back"/></svg>Назад</button>
+  <div class="page-head">
+    <div><h1>Orange Audio</h1><p>Встречи и звонки · спроси по любому разговору</p></div>
+    <div class="actions"><button class="btn btn-secondary"><span class="dot" style="background:var(--bad)"></span>Записать звонок</button></div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true">Встречи <span class="n">24</span></button>
+    <button class="tab" role="tab">Обновления и архив</button>
+  </div>
+  <div class="call-layout">
+    <section class="card">
+      <div class="day-label" style="margin-top:0">Вчера</div>
+      <div class="rows">
+        <div class="row"><span class="time">15:02</span><div><div class="t">Звонок из браузера</div><div class="s">Meet · 2 мин</div></div></div>
+        <div class="row"><span class="time">12:01</span><div><div class="t">Стратегия развития и переговоры</div><div class="s">Meet · 54 мин</div></div><span class="badge ok" style="margin-left:auto">3 задачи</span></div>
+      </div>
+      <div class="day-label">Вторник, 15 декабря</div>
+      <div class="rows">
+        <div class="row"><span class="time">12:22</span><div><div class="t">Встреча с потенциальным клиентом</div><div class="s">Телефон · 6 мин</div></div></div>
+      </div>
+      <div class="day-label">Понедельник, 14 декабря</div>
+      <div class="rows">
+        <div class="row"><span class="time">09:28</span><div><div class="t">Планирование работы с клиентами</div><div class="s">Телефон · 9 мин</div></div></div>
+        <div class="row"><span class="time">09:03</span><div><div class="t">Еженедельная встреча команды</div><div class="s">Meet · 34 мин</div></div><span class="badge info" style="margin-left:auto">расшифровка</span></div>
+      </div>
+    </section>
+    <aside class="ask">
+      <div class="card-head" style="margin:0"><h2>Спросить по звонкам</h2></div>
+      <div class="chips" style="margin:0"><button class="chip">Мои задачи за неделю</button><button class="chip">С кем я говорил сегодня?</button></div>
+      <textarea placeholder="Спроси что угодно"></textarea>
+      <div style="display:flex;gap:8px"><button class="chip">Авто ▾</button><span style="flex:1"></span><button class="btn btn-primary btn-sm">Спросить</button></div>
+    </aside>
+  </div>
+</template>
+
+<template id="t-media">
+  <button class="back desk-only" data-back><svg class="i"><use href="#i-back"/></svg>Назад</button>
+  <div class="page-head">
+    <div><h1>Медиа</h1><p>Публикации по всем каналам</p></div>
+    <div class="actions"><button class="btn btn-ghost">Сколько постов</button><button class="btn btn-primary"><svg class="i"><use href="#i-plus"/></svg>Новый пост</button></div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true">Пульт</button><button class="tab" role="tab">Лента</button><button class="tab" role="tab">Неделя</button><button class="tab" role="tab">Каналы</button><button class="tab" role="tab">Рост</button>
+  </div>
+  <div class="chips">
+    <button class="chip" aria-pressed="true">Все · 41</button><button class="chip">Telegram · 09:00</button><button class="chip">LinkedIn · 09:00</button><button class="chip"><span class="badge bad" style="padding:0;background:none"></span>Instagram · 13:00</button><button class="chip">X · 13:00</button>
+  </div>
+  <div class="notice"><span class="badge bad">Пауза</span>Instagram ограничил публикации до 22:00 · канал «Искусство»</div>
+  <div class="grid g2 stack">
+    <section class="card">
+      <div class="card-head"><h2>Следующий пост</h2><span class="meta">через 1 ч 5 мин</span></div>
+      <div class="slot">
+        <div><div class="big">09:00</div><div class="t" style="font-size:17px;font-weight:600">Новая модель для голосовых агентов — что изменилось</div>
+          <div class="card-foot"><button class="btn btn-primary btn-sm">Посмотреть</button><button class="btn btn-secondary btn-sm">Остановить</button></div></div>
+        <div class="thumb">LinkedIn</div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Нужно решить</h2><span class="badge bad">5</span></div>
+      <div class="rows">
+        <div class="row"><div style="flex:1"><div class="t">«Воскресенье на острове»</div><div class="s">Instagram посчитал пост спамом · пауза 24 ч</div></div><button class="btn btn-secondary btn-sm">Открыть</button></div>
+        <div class="row"><div style="flex:1"><div class="t">«Парижская улица»</div><div class="s">Instagram посчитал пост спамом · пауза 24 ч</div></div><button class="btn btn-secondary btn-sm">Открыть</button></div>
+        <div class="row"><div style="flex:1"><div class="t">«Удивление»</div><div class="s">Не нашлось свободного времени</div></div><button class="btn btn-secondary btn-sm">Вернуть в план</button></div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<script>
+const TITLES = { overview: ['Обзор'], tasks: ['Задачи и встречи', 'Задачи'], call: ['Сервисы', 'Orange Audio'], media: ['Проекты', 'Медиа'], system: ['Обзор'] };
+const NAV = { overview: 'overview', tasks: 'tasks', call: 'call', media: 'media', system: 'system' };
+function render() {
+  let s = location.hash.slice(1) || 'overview';
+  if (!document.getElementById('t-' + s)) s = 'overview';
+  const main = document.getElementById('main');
+  main.replaceChildren(document.getElementById('t-' + s).content.cloneNode(true));
+  const t = TITLES[s];
+  const crumbs = document.getElementById('crumbs');
+  crumbs.replaceChildren();
+  t.forEach((x, i) => { if (i) crumbs.append(' / '); const el = document.createElement(i === t.length - 1 ? 'b' : 'span'); el.textContent = x; crumbs.append(el); });
+  document.querySelectorAll('[data-go]').forEach(b => { if (b.dataset.go === NAV[s]) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelectorAll('.topbar [data-back]').forEach(b => b.hidden = s === 'overview');
+  document.querySelectorAll('[data-back]').forEach(b => b.onclick = () => history.length > 1 ? history.back() : (location.hash = 'overview'));
+  window.scrollTo(0, 0);
+}
+document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) location.hash = g.dataset.go === 'system' ? 'overview' : g.dataset.go; });
+window.addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>
