@@ -810,9 +810,16 @@ const page = askClipLines(text, ASK_PAGE_CHARS);
 const history = Array.from({length: 6}, () => ({role: 'assistant', text: 'ж'.repeat(3000)}));
 const body = askBody({question: 'в'.repeat(1200), page: 'money', page_text: page, history});
 const small = askBody({question: 'q', page: 'money', page_text: 'короткий текст', history: []});
+// ревью #389: реплики с управляющими символами (\\u00XX в JSON — 6 байт) — лишние старые реплики уходят
+const ctrl = Array.from({length: 6}, (_, i) => ({role: i % 2 ? 'assistant' : 'user', text: '\\u0001'.repeat(3000)}));
+const heavy = askBody({question: 'q', page: 'money', page_text: page, history: ctrl});
+// край без переноса — незаконченная строка не уходит
+const oneLine = askClipLines('пароль: ' + 'x'.repeat(30000), ASK_PAGE_CHARS);
+const twoLines = askClipLines('первая строка\\nкод подтверждения ' + 'x'.repeat(30000), ASK_PAGE_CHARS);
 console.log(JSON.stringify({chars: page.length, endsLine: text.startsWith(page) && text[page.length] === '\\n',
   bytes: new TextEncoder().encode(body).length, sentChars: JSON.parse(body).page_text.length,
-  small: JSON.parse(small).page_text}));
+  small: JSON.parse(small).page_text, heavyBytes: new TextEncoder().encode(heavy).length,
+  heavyTurns: JSON.parse(heavy).history.length, oneLine, twoLines}));
 """
         out = json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
         self.assertGreater(out["chars"], assistant.PAGE_LIMIT)
@@ -821,6 +828,10 @@ console.log(JSON.stringify({chars: page.length, endsLine: text.startsWith(page) 
         self.assertLessEqual(out["bytes"], assistant.MAX_BODY_BYTES)
         self.assertGreater(out["sentChars"], 0)
         self.assertEqual(out["small"], "короткий текст")
+        self.assertLessEqual(out["heavyBytes"], assistant.MAX_BODY_BYTES)
+        self.assertLess(out["heavyTurns"], 6)
+        self.assertEqual(out["oneLine"], "")
+        self.assertEqual(out["twoLines"], "первая строка")
 
 
 class AllowListTests(unittest.TestCase):
