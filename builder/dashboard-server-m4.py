@@ -27,7 +27,7 @@ from dashboard_builder import media_channel_directory
 from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
-from dashboard_builder import media_day_report, media_growth, media_schedule, media_schedule_runtime, media_video
+from dashboard_builder import media_day_report, media_growth, media_studio, media_schedule, media_schedule_runtime, media_video
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import iterations as iterations_view
@@ -2341,6 +2341,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlsplit(self.path)
+        if parsed.path == '/api/media/studio':
+            payload = self._platform_owner_body(32768)
+            if payload is None:
+                return
+            try:
+                result = media_studio.studio(payload)
+            except media_studio.Conflict:
+                self._json_response(409, {'error': 'Версия изменилась. Скопируй правки и обнови страницу.'})
+            except (KeyError, ValueError):
+                self._json_response(400, {'error': 'Проверь поля, HTTPS-ссылки и изменения сцен.'})
+            except (OSError, sqlite3.Error):
+                self._json_response(503, {'error': 'Сохранение не подтверждено. Обнови страницу.'})
+            else:
+                self._json_response(200, result)
+            return
         if parsed.path == '/api/kanban':
             payload = self._platform_owner_body(8192)
             if payload is None:
@@ -4186,6 +4201,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(200, media_day_report.overview(period))
             except (OSError, sqlite3.Error):
                 self._json_response(503, {'error': 'day_report_unavailable'})
+            return
+        if parsed.path == '/api/media/studio':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            try:
+                self._json_response(200, media_studio.studio())
+            except (OSError, sqlite3.Error, ValueError):
+                self._json_response(503, {'error': 'studio_unavailable'})
             return
         if parsed.path == '/api/media/growth':
             if not self._decision_owner_authorized():

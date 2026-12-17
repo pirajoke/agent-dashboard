@@ -8075,6 +8075,55 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
   .mc-nets { gap: 0; padding: 3px; } .mc-nets button { padding-inline: 0; } .mc-nets b { font-size: 10.5px; letter-spacing: -.035em; } .mc-nets small { font-size: 10.5px; }
   .media-hours { gap: 4px; } .media-hours li { font-size: 11.5px; letter-spacing: -.02em; }
 }
+/* Studio is isolated from publication forms and the automatic feed refresh. */
+#mc-views { flex-wrap: wrap; max-width: 100%; }
+#section-media[data-media-view="studio"] #media-state { display: none; }
+#mc-studio { color: var(--mm-ink); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+#mc-studio :is(input,textarea,select,button) { font: inherit; color: inherit; box-sizing: border-box; }
+#mc-studio :is(input,textarea,select) { width: 100%; min-width: 0; padding: 10px 12px; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 12px; }
+#mc-studio textarea { resize: vertical; min-height: 76px; }
+#mc-studio label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; min-width: 0; }
+#mc-studio label :is(input,textarea) { font-size: 16px; font-weight: 400; }
+#mc-studio button { padding: 10px 14px; min-height: 44px; cursor: pointer; border: 1px solid var(--mm-line); border-radius: 14px; background: var(--mm-surface); font-size: 14px; font-weight: 600; }
+#mc-studio button:hover { border-color: currentColor; }
+#mc-studio .st-primary { background: var(--mc-pri); color: var(--mc-pri-ink); }
+#mc-studio button:disabled { opacity: .55; cursor: wait; }
+#mc-studio :is(p,h3,h4) { margin: 0; }
+#mc-studio h3 { font-size: 23px; letter-spacing: -.5px; }
+#mc-studio small, #mc-studio .st-hint { color: var(--mm-muted); font-size: 13px; }
+#mc-studio a { color: inherit; text-decoration: underline; }
+#mc-studio summary { cursor: pointer; font-weight: 650; padding: 8px 0; }
+.st-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
+.st-grid, .st-stack, .st-pair { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); align-content: start; }
+.st-grid { grid-template-columns: minmax(210px, 26%) minmax(0, 1fr); align-items: start; }
+.st-pair { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.st-box { padding: clamp(14px, 2vw, 24px); background: var(--mc-card); border: 1px solid var(--mm-line); border-radius: 22px; }
+#mc-studio .st-item { display: grid; width: 100%; text-align: left; gap: 4px; background: transparent; }
+#mc-studio .st-item[aria-pressed=true] { border-color: var(--mm-muted); background: var(--mm-surface); }
+#mc-studio .st-tag { font-size: 12px; font-weight: 700; border-radius: 30px; background: var(--mm-surface); padding: 6px 11px; }
+.st-take { padding: 14px; background: var(--mm-surface); border-radius: 16px; display: grid; gap: 6px; white-space: pre-wrap; }
+.st-take.is-different { box-shadow: inset 3px 0 #d89248; }
+#mc-studio .st-flag { color: var(--mc-why); font-weight: 650; }
+#mc-studio .st-stage { background: #152938; color: #fff2dd; border-radius: 18px; padding: 20px; position: relative; overflow: hidden; }
+#mc-studio .st-stage::before { content: ''; position: absolute; width: 340px; height: 340px; top: -160px; right: -120px; background: repeating-radial-gradient(circle,transparent 0 11px,#70acb538 12px 13px); pointer-events: none; }
+#mc-studio .st-stage strong { font: 600 clamp(23px,2.4vw,36px)/1.13 Georgia,serif; max-width: 23ch; z-index: 1; }
+#mc-studio .st-stage small { color: #9ed5d4; letter-spacing: .06em; }
+#mc-studio .st-stage button { background: #f9d29b; color: #182637; border: none; }
+#mc-studio [role=status]:not(:empty) { padding: 10px 0; }
+@media(max-width: 900px) {
+  .st-grid { grid-template-columns: minmax(0,1fr); }
+  #mc-studio .st-library { display: flex; overflow: auto; padding: 3px; }
+  #mc-studio .st-library button { flex: 0 0 205px; }
+  #mc-views button { flex: 1 1 28%; }
+}
+@media(max-width: 530px) { .st-box .st-pair { grid-template-columns: minmax(0,1fr); } }
+#section-media[data-media-view="studio"] :is(#mc-new,#mc-settings) { display:none; }
+.st-stage .st-row { position:relative; }
+.st-diff.st-pair > .st-stack { grid-row: span 5; grid-template-rows: subgrid; }
+#mc-studio canvas { width:min(100%,290px); display:block; margin:10px auto; border-radius:14px; }
+#mc-studio .st-screen { text-align:center; }
+@media(max-width:530px) { .st-diff.st-pair > .st-stack { grid-row:auto; grid-template-rows:auto; } }
+#mc-studio canvas[hidden] { display:none; }
 </style>
 </head>
 <body>
@@ -9618,7 +9667,9 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
       <button type="button" data-mc-view="week" aria-pressed="false">Неделя</button>
       <button type="button" data-mc-view="channels" aria-pressed="false">Каналы</button>
       <button type="button" data-mc-view="growth" aria-pressed="false" aria-controls="mc-growth">Рост</button>
+      <button type="button" data-mc-view="studio" aria-pressed="false" aria-controls="mc-studio">Студия</button>
     </div>
+    <div id="mc-studio" hidden></div>
     <details class="media-panel media-directory" id="media-channel-directory" hidden>
       <summary>Каналы</summary>
       <div class="media-directory-grid" id="media-directory-list"></div>
@@ -15822,7 +15873,7 @@ let mediaScheduleSeq = 0;
 let mediaScheduleGuard = null;
 let mediaScheduleFormPlatform = null;
 let mediaView = 'console';
-try { const saved = localStorage.getItem('media-view'); if (['console', 'feed', 'week', 'channels', 'growth'].includes(saved)) mediaView = saved; } catch (_) { /* private mode */ }
+try { const saved = localStorage.getItem('media-view'); if (['console', 'feed', 'week', 'channels', 'growth', 'studio'].includes(saved)) mediaView = saved; } catch (_) { /* private mode */ }
 
 const MC_NETS = {
   instagram: ['Instagram', '<rect x="5" y="5" width="14" height="14" rx="4.5"/><circle cx="12" cy="12" r="3.2"/>'],
@@ -18284,6 +18335,7 @@ function mediaDenyOwner(guard) {
   if (guard) guard.denied = true;
   if (mediaLoadGuard) mediaLoadGuard.denied = true;
   mediaOwnerDenied = true;
+  mediaStudio.clear();
   mediaDigestEdits.clear();
   mediaSlots = [...mediaSavedSlots];
   mediaLoading = false;
@@ -18307,6 +18359,7 @@ function mediaDenyOwner(guard) {
 }
 
 async function mediaLoad() {
+  if (document.getElementById('section-media')?.dataset?.mediaView === 'studio') return mediaStudio.load();
   if (document.getElementById('section-media')?.dataset?.mediaView === 'growth') return mediaGrowthLoad();
   if (!MEDIA_API || mediaLoading) return;
   mediaLoading = true;
@@ -20684,10 +20737,12 @@ function mediaConsoleRender() {
   const ready = !mediaOwnerDenied && (mediaFactoryData || section.hasAttribute('data-news-ready') || Object.keys(mediaScheduleData).length);
   const growth = mediaView === 'growth';
   mgWhere().hidden = !growth;
-  root.hidden = !ready || growth;
-  document.getElementById('mc-settings').hidden = growth || !ready || !Object.keys(MEDIA_LIMITS).some(mediaLimitKnown);
-  document.getElementById('mc-new').hidden = !ready || !mcLanes().some(lane => mediaScheduleData[lane]?.state === 'ready');
-  if (!ready || growth) return;
+  const studio = mediaView === 'studio';
+  document.getElementById('mc-studio').hidden = !studio;
+  root.hidden = !ready || growth || studio;
+  document.getElementById('mc-settings').hidden = studio || growth || !ready || !Object.keys(MEDIA_LIMITS).some(mediaLimitKnown);
+  document.getElementById('mc-new').hidden = studio || !ready || !mcLanes().some(lane => mediaScheduleData[lane]?.state === 'ready');
+  if (!ready || growth || studio) return;
   mcItems = mcCollect();
   mcSet(document.getElementById('mc-nets'), mcNetBar());
   mcSet(document.getElementById('mc-alert'), mcAlert());
@@ -21594,18 +21649,323 @@ function mediaGrowthInit() {
   });
 }
 
+// The studio only produces scripts. Approval never touches a publishing lane.
+const mediaStudio = (() => {
+  const root = document.getElementById('mc-studio');
+  const e = escapeHtml;
+  const prompts = [
+    ['Grachev AI Studio', 'LinkedIn', 'Руководители небольших сервисных команд', 'Заявка на аудит', 'Три заявки, одна без ответа',
+      'Какая из трёх заявок останется без ответа?',
+      'Третью прочитали все. Отвечать за неё не назначили никого.',
+      'Кто у вас отвечает за пропущенные заявки? Разберём на аудите.'],
+    ['AI Singularity', 'Instagram', 'Авторы, которые работают с ИИ', 'Переход к разбору', 'Сколько стоит одно яблоко?',
+      'Что занимает больше места для модели — apple или 🍎?',
+      'Одна картинка и одно слово могут занимать разное число токенов. Всё зависит от токенизатора.',
+      'Откройте разбор и повторите опыт со своим словом.'],
+    ['Art Euphoria', 'Instagram', 'Любители японской графики', 'Запись в лист ожидания гида', 'The mountain inside the wave',
+      'Where is Mount Fuji in Hokusai’s Great Wave?',
+      'Follow the curve of the boats. A small snow-capped peak sits in the gap between the waves.',
+      'Join the waiting list for a guide to the details in Japanese prints.'],
+    ['Offrys', 'X', 'Кандидаты, которые ищут работу', 'Первая сохранённая вакансия', 'Три вакансии для одного резюме',
+      'Какую из трёх вакансий стоит сохранить?',
+      'В первой нужен другой язык. Во второй — пять лет опыта. В третьей оба требования совпали с резюме.',
+      'Проверьте свой поиск и сохраните первую подходящую вакансию.']
+  ];
+  const labels = ['Начало', 'Демонстрация', 'Действие зрителя'];
+  const metrics = { views:'Показы', clicks:'Переходы', leads:'Заявки', sales:'Оплаты' };
+  let items = [], selected = '', model = null, busy = false, dirty = false, epoch = 0;
+  const panel = () => root.querySelector('.st-work');
+  const status = text => { root.querySelector('[role=status]').textContent = text; };
+  const button = (cmd, title, pri=false) => `<button type="button" data-do="${cmd}" class="${pri?'st-primary':''}">${e(title)}</button>`;
+  const field = (name, title, value='', optional=false, type='text') =>
+    `<label>${title}<input type="${type}" name="${name}" maxlength="${type==='url'?1000:240}" ${optional?'':'required'} value="${e(value)}"></label>`;
+  const area = (name, title, value='', size=400, optional=false) =>
+    `<label>${title}<textarea name="${name}" maxlength="${size}" ${optional?'':'required'}>${e(value)}</textarea></label>`;
+  const form = (cmd, content, title) => `<form class="st-stack" data-action="${cmd}">${content}<div class="st-row"><button type="submit" class="st-primary">${title}</button></div></form>`;
+  const sceneFields = scenes => scenes.map((line,i)=>area('scene'+i, labels[i], line)).join('');
+  const brief = x => field('reference','Референс · HTTPS',x.reference,true,'url') +
+    area('note','Какой приём берём из референса',x.note,500,true) +
+    field('landing','Куда ведём зрителя · HTTPS',x.landing,true,'url');
+  const state = x => x.pending ? 'Нужна правка' : x.approved ? 'Сценарий принят' : 'Черновик';
+  const canLeave = () => !busy && (!dirty || confirm('Несохранённые изменения пропадут. Продолжить?'));
+  function clear() {
+    epoch++;
+    items = []; model = null; selected = ''; dirty = busy = false;
+    root.replaceChildren();
+  }
+  function draw() {
+    dirty = false;
+    model = items.find(x=>x.id===selected);
+    root.innerHTML = `<div role="status" aria-live="polite"></div><div class="st-grid">
+      <div class="st-stack">${button('new','＋ Новый материал',true)}
+      <div class="st-stack st-library">${items.map(x=>`<button class="st-item" data-id="${x.id}" aria-pressed="${selected===x.id}">
+        <small>${e(x.product)} · ${e(x.network)}</small>${e(x.title)}
+        <small>${state(x)} · v${x.versions.length}</small></button>`).join('')}</div>
+      ${items.some(x=>x.reference)?`<details class="st-box"><summary>Референсы · ${items.filter(x=>x.reference).length}</summary>
+        <div class="st-stack">${items.filter(x=>x.reference).map(x=>`<div><a href="${e(x.reference)}" target="_blank" rel="noopener noreferrer">${e(x.title)} ↗</a><p class="st-hint">${e(x.note||x.product)}</p></div>`).join('')}</div></details>`:''}
+      <small>Здесь только сценарии. В очередь публикаций они не попадают.</small></div>
+      <div class="st-stack st-work"></div></div>`;
+    if (model) detail();
+    else welcome();
+  }
+  function welcome() {
+    panel().innerHTML = `<div class="st-stage st-stack"><small>СТУДИЯ &nbsp; / &nbsp; ПРИМЕР</small>
+      <strong>Какая из трёх заявок останется без ответа?</strong>
+      <div class="st-row"><span>Grachev AI Studio · LinkedIn</span>${button('sample','Открыть сценарий →')}</div></div>
+      <div class="st-stack st-box"><h3>С чего начнём?</h3>
+      <p class="st-hint">Выбери заготовку или создай свой сценарий. Любое поле можно изменить до сохранения.</p>
+      <div class="st-pair">${prompts.map((p,i)=>`<button type="button" class="st-item" data-example="${i}">${e(p[0])}<small>${e(p[3])}</small></button>`).join('')}</div>
+      <div>${button('blank','С чистого листа')}</div></div>`;
+  }
+  function create(p=[]) {
+    const [product, network, audience, goal, title, ...scenes] = p;
+    selected = typeof crypto.randomUUID === 'function' ? crypto.randomUUID() :
+      'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c=>{
+        const byte=crypto.getRandomValues(new Uint8Array(1))[0];
+        return (c==='x'?byte&15:(byte&3)|8).toString(16);
+      });
+    panel().innerHTML = `<div class="st-box st-stack"><div class="st-row"><h3>Новый материал</h3>${button('new','К шаблонам')}</div>` +
+      form('create', '<div class="st-pair">'+field('product','Продукт',product)+field('network','Площадка',network)+'</div>'+
+        field('title','Тема',title)+field('audience','Для кого',audience)+field('goal','Какое действие ждём',goal)+
+        brief({}) + sceneFields(scenes.length ? scenes : ['','','']), 'Сохранить сценарий')+'</div>';
+    panel().querySelector('input').focus();
+  }
+  function detail() {
+    const x = model, n = x.versions.length, v = x.versions[n-1];
+    let track = '';
+    if (x.landing) {
+      let url;
+      try { url = new URL(x.landing); } catch (_) { track = '<small>Исправь целевую ссылку.</small>'; }
+      url?.searchParams.set('utm_source',x.network);
+      url?.searchParams.set('utm_medium','social');
+      url?.searchParams.set('utm_campaign',x.id);
+      url?.searchParams.set('utm_content','v'+n);
+      if (url) track = `<label>Ссылка для версии ${n} · UTM<input readonly value="${e(url.href)}"></label>`;
+    }
+    const numbers = Object.entries(metrics).map(([id,label])=>
+      `<label>${label}<input type="number" min="0" max="10000000000" name="${id}" value="${v.metrics[id]??''}"></label>`).join('');
+    panel().innerHTML = `<div class="st-stack st-box">
+      <div class="st-row"><small>${e(x.product)} · ${e(x.network)}</small><span class="st-tag">${state(x)} · v${n}</span></div>
+      <h3>${e(x.title)}</h3><div>${e(x.audience)} → <b>${e(x.goal)}</b></div>
+      ${x.reference ? `<a href="${e(x.reference)}" target="_blank" rel="noopener noreferrer">Открыть референс ↗</a>` : ''}
+      ${x.note ? `<p>${e(x.note)}</p>` : ''}
+      <div class="st-screen st-stack">
+        <div class="st-row">${button('play','▷ Посмотреть 15 с')}${window.MediaRecorder && HTMLCanvasElement.prototype.captureStream?button('video','Скачать видео'):''}</div>
+        <small>Текстовый видеочерновик · 9:16 · без звука</small>
+        <canvas width="720" height="1280" hidden aria-label="Предпросмотр сценария"></canvas>
+      </div>
+      <details><summary>Референс и целевая ссылка</summary>${form('brief',brief(x),'Сохранить ссылки')}</details>
+      ${n>1?`<label>Сравнить с текущей версией<select data-compare>${x.versions.slice(0,-1).map((_,i)=>`<option value="${i}" ${i===n-2?'selected':''}>Версия ${i+1}</option>`).join('')}</select></label>`:''}
+      <div class="st-stack st-diff"></div>
+      ${x.pending ? `<div class="st-take"><b>Задача на правку</b>${e(x.pending)}</div>` :
+        form('comment',area('feedback','Что изменить в следующей версии?', '',800)+
+          '<label>Действие<select name="edit"><option value="">Оставить задачу на правку</option>'+
+          labels.map((name,i)=>`<option value="${i}">Заменить сцену · ${name}</option>`).join('')+
+          '</select></label><div class="st-replacement"></div>', 'Сохранить задачу на правку')}
+      <details ${x.pending?'open':''}><summary>Новая версия вручную</summary>${form('revise',sceneFields(v.scenes),'Сохранить версию '+(n+1))}</details>
+      <div class="st-row">${button('export','Скачать бриф')}${x.approved || x.pending ? '' : button('approve','Принять сценарий',true)}</div></div>
+      <div class="st-box st-stack"><h4>Результаты · v${n}</h4>${track}
+      <small>Ввод вручную. Пустое поле означает, что данных пока нет.</small>
+      ${form('metrics','<div class="st-pair">'+numbers+'</div>','Сохранить показатели')}</div>`;
+    compare(n-2);
+  }
+  function compare(index) {
+    const list = model.versions, latest = list[list.length-1];
+    const column = (v, i) => `<div class="st-stack"><div><b>Версия ${i+1}</b> · <small>${e(new Date(v.created).toLocaleString('ru-RU'))}</small>
+      ${v.feedback?`<p>По замечанию «${e(v.feedback)}»</p>`:''}</div>
+      ${v.scenes.map((s,k)=>`<div class="st-take ${v===latest && list[index] && s!==list[index].scenes[k]?'is-different':''}"><small>0${k+1} · ${labels[k]}</small>${e(s)}</div>`).join('')}
+      <small>${Object.entries(metrics).filter(([id])=>v.metrics[id]!=null).map(([id,name])=>name+' '+v.metrics[id]).join(' · ')}</small></div>`;
+    const diff = panel().querySelector('.st-diff');
+    diff.classList.toggle('st-pair', index>=0);
+    diff.innerHTML = (index>=0 ? column(list[index],index) : '')+column(latest,list.length-1);
+  }
+  async function request(body) {
+    if (busy) return;
+    const run = ++epoch;
+    busy = true;
+    if (!body) {
+      root.innerHTML = '<div role="status">Загружаю студию…</div>';
+      dirty = false;
+    } else {
+      root.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=true);
+      status('Сохраняю…');
+    }
+    try {
+      if (IS_FILE_DASHBOARD) throw new Error('Для студии нужен сервер Command Center.');
+      const response = await fetch(DASHBOARD_API+'/api/media/studio', {cache:'no-store', headers:mmHeaders(),
+        ...(body ? {method:'POST',body:JSON.stringify(body)} : {})});
+      if (run!==epoch) return;
+      if ([401,403].includes(response.status)) {
+        clear();
+        root.textContent = 'Студия доступна владельцу.';
+        return;
+      }
+      const result = await response.json();
+      if (run!==epoch) return;
+      if (!response.ok) throw new Error(result.error || 'Ошибка студии');
+      if (body) {
+        items = [result,...items.filter(x=>x.id!==result.id)];
+        selected = result.id;
+      } else {
+        items = result.items;
+        if (!items.some(x=>x.id===selected)) selected = items[0]?.id || '';
+      }
+      draw();
+      if (body) status('Сохранено в студии');
+    } catch (error) {
+      if (run!==epoch) return;
+      root.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=false);
+      status(error.message || 'Не удалось получить ответ. Обнови страницу.');
+      root.scrollIntoView({block:'nearest'});
+    } finally { if (run===epoch) busy=false; }
+  }
+  // Render only user-authored text and local shapes, never load a reference or a remote font.
+  function preview(record) {
+    const screen = panel().querySelector('.st-screen');
+    const canvas = screen.querySelector('canvas'), ctx = canvas.getContext('2d');
+    const draft = model, scenes = draft.versions[draft.versions.length-1].scenes;
+    const message = screen.querySelector('small');
+    let recorder, stream;
+    const chunks = [];
+    if (record) {
+      try {
+        stream = canvas.captureStream(25);
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = event => { if(event.data.size) chunks.push(event.data); };
+        recorder.onstop = () => {
+          stream.getTracks().forEach(track=>track.stop());
+          if (!screen.isConnected || !chunks.length || screen.dataset.finished!=='yes') return;
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob(chunks,{type:recorder.mimeType}));
+          link.download = 'studio-'+draft.id+'-v'+draft.versions.length+(recorder.mimeType.includes('mp4')?'.mp4':'.webm');
+          link.click();
+          setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+        };
+        recorder.start();
+      } catch (_) {
+        stream?.getTracks().forEach(track=>track.stop());
+        message.textContent='Запись видео в этом браузере недоступна.';
+        return;
+      }
+    }
+    screen.dataset.finished='no';
+    screen.querySelectorAll('button').forEach(b=>b.disabled=true);
+    canvas.hidden=false;
+    const started=performance.now();
+    const still=matchMedia('(prefers-reduced-motion: reduce)').matches && !record;
+    function frame(time) {
+      const ms=Math.max(0,time-started);
+      const active=screen.isConnected && !root.hidden && !document.hidden && document.getElementById('section-media').classList.contains('active');
+      if(!active || ms>=15000) {
+        screen.dataset.finished=active?'yes':'no';
+        if(recorder?.state==='recording') recorder.stop();
+        message.textContent=active?'Предпросмотр завершён':'Просмотр прерван';
+        screen.querySelectorAll('button').forEach(b=>b.disabled=false);
+        return;
+      }
+      const k=Math.floor(ms/5000), t=still ? 0.5 : ms%5000/5000;
+      const [bg,ink,accent]=[['#122839','#fff0d9','#f7a876'],['#efe4ce','#172b37','#267b80'],['#163b42','#fff2da','#efbe70']][k];
+      ctx.fillStyle=bg;ctx.fillRect(0,0,720,1280);
+      ctx.strokeStyle=accent;ctx.lineWidth=3;
+      for(let j=0;j<16;j++){
+        ctx.beginPath();
+        ctx.ellipse(520+85*Math.sin(t*3),168,45+j*15,30+j*10,t*1.4+j*.055,0,Math.PI*2);
+        ctx.stroke();
+      }
+      ctx.fillStyle=ink;
+      ctx.font='bold 27px system-ui';
+      ctx.fillText('0'+(k+1)+'   /   03',58,100);
+      ctx.fillText(draft.product,58,1160,590);
+      ctx.fillStyle=accent;
+      ctx.fillRect(58,1195,604*(still?(k+1)/3:ms/15000),7);
+      ctx.fillStyle=ink;
+      let lines, size=58;
+      do {
+        ctx.font='bold '+size+'px system-ui';
+        lines=[''];
+        for(const word of scenes[k].split(/\s+/)) {
+          if(ctx.measureText(lines[lines.length-1]+' '+word).width>595 && lines[lines.length-1]) lines.push('');
+          for(const c of word+' ') {
+            if(ctx.measureText(lines[lines.length-1]+c).width>605) lines.push('');
+            lines[lines.length-1]+=c;
+          }
+        }
+        if(lines.length*size*1.24<=570 || size<=16) break;
+        size-=2;
+      } while(true);
+      lines.forEach((s,i)=>ctx.fillText(s,58,565+i*size*1.24+22*Math.exp(-t*14),605));
+      message.textContent=(record?'Запись':'Сцена '+(k+1))+' · '+Math.floor(ms/1000)+' / 15 с';
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  function init() {
+    root.addEventListener('input',event=>{ if (event.target.form) { dirty=true; event.target.form.dataset.changed='1'; } });
+    root.addEventListener('change',event=>{
+      if (event.target.name==='edit') {
+        const f=event.target.form, i=event.target.value;
+        f.querySelector('.st-replacement').innerHTML=i===''?'':area('replacement','Новый текст',model.versions[model.versions.length-1].scenes[i]);
+        f.querySelector('button').textContent=i===''?'Сохранить задачу на правку':'Создать версию с заменой';
+      }
+      if (event.target.matches('[data-compare]')) compare(Number(event.target.value));
+    });
+    root.addEventListener('click',event=>{
+      const b = event.target.closest('button');
+      if (!b || b.type==='submit' || busy) return;
+      const {id,example,do:cmd} = b.dataset;
+      if (cmd==='play' || cmd==='video') {
+        if (dirty && !confirm('Использовать последнюю сохранённую версию без несохранённых правок?')) return;
+        return preview(cmd==='video');
+      }
+      if (cmd==='export') {
+        const a = document.createElement('a');
+        a.href=URL.createObjectURL(new Blob([JSON.stringify(model,null,2)],{type:'application/json'}));
+        a.download='brief-'+model.id+'.json';
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+        return;
+      }
+      if (!canLeave()) return;
+      if (cmd==='approve') return request({action:cmd,id:model.id,rev:model.rev});
+      if (id || cmd==='new') { selected=id||''; draw(); return; }
+      create(prompts[example??(cmd==='sample'?0:-1)]);
+    });
+    root.addEventListener('submit',event=>{
+      event.preventDefault();
+      if (busy) return;
+      const f=event.target, action=f.dataset.action;
+      if (Array.from(root.querySelectorAll('form')).some(other=>other!==f && other.dataset.changed) &&
+          !confirm('Изменения в других формах не сохранятся. Продолжить?')) return;
+      const body={action,id:selected,rev:model?.rev??0};
+      for (const [k,v] of new FormData(f)) {
+        if (k.startsWith('scene')) (body.scenes??=[]).push(v);
+        else body[k]=action==='metrics' ? (v===''?null:Number(v)) : v;
+      }
+      if (action==='comment' && body.edit!=='') {
+        body.action='replace';
+        body.index=Number(body.edit);
+      }
+      request(body);
+    });
+
+  }
+  return {init,clear,load:()=>{if(canLeave())return request();}};
+})();
+
 function mediaConsoleInit() {
   if (!document.getElementById('section-media')) return;
   mediaGrowthInit();
+  mediaStudio.init();
   document.getElementById('mc-views').addEventListener('click', event => {
     const view = event.target.closest('[data-mc-view]')?.dataset.mcView;
     if (!view) return;
+    const leavingStudio = mediaView === 'studio' && view !== 'studio';
     const leavingGrowth = mediaView === 'growth' && view !== 'growth';
     mediaView = view;
     try { localStorage.setItem('media-view', view); } catch (_) { /* private mode */ }
     mediaConsoleRender();
     if (leavingGrowth) mgRequest?.abort();
-    if (view === 'growth' || (leavingGrowth && !mcLoadedAt)) mediaLoad();
+    if (view === 'studio' || view === 'growth' || ((leavingStudio || leavingGrowth) && !mcLoadedAt)) mediaLoad();
     else if (view === 'console') mediaDayReportLoad();
   });
   document.getElementById('mc-day-report').addEventListener('click', event => {
@@ -21744,7 +22104,7 @@ function mediaConsoleInit() {
     if (document.hidden || !document.getElementById('section-media').classList.contains('active')) return;
     mediaConsoleRender();
     const wait = mcItems.some(item => !item.row && (mcLate(item) || item.sending)) ? 12e4 : 3e5;
-    if (mediaView !== 'channels' && mediaView !== 'growth' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcRunning.size && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
+    if (mediaView !== 'channels' && mediaView !== 'growth' && mediaView !== 'studio' && mcLoadedAt && Date.now() - mcLoadedAt > wait && !mcRunning.size && !mediaOwnerDenied && !document.querySelector('dialog[open]')) mediaLoad();
   }, 30000);
   mediaConsoleRender();
 }
