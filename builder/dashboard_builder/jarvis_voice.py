@@ -486,8 +486,7 @@ class Jobs:
     def active(self):
         with self._lock:
             return [{k: job[k] for k in ("id", "conv", "label")} for job in self._jobs.values()
-                    if job["managed"] and job["state"] == "running"]
-
+                    if job["managed"] and job["state"] in ("running", "unsaved")]
 
     def start(self, text: str, context: str = "", conv=None, call=None, managed=False) -> str:
         text = " ".join(str(text or "").split())[:TEXT_MAX]
@@ -503,7 +502,7 @@ class Jobs:
             job["cancel"] = threading.Event()
             self._jobs[job_id] = job
             for old in sorted(self._jobs.values(), key=lambda j: j["started"])[:-JOBS_KEEP]:
-                if old["state"] != "running":
+                if old["state"] in ("done", "error"):
                     self._jobs.pop(old["id"], None)
         threading.Thread(target=self._run, args=(job, text, context, conv), daemon=True).start()
         return job_id
@@ -539,12 +538,10 @@ class Jobs:
                 job["finishing"] = True
             result = {"state": "done", "text": answer}
             if job["managed"]:
-                # The browser may already be gone. A deleted conversation stays deleted.
-                from . import jarvis_voice_history as history
-                try:
-                    result["saved_turns"] = history.save_answer(conv, answer or "Готово.")
-                except (ValueError, OSError):
-                    result["saved_turns"] = []  # connected client can still save the answer
+                # Reuse the timestamp even if the acknowledgement of a successful
+                # write is lost. No retry ever resubmits the prompt to Hermes.
+                stamp = time.time_ns() // 1_000_000
+                result = self._persist(conv, answer or "Готово.", stamp)
         except Unavailable as exc:
             result = {"state": "error", "error": str(exc)[:160]}
         except Exception as exc:
@@ -554,6 +551,29 @@ class Jobs:
                 job.update(result)
                 self._running.discard(job["id"])
                 self._ready.notify_all()
+
+        # Release the session and capacity first. During a disk outage the
+        # owner can retrieve the answer and see the failure after a reload.
+        delay = 1
+        while result.get("error") == "history_unwritable":
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
+            result = self._persist(conv, result["text"], stamp)
+            with self._ready:
+                job.update(result)
+                self._ready.notify_all()
+
+    @staticmethod
+    def _persist(conv, answer, stamp):
+        from . import jarvis_voice_history as history
+        try:
+            parts = history.save_answer(conv, answer, stamp)
+        except (OSError, ValueError) as exc:
+            reason = "history_full" if str(exc) == "history_full" else "history_unwritable"
+            return {"state": "unsaved", "text": answer, "error": reason}
+        if not parts:
+            return {"state": "error", "text": "", "error": "chat_deleted"}
+        return {"state": "done", "text": answer, "saved_turns": parts, "error": None}
 
     def get(self, job_id: str) -> dict | None:
         with self._lock:

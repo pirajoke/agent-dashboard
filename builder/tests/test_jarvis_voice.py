@@ -940,6 +940,51 @@ class ChatsTests(unittest.TestCase):
         self.assertNotIn("telegram", conv)
         self.assertFalse(conv["ended"])
 
+    def test_read_error_and_invalid_json_never_replace_existing_chat(self):
+        H.save("closed2", [{"who": "you", "text": "first", "at": 1}])
+        path = H.ROOT / "closed2.json"
+        before = path.read_bytes()
+        with patch.object(Path, "read_text", side_effect=OSError("EIO")), self.assertRaises(OSError):
+            H.save_answer("closed2", "late")
+        self.assertEqual(path.read_bytes(), before)
+        path.write_text("{")
+        with self.assertRaises(OSError):
+            H.save_answer("closed2", "late")
+        self.assertEqual(path.read_text(), "{")
+
+    def test_answer_retries_after_lost_disk_ack_with_no_second_model_turn(self):
+        H.save("closed3", [{"who": "you", "text": "first", "at": 1}])
+        ws = FakeWS()
+        jobs = V.Jobs(V.Bridge(connect=lambda: ws))
+        saved = H._write_private
+        writes = []
+        def lost_ack(path, text):
+            saved(path, text)
+            writes.append(str(path))
+            if len(writes) == 1:
+                raise OSError("EIO")
+        with patch.object(H, "_write_private", side_effect=lost_ack):
+            jid = jobs.start("first", conv="closed3", managed=True)
+            with jobs._ready:
+                self.assertTrue(jobs._ready.wait_for(lambda: jobs._jobs[jid]["state"] != "running", 3))
+            self.assertEqual(jobs.get(jid)["error"], "history_unwritable")
+            self.assertTrue(jobs.get(jid)["text"])
+            self.assertEqual(jobs.active()[0]["id"], jid)
+            with jobs._ready:
+                self.assertTrue(jobs._ready.wait_for(lambda: jobs._jobs[jid]["state"] == "done", 4))
+        self.assertFalse(jobs.active())
+        self.assertEqual(len(H.get("closed3")["turns"]), 2)
+        self.assertEqual(sum(m["method"] == "prompt.submit" for m in ws.sent), 1)
+
+    def test_late_answer_keeps_completed_summary_and_delivery_marker(self):
+        for state in ("ready", "skipped"):
+            cid = "test_" + state
+            H.save(cid, [{"who": "you", "text": "hello", "at": 1}], ended=True)
+            H.update(cid, {"summary": {"state": state}, "telegram": {"text": True}})
+            H.save_answer(cid, "late answer")
+            self.assertEqual(H.get(cid)["summary"]["state"], state)
+            self.assertTrue(H.get(cid)["telegram"]["text"])
+
     def test_closed_tab_persists_long_answer_once_without_reopening_or_resending(self):
         with patch.object(H, "ENDED_HOOK") as end:
             H.save("closed1", [{"who": "you", "text": "first", "at": 1}], ended=True)
@@ -1056,7 +1101,16 @@ class ChatsPageBrowserTests(unittest.TestCase):
       c.turns = c.turns.concat(body.turns.slice(0, 1).filter(t => !seen.has(t.who + '|' + t.text + '|' + t.at))); c.updated = now(); c.ended = !!body.ended; return res({ ok: true, have: c.turns.length });
     }
     if (p === '/api/jarvis-voice/history/delete') { delete STORE[body.id]; return res({ deleted: true }); }
-    if (p === '/api/jarvis-voice/ask' && u.searchParams.has('active')) return res({ items: [] });
+    if (p === '/api/jarvis-voice/ask' && u.searchParams.has('active')) {
+      if (!CFG.restore) return res({ items: [] });
+      const job = { id: 'bg01', label: 'поздно', conv: 'vold0001' };
+      JOBS.bg01 = job;
+      return res({ items: [job] });
+    }
+    if (p === '/api/jarvis-voice/ask' && u.searchParams.get('id') === 'bg01') {
+      const t = { who: 'jarvis', text: 'Уже готово', at: 3 };
+      return res({ state: 'done', text: t.text, saved_turns: [t] });
+    }
     if (p === '/api/jarvis-voice/ask' && body.cancel_job) { JOBS[body.cancel_job].cancelled = true; return res({ requested: true }); }
     if (p === '/api/jarvis-voice/ask' && m === 'POST') { ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 }; return res({ id }); }
     if (p === '/api/jarvis-voice/ask') { const j = JOBS[u.searchParams.get('id')];
@@ -1079,6 +1133,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const out = {};
   try {
     await sleep(300);
+    if (__RESTORE__) { await sleep(2200); out.restored = texts(); throw null; }
     if (__WAKE__) { await sleep(1500); out.wakeLog = texts(); throw null; }
     await until(() => rows('#side-list') === 1, 'list');
     out.side = getComputedStyle($('side')).display !== 'none';
@@ -1108,15 +1163,18 @@ class ChatsPageBrowserTests(unittest.TestCase):
 })();
 </script>"""
 
-    def render(self, width, *, wake=False, age=90000):
+    def render(self, width, *, wake=False, age=90000, restore=False):
         import html as _html
         import re
         import subprocess
         chrome = _chrome()
         if not chrome:
             self.skipTest("chrome not installed")
-        page = PAGE.decode().replace("<head>", "<head>" + self.MOCK.replace("__CFG__", json.dumps({"age": age})), 1)
-        page = page.replace("</body>", self.PROBE.replace("__WAKE__", "true" if wake else "false") + "</body>", 1)
+        page = PAGE.decode().replace("<head>", "<head>" + self.MOCK.replace("__CFG__", json.dumps({"age": age, "restore": restore})), 1)
+        if restore:
+            page = page.replace("<head>", "<head><script>sessionStorage.setItem('jarvis-voice.chat.v1','vold0001')</script>", 1)
+        probe = self.PROBE.replace("__RESTORE__", json.dumps(restore))
+        page = page.replace("</body>", probe.replace("__WAKE__", "true" if wake else "false") + "</body>", 1)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "voice.html"
             path.write_text(page, encoding="utf-8")
@@ -1129,6 +1187,10 @@ class ChatsPageBrowserTests(unittest.TestCase):
         out = json.loads(_html.unescape(found.group(1)))
         self.assertNotIn("error", out)
         return out
+
+    def test_job_finishes_while_restoring_history(self):
+        result = self.render(390, restore=True)
+        self.assertEqual(result["restored"].count("Уже готово"), 1)
 
     def test_desktop_new_chat_continue_old_switch_and_delete(self):
         out = self.render(1280)

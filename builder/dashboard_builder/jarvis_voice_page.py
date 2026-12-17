@@ -758,6 +758,17 @@ _HTML = r"""<!doctype html>
           if (++errors < 8 && !['unknown_job', 'owner_token_required'].includes(e.message)) continue;
           st = { state: 'error', error: e.message }; break;
         }
+        if (st.state === 'unsaved') {
+          if (!row.dataset.unsaved) {
+            row.dataset.unsaved = '1';
+            background = true;
+            open.textContent = (st.error === 'history_full' ? 'Чат заполнен' : 'Повторяю сохранение') + ' · ' + label;
+            cancel.disabled = false; cancel.textContent = 'Показать ответ';
+            cancel.onclick = () => window.alert('Ответ пока не сохранён.\n\n' + st.text);
+          }
+          if (entry.onTick) entry.onTick(st);
+          continue;
+        }
         if (st.state !== 'running') break;
         if (!background && st.seconds >= 20) {
           background = true; open.textContent = 'В фоне · ' + label;
@@ -769,11 +780,11 @@ _HTML = r"""<!doctype html>
       return st;
     } finally { row.remove(); }
   }
-  async function restoreJobs() {
+  async function pendingJobs() {
     try {
       const active = await api('GET', '/api/jarvis-voice/ask?active=1');
-      for (const j of active.items || []) trackJob(j.id, j.conv, j.label);
-    } catch (e) { /* owner may be signed out */ }
+      return active.items || [];
+    } catch (e) { return []; }
   }
   let typing = false;
   $('compose').addEventListener('submit', async e => {
@@ -962,11 +973,14 @@ _HTML = r"""<!doctype html>
 
   // Открыть чат: перезагрузка вкладки возвращает тот же чат; «Hey Jarvis» (autostart) — последний недавний или новый.
   (async () => {
+    // Take the job snapshot before reading the chat. A completion during
+    // restore is then either in the history, tracked, or safely deduplicated.
+    const pending = await pendingJobs();
     let kept = null; try { kept = sessionStorage.getItem(CHAT_KEY); } catch (e) {}
     let h = null; try { h = await refreshChats(); } catch (e) {}
     // Пока список грузился, Макс мог уже начать говорить или открыть чат — тогда ничего не переключаем.
     if (kept && h && finished && !convId && h.items.some(i => i.id === kept)) await openChat(kept);
-    restoreJobs();
+    for (const j of pending) trackJob(j.id, j.conv, j.label);
     if (params.get('autostart') === '1') wakeStart();
   })();
   api('GET', '/api/jarvis-voice/status').then(st => { if (st.state !== 'ready' && finished) statusEl.textContent = 'Голос недоступен: ' + st.state; })
