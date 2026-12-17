@@ -20148,6 +20148,7 @@ const MC_ERRORS = {
   duplicate_post: 'Пост с таким текстом уже в плане или вышел.',
   slot_unavailable: 'Это время уже занято или прошло. Выбери другое.',
   no_free_slot: 'Свободного времени на ближайшие недели нет.',
+  daily_limit_reached: 'Сегодня дневной лимит уже набран. Пост выйдет в своё время.',
   job_already_claimed: 'Пост уже отправляется или вышел, изменить его нельзя.',
   paused_restriction: 'Instagram временно ограничил публикации. Пост остаётся в плане.',
   restriction_edit_text: 'Измени текст поста, чтобы вернуть его в план.',
@@ -21147,7 +21148,8 @@ function mcPanel(item, mode) {
       <div class="mc-btns"><button class="mc-btn is-pri is-wide">Сохранить</button>${back}</div></form>`;
     mcCountText(panel);
   } else {
-    const slots = (mediaScheduleData[platform]?.slots || []).filter(slot => slot.status === 'free');
+    const slots = (mediaScheduleData[platform]?.slots || []).filter(slot =>
+      slot.status === 'free' || (slot.move_within_day && slot.date === row.schedule_date));
     panel.innerHTML = slots.length ? `<form class="mc-form" data-mc-form="move"><label>Новое время<select name="due_at">${slots.map(slot =>
       `<option value="${mediaEsc(slot.due_at)}">${mediaDayName(slot.due_at)}, ${mcClock(slot.due_at)}</option>`).join('')}</select></label>
       <div class="mc-btns"><button class="mc-btn is-pri is-wide">Перенести</button>${back}</div></form>` : '<p class="mc-note">Свободного времени на ближайшую неделю нет.</p>';

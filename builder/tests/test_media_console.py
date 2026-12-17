@@ -1623,6 +1623,58 @@ const [url] = process.argv.slice(2);
 
 @unittest.skipUnless(has_playwright(), "Playwright and Chromium are needed to render Media")
 class MediaConsoleTest(unittest.TestCase):
+    def test_move_picker_shows_full_day_slots_only_for_posts_reserved_on_that_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = ConsoleServer(Path(tmp))
+            self.addCleanup(server.close)
+            schedule = media_schedule.validate_config({**server.configs["instagram"], "timezone": "America/New_York"})
+            server.configs["instagram"] = schedule
+            now = datetime.now(timezone.utc)
+            slots = [slot for _, slot in media_schedule._calendar(schedule, now, 3)]
+            for index, title in ((6, "Первый пост"), (7, "Второй пост"), (12, "Пост другого дня")):
+                media_schedule.enqueue(schedule, {
+                    "idempotency_key": f"quota-picker-{index}", "title": title, "caption": title,
+                    "images": ["https://example.test/one.jpg", "https://example.test/two.jpg"],
+                    "due_at": slots[index]["due_at"],
+                }, db_path=server.db, now=now)
+            get = server.get
+
+            def route(path, query):
+                if server.lane(path) == "instagram":
+                    data = media_schedule.overview(schedule, db_path=server.db, now=now, per_day=2)
+                    return 200, {**data, "state": "ready", "per_day": 2}
+                return get(path, query)
+
+            server.get = route
+            script = Path(tmp) / "quota-picker.cjs"
+            script.write_text(r"""
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const [url, sameDaySlot] = process.argv.slice(2);
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(url);
+  const dialog = page.locator('#media-post-dialog');
+  const choices = async title => {
+    await page.locator('[data-mc-col="plan"] .mc-open').filter({ hasText: title }).click();
+    await dialog.getByRole('button', { name: 'Перенести', exact: true }).click();
+    const picker = dialog.getByLabel('Новое время');
+    await picker.waitFor();
+    return picker.locator('option').evaluateAll(options => options.map(option => option.value));
+  };
+  assert((await choices('Первый пост')).includes(sameDaySlot));
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert(!(await choices('Пост другого дня')).includes(sameDaySlot));
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });
+""", encoding="utf-8")
+            result = subprocess.run([shutil.which("node"), str(script), server.url, slots[11]["due_at"]],
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_expired_access_replaces_media_data_warnings_until_recovery(self):
         with tempfile.TemporaryDirectory() as tmp:
             server = ConsoleServer(Path(tmp))
