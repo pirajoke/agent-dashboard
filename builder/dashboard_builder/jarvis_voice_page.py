@@ -323,6 +323,13 @@ _HTML = r"""<!doctype html>
     log.appendChild(d); scrollDown(); return d;
   }
   const note = text => bubble('sys', text);
+  // Ответ Jarvis — в свой чат, даже если Макс уже открыл другой (HQ#839): там он не показывается, но сохраняется.
+  function keepAnswer(conv, text) {
+    if (conv === convId) { bubble('jarvis', text); addTurn('jarvis', text); return; }
+    if (!conv || goneIds.has(conv)) return;
+    fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: conv, from: 0, turns: [{ who: 'jarvis', text, at: Date.now() }] }) }).then(() => refreshChats()).catch(() => {});
+  }
 
   // ---------- история: реплики → Mac mini (история + corp-crm) ----------
   const newConvId = () => 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -332,9 +339,10 @@ _HTML = r"""<!doctype html>
   }
   function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveNow(false), 4000); }
   // Шлём только новые реплики (from = сколько уже на Mac mini): тело маленькое, keepalive переживает закрытие вкладки.
+  const goneIds = new Set();  // чаты, удалённые из списка (на этом или другом Mac): их не создаём заново
   function saveNow(ended) {
     clearTimeout(saveTimer);
-    if (!convId || !turns.length) return Promise.resolve();
+    if (!convId || !turns.length || goneIds.has(convId)) return Promise.resolve();
     const id = convId, from = Math.min(savedCount, turns.length), part = turns.slice(from);
     if (!part.length && !ended) return Promise.resolve();
     const body = JSON.stringify({ id, from, turns: part, ended: !!ended });
@@ -343,7 +351,9 @@ _HTML = r"""<!doctype html>
       headers: { 'Content-Type': 'application/json' }, body }).then(async r => {
         const d = await r.json().catch(() => ({}));
         if (id !== convId) return;
-        if (r.ok) { savedCount = d.have ?? (from + part.length); saveFailed(false); if (!chatIds.has(id) || ended) refreshChats(); }
+        // Считаем то, что отправила эта вкладка: на сервере реплик может быть больше (чат дописали с другого Mac).
+        if (r.ok) { savedCount = from + part.length; saveFailed(false); if (!chatIds.has(id) || ended) refreshChats(); }
+        else if (r.status === 410) { goneIds.add(id); note('🗑 Этот чат удалён из списка — новые реплики сюда не сохраняются. Начни новый чат.'); }
         else if (r.status === 409) { savedCount = 0; saveNow(ended); }
         else saveFailed(true);
       }).catch(() => { if (id === convId) saveFailed(true); });
@@ -412,17 +422,19 @@ _HTML = r"""<!doctype html>
         }
         continue;
       }
-      if (activeDelegation !== id) return;
+      if (activeDelegation !== id) break;
       if (st.state === 'done') {
         const text = st.text || 'Готово.';
-        if (conv !== convId) return;
-        speak(id, text); bubble('jarvis', text); addTurn('jarvis', text); activeDelegation = null; setState(speaking ? 'speaking' : 'listening', 'Слушаю'); return;
+        if (conv !== convId) { keepAnswer(conv, text); return; }
+        speak(id, text); keepAnswer(conv, text); activeDelegation = null; setState(speaking ? 'speaking' : 'listening', 'Слушаю'); return;
       }
       if (st.state === 'error') { speak(id, 'Jarvis не ответил: ' + (st.error || 'ошибка')); activeDelegation = null; setState('listening', 'Ошибка: ' + (st.error || '')); return; }
       if (st.tool && st.tool !== lastTool) { lastTool = st.tool; think(id, 'Jarvis работает: ' + st.tool); statusEl.textContent = 'Jarvis работает: ' + st.tool; lastThink = Date.now(); }
       else if (Date.now() - lastThink > 12000) { think(id, 'Всё ещё смотрю, ещё немного.'); lastThink = Date.now(); }
       if (Date.now() - started > 230000) { speak(id, 'Jarvis слишком долго думает, спроси ещё раз.'); activeDelegation = null; setState('listening'); return; }
     }
+    // Макс открыл другой чат, пока Jarvis думал: ответ дождёмся и сохраним в этот чат.
+    if (conv !== convId) waitJob(job.id).then(st => { if (st.state === 'done') keepAnswer(conv, st.text || 'Готово.'); });
   }
 
   function flushVoice() { clearTimeout(voiceTimer); if (voiceBuf.trim()) { addTurn('voice', voiceBuf); if (voiceBubble) voiceBubble.classList.remove('live'); } voiceBuf = ''; voiceBubble = null; }
@@ -496,7 +508,7 @@ _HTML = r"""<!doctype html>
         for (let i = 0; i < 260; i++) {
           await new Promise(r => setTimeout(r, 900));
           const st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id));
-          if (st.state === 'done') { if (conv !== convId) return; const t = st.text || 'Готово.'; bubble('jarvis', t); addTurn('jarvis', t); return; }
+          if (st.state === 'done') { keepAnswer(conv, st.text || 'Готово.'); return; }
           if (st.state === 'error') { note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка')); return; }
         }
       } catch (e) { note('⚠️ Jarvis недоступен: ' + e.message); }
@@ -685,9 +697,9 @@ _HTML = r"""<!doctype html>
     try {
       const job = await api('POST', '/api/jarvis-voice/ask', { text, context: '', conv });
       const st = await waitJob(job.id, s => { if (s.tool) wait.textContent = 'Jarvis работает: ' + s.tool; });
-      wait.remove(); if (conv !== convId) return;
-      if (st.state === 'done') { const t = st.text || 'Готово.'; bubble('jarvis', t); addTurn('jarvis', t); saveNow(false); }
-      else note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка'));
+      wait.remove();
+      if (st.state === 'done') { keepAnswer(conv, st.text || 'Готово.'); if (conv === convId) saveNow(false); }
+      else if (conv === convId) note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка'));
     } catch (err) { wait.remove(); if (conv === convId) note('⚠️ Jarvis недоступен: ' + err.message); }
     finally { typing = false; }
   });
@@ -866,7 +878,8 @@ _HTML = r"""<!doctype html>
   (async () => {
     let kept = null; try { kept = sessionStorage.getItem(CHAT_KEY); } catch (e) {}
     let h = null; try { h = await refreshChats(); } catch (e) {}
-    if (kept && h && h.items.some(i => i.id === kept)) await openChat(kept);
+    // Пока список грузился, Макс мог уже начать говорить или открыть чат — тогда ничего не переключаем.
+    if (kept && h && finished && !convId && h.items.some(i => i.id === kept)) await openChat(kept);
     if (params.get('autostart') === '1') wakeStart();
   })();
   api('GET', '/api/jarvis-voice/status').then(st => { if (st.state !== 'ready' && finished) statusEl.textContent = 'Голос недоступен: ' + st.state; })

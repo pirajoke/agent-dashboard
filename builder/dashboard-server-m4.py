@@ -2383,7 +2383,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(400, {'error': 'invalid_conv'})
                 return
             try:
-                context = jarvis_voice_history.context_for(conv, body.get('context') or '', jarvis_voice.CONTEXT_MAX)
+                context = jarvis_voice_history.context_for(conv, body.get('context') or '', jarvis_voice.CONTEXT_MAX,
+                                                           ask=str(body.get('text') or ''))
                 self._json_response(200, {'id': jarvis_voice.jobs().start(body.get('text'), context, conv=conv)})
             except ValueError:
                 self._json_response(400, {'error': 'empty_text'})
@@ -2410,7 +2411,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 saved = jarvis_voice_history.save(
                     body.get('id'), body.get('turns'), start=body.get('from') or 0, ended=bool(body.get('ended')),
                     device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', '')))
-                self._json_response(200 if saved.get('ok') else 409, saved)
+                self._json_response(200 if saved.get('ok') else (410 if saved.get('error') == 'deleted' else 409), saved)
             except ValueError as error:
                 self._json_response(400, {'error': str(error)})
             except OSError:

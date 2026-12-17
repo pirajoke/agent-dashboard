@@ -249,6 +249,10 @@ class Summaries:
             finally:
                 with self._lock:
                     self._busy.discard(conv_id)
+            # Чат продолжили и снова закончили, пока резюме собиралось (HQ#839): собрать заново по всему чату.
+            again = H.get(conv_id) or {}
+            if again.get("ended") and not again.get("summary"):
+                self.start(conv_id)
         self._spawn(work)
         return True
 
@@ -257,9 +261,12 @@ class Summaries:
             time.sleep(self._settle)
         conv = H.get(conv_id) or {}
         turns = conv.get("turns") or []
+
+        def same(data):  # чат не продолжили, пока думали: резюме по этому содержимому ещё верно
+            return bool(data.get("ended")) and len(data.get("turns") or []) == len(turns)
         if not has_substance(turns):
             summary = {"state": "skipped", "at": round(self._clock(), 3)}
-            H.update(conv_id, {"summary": summary})
+            H.update(conv_id, {"summary": summary}, only_if=same)
             return summary
         summary = None
         if self._runner is not None:
@@ -268,7 +275,8 @@ class Summaries:
             except Exception:  # noqa: BLE001 - нет модели или лимит: резюме по правилам
                 summary = None
         summary = dict(summary or fallback(conv), state="ready", at=round(self._clock(), 3))
-        H.update(conv_id, {"summary": summary})
+        if H.update(conv_id, {"summary": summary}, only_if=same) is None:
+            return summary
         if self.telegram_on() and not conv.get("telegram"):
             sent = self._sender(telegram_text(conv, summary), file_name(conv), markdown(conv, summary)) or {}
             H.update(conv_id, {"telegram": {"at": round(self._clock(), 3), "text": bool(sent.get("text")),

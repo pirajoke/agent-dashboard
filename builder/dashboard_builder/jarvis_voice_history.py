@@ -98,10 +98,12 @@ def _write_private(path: Path, text: str) -> None:
 
 def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: str = "other",
          now: float | None = None) -> dict:
-    """Сохранить реплики разговора, начиная с номера `start` (страница шлёт только новое).
+    """Дописать реплики разговора (страница шлёт только новое, `start` — сколько она уже отправила).
 
-    start = сколько реплик сервер уже знает. Меньше — реплики с этого места заменяются; больше — 409, страница
-    пришлёт всё заново. Законченный разговор (ended) с репликами Макса пишется в corp-crm.
+    start больше, чем знает сервер, — 409, страница пришлёт всё заново. Меньше — реплики только дописываются, уже
+    сохранённые не заменяются и не обрезаются: один чат могут продолжать две вкладки или два Mac (HQ#839), и старая
+    вкладка не должна стереть новое. Удалённый чат не создаётся заново (410). Законченный разговор (ended) с
+    репликами Макса пишется в corp-crm.
     """
     path = _path(conv_id)
     clean = _turns(turns)
@@ -115,11 +117,14 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
             old = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             old = {}
+        if not old and _deleted(conv_id):
+            return {"ok": False, "error": "deleted", "have": 0}
         have = old.get("turns") or []
         if start < 0 or start > len(have):
             return {"ok": False, "error": "resend_all", "have": len(have)}
         was_ended = bool(old.get("ended"))
-        merged = have[:start] + clean
+        known = {(t.get("who"), t.get("text"), t.get("at")) for t in have}
+        merged = have + [t for t in clean if (t["who"], t["text"], t["at"]) not in known]
         truncated = len(merged) > MAX_TURNS
         merged = merged[:MAX_TURNS]
         if not merged and not old:
@@ -173,6 +178,10 @@ def _write_crm(data: dict) -> str | None:
     return f"corp-crm/raw/jarvis-voice/{name}"
 
 
+def _deleted(conv_id: str) -> bool:
+    return any((ROOT / "deleted").glob(f"{conv_id}-*.json"))
+
+
 def _close_stale(now: float) -> None:
     """Разговор, оборванный закрытием вкладки, считается законченным через STALE_S и тоже уходит в CRM."""
     closed = []
@@ -184,6 +193,12 @@ def _close_stale(now: float) -> None:
         if d.get("ended") or now - float(d.get("updated") or 0) < STALE_S:
             continue
         with _lock:
+            try:  # перечитать под блокировкой: чат могли дописать или удалить
+                d = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if d.get("ended") or now - float(d.get("updated") or 0) < STALE_S:
+                continue
             d["ended"] = True
             d["crm"] = _write_crm(d) or d.get("crm")
             _write_private(path, json.dumps(d, ensure_ascii=False, indent=1))
@@ -220,13 +235,16 @@ def listing(limit: int = LIST_LIMIT, now: float | None = None) -> dict:
             "recent_s": RECENT_S}
 
 
-def update(conv_id: str, fields: dict) -> dict | None:
-    """Дописать поля (резюме, отметку об отправке) в сохранённый разговор. None — разговора нет."""
+def update(conv_id: str, fields: dict, only_if=None) -> dict | None:
+    """Дописать поля (резюме, отметку об отправке) в сохранённый разговор. None — разговора нет или only_if(data)
+    под блокировкой сказал «нет» (резюме собрано по старому содержимому, а чат уже продолжили)."""
     path = _path(conv_id)
     with _lock:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            return None
+        if only_if is not None and not only_if(data):
             return None
         data.update(fields)
         _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
@@ -244,7 +262,7 @@ def valid_id(conv_id) -> bool:
     return isinstance(conv_id, str) and bool(_ID.match(conv_id))
 
 
-def context_for(conv_id, live: str, budget: int) -> str:
+def context_for(conv_id, live: str, budget: int, ask: str = "") -> str:
     """Контекст хода Jarvis в чате (HQ#839): сохранённые реплики этого чата + свежая расшифровка со страницы.
 
     Так продолжение старого чата (после закрытия вкладки, с другого Mac) помнит, о чём говорили. Свежая расшифровка
@@ -253,6 +271,8 @@ def context_for(conv_id, live: str, budget: int) -> str:
     live = str(live or "")
     conv = get(conv_id) if valid_id(conv_id) else None
     turns = (conv or {}).get("turns") or []
+    if turns and ask and turns[-1].get("who") == "you" and _clean(turns[-1].get("text")) == _clean(ask):
+        turns = turns[:-1]  # сам вопрос придёт текстом хода, второй раз в контекст не кладём
     if not turns:
         return live[-budget:]
     live = live[-(budget * 3 // 5):]  # минимум 40% места — истории чата
