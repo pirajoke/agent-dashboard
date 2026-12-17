@@ -464,24 +464,78 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertNotIn("/api/", dock)
         self.assertNotIn("jd-bar", dock)  # шапка теперь внутри страницы
 
-    def test_orange_audio_button_above_jarvis_opens_call(self):
-        # HQ#807: кнопка Orange Audio с оранжевым маскотом сразу над Jarvis, ведёт на /call.
-        dock = DOCK.decode()
-        self.assertIn("orange.href = '/call'", dock)
-        self.assertIn("orange.target = '_blank'", dock)
-        self.assertIn("orange.rel = 'noopener'", dock)
-        self.assertIn('<span>Orange Audio</span>', dock)
-        self.assertIn('id="oa-face"', dock)       # маскот — встроенный SVG, без внешних файлов
-        self.assertIn('fill="#f28a2e"', dock)
-        # Стоит над Jarvis в том же месте экрана: та же правая граница, выше на высоту кнопки.
-        self.assertIn("right:var(--jd-right,18px);bottom:calc(var(--jd-bottom,18px) + 52px)", dock)
-        # Открытая панель Jarvis прячет ссылку; для этого ссылка — сосед после #jd-btn.
-        self.assertIn("#jd-btn[aria-expanded=true] ~ #oa-btn{display:none}", dock)
-        self.assertIn("document.body.append(panel, btn, orange)", dock)
-        # Открытая «Спросить» прячет и Jarvis, и Orange Audio (ревью #385).
+
+def _chrome():
+    import shutil
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+        if shutil.which(name):
+            return shutil.which(name)
+    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    return mac if os.path.exists(mac) else None
+
+
+class OrangeAudioButtonTests(unittest.TestCase):
+    """HQ#807: «Orange Audio» сразу над Jarvis, ведёт на /call; прячется под открытыми панелями Jarvis и «Спросить».
+    Проверка в настоящем браузере: скрипт кнопки выполняется, кнопки отрисованы, меряем их места."""
+
+    PROBE = r"""
+<script>
+window.addEventListener('load', () => setTimeout(() => {
+  const r = el => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, right: innerWidth - b.right,
+                                                                  shown: getComputedStyle(el).display !== 'none' }; };
+  const oa = document.getElementById('oa-btn'), jd = document.getElementById('jd-btn');
+  const out = { href: oa && oa.getAttribute('href'), target: oa && oa.target, rel: oa && oa.rel,
+                text: oa && oa.textContent.trim(), mascot: !!(oa && oa.querySelector('svg')), oa: r(oa), jd: r(jd) };
+  jd.click(); out.oaWithJarvisPanel = r(oa).shown; jd.click(); out.oaAfterJarvisPanel = r(oa).shown;
+  document.getElementById('ask').setAttribute('open', ''); out.oaWithAsk = r(oa).shown; out.jdWithAsk = r(jd).shown;
+  const pre = document.createElement('pre'); pre.id = 'result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+}, 50));
+</script>"""
+
+    def render(self, width):
+        import re
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("chrome not installed")
         index = (BUILDER / "mac-mini-dashboard" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { display: none; }", index)
-        self.assertNotIn("/api/", dock)
+        # Правила Командного центра для кнопок у «Спросить» — как есть из index.html.
+        rules = "\n".join(line for line in index.splitlines()
+                          if "#jd-btn" in line or "#oa-btn" in line or line.startswith("body { --jd-"))
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "page.html"
+            page.write_text(
+                "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                f"<style>{rules}</style></head><body><details class='cc-ask-panel' id='ask'><summary>Спросить</summary></details>"
+                f"<script>{DOCK.decode()}</script>{self.PROBE}</body></html>", encoding="utf-8")
+            r = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/prof",
+                                f"--window-size={width},800", "--virtual-time-budget=3000", "--dump-dom", page.as_uri()],
+                               capture_output=True, text=True, timeout=60)
+        found = re.search(r'<pre id="result">(.*?)</pre>', r.stdout, re.S)
+        self.assertIsNotNone(found, r.stderr[-800:])
+        import html as _html
+        return json.loads(_html.unescape(found.group(1)))
+
+    def test_desktop_button_sits_right_above_jarvis_and_opens_call(self):
+        out = self.render(1200)
+        self.assertEqual((out["href"], out["target"], out["rel"]), ("/call", "_blank", "noopener"))
+        self.assertEqual(out["text"], "Orange Audio")
+        self.assertTrue(out["mascot"])
+        self.assertTrue(out["oa"]["shown"] and out["jd"]["shown"])
+        self.assertAlmostEqual(out["oa"]["right"], out["jd"]["right"], delta=1)   # та же колонка, что Jarvis
+        gap = out["jd"]["top"] - out["oa"]["bottom"]
+        self.assertTrue(4 <= gap <= 24, gap)                                   # сразу над Jarvis, не наезжает
+        self.assertFalse(out["oaWithJarvisPanel"])                             # панель Jarvis открыта — прячется
+        self.assertTrue(out["oaAfterJarvisPanel"])
+        self.assertFalse(out["oaWithAsk"])                                     # «Спросить» открыта — прячутся обе
+        self.assertFalse(out["jdWithAsk"])
+
+    def test_phone_button_still_above_jarvis(self):
+        out = self.render(390)
+        gap = out["jd"]["top"] - out["oa"]["bottom"]
+        self.assertTrue(4 <= gap <= 24, gap)
+        self.assertAlmostEqual(out["oa"]["right"], out["jd"]["right"], delta=1)
+
 
 if __name__ == "__main__":
     unittest.main()
