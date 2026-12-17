@@ -443,9 +443,12 @@ _HTML = r"""<!doctype html>
   }
   let finished = true, talk = null, beat = null;
   const SOURCE = params.get('autostart') === '1' ? 'wake' : (EMBED ? 'dock' : 'page');
+  // Orange Audio opens the page with its own tag (?talk=…): it finds its own talk in usage.jsonl by it (HQ#828).
+  const TALK = /^[A-Za-z0-9-]{1,64}$/.test(params.get('talk') || '') ? params.get('talk') : undefined;
   function report() {
     if (!talk) return;
-    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000), source: SOURCE });
+    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000), source: SOURCE,
+      talk: TALK });
     fetch('/api/jarvis-voice/usage', { method: 'POST', credentials: 'same-origin', keepalive: true,
       headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
   }

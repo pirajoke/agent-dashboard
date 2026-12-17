@@ -23,6 +23,7 @@ USAGE_FILE = Path(os.environ.get("JARVIS_VOICE_USAGE_FILE",
 VOICE_USD_PER_MIN = float(os.environ.get("JARVIS_VOICE_USD_PER_MIN", "0.05"))
 MAX_SESSION_S = 4 * 3600
 _SID = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
+_TALK = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _lock = threading.Lock()
 
 
@@ -37,8 +38,12 @@ def device_of(user_agent: str) -> str:
     return "other"
 
 
-def record(session_id: str, seconds, *, device: str = "other", source: str = "page", now: float | None = None) -> dict:
-    """Сколько секунд идёт разговор `session_id` (повторные сообщения — нормально, берётся максимум)."""
+def record(session_id: str, seconds, *, device: str = "other", source: str = "page", now: float | None = None,
+           talk=None) -> dict:
+    """Сколько секунд идёт разговор `session_id` (повторные сообщения — нормально, берётся максимум).
+
+    talk — метка, с которой Orange Audio открыл страницу (`/voice?talk=…`): по ней Mac находит в журнале свой
+    разговор и не путает его с разговором на другом Mac (HQ#828). Чужое значение не пишется."""
     if not isinstance(session_id, str) or not _SID.match(session_id):
         raise ValueError("invalid_session")
     try:
@@ -50,6 +55,8 @@ def record(session_id: str, seconds, *, device: str = "other", source: str = "pa
     row = {"sid": session_id, "ts": round(now if now is not None else time.time(), 3), "seconds": round(sec, 1),
            "device": device if device in {"phone", "tablet", "mac", "other"} else "other",
            "source": source if source in {"page", "wake", "dock"} else "page"}
+    if isinstance(talk, str) and _TALK.match(talk):
+        row["talk"] = talk
     with _lock:
         USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
         with USAGE_FILE.open("a", encoding="utf-8") as fh:
