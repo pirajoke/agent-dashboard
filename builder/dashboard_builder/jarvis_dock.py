@@ -10,7 +10,23 @@
 «Hey Jarvis» (Макс 2026-12-13: «сделай чтобы он включился по hey jarvis»): если включено в меню панели, кнопка
 слушает микрофон распознаванием речи браузера и на «Джарвис» / «Hey Jarvis» открывает панель и сразу начинает
 разговор. Пока идёт разговор, она не слушает. Скрипт без данных: всё рабочее — в /api/jarvis-voice/* только владельцу.
+
+🍊 Orange Audio (Макс 2026-12-17, HQ#807: «кнопка Orange Audio там же, где Jarvis, сразу над ней»): ссылка с
+оранжевым маскотом над кнопкой Jarvis открывает /call — чат по звонкам и встречам, живая расшифровка, стоп-кадр,
+→ задача. Отдельным окном, как значок Orange Audio. Пока панель Jarvis открыта, ссылка прячется, чтобы не лечь на
+панель. На самой /call скрипт не подключён.
 """
+
+# Оранжевый маскот: апельсин с листиком и улыбкой, без внешних файлов (CSP страниц — только 'self' и data:).
+ORANGE_MASCOT_SVG = (
+    '<svg id="oa-face" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false">'
+    '<path d="M16 7c1-3 4-4.5 7-4-1 3-3.5 4.5-7 4z" fill="#4c8a2f"/>'
+    '<circle cx="16" cy="18" r="12" fill="#f28a2e"/>'
+    '<circle cx="12" cy="14" r="3.2" fill="#ffc48a" opacity=".55"/>'
+    '<circle cx="12" cy="18" r="1.6" fill="#2b2420"/><circle cx="20" cy="18" r="1.6" fill="#2b2420"/>'
+    '<path d="M12.5 22.2q3.5 2.6 7 0" stroke="#2b2420" stroke-width="1.6" fill="none" stroke-linecap="round"/>'
+    '</svg>'
+)
 
 # Общий слушатель «Hey Jarvis» для кнопки и отдельной страницы /voice: распознавание речи браузера
 # (Chrome, Safari, Edge). Ничего не пишет и никуда не шлёт сам: только зовёт onWake().
@@ -78,9 +94,19 @@ SCRIPT = (r"""(() => {
   :root[data-theme=dark] #jd-panel{border-color:rgba(255,240,220,.14);background:#15120f;box-shadow:0 18px 60px rgba(0,0,0,.55)}
   #jd-panel[hidden]{display:none}
   #jd-frame{flex:1;border:0;width:100%;background:transparent}
+  #oa-btn{--jd-bg:#fffaf2;--jd-ink:#2b2420;--jd-line:rgba(60,40,20,.14);
+    position:fixed;right:var(--jd-right,18px);bottom:calc(var(--jd-bottom,18px) + 52px);z-index:2147483000;display:flex;align-items:center;gap:7px;
+    padding:6px 14px 6px 7px;border-radius:999px;border:1px solid var(--jd-line);background:var(--jd-bg);color:var(--jd-ink);text-decoration:none;
+    font:600 14px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;box-shadow:0 8px 28px rgba(40,25,10,.16)}
+  :root[data-theme=dark] #oa-btn{--jd-bg:#1c1814;--jd-ink:#f3ebe1;--jd-line:rgba(255,240,220,.14);box-shadow:0 8px 28px rgba(0,0,0,.45)}
+  #oa-btn:hover #oa-face{transform:rotate(-8deg)}
+  #oa-btn:focus-visible{outline:3px solid #e07a3a;outline-offset:3px}
+  #oa-face{transition:transform .2s ease}
+  #jd-btn[aria-expanded=true] ~ #oa-btn{display:none}
+  @media (max-width:600px){#oa-btn{right:var(--jd-right,12px);bottom:calc(var(--jd-bottom,12px) + 50px)}}
   @media (max-width:600px){#jd-panel{right:0;left:0;bottom:0;width:auto;height:90vh;border-radius:22px 22px 0 0}
     #jd-btn{right:var(--jd-right,12px);bottom:var(--jd-bottom,12px)} #jd-btn[aria-expanded=true]{display:none}}
-  @media (prefers-reduced-motion:reduce){#jd-dot{transition:none;animation:none!important}}`;
+  @media (prefers-reduced-motion:reduce){#jd-dot,#oa-face{transition:none;animation:none!important}}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const btn = document.createElement('button'); btn.id = 'jd-btn'; btn.type = 'button';
   btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'jd-panel');
@@ -88,7 +114,10 @@ SCRIPT = (r"""(() => {
   btn.innerHTML = '<span id="jd-dot" aria-hidden="true"></span><span id="jd-label">Jarvis</span><span id="jd-ear" hidden>· ждёт «Hey Jarvis»</span>';
   const panel = document.createElement('section'); panel.id = 'jd-panel'; panel.hidden = true;
   panel.setAttribute('aria-label', 'Jarvis голосом');
-  document.body.append(panel, btn);
+  const orange = document.createElement('a'); orange.id = 'oa-btn'; orange.href = '/call';
+  orange.target = '_blank'; orange.rel = 'noopener'; orange.title = 'Orange Audio: звонки и встречи, живая расшифровка, стоп-кадр, → задача';
+  orange.innerHTML = '""" + ORANGE_MASCOT_SVG + r"""<span>Orange Audio</span>';
+  document.body.append(panel, btn, orange);
   const label = btn.querySelector('#jd-label'), ear = btn.querySelector('#jd-ear');
   const LABELS = { off: 'Jarvis', idle: 'Jarvis', connecting: 'Подключаюсь…', listening: 'Слушает',
                    thinking: 'Думает…', speaking: 'Говорит' };

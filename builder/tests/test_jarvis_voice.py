@@ -298,6 +298,19 @@ class RouteTests(unittest.TestCase):
         index = (BUILDER / "mac-mini-dashboard" / "index.html").read_text(encoding="utf-8")
         self.assertIn('<script src="/jarvis-dock.js" defer></script>', index)
 
+    def test_call_page_still_served(self):
+        handler = self.server.Handler.__new__(self.server.Handler)
+        handler.path, handler.command = "/call", "GET"
+        handler.headers = {"Host": "localhost:9999"}
+        handler.wfile = io.BytesIO()
+        sent = []
+        handler.send_response = lambda code, *a: sent.append(code)
+        handler.send_header = lambda *a: None
+        handler.end_headers = lambda: None
+        handler.do_GET()
+        self.assertEqual(sent, [200])
+        self.assertIn("Orange Audio", handler.wfile.getvalue().decode())
+
 
 class UsageTests(unittest.TestCase):
     def test_sessions_take_max_seconds_and_bucket_by_day(self):
@@ -450,6 +463,22 @@ class PageBehaviourTests(unittest.TestCase):
             self.assertIn(needle, dock)
         self.assertNotIn("/api/", dock)
         self.assertNotIn("jd-bar", dock)  # шапка теперь внутри страницы
+
+    def test_orange_audio_button_above_jarvis_opens_call(self):
+        # HQ#807: кнопка Orange Audio с оранжевым маскотом сразу над Jarvis, ведёт на /call.
+        dock = DOCK.decode()
+        self.assertIn("orange.href = '/call'", dock)
+        self.assertIn("orange.target = '_blank'", dock)
+        self.assertIn("orange.rel = 'noopener'", dock)
+        self.assertIn('<span>Orange Audio</span>', dock)
+        self.assertIn('id="oa-face"', dock)       # маскот — встроенный SVG, без внешних файлов
+        self.assertIn('fill="#f28a2e"', dock)
+        # Стоит над Jarvis в том же месте экрана: та же правая граница, выше на высоту кнопки.
+        self.assertIn("right:var(--jd-right,18px);bottom:calc(var(--jd-bottom,18px) + 52px)", dock)
+        # Открытая панель Jarvis прячет ссылку; для этого ссылка — сосед после #jd-btn.
+        self.assertIn("#jd-btn[aria-expanded=true] ~ #oa-btn{display:none}", dock)
+        self.assertIn("document.body.append(panel, btn, orange)", dock)
+        self.assertNotIn("/api/", dock)
 
 if __name__ == "__main__":
     unittest.main()
