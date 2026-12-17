@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import media_day_report as cli
-from dashboard_builder import media_day_report as report, media_factory, media_schedule, media_schedule_runtime
+from dashboard_builder import media_buffer, media_day_report as report, media_factory, media_schedule, media_schedule_runtime
 
 
 NOW = datetime(2026, 12, 17, 21, 30, tzinfo=timezone.utc)
@@ -61,6 +61,32 @@ class ReportTest(unittest.TestCase):
     def get(self, period="today", now=NOW):
         data = report.overview(period, now=now, metrics_path=self.metrics)
         return data, {lane["id"]: lane for lane in data["lanes"]}
+
+    def dispatch_restriction(self, per_day):
+        day = NOW.astimezone(report.PARIS).replace(hour=0, minute=0)
+        config = {**self.config["instagram"],
+                  "week": {weekday: [{"time": at, "source": "buffer"} for at in ("09:00", "18:00", "20:00")]
+                           for weekday in media_schedule.DAYS}}
+        for hour in (9, 18, 20):
+            slot = (day + timedelta(hours=hour)).astimezone(timezone.utc)
+            media_schedule.enqueue(config, {
+                "idempotency_key": f"restriction-{hour}", "title": f"Пост на {hour:02d}:00",
+                "caption": f"Учебная карусель {hour}",
+                "images": ["https://example.test/one.jpg", "https://example.test/two.jpg"],
+                "due_at": media_schedule._stamp(slot),
+            }, db_path=self.db, now=day + timedelta(hours=8))
+        refused = Mock(side_effect=media_buffer.ProviderRestricted())
+        attempted_at = day + timedelta(hours=9, minutes=1)
+        result, = media_schedule.dispatch_due(config, refused, db_path=self.db, now=attempted_at,
+                                              provider_configured=True, per_day=per_day)
+        refused.assert_called_once()
+        self.assertEqual(result["reason"], "provider_restricted")
+        with media_schedule._db(self.db) as conn:
+            row = conn.execute("SELECT paused_until FROM media_schedule_pauses WHERE account = ?",
+                               (media_schedule._queue_account(config),)).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(datetime.fromisoformat(row["paused_until"]), attempted_at + timedelta(days=1))
+        return day
 
     def test_receipts_use_paris_date_and_attach_only_measured_metrics(self):
         url = "https://www.instagram.com/p/FixtureA/"
@@ -237,7 +263,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(today["instagram"]["moved"][0]["note"],
                          "Перенесено на 18.12: Instagram ограничил публикации")
         self.assertEqual(today["instagram"]["queued"], [])
-        self.assertEqual(today["instagram"]["plan"], 1)
+        self.assertEqual(today["instagram"]["plan"], 0)
         _, next_day = self.get(now=NOW + timedelta(hours=18))
         self.assertEqual(next_day["instagram"]["queued"][0]["title"], "Цветовые пятна")
         self.assertEqual(next_day["instagram"]["plan"], 1)
@@ -300,6 +326,36 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(yesterday["status"], data["status"])
         after, _ = self.get(now=NOW + timedelta(hours=1))
         self.assertEqual(after["status"], "✅ Всё по плану")
+
+    def test_dispatch_moves_slots_into_only_the_destination_days_plan(self):
+        day = self.dispatch_restriction(per_day=3)
+        for hour in (15, 19, 21, 23):
+            with self.subTest(hour=hour):
+                current, lanes = self.get(now=day + timedelta(hours=hour))
+                totals = current["totals"]
+                self.assertEqual((totals["plan"], totals["due"], totals["moved"]), (1, 1, 2))
+                self.assertEqual(lanes["instagram"]["queued"], [])
+                self.assertEqual(totals["progress"], "Вышло 0 из 1 · перенесено 2")
+        next_day = day + timedelta(days=1, hours=12)
+        yesterday, _ = self.get("yesterday", now=next_day)
+        self.assertEqual(yesterday["totals"]["progress"], "0/1 · перенесено 2")
+        today, lanes = self.get(now=next_day)
+        self.assertEqual(today["totals"]["plan"], 2)
+        self.assertEqual(today["totals"]["progress"], "Впереди 2 · ближайший 18:00")
+        self.assertEqual([item["time"] for item in lanes["instagram"]["queued"]], ["18:00", "20:00"])
+
+    def test_dispatch_counts_terminal_misses_before_the_slot_and_dedupes_the_reason(self):
+        day = self.dispatch_restriction(per_day=0)
+        report_data, lanes = self.get(now=day + timedelta(hours=15))
+        totals = report_data["totals"]
+        self.assertEqual((totals["plan"], totals["due"], totals["failed"], totals["ahead"]), (3, 3, 3, 0))
+        self.assertEqual(totals["progress"], "Вышло 0 из 3")
+        self.assertEqual([item["note"] for item in lanes["instagram"]["failed"]],
+                         ["Instagram ограничил публикации", "Не вышло: Instagram ограничил публикации",
+                          "Не вышло: Instagram ограничил публикации"])
+        headline = cli.render(report_data).splitlines()[0]
+        self.assertTrue(headline.endswith("⚠️ Не вышло 3 · Instagram ограничил публикации"))
+        self.assertEqual(headline.count("Instagram ограничил публикации"), 1)
 
     def test_restriction_without_a_free_slot_keeps_the_schedule_reason(self):
         self.put("instagram", "no-room", "Линии", NOW - timedelta(hours=5))
