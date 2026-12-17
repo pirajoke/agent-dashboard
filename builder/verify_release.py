@@ -220,7 +220,7 @@ class Chrome:
             os.dup2(b, 4)
 
         self.proc = subprocess.Popen(
-            [binary, "--headless=new", "--remote-debugging-pipe", f"--user-data-dir={self.profile}",
+            [binary, "--headless=new", "--use-mock-keychain", "--remote-debugging-pipe", f"--user-data-dir={self.profile}",
              "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--hide-scrollbars",
              "--mute-audio", "about:blank"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

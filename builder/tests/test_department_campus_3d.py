@@ -123,7 +123,7 @@ class CampusThreeDimensionalSceneTests(unittest.TestCase):
             thread.start()
             try:
                 run = subprocess.run([
-                    chrome, "--headless", "--no-first-run", "--disable-background-networking",
+                    chrome, "--headless", "--use-mock-keychain", "--no-first-run", "--disable-background-networking",
                     "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--force-prefers-reduced-motion",
                     f"--user-data-dir={profile}", "--window-size=1900,1024",
                     "--virtual-time-budget=5000", "--dump-dom", f"http://127.0.0.1:{server.server_port}/",
