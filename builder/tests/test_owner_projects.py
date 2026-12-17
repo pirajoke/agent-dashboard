@@ -103,7 +103,7 @@ class EndpointTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.home = Path(self.tmp.name)
+        self.home = Path(self.tmp.name).resolve()
         self.vault = self.home / "fixture-vault"
         path = self.vault / "35-Systems" / "PORTFOLIO-REGISTRY.json"
         path.parent.mkdir(parents=True)
@@ -126,6 +126,36 @@ class EndpointTests(unittest.TestCase):
             handler.do_GET()
         out["body"] = handler.wfile.getvalue().decode("utf-8")
         return out
+
+    def test_workspace_projection(self):
+        import time
+        keys = list("abcdefg")
+        config = self.home / ".config/dashboard-workspaces.json"
+        config.parent.mkdir()
+        self.assertIsNone(json.loads(self.call(cloud_owner=True)["body"])["workspaces"])
+        config.write_text(json.dumps(dict(folder="sample", keys=keys, labels=["A", "B", "C"])))
+        path = self.home / ".local/share/sample/overview.json"
+        path.parent.mkdir(parents=True)
+        now = int(time.time())
+        sample = dict(at=now, cycle=now, plans={"private-ref": "private-ref"},
+                      tasks=2, bad=[2, 3], rows={k: [1, 2, 3, 4] for k in keys})
+        path.write_text(json.dumps(sample))
+        with patch.object(SERVER, "workspace_counts", side_effect=AssertionError):
+            self.assertEqual(json.loads(self.call()["body"]), PUBLIC)
+        def read():
+            return json.loads(self.call(cloud_owner=True)["body"])["workspaces"]
+        result = read()
+        self.assertEqual(result["pending"], 1)
+        self.assertNotIn("private-ref", str(result))
+        self.assertEqual(result["failures"], [2, 3])
+        for overrides in [dict(at=now-901), dict(tasks=True), dict(rows={}), dict(bad=[5])]:
+            path.write_text(json.dumps(dict(sample, **overrides)))
+            self.assertEqual(read(), {"state": "unavailable"})
+        target = path.with_suffix(".backup")
+        target.write_text(json.dumps(sample))
+        path.unlink()
+        path.symlink_to(target)
+        self.assertEqual(read(), {"state": "unavailable"})
 
     def test_every_host_needs_strict_owner(self):
         for host in ("localhost:7777", "127.0.0.1:7777", "command.meshly.fr", "spoofed.invalid"):

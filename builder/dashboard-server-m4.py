@@ -59,6 +59,7 @@ from dashboard_builder.ui_prefs import MAX_BODY_BYTES as UI_PREFS_MAX_BYTES, loa
 from dashboard_builder.platform_cards import MAX_BODY_BYTES as PLATFORM_CARDS_MAX_BYTES, change_cards, load_cards
 from dashboard_builder.live_sessions import projection as live_sessions_projection
 from dashboard_builder import work_board
+from dashboard_builder.workspace_counts import workspace_counts
 from dashboard_builder.owner_todo import MAX_BODY_BYTES as OWNER_TODO_MAX_BYTES, change_items as change_owner_todo, load_items as load_owner_todo
 import sqlite3
 from dashboard_builder.personal_kanban import Board as PersonalBoard, Conflict as BoardConflict, warm as personal_kanban_warm
@@ -4332,7 +4333,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # Private project cards (status + document links) for MAIN MANAGER; owner only, same registry.
             owner = self._decision_owner_authorized()
             registry = JARVIS_VAULT_ROOT / "35-Systems" / "PORTFOLIO-REGISTRY.json"
-            self._json_response(200, owner_projects_projection(registry, owner=owner))
+            payload = dict(owner_projects_projection(registry, owner=owner))
+            if owner:
+                payload['workspaces'] = workspace_counts(HOME)
+            self._json_response(200, payload)
             return
         if parsed.path in {'/api/manager/decisions', '/api/manager/decisions/responses'}:
             self._handle_manager_decisions(responses=parsed.path.endswith('/responses'))
