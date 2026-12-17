@@ -312,6 +312,7 @@ _HTML = r"""<!doctype html>
   async function onDelegation(id) {
     const { prompt, context } = delegationPrompt();
     if (isStop(prompt)) { stop('phrase'); return; }
+    const vc = volumeCmd(prompt); if (vc) { if (userBuf) flushUser(); speak(id, volumeSay(vc)); return; }
     const conv = convId; activeDelegation = id; lastDelegationAt = Date.now(); setState('thinking', 'Jarvis смотрит на Mac mini…');
     think(id, 'Jarvis уже смотрит, это займёт несколько секунд.');
     let job;
@@ -348,8 +349,46 @@ _HTML = r"""<!doctype html>
   function flushUser() {
     clearTimeout(settleTimer); const u = userBuf; userBuf = '';
     if (userBubble) userBubble.classList.remove('live'); userBubble = null;
-    if (u.trim()) { addTurn('you', u); if (isStop(u)) stop('phrase'); else if (ACTION.test(u)) ensureBrain(u); }
+    if (u.trim()) { addTurn('you', u); const vc = volumeCmd(u);
+      if (isStop(u)) stop('phrase'); else if (vc) setVolume(vc); else if (ACTION.test(u)) ensureBrain(u); }
   }
+  // Громкость голоса (Макс 17.12, HQ#833: «громче» / «тише» / «на максимум», «голос иногда плохо слышно»).
+  // До 100% — громкость самого плеера (прежний путь звука). Выше — усиление WebAudio до ×3 с лимитером, чтобы не
+  // хрипело. Уровень помнит этот браузер между разговорами. Команда — только короткая реплика (до 8 слов).
+  const GAINS = [0.3, 0.5, 0.7, 1, 1.3, 1.7, 2.2, 3];
+  const VOL_MAX = /(на максимум|на полную|максимальн\S* громкост|громкост\S* на максимум|max(imum)? volume|full volume)/i;
+  const VOL_UP = /(громче|прибавь (звук|громкость)|добавь (звук|громкость)|увеличь (звук|громкость)|louder|volume up|turn it up)/i;
+  const VOL_DOWN = /(тише|убавь (звук|громкость)|уменьши (звук|громкость)|quieter|volume down|turn it down)/i;
+  const volumeCmd = t => { t = (t || '').trim(); if (!t || t.split(/\s+/).length > 8) return null;
+    return VOL_MAX.test(t) ? 'max' : VOL_UP.test(t) ? 'up' : VOL_DOWN.test(t) ? 'down' : null; };
+  const VOL_KEY = 'jarvis-voice.gain.v1';
+  let gainIdx = (() => { try { const i = GAINS.indexOf(Number(localStorage.getItem(VOL_KEY))); return i >= 0 ? i : 3; } catch (e) { return 3; } })();
+  let boostOut = null;
+  const volPct = () => Math.round(GAINS[gainIdx] * 100);
+  function applyGain() {
+    if (!audio) return; const g = GAINS[gainIdx];
+    const boost = g > 1 && !!boostOut && boostOut.ctx.state === 'running';
+    if (boostOut) boostOut.gain.gain.value = boost ? g : 0;
+    audio.muted = boost; audio.volume = boost ? 1 : Math.min(1, g);
+  }
+  function routeAudio(stream) {
+    try {
+      const ctx = new AudioContext(), gain = ctx.createGain(), lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.15;
+      gain.gain.value = 0; ctx.createMediaStreamSource(stream).connect(gain); gain.connect(lim); lim.connect(ctx.destination);
+      boostOut = { ctx, gain }; ctx.onstatechange = applyGain; if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    } catch (e) { boostOut = null; }
+    applyGain();
+  }
+  function setVolume(cmd) {
+    const before = gainIdx;
+    gainIdx = cmd === 'max' ? GAINS.length - 1 : Math.max(0, Math.min(GAINS.length - 1, gainIdx + (cmd === 'up' ? 1 : -1)));
+    try { localStorage.setItem(VOL_KEY, String(GAINS[gainIdx])); } catch (e) {}
+    if (GAINS[gainIdx] > 1 && boostOut && boostOut.ctx.state !== 'running') boostOut.ctx.resume().catch(() => {});
+    applyGain();
+    note('🔊 Громкость голоса ' + volPct() + '%' + (gainIdx === before ? (cmd === 'down' ? ' — это минимум' : ' — это максимум') : ''));
+  }
+  const volumeSay = cmd => (cmd === 'down' ? 'Сделал тише' : 'Сделал громче') + ', громкость ' + volPct() + ' процентов.';
   // Голосовая модель иногда сама обещает «запомню / пришлю», не спрашивая Jarvis (13.12: слова не записались, в
   // Telegram ничего не пришло). Такие просьбы всегда доходят до Jarvis: если за 6 с он не позван, зовём сами.
   const ACTION = /(запомни|запиши|сохрани|добавь в (мои )?слова|пришли|скинь|отправь мне|напомни|remember|save this|send me)/i;
@@ -419,7 +458,7 @@ _HTML = r"""<!doctype html>
       if (st.state !== 'ready') throw new Error({ not_installed: 'голос ещё не установлен на Mac mini', backend_down: 'Jarvis на Mac mini не отвечает', voice_off: 'в Jarvis выключен живой голос' }[st.state] || st.state);
       pc = new RTCPeerConnection();
       audio = new Audio(); audio.autoplay = true; audio.playsInline = true;
-      pc.ontrack = e => { const s = new MediaStream([e.track]); audio.srcObject = s; audio.play().catch(() => {}); armProbe(s); };
+      pc.ontrack = e => { const s = new MediaStream([e.track]); audio.srcObject = s; audio.play().catch(() => {}); armProbe(s); routeAudio(s); };
       pc.onconnectionstatechange = () => { if (['failed', 'disconnected'].includes(pc && pc.connectionState)) finish('connection_lost'); };
       mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       mic.getAudioTracks().forEach(t => pc.addTrack(t, mic));
@@ -456,6 +495,7 @@ _HTML = r"""<!doctype html>
   function cleanup() {
     report(); talk = null; clearInterval(beat); beat = null;
     clearInterval(probe); if (probe && probe.ctx) probe.ctx.close().catch(() => {}); probe = null; speaking = false;
+    if (boostOut) boostOut.ctx.close().catch(() => {}); boostOut = null;
     if (mic) mic.getTracks().forEach(t => t.stop()); if (dc) try { dc.close(); } catch (e) {} if (pc) try { pc.close(); } catch (e) {}
     if (audio) { audio.srcObject = null; audio.pause(); }
     pc = dc = mic = audio = null; activeDelegation = null; muted = false; muteBtn.setAttribute('aria-pressed', 'false'); muteBtn.setAttribute('aria-label', 'Выключить микрофон');
