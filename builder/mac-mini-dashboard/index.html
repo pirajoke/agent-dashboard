@@ -3928,7 +3928,13 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .mm-todo-done-list .mm-todo-body { color: var(--mm-muted); cursor: default; }
 .mm-todo-back { flex: none; min-height: 34px; padding: 4px 14px; color: var(--mm-accent); font: inherit; font-size: 13px; font-weight: 650; background: none; border: 1px solid var(--mm-accent); border-radius: 999px; cursor: pointer; }
 .mm-todo-back:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
-.mm-os[data-mm-view="project"] #mm-owner-todo, .mm-os[data-mm-view="project"] #mm-owner-projects { display: none; }
+#mm-workspaces .mm-home-card { padding: 16px; color: var(--mm-ink); }
+#mm-workspaces .ws-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
+#mm-workspaces button { font:inherit; font-size:14px; min-height:40px; padding:6px 12px; color:inherit; border:1px solid var(--mm-line); border-radius:20px; background:transparent; cursor:pointer; }
+#mm-workspaces button[aria-pressed=true] { background:var(--mm-ink); color:var(--mm-surface); }
+#mm-workspaces .ws-line { display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-top:1px solid var(--mm-line); font-variant-numeric:tabular-nums; }
+#mm-workspaces .ws-meta { color:var(--mm-muted); font-size:13px; margin-top:10px; }
+.mm-os[data-mm-view="project"] #mm-workspaces, .mm-os[data-mm-view="project"] #mm-owner-todo, .mm-os[data-mm-view="project"] #mm-owner-projects { display: none; }
 @media (max-width: 600px) { .mm-head { flex-wrap: wrap; } .mm-health { max-width: 100%; } .mm-head-side { flex-wrap: wrap; max-width: 100%; } .mm-agents { flex: 1 0 100%; } }
 #owner-project-body .mm-owner-card { max-width: none; border: 0; padding: 0; }
 .mm-todo-empty { margin: 4px 0 0; color: var(--mm-muted); font-size: 13px; }
@@ -9194,6 +9200,7 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
           <div class="mm-view" data-mm-panel="map">
             <div id="mm-map"><p class="mm-empty">Загружаю проекты…</p></div>
           </div>
+          <section id="mm-workspaces" aria-label="Направления" hidden></section>
           <div id="mm-owner-projects" hidden></div>
         </div>
       </div>
@@ -28621,7 +28628,56 @@ function mmOwnerProjectCard(card) {
   return box;
 }
 
+let mmWorkspaceIndex = 0;
+function mmRenderWorkspaces(data) {
+  const host = document.getElementById('mm-workspaces');
+  if (!host) return;
+  const restore = host.contains(document.activeElement);
+  host.replaceChildren();
+  host.hidden = !data;
+  if (!data) { mmWorkspaceIndex = 0; return; }
+  host.append(mmEl('h3', 'mm-home-label mm-home-head', 'Направления'));
+  const box = mmEl('div', 'mm-home-card');
+  host.append(box);
+  if (data.state !== 'ready' || Date.now()/1000 - Math.min(data.crm,data.board) >= 900) {
+    box.textContent = 'Нет свежей сводки с Mac mini. Проверь синхронизацию.';
+    return;
+  }
+  const tabs = mmEl('div','ws-tabs');
+  const groups = [[0,1,2,3,4,5,6],[0,1,2],[3],[4],[5,6]];
+  const labels = [...data.labels.slice(0,2),'Студия · общие',data.labels[2],'Личное','Нужно уточнить','Ждут индексации'];
+  const keys = groups[mmWorkspaceIndex];
+  const sum = cells => cells.reduce((a,b)=>a+b,0);
+  ['Все','AI Studio',data.labels[2],'Личное','Уточнить'].forEach((name,i)=>{
+    const button = mmEl('button','',name);
+    button.type = 'button';
+    button.setAttribute('aria-pressed',String(i===mmWorkspaceIndex));
+    button.onclick = () => { mmWorkspaceIndex=i; mmRenderWorkspaces(data); };
+    tabs.append(button);
+  });
+  box.append(tabs);
+  if (restore) tabs.children[mmWorkspaceIndex].focus({preventScroll:true});
+  const line = (label,n) => {
+    const row=mmEl('div','ws-line');
+    row.append(mmEl('span','',label),mmEl('strong','',n));
+    box.append(row);
+  };
+  if (mmWorkspaceIndex < 2) {
+    line('Планы студии на рассмотрение',data.pending);
+    line('Открытые задачи студии',data.tasks);
+  }
+  if (keys.length>1) keys.forEach(i=>line(labels[i],sum(data.rows[i])));
+  line('Карточки CRM',sum(keys.map(i=>sum(data.rows[i]))));
+  const types = ['Встречи','Люди','Компании','Возможности'];
+  box.append(mmEl('div','ws-meta',types.map((t,j)=>t+' · '+sum(keys.map(i=>data.rows[i][j]))).join('   /   ')));
+  const clock=t=>new Date(t*1000).toLocaleTimeString('ru-RU',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
+  box.append(mmEl('div','ws-meta','Париж · CRM '+clock(data.crm)+' · GitHub '+clock(data.board)));
+  const imports=['Звонки','Plaud','Карточки CRM','Диктофон','Задачи CRM'];
+  if (data.failures.length) box.append(mmEl('p','','Проверить импорт — '+data.failures.map(i=>imports[i]).join(', ')));
+}
+
 function mmRenderOwnerProjects(payload) {
+  mmRenderWorkspaces(payload?.workspaces);
   const host = document.getElementById('mm-owner-projects');
   if (!host) return;
   host.replaceChildren();
