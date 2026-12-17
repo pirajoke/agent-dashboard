@@ -600,6 +600,15 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertNotIn("/api/", dock)
         self.assertNotIn("jd-bar", dock)  # шапка теперь внутри страницы
 
+    def test_off_stops_call_and_keeps_summary(self):
+        page = PAGE.decode()
+        handler = page[page.index("$('off').addEventListener"):page.index("// «← Назад»")]
+        self.assertEqual(self.node("""
+        const log=[], document={body:{dataset:{}}}, finished=false;
+        const stop=()=>{log.push('stop');document.body.dataset.view='sum'};
+        const $=()=>({addEventListener:(name,f)=>f()});
+        """ + handler + "console.log(JSON.stringify(log))"), ["stop"])
+
     def test_back_button_to_command_center(self):
         """«← Назад» (HQ#809): видна в шапке разговора, закрывает и сохраняет разговор, потом ведёт на главную."""
         page = PAGE.decode()
@@ -613,7 +622,7 @@ class PageBehaviourTests(unittest.TestCase):
 const run = (embed, finished0) => {
   const log = []; let h = null, finished = finished0, saving = null; const EMBED = embed;
   const $ = () => ({ addEventListener: (t, f) => { h = f; } });
-  const send = m => { log.push('send:' + m.type); return true; };
+  const stop = () => { finished = true; log.push('stop'); saving = Promise.resolve(); };
   const finish = r => { finished = true; log.push('finish:' + r); saving = Promise.resolve(); };
   const toParent = m => log.push('parent:' + m.type);
   const statusEl = {}; const location = { set href(v) { log.push('go:' + v); } };
@@ -627,7 +636,7 @@ const run = (embed, finished0) => {
 Promise.all([run(false, false), run(true, false), run(false, true)]).then(o => console.log(JSON.stringify(o)));
 """.replace("HANDLER", json.dumps(handler))
         talking, embed, idle = self.node(harness)
-        self.assertEqual(talking, {"log": ["send:session.close", "finish:close_requested", "go:/"], "prevented": True})
+        self.assertEqual(talking, {"log": ["stop", "go:/"], "prevented": True})
         self.assertEqual(embed, {"log": ["parent:jarvis-dock-minimize", "parent:jarvis-dock-minimize"], "prevented": True})
         self.assertEqual(idle, {"log": [], "prevented": False})
 

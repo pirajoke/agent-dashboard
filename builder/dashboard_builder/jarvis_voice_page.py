@@ -304,7 +304,7 @@ _HTML = r"""<!doctype html>
   const toParent = msg => { if (EMBED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} };
 
   const api = async (method, path, body) => {
-    const r = await fetch(path, { method, credentials: 'same-origin',
+    const r = await fetch(path, { method, credentials: 'same-origin', keepalive: !!(body && body.cancel_call),
       headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     let data = {}; try { data = await r.json(); } catch (e) {}
     if (!r.ok) throw new Error(data.error || data.state || ('HTTP ' + r.status));
@@ -802,7 +802,7 @@ _HTML = r"""<!doctype html>
   $('min').addEventListener('click', () => toParent({ type: 'jarvis-dock-minimize' }));
   // «Выключить» закрывает панель сразу: разговор сначала закрывается и сохраняется как законченный (с записью в CRM).
   // Во время разговора «Выключить» заканчивает его и показывает резюме (HQ#811); второе нажатие закрывает панель.
-  $('off').addEventListener('click', () => { if (!finished) { send({ type: 'session.close' }); finish('close_requested'); if (document.body.dataset.view === 'sum') return; }
+  $('off').addEventListener('click', () => { if (!finished) { stop(); if (document.body.dataset.view === 'sum') return; }
     Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]).then(() => toParent({ type: 'jarvis-dock-off' })); });
 
   // «← Назад»: во встроенной панели сворачивает её (Командный центр уже под ней), на отдельной странице
@@ -812,7 +812,7 @@ _HTML = r"""<!doctype html>
     if (EMBED) { e.preventDefault(); toParent({ type: 'jarvis-dock-minimize' }); return; }
     if (finished && !saving) return;
     e.preventDefault(); if (leaving) return; leaving = true;
-    if (!finished) { send({ type: 'session.close' }); finish('close_requested'); }
+    if (!finished) { stop(); }
     statusEl.textContent = 'Сохраняю разговор и возвращаюсь…';
     Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]).then(() => { location.href = '/'; });
   });
