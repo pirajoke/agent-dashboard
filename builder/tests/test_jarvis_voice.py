@@ -482,6 +482,43 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertEqual(ws.sent[-1]["params"], {"session_id": "s1"})
         ws.close()
 
+    def test_stop_during_submit_wait_interrupts_before_ack(self):
+        ws = CountingWS()
+        original = ws.send_text
+        pending = threading.Event()
+        interrupted = threading.Event()
+
+        def send(text):
+            msg = json.loads(text)
+            if msg["method"] == "prompt.submit" and not pending.is_set():
+                ws.sent.append(msg)
+                pending.set()  # Hermes received it but does not acknowledge.
+            elif msg["method"] == "session.interrupt":
+                ws.sent.append(msg)
+                ws._push({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
+                interrupted.set()
+            else:
+                original(text)
+
+        ws.send_text = send
+        self.addCleanup(ws.close)
+        bridge = V.Bridge(connect=lambda: ws)
+        jobs = V.Jobs(bridge)
+        first = jobs.start("one", conv="chat1", call="callA")
+        self.assertTrue(pending.wait(2))
+        jobs.cancel_call("callA")
+        self.assertTrue(interrupted.wait(1), "Stop waited for the submit timeout")
+        self.assertEqual(ws.sent[-1]["params"], {"session_id": "s1"})
+        ws._push({"jsonrpc": "2.0", "id": ws.sent[1]["id"], "result": {}})
+        second = jobs.start("two", conv="chat1", call="callB")
+        deadline = time.monotonic() + 2
+        while jobs.get(second)["state"] == "running" and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertEqual(jobs.get(first)["error"], "turn_cancelled")
+        self.assertEqual(jobs.get(second)["state"], "done")
+        self.assertEqual(ws.sent[-1]["params"]["session_id"], "s2")
+        self.assertFalse(bridge._waiting)
+
     def test_timeout_before_stop_interrupts_only_unconfirmed_turn(self):
         for failure in ("prompt.submit_timeout", "turn_timeout", "prompt.submit: busy"):
             with self.subTest(failure=failure):

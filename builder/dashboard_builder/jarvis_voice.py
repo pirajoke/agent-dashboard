@@ -340,18 +340,28 @@ class Bridge:
             slot["reply"] = msg
             slot["event"].set()
 
-    def rpc(self, method: str, params: dict, timeout: float = 30) -> dict:
+    def rpc(self, method: str, params: dict, timeout: float = 30, *, cancel=None) -> dict:
         ws = self._ensure()
         with self._lock:
             self._rid += 1
             rid = str(self._rid)
             slot = {"event": threading.Event()}
             self._waiting[rid] = slot
-        ws.send_text(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}))
-        if not slot["event"].wait(timeout):
+        try:
+            ws.send_text(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}))
+            deadline = time.monotonic() + timeout
+            while not slot["event"].is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise Unavailable(f"{method}_timeout")
+                if cancel is not None and cancel.is_set():
+                    # Prefer an already delivered reply (especially a busy rejection).
+                    if slot["event"].is_set():
+                        break
+                    raise Unavailable("turn_cancelled")
+                slot["event"].wait(remaining if cancel is None else min(remaining, 0.05))
+        finally:
             self._waiting.pop(rid, None)
-            raise Unavailable(f"{method}_timeout")
-        self._waiting.pop(rid, None)
         if slot.get("error"):
             raise Unavailable(slot["error"])
         reply = slot["reply"]
@@ -407,7 +417,7 @@ class Bridge:
                 raise Unavailable("turn_cancelled")
             submitted = True
             self.rpc("prompt.submit", {"session_id": sid, "text": text[:TEXT_MAX], "surface": "voice-live",
-                                       "voice_context": context[:CONTEXT_MAX], "voice_turn": True})
+                                       "voice_context": context[:CONTEXT_MAX], "voice_turn": True}, cancel=cancel)
             interrupt = True  # Hermes accepted this turn.
             deadline = time.monotonic() + TURN_TIMEOUT_S
             while not done.wait(0.05):
@@ -418,7 +428,7 @@ class Bridge:
         except Unavailable as exc:
             # Lost acknowledgement: stop now, before the job leaves the queue.
             # An explicit rejection (e.g. busy) may refer to another turn.
-            if str(exc) == "prompt.submit_timeout":
+            if str(exc) in ("prompt.submit_timeout", "turn_cancelled"):
                 interrupt = True
             raise
         finally:
