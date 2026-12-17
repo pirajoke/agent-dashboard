@@ -339,20 +339,23 @@ _HTML = r"""<!doctype html>
   }
   function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveNow(false), 4000); }
   // Шлём только новые реплики (from = сколько уже на Mac mini): тело маленькое, keepalive переживает закрытие вкладки.
+  const SAVE_BATCH = window.__JV_SAVE_BATCH || 400;  // = MAX_BATCH в jarvis_voice_history.py (тест ставит меньше)
   const goneIds = new Set();  // чаты, удалённые из списка (на этом или другом Mac): их не создаём заново
   function saveNow(ended) {
     clearTimeout(saveTimer);
     if (!convId || !turns.length || goneIds.has(convId)) return Promise.resolve();
-    const id = convId, from = Math.min(savedCount, turns.length), part = turns.slice(from);
+    // Не больше SAVE_BATCH реплик за запрос (столько сервер принимает, MAX_BATCH): остальное — следующими запросами.
+    const id = convId, from = Math.min(savedCount, turns.length), part = turns.slice(from, from + SAVE_BATCH);
+    const more = from + part.length < turns.length;
     if (!part.length && !ended) return Promise.resolve();
-    const body = JSON.stringify({ id, from, turns: part, ended: !!ended });
+    const body = JSON.stringify({ id, from, turns: part, ended: !!ended && !more });
     const bytes = new TextEncoder().encode(body).length;
     const run = () => fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', keepalive: bytes < 60000,
       headers: { 'Content-Type': 'application/json' }, body }).then(async r => {
         const d = await r.json().catch(() => ({}));
         if (id !== convId) return;
         // Считаем то, что отправила эта вкладка: на сервере реплик может быть больше (чат дописали с другого Mac).
-        if (r.ok) { savedCount = from + part.length; saveFailed(false); if (!chatIds.has(id) || ended) refreshChats(); }
+        if (r.ok) { savedCount = from + part.length; saveFailed(false); if (more) { saveNow(ended); return; } if (!chatIds.has(id) || ended) refreshChats(); }
         else if (r.status === 410) { goneIds.add(id); note('🗑 Этот чат удалён из списка — новые реплики сюда не сохраняются. Начни новый чат.'); }
         else if (r.status === 409) { savedCount = 0; saveNow(ended); }
         else saveFailed(true);

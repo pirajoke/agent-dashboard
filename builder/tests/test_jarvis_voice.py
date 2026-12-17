@@ -830,6 +830,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
     MOCK = r"""<script>
 (() => {
   const CFG = __CFG__; const now = () => Date.now() / 1000;
+  window.__JV_SAVE_BATCH = 1;  // like the server's MAX_BATCH, but tiny: every save must arrive in full, in parts
   const STORE = window.STORE = {}; const ASKS = window.ASKS = []; const JOBS = {};
   STORE.vold0001 = { id: 'vold0001', title: 'Кодовое слово бегемот', started: now() - CFG.age, updated: now() - CFG.age, ended: true,
     turns: [{ who: 'you', text: 'Кодовое слово бегемот', at: 1 }, { who: 'jarvis', text: 'Запомнил: бегемот.', at: 2 }] };
@@ -846,7 +847,9 @@ class ChatsPageBrowserTests(unittest.TestCase):
     }
     if (p === '/api/jarvis-voice/history' && m === 'POST') {
       const c = STORE[body.id] || (STORE[body.id] = { id: body.id, title: body.turns[0].text, started: now(), turns: [] });
-      c.turns = c.turns.concat(body.turns); c.updated = now(); c.ended = !!body.ended; return res({ ok: true, have: c.turns.length });
+      if (body.from > c.turns.length) return res({ ok: false, error: 'resend_all', have: c.turns.length }, 409);
+      const seen = new Set(c.turns.map(t => t.who + '|' + t.text + '|' + t.at));  // appends only, like the server
+      c.turns = c.turns.concat(body.turns.slice(0, 1).filter(t => !seen.has(t.who + '|' + t.text + '|' + t.at))); c.updated = now(); c.ended = !!body.ended; return res({ ok: true, have: c.turns.length });
     }
     if (p === '/api/jarvis-voice/history/delete') { delete STORE[body.id]; return res({ deleted: true }); }
     if (p === '/api/jarvis-voice/ask' && m === 'POST') { ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 }; return res({ id }); }
@@ -874,6 +877,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
     if (!out.side) { $('hist').click(); await until(() => rows('#hist-body') === 1, 'phone list'); out.phoneList = true; throw null; }
     say('Привет, это тест'); await until(() => texts().length === 2, 'first answer');
     out.first = { ask: ASKS[0], log: texts(), kept: sessionStorage.getItem('jarvis-voice.chat.v1') };
+    await until(() => (STORE[ASKS[0].conv] || { turns: [] }).turns.length === 2, 'both turns saved in parts');
     await until(() => rows('#side-list') === 2, 'new chat in list');
     out.current = document.querySelector('.chat-row[data-current="true"]').dataset.id;
     $('side-new').click(); out.afterNew = texts().length;
