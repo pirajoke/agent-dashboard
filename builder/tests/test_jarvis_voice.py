@@ -324,6 +324,7 @@ class UsageTests(unittest.TestCase):
             U.record("a", 0, talk="6F1C2B7E-0A4D-4F55-9E7B-1D2C3B4A5F60")
             U.record("a", 30, talk="../../etc")
             U.record("a", 60, talk=7)
+            U.record("a", 75, talk="A" * 64 + "\n")
             U.record("a", 90)
             rows = [json.loads(line) for line in (Path(tmp) / "u.jsonl").read_text().splitlines()]
         self.assertEqual(rows[0]["talk"], "6F1C2B7E-0A4D-4F55-9E7B-1D2C3B4A5F60")
@@ -332,7 +333,8 @@ class UsageTests(unittest.TestCase):
     def test_page_sends_its_talk_tag(self):
         from dashboard_builder.jarvis_voice_page import PAGE
         self.assertIn(b"params.get('talk')", PAGE)
-        self.assertIn(b"talk: TALK", PAGE)
+        self.assertIn(b"talk: TALK && talk.id === talkSid ? TALK : undefined", PAGE)
+        self.assertIn(b"history.replaceState", PAGE)  # gone from the address once read
 
     def test_device_of(self):
         self.assertEqual(U.device_of("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0)"), "phone")

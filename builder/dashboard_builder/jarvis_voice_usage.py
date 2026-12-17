@@ -55,7 +55,7 @@ def record(session_id: str, seconds, *, device: str = "other", source: str = "pa
     row = {"sid": session_id, "ts": round(now if now is not None else time.time(), 3), "seconds": round(sec, 1),
            "device": device if device in {"phone", "tablet", "mac", "other"} else "other",
            "source": source if source in {"page", "wake", "dock"} else "page"}
-    if isinstance(talk, str) and _TALK.match(talk):
+    if isinstance(talk, str) and _TALK.fullmatch(talk):
         row["talk"] = talk
     with _lock:
         USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
