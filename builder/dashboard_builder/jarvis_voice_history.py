@@ -28,6 +28,9 @@ MAX_TEXT = 4000
 MAX_BODY = MAX_BATCH * (MAX_TEXT * 2 + 200)
 STALE_S = 600             # a talk silent this long is over (tab closed mid-talk): it goes to the CRM too
 LIST_LIMIT = 60
+RECENT_S = 1800           # «Hey Jarvis» продолжает последний чат, если в нём говорили не раньше чем 30 мин назад
+LINE_MAX = 700            # одна реплика в контексте Jarvis (длинные ответы обрезаются, чтобы влезло больше реплик)
+CTX_WHO = {"you": "User", "voice": "Voice assistant", "jarvis": "Jarvis"}
 WHO = {"you": "Макс", "voice": "Jarvis (голос)", "jarvis": "Jarvis"}
 _ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _lock = threading.Lock()
@@ -95,10 +98,12 @@ def _write_private(path: Path, text: str) -> None:
 
 def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: str = "other",
          now: float | None = None) -> dict:
-    """Сохранить реплики разговора, начиная с номера `start` (страница шлёт только новое).
+    """Дописать реплики разговора (страница шлёт только новое, `start` — сколько она уже отправила).
 
-    start = сколько реплик сервер уже знает. Меньше — реплики с этого места заменяются; больше — 409, страница
-    пришлёт всё заново. Законченный разговор (ended) с репликами Макса пишется в corp-crm.
+    start больше, чем знает сервер, — 409, страница пришлёт всё заново. Меньше — реплики только дописываются, уже
+    сохранённые не заменяются и не обрезаются: один чат могут продолжать две вкладки или два Mac (HQ#839), и старая
+    вкладка не должна стереть новое. Удалённый чат не создаётся заново (410). Законченный разговор (ended) с
+    репликами Макса пишется в corp-crm.
     """
     path = _path(conv_id)
     clean = _turns(turns)
@@ -112,21 +117,30 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
             old = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             old = {}
+        if not old and _deleted(conv_id):
+            return {"ok": False, "error": "deleted", "have": 0}
         have = old.get("turns") or []
         if start < 0 or start > len(have):
             return {"ok": False, "error": "resend_all", "have": len(have)}
         was_ended = bool(old.get("ended"))
-        merged = have[:start] + clean
+        known = {(t.get("who"), t.get("text"), t.get("at")) for t in have}
+        merged = have + [t for t in clean if (t["who"], t["text"], t["at"]) not in known]
         truncated = len(merged) > MAX_TURNS
         merged = merged[:MAX_TURNS]
         if not merged and not old:
             return {"ok": True, "saved": False, "have": 0}
+        # Чат продолжили после конца разговора (HQ#839): он снова открыт. Старое резюме убираем, чтобы следующий конец
+        # собрал новое по всему чату; отметка `telegram` остаётся — в Telegram второй раз не шлём.
+        reopened = was_ended and len(merged) > len(have)
+        if reopened:
+            was_ended = False
         started = old.get("started") or (merged[0]["at"] / 1000 if merged and merged[0]["at"] else now)
         data = {"id": conv_id, "started": round(float(started), 3), "updated": round(now, 3),
-                "ended": bool(ended or old.get("ended")), "device": device or old.get("device") or "other",
+                "ended": bool(ended or (old.get("ended") and not reopened)),
+                "device": device or old.get("device") or "other",
                 "title": _title(merged), "turns": merged, "crm": old.get("crm")}
         for key in ("summary", "telegram"):  # их пишет jarvis_voice_summary, сохранение реплик их не стирает
-            if old.get(key) is not None:
+            if old.get(key) is not None and not (reopened and key == "summary"):
                 data[key] = old[key]
         if data["ended"]:
             data["crm"] = _write_crm(data) or data.get("crm")
@@ -164,6 +178,10 @@ def _write_crm(data: dict) -> str | None:
     return f"corp-crm/raw/jarvis-voice/{name}"
 
 
+def _deleted(conv_id: str) -> bool:
+    return any((ROOT / "deleted").glob(f"{conv_id}-*.json"))
+
+
 def _close_stale(now: float) -> None:
     """Разговор, оборванный закрытием вкладки, считается законченным через STALE_S и тоже уходит в CRM."""
     closed = []
@@ -175,6 +193,12 @@ def _close_stale(now: float) -> None:
         if d.get("ended") or now - float(d.get("updated") or 0) < STALE_S:
             continue
         with _lock:
+            try:  # перечитать под блокировкой: чат могли дописать или удалить
+                d = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if d.get("ended") or now - float(d.get("updated") or 0) < STALE_S:
+                continue
             d["ended"] = True
             d["crm"] = _write_crm(d) or d.get("crm")
             _write_private(path, json.dumps(d, ensure_ascii=False, indent=1))
@@ -201,19 +225,26 @@ def listing(limit: int = LIST_LIMIT, now: float | None = None) -> dict:
             continue
         turns = d.get("turns") or []
         last = next((t["text"] for t in reversed(turns) if t.get("who") != "you"), "")
-        items.append({"id": d.get("id"), "title": d.get("title") or "Разговор с Jarvis",
+        summary = d.get("summary") or {}
+        topic = summary.get("topic") if summary.get("state") == "ready" else None
+        # Название чата: тема из резюме модели, пока его нет — первая фраза Макса.
+        items.append({"id": d.get("id"), "title": _clean(topic)[:80] or d.get("title") or "Разговор с Jarvis",
                       "started": d.get("started"), "updated": d.get("updated"), "ended": bool(d.get("ended")),
                       "turns": len(turns), "preview": last[:140], "in_crm": bool(d.get("crm"))})
-    return {"items": items, "crm_dir": "corp-crm/raw/jarvis-voice"}
+    return {"items": items, "crm_dir": "corp-crm/raw/jarvis-voice", "now": round(time.time(), 3),
+            "recent_s": RECENT_S}
 
 
-def update(conv_id: str, fields: dict) -> dict | None:
-    """Дописать поля (резюме, отметку об отправке) в сохранённый разговор. None — разговора нет."""
+def update(conv_id: str, fields: dict, only_if=None) -> dict | None:
+    """Дописать поля (резюме, отметку об отправке) в сохранённый разговор. None — разговора нет или only_if(data)
+    под блокировкой сказал «нет» (резюме собрано по старому содержимому, а чат уже продолжили)."""
     path = _path(conv_id)
     with _lock:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            return None
+        if only_if is not None and not only_if(data):
             return None
         data.update(fields)
         _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
@@ -225,3 +256,55 @@ def get(conv_id: str) -> dict | None:
         return json.loads(_path(conv_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def valid_id(conv_id) -> bool:
+    return isinstance(conv_id, str) and bool(_ID.match(conv_id))
+
+
+def context_for(conv_id, live: str, budget: int, ask: str = "") -> str:
+    """Контекст хода Jarvis в чате (HQ#839): сохранённые реплики этого чата + свежая расшифровка со страницы.
+
+    Так продолжение старого чата (после закрытия вкладки, с другого Mac) помнит, о чём говорили. Свежая расшифровка
+    важнее и идёт последней; реплики, которые в ней уже есть, второй раз не попадают. Всё вместе — не больше budget.
+    """
+    live = str(live or "")
+    conv = get(conv_id) if valid_id(conv_id) else None
+    turns = (conv or {}).get("turns") or []
+    if turns and ask and turns[-1].get("who") == "you" and _clean(turns[-1].get("text")) == _clean(ask):
+        turns = turns[:-1]  # сам вопрос придёт текстом хода, второй раз в контекст не кладём
+    if not turns:
+        return live[-budget:]
+    live = live[-(budget * 3 // 5):]  # минимум 40% места — истории чата
+    head = "Earlier in this chat:"
+    room = budget - len(live) - len(head) - 2
+    picked: list[str] = []
+    for turn in reversed(turns):
+        text = turn.get("text") or ""
+        if not text or (live and text[:200] in live):
+            continue
+        if len(text) > LINE_MAX:
+            text = text[:LINE_MAX - 1] + "…"
+        line = f"{CTX_WHO.get(turn.get('who'), 'User')}: {text}"
+        if len(line) + 1 > room:
+            break
+        picked.append(line)
+        room -= len(line) + 1
+    if not picked:
+        return live
+    return (head + "\n" + "\n".join(reversed(picked)) + ("\n\n" + live if live else ""))[-budget:]
+
+
+def delete(conv_id: str) -> bool:
+    """Убрать чат из списка: файл уходит в `deleted/` рядом (не стирается, вернуть — перенести обратно).
+
+    Запись в corp-crm остаётся: это отдельная копия для CRM.
+    """
+    path = _path(conv_id)
+    with _lock:
+        if not path.exists():
+            return False
+        bin_dir = ROOT / "deleted"
+        bin_dir.mkdir(mode=0o700, exist_ok=True)
+        os.replace(path, bin_dir / f"{conv_id}-{int(time.time())}.json")
+    return True

@@ -636,5 +636,311 @@ window.addEventListener('load', () => setTimeout(() => {
         self.assertAlmostEqual(out["oa"]["right"], out["jd"]["right"], delta=1)
 
 
+class ChatsTests(unittest.TestCase):
+    """HQ#839: несколько чатов — продолжить старый чат с тем же контекстом, своя сессия Jarvis на чат, удалить из списка."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "HQ/corp-crm/raw").mkdir(parents=True)
+        self.patches = [patch.object(H, "ROOT", root / "conv"), patch.object(H, "CRM_DIR", root / "HQ/corp-crm/raw/jarvis-voice")]
+        for p in self.patches:
+            p.start()
+        self.root = root
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def test_continued_chat_reopens_and_gets_a_fresh_summary_without_second_telegram(self):
+        t0 = time.time() * 1000
+        H.save("vchat01", [{"who": "you", "text": "Кодовое слово бегемот", "at": t0},
+                           {"who": "jarvis", "text": "Запомнил: бегемот.", "at": t0 + 1}], ended=True)
+        H.update("vchat01", {"summary": {"state": "ready", "topic": "Кодовое слово"}, "telegram": {"text": True}})
+        ended = []
+        with patch.object(H, "ENDED_HOOK", ended.append):
+            # the chat is opened again and continued: open again, old summary gone, Telegram mark kept
+            H.save("vchat01", [{"who": "you", "text": "Какое слово?", "at": t0 + 9}], start=2)
+            conv = H.get("vchat01")
+            self.assertFalse(conv["ended"])
+            self.assertNotIn("summary", conv)
+            self.assertEqual(conv["telegram"], {"text": True})
+            self.assertEqual(len(conv["turns"]), 3)
+            # ending it again calls the summary hook again (it will not resend to Telegram)
+            H.save("vchat01", [], start=3, ended=True)
+            self.assertEqual(ended, ["vchat01"])
+            self.assertTrue(H.get("vchat01")["ended"])
+            # a resend of the same turns (409 path) does not reopen an ended chat
+            H.save("vchat01", H.get("vchat01")["turns"], start=0)
+            self.assertTrue(H.get("vchat01")["ended"])
+
+    def test_list_uses_model_topic_as_title_and_reports_server_time(self):
+        H.save("vchat02", [{"who": "you", "text": "Длинная первая фраза про отпуск", "at": time.time() * 1000}])
+        self.assertEqual(H.listing()["items"][0]["title"], "Длинная первая фраза про отпуск")
+        H.update("vchat02", {"summary": {"state": "ready", "topic": "План отпуска"}})
+        out = H.listing()
+        self.assertEqual(out["items"][0]["title"], "План отпуска")
+        self.assertAlmostEqual(out["now"], time.time(), delta=5)
+        self.assertEqual(out["recent_s"], H.RECENT_S)
+
+    def test_context_for_mixes_saved_turns_with_live_transcript(self):
+        t0 = time.time() * 1000
+        H.save("vchat03", [{"who": "you", "text": "Кодовое слово бегемот", "at": t0},
+                           {"who": "jarvis", "text": "Запомнил.", "at": t0 + 1},
+                           {"who": "you", "text": "Какое слово?", "at": t0 + 2}])
+        ctx = H.context_for("vchat03", "User: Какое слово?", 6000)
+        self.assertTrue(ctx.startswith("Earlier in this chat:\nUser: Кодовое слово бегемот\nJarvis: Запомнил."))
+        self.assertTrue(ctx.endswith("\n\nUser: Какое слово?"))
+        self.assertEqual(ctx.count("Какое слово?"), 1)  # already in the live part, not repeated
+        self.assertEqual(H.context_for(None, "live", 6000), "live")
+        self.assertEqual(H.context_for("../etc", "live", 6000), "live")
+        self.assertEqual(H.context_for("vnone00", "", 6000), "")
+        # the budget holds: newest turns win, long answers are cut
+        many = [{"who": "jarvis" if i % 2 else "you", "text": f"реплика {i} " + "х" * 2000, "at": t0 + i} for i in range(40)]
+        H.save("vchat04", many)
+        ctx = H.context_for("vchat04", "", 6000)
+        self.assertLessEqual(len(ctx), 6000)
+        self.assertIn("реплика 39", ctx)
+        self.assertNotIn("реплика 0 ", ctx)
+
+    def test_delete_moves_the_chat_out_of_the_list(self):
+        H.save("vchat05", [{"who": "you", "text": "тест", "at": time.time() * 1000}])
+        self.assertTrue(H.delete("vchat05"))
+        self.assertIsNone(H.get("vchat05"))
+        self.assertEqual(H.listing()["items"], [])
+        self.assertEqual(len(list((self.root / "conv/deleted").glob("vchat05-*.json"))), 1)
+        self.assertFalse(H.delete("vchat05"))
+        with self.assertRaises(ValueError):
+            H.delete("../x")
+
+    def test_stale_tab_cannot_cut_turns_added_elsewhere(self):
+        t0 = time.time() * 1000
+        two = [{"who": "you", "text": "Кодовое слово бегемот", "at": t0}, {"who": "jarvis", "text": "Запомнил.", "at": t0 + 1}]
+        H.save("vchat07", two)
+        H.save("vchat07", [{"who": "you", "text": "С Mac mini", "at": t0 + 5}], start=2)   # another Mac continued
+        H.save("vchat07", [], start=2, ended=True)                                       # the old MacBook tab closes
+        self.assertEqual([t["text"] for t in H.get("vchat07")["turns"]], ["Кодовое слово бегемот", "Запомнил.", "С Mac mini"])
+        H.save("vchat07", [{"who": "you", "text": "С MacBook", "at": t0 + 6}], start=2)  # its own new turn is kept
+        H.save("vchat07", two, start=0)                                                  # a full resend adds nothing twice
+        self.assertEqual(len(H.get("vchat07")["turns"]), 4)
+
+    def test_deleted_chat_is_not_brought_back_by_a_late_save(self):
+        t0 = time.time() * 1000
+        H.save("vchat08", [{"who": "you", "text": "тест", "at": t0}])
+        H.delete("vchat08")
+        self.assertEqual(H.save("vchat08", [], start=1, ended=True), {"ok": False, "error": "deleted", "have": 0})
+        self.assertEqual(H.save("vchat08", [{"who": "you", "text": "тест", "at": t0}])["error"], "deleted")
+        self.assertIsNone(H.get("vchat08"))
+        self.assertEqual(H.listing(now=time.time() + 2 * H.STALE_S)["items"], [])
+
+    def test_summary_of_old_content_is_not_written_after_the_chat_was_continued(self):
+        from dashboard_builder import jarvis_voice_summary as S
+        t0 = time.time() * 1000
+        H.save("vchat09", [{"who": "you", "text": "раз два три четыре пять шесть семь восемь девять", "at": t0},
+                           {"who": "jarvis", "text": "Готово.", "at": t0 + 1}], ended=True)
+
+        def runner(system, prompt, model):  # while the model thinks, Max continues the chat
+            H.save("vchat09", [{"who": "you", "text": "ещё вопрос", "at": t0 + 9}], start=2)
+            return json.dumps({"topic": "старое", "talked": ["x"], "done": [], "waiting": []})
+        sums = S.Summaries(runner, sender=lambda *a: {"text": True}, settle_s=0, spawn=lambda w: w())
+        self.assertTrue(sums.start("vchat09"))
+        conv = H.get("vchat09")
+        self.assertNotIn("summary", conv)        # the stale summary was not written
+        self.assertNotIn("telegram", conv)
+        self.assertFalse(conv["ended"])
+
+    def test_typed_question_is_not_repeated_in_context(self):
+        t0 = time.time() * 1000
+        H.save("vchat10", [{"who": "you", "text": "Кодовое слово бегемот", "at": t0},
+                           {"who": "jarvis", "text": "Запомнил.", "at": t0 + 1},
+                           {"who": "you", "text": "Какое слово?", "at": t0 + 2}])
+        ctx = H.context_for("vchat10", "", 6000, ask="Какое  слово?")
+        self.assertEqual(ctx, "Earlier in this chat:\nUser: Кодовое слово бегемот\nJarvis: Запомнил.")
+
+
+class CountingWS(FakeWS):
+    def send_text(self, text, opcode=1):
+        msg = json.loads(text)
+        if msg["method"] == "session.create":
+            self.sent.append(msg)
+            n = sum(1 for m in self.sent if m["method"] == "session.create")
+            self._push({"jsonrpc": "2.0", "id": msg["id"], "result": {"session_id": f"s{n}"}})
+            return
+        super().send_text(text, opcode)
+
+
+class ChatSessionTests(unittest.TestCase):
+    def test_each_chat_has_its_own_jarvis_session(self):
+        ws = CountingWS()
+        b = V.Bridge(connect=lambda: ws)
+        b.ask("a", "", conv="vchatAA")
+        b.ask("b", "", conv="vchatBB")
+        b.ask("c", "", conv="vchatAA")
+        subs = [m["params"]["session_id"] for m in ws.sent if m["method"] == "prompt.submit"]
+        self.assertEqual(subs, ["s1", "s2", "s1"])
+        jobs = V.Jobs(b)
+        jid = jobs.start("d", "ctx", conv="vchatBB")
+        for _ in range(50):
+            if jobs.get(jid)["state"] != "running":
+                break
+            time.sleep(0.05)
+        self.assertEqual([m["params"]["session_id"] for m in ws.sent if m["method"] == "prompt.submit"][-1], "s2")
+
+
+class ChatRouteTests(unittest.TestCase):
+    call = RouteTests.call
+
+    @classmethod
+    def setUpClass(cls):
+        RouteTests.setUpClass()
+        cls.server = RouteTests.server
+
+    def test_ask_with_chat_gets_chat_context_and_delete_is_owner_only(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(H, "ROOT", Path(d) / "conv"):
+            H.save("vchat06", [{"who": "you", "text": "Кодовое слово бегемот", "at": time.time() * 1000}])
+            seen = {}
+
+            class Jobs:
+                def start(self, text, context="", conv=None):
+                    seen.update(text=text, context=context, conv=conv)
+                    return "j1"
+            with patch.object(V, "jobs", return_value=Jobs()):
+                out = self.call("POST", "/api/jarvis-voice/ask", {"text": "Какое слово?", "conv": "vchat06"})
+                self.assertEqual(out["status"], 200)
+                self.assertEqual(seen["conv"], "vchat06")
+                self.assertIn("User: Кодовое слово бегемот", seen["context"])
+                self.assertEqual(self.call("POST", "/api/jarvis-voice/ask", {"text": "x", "conv": "../x"})["status"], 400)
+                self.call("POST", "/api/jarvis-voice/ask", {"text": "x", "context": "live"})
+                self.assertEqual((seen["conv"], seen["context"]), (None, "live"))  # old pages work as before
+            path = "/api/jarvis-voice/history/delete"
+            self.assertEqual(self.call("POST", path, {"id": "vchat06"}, token=None)["status"], 401)
+            self.assertEqual(self.call("POST", path, {"id": "vchat06"}, token="wrong")["status"], 401)
+            self.assertIsNotNone(H.get("vchat06"))
+            self.assertEqual(self.call("POST", path, {"id": "vchat06"}), {"status": 200, "payload": {"deleted": True}})
+            self.assertEqual(self.call("POST", path, {"id": "vchat06"})["status"], 404)
+            self.assertEqual(self.call("POST", path, {"id": "../x"})["status"], 400)
+
+
+
+class ChatsPageBrowserTests(unittest.TestCase):
+    """HQ#839 в настоящем браузере (headless Chrome) с подменённым API: список, новый чат, продолжение старого,
+    ответ после переключения, удаление, «Hey Jarvis»."""
+
+    MOCK = r"""<script>
+(() => {
+  const CFG = __CFG__; const now = () => Date.now() / 1000;
+  window.__JV_SAVE_BATCH = 1;  // like the server's MAX_BATCH, but tiny: every save must arrive in full, in parts
+  const STORE = window.STORE = {}; const ASKS = window.ASKS = []; const JOBS = {};
+  STORE.vold0001 = { id: 'vold0001', title: 'Кодовое слово бегемот', started: now() - CFG.age, updated: now() - CFG.age, ended: true,
+    turns: [{ who: 'you', text: 'Кодовое слово бегемот', at: 1 }, { who: 'jarvis', text: 'Запомнил: бегемот.', at: 2 }] };
+  const res = (o, status = 200) => Promise.resolve(new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } }));
+  window.fetch = (url, opt = {}) => {
+    const u = new URL(url, 'http://cc.test'), p = u.pathname, m = (opt.method || 'GET').toUpperCase();
+    const body = opt.body ? JSON.parse(opt.body) : {};
+    if (p === '/api/jarvis-voice/status') return res({ state: 'voice_off' });
+    if (p === '/api/jarvis-voice/history' && m === 'GET') {
+      const id = u.searchParams.get('id'); if (id) return STORE[id] ? res(STORE[id]) : res({ error: 'unknown_conversation' }, 404);
+      const items = Object.values(STORE).sort((a, b) => b.updated - a.updated).map(c => ({ id: c.id, title: c.title, started: c.started,
+        updated: c.updated, ended: c.ended, turns: c.turns.length }));
+      return res({ items, crm_dir: 'corp-crm/raw/jarvis-voice', now: now(), recent_s: 1800 });
+    }
+    if (p === '/api/jarvis-voice/history' && m === 'POST') {
+      if (!window.FAILED_ONCE) { window.FAILED_ONCE = true; return res({ error: 'busy' }, 500); }  // next save resends 2 turns at once
+      const c = STORE[body.id] || (STORE[body.id] = { id: body.id, title: body.turns[0].text, started: now(), turns: [] });
+      if (body.from > c.turns.length) return res({ ok: false, error: 'resend_all', have: c.turns.length }, 409);
+      const seen = new Set(c.turns.map(t => t.who + '|' + t.text + '|' + t.at));  // appends only, like the server
+      c.turns = c.turns.concat(body.turns.slice(0, 1).filter(t => !seen.has(t.who + '|' + t.text + '|' + t.at))); c.updated = now(); c.ended = !!body.ended; return res({ ok: true, have: c.turns.length });
+    }
+    if (p === '/api/jarvis-voice/history/delete') { delete STORE[body.id]; return res({ deleted: true }); }
+    if (p === '/api/jarvis-voice/ask' && m === 'POST') { ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 }; return res({ id }); }
+    if (p === '/api/jarvis-voice/ask') { const j = JOBS[u.searchParams.get('id')];
+      if (j.b.text.startsWith('Долгий') && ++j.polls < 4) return res({ state: 'running' });
+      return res({ state: 'done', text: 'Ответ на «' + j.b.text + '»' }); }
+    return res({}, 404);
+  };
+})();
+</script>"""
+
+    PROBE = r"""<script>
+(async () => {
+  const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setTimeout(r, ms));
+  const until = async (f, what) => { for (let i = 0; i < 300; i++) { if (f()) return; await sleep(50); } throw new Error('timeout: ' + what); };
+  const rows = box => document.querySelectorAll(box + ' .chat-row').length;
+  const texts = () => [...document.querySelectorAll('#log .msg:not(.sys)')].map(m => m.querySelector('.txt') ? m.querySelector('.txt').textContent : m.textContent);
+  const say = t => { $('say').value = t; $('compose').requestSubmit(); };
+  const out = {};
+  try {
+    await sleep(300);
+    if (__WAKE__) { await sleep(1500); out.wakeLog = texts(); throw null; }
+    await until(() => rows('#side-list') === 1, 'list');
+    out.side = getComputedStyle($('side')).display !== 'none';
+    if (!out.side) { $('hist').click(); await until(() => rows('#hist-body') === 1, 'phone list'); out.phoneList = true; throw null; }
+    say('Привет, это тест'); await until(() => texts().length === 2, 'first answer');
+    out.first = { ask: ASKS[0], log: texts(), kept: sessionStorage.getItem('jarvis-voice.chat.v1') };
+    await until(() => (STORE[ASKS[0].conv] || { turns: [] }).turns.length === 2, 'both turns saved in parts');
+    await until(() => rows('#side-list') === 2, 'new chat in list');
+    out.current = document.querySelector('.chat-row[data-current="true"]').dataset.id;
+    $('side-new').click(); out.afterNew = texts().length;
+    document.querySelector('.chat-row[data-id="vold0001"] .chat').click(); await until(() => texts().length === 2, 'old chat');
+    out.opened = texts();
+    say('Какое слово?'); await until(() => texts().length === 4, 'old chat answer');
+    out.second = ASKS[1];
+    say('Долгий вопрос'); await sleep(200); $('side-new').click();
+    await until(() => STORE.vold0001.turns.some(t => t.who === 'jarvis' && t.text.includes('Долгий')), 'answer kept after switch');
+    out.oldTurns = STORE.vold0001.turns.map(t => t.who + ': ' + t.text);
+    window.confirm = () => true; const test = ASKS[0].conv;
+    document.querySelector('.chat-row[data-id="' + test + '"] .del').click(); await until(() => !STORE[test] && rows('#side-list') === 1, 'deleted');
+    out.deleted = true;
+  } catch (e) { if (e) out.error = String(e); }
+  const pre = document.createElement('pre'); pre.id = 'result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
+})();
+</script>"""
+
+    def render(self, width, *, wake=False, age=90000):
+        import html as _html
+        import re
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("chrome not installed")
+        page = PAGE.decode().replace("<head>", "<head>" + self.MOCK.replace("__CFG__", json.dumps({"age": age})), 1)
+        page = page.replace("</body>", self.PROBE.replace("__WAKE__", "true" if wake else "false") + "</body>", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "voice.html"
+            path.write_text(page, encoding="utf-8")
+            r = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/prof",
+                                f"--window-size={width},800", "--virtual-time-budget=60000", "--dump-dom",
+                                path.as_uri() + ("?autostart=1&talk=oa-1" if wake else "")],
+                               capture_output=True, text=True, timeout=90)
+        found = re.search(r'<pre id="result">(.*?)</pre>', r.stdout, re.S)
+        self.assertIsNotNone(found, r.stderr[-800:])
+        out = json.loads(_html.unescape(found.group(1)))
+        self.assertNotIn("error", out)
+        return out
+
+    def test_desktop_new_chat_continue_old_switch_and_delete(self):
+        out = self.render(1280)
+        self.assertTrue(out["side"])
+        first = out["first"]
+        self.assertEqual(first["log"], ["Привет, это тест", "Ответ на «Привет, это тест»"])
+        self.assertEqual((first["ask"]["text"], first["ask"]["context"]), ("Привет, это тест", ""))
+        self.assertTrue(first["ask"]["conv"].startswith("v"))
+        self.assertEqual(first["kept"], first["ask"]["conv"])            # a reload reopens this chat
+        self.assertEqual(out["current"], first["ask"]["conv"])
+        self.assertEqual(out["afterNew"], 0)
+        self.assertEqual(out["opened"], ["Кодовое слово бегемот", "Запомнил: бегемот."])
+        self.assertEqual(out["second"]["conv"], "vold0001")              # Jarvis is asked inside the old chat
+        self.assertEqual(out["oldTurns"][-2:], ["you: Долгий вопрос", "jarvis: Ответ на «Долгий вопрос»"])
+        self.assertTrue(out["deleted"])
+
+    def test_phone_lists_chats_in_the_chats_view(self):
+        self.assertEqual(self.render(390), {"side": False, "phoneList": True})
+
+    def test_hey_jarvis_continues_a_recent_chat_only(self):
+        self.assertEqual(self.render(390, wake=True, age=60)["wakeLog"][:2], ["Кодовое слово бегемот", "Запомнил: бегемот."])
+        self.assertEqual(self.render(390, wake=True, age=7200)["wakeLog"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

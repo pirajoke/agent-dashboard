@@ -13,6 +13,13 @@ Center (светлая и тёмная тема берутся из сайта),
 17.12 (Макс, HQ#811): «Джарвис, выключись» / «заверши сессию» закрывает разговор и микрофон, но вопрос «как тебя
 выключить?» командой не считается. После конца разговора (фразой, кнопкой) на экране резюме как в Granola: о чём
 говорили, что сделано, что ждёт Макса; то же резюме с расшифровкой уходит в Telegram (jarvis_voice_summary).
+
+17.12 (Макс, HQ#839): несколько чатов с историей, как в ChatGPT/Claude. Слева (на широком экране; на узком и в
+панели — «История») список чатов с названием и датой, кнопка «Новый чат»; старый чат открывается и продолжается
+голосом или текстом, Jarvis получает его историю (сервер подмешивает сохранённые реплики, своя сессия Jarvis на чат).
+Чаты лежат на Mac mini, поэтому видны с любого Mac и не пропадают при закрытии вкладки. Перезагрузка вкладки
+открывает тот же чат. «Hey Jarvis» продолжает последний чат, если в нём говорили меньше 30 минут назад, иначе
+начинает новый.
 """
 
 from dashboard_builder.jarvis_dock import WAKE_JS
@@ -39,7 +46,34 @@ _HTML = r"""<!doctype html>
   * { box-sizing: border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
   button { font: inherit; color: inherit; }
-  .app { height:100%; display:flex; flex-direction:column; max-width:640px; margin:0 auto; }
+  .shell { height:100%; display:flex; }
+  .app { height:100%; display:flex; flex-direction:column; flex:1; min-width:0; max-width:640px; margin:0 auto; }
+  /* чаты слева (HQ#839): на широком экране; на узком и во встроенной панели — вид «История» */
+  .side { display:none; }
+  @media (min-width: 900px) {
+    body:not(.embed) .side { display:flex; flex-direction:column; width:280px; flex:0 0 280px; height:100%; border-right:1px solid var(--line); background:var(--soft); }
+    body:not(.embed) .app { max-width:760px; }
+    body:not(.embed) #hist { display:none; }
+  }
+  .side-top { padding:12px 12px 8px; padding-top:max(12px, env(safe-area-inset-top)); }
+  .newchat { width:100%; display:flex; align-items:center; gap:8px; justify-content:center; height:40px; border-radius:12px; border:1px solid var(--line);
+    background:var(--card); cursor:pointer; font-weight:600; font-size:14px; }
+  .newchat:hover, .newchat:focus-visible { border-color:var(--acc); outline:none; }
+  .newchat svg { width:16px; height:16px; }
+  .side-list { flex:1; overflow:auto; padding:4px 8px 14px; display:flex; flex-direction:column; gap:2px; }
+  .side-list .h { margin:10px 8px 4px; font-size:12px; }
+  .chat-row { display:flex; align-items:center; border-radius:10px; }
+  .chat-row:hover, .chat-row:focus-within, .chat-row[data-current="true"] { background:var(--card); }
+  .chat-row[data-current="true"] { box-shadow: inset 3px 0 0 var(--acc); }
+  .chat { flex:1; min-width:0; text-align:left; border:0; background:transparent; border-radius:10px; padding:8px 10px; cursor:pointer; display:flex; flex-direction:column; gap:1px; }
+  .chat:focus-visible { outline:2px solid var(--acc); outline-offset:-2px; }
+  .chat .t { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chat .d { font-size:12px; color:var(--mute); }
+  .del { width:30px; height:30px; flex:0 0 auto; border:0; background:transparent; border-radius:8px; cursor:pointer; color:var(--mute); opacity:0; display:grid; place-items:center; }
+  .chat-row:hover .del, .del:focus-visible, .chat-row[data-current="true"] .del { opacity:1; }
+  .del:hover, .del:focus-visible { color:var(--err); outline:none; background:var(--soft); }
+  .del svg { width:15px; height:15px; }
+  @media (hover: none) { .del { opacity:1; } }
   body:not(.embed) .app { padding-top: env(safe-area-inset-top); }
 
   /* шапка */
@@ -63,7 +97,7 @@ _HTML = r"""<!doctype html>
   .home:focus-visible { box-shadow:0 0 0 2px var(--acc); }
   .home svg { width:16px; height:16px; }
   body:not([data-view="talk"]) .home { display:none; }
-  body[data-view="history"] .back, body[data-view="conv"] .back, body[data-view="costs"] .back, body[data-view="sum"] .back { display:inline-grid; }
+  body[data-view="history"] .back, body[data-view="costs"] .back, body[data-view="sum"] .back { display:inline-grid; }
 
   /* меню */
   .menu { position:absolute; right:10px; top:52px; z-index:5; min-width:250px; background:var(--card); border:1px solid var(--line); border-radius:14px;
@@ -81,8 +115,8 @@ _HTML = r"""<!doctype html>
 
   /* виды */
   .view { flex:1; min-height:0; overflow:auto; display:none; }
-  body[data-view="talk"] #v-talk, body[data-view="history"] #v-history, body[data-view="conv"] #v-conv, body[data-view="costs"] #v-costs { display:flex; }
-  #v-talk, #v-history, #v-conv, #v-costs { flex-direction:column; }
+  body[data-view="talk"] #v-talk, body[data-view="history"] #v-history, body[data-view="costs"] #v-costs { display:flex; }
+  #v-talk, #v-history, #v-costs { flex-direction:column; }
 
   /* разговор */
   .stage { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px 20px; text-align:center; }
@@ -122,7 +156,14 @@ _HTML = r"""<!doctype html>
   /* нижняя панель */
   .bar { flex:0 0 auto; display:flex; align-items:center; justify-content:center; gap:14px; padding:12px 16px max(14px, env(safe-area-inset-bottom));
     border-top:1px solid var(--line); background:var(--bg); }
-  body:not([data-view="talk"]) .bar { display:none; }
+  body:not([data-view="talk"]) .bar, body:not([data-view="talk"]) .compose { display:none; }
+  /* написать Jarvis текстом (HQ#839): тот же чат, без голоса */
+  .compose { flex:0 0 auto; display:flex; gap:8px; padding:10px 16px 0; background:var(--bg); border-top:1px solid var(--line); }
+  .compose input { flex:1; min-width:0; height:42px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--fg);
+    padding:0 16px; font:inherit; }
+  .compose input:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  .compose .round { width:42px; height:42px; }
+  .compose + .bar { border-top:0; }
   .round { width:46px; height:46px; border-radius:50%; border:1px solid var(--line); background:var(--card); display:grid; place-items:center; cursor:pointer; color:var(--fg); }
   .round svg { width:20px; height:20px; }
   .round:focus-visible, .main:focus-visible { outline:3px solid var(--acc); outline-offset:2px; }
@@ -149,7 +190,6 @@ _HTML = r"""<!doctype html>
   .bars { display:flex; gap:5px; align-items:flex-end; height:56px; margin:8px 0 2px; }
   .bars div { flex:1; background:var(--acc); opacity:.75; border-radius:4px 4px 0 0; min-height:2px; }
   .days { display:flex; gap:5px; font-size:10.5px; color:var(--mute); } .days span { flex:1; text-align:center; }
-  #conv-log { display:flex; flex-direction:column; gap:10px; }
   /* резюме разговора как в Granola (HQ#811) */
   body[data-view="sum"] #v-sum { display:flex; } #v-sum { flex-direction:column; }
   .sum { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:16px 16px 6px; }
@@ -167,6 +207,12 @@ _HTML = r"""<!doctype html>
 </style>
 </head>
 <body data-view="talk">
+<div class="shell">
+<aside class="side" id="side" aria-label="Чаты с Jarvis">
+  <div class="side-top"><button class="newchat" id="side-new" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Новый чат</button></div>
+  <nav class="side-list" id="side-list" aria-label="Прошлые чаты"><p class="note" style="padding:8px">Загружаю…</p></nav>
+</aside>
 <div class="app">
   <header class="top">
     <a class="home" id="home" href="/" title="Вернуться в Командный центр" aria-label="Назад в Командный центр">
@@ -174,7 +220,7 @@ _HTML = r"""<!doctype html>
     <button class="icon back" id="back" type="button" aria-label="Назад к разговору" title="Назад">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
     <div class="who"><span class="mini" aria-hidden="true"></span><b id="title">Jarvis</b><small id="sub" aria-live="polite">готов</small></div>
-    <button class="icon" id="hist" type="button" aria-label="История разговоров" title="История разговоров">
+    <button class="icon" id="hist" type="button" aria-label="Чаты" title="Чаты">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></button>
     <button class="icon" id="more" type="button" aria-label="Меню" title="Меню" aria-haspopup="menu" aria-expanded="false" aria-controls="menu">
       <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
@@ -185,8 +231,8 @@ _HTML = r"""<!doctype html>
   </header>
   <div class="menu" id="menu" role="menu" hidden>
     <button type="button" role="menuitemcheckbox" id="m-wake" aria-checked="false"><span>«Hey Jarvis»<span class="sub" id="m-wake-sub">включать голосом</span></span><span class="switch" aria-hidden="true"></span></button>
-    <button type="button" role="menuitem" id="m-hist">🗂 История разговоров</button>
-    <button type="button" role="menuitem" id="m-new"><span>✨ Новый разговор<span class="sub">Jarvis начнёт с чистого листа</span></span></button>
+    <button type="button" role="menuitem" id="m-hist">🗂 Чаты</button>
+    <button type="button" role="menuitem" id="m-new"><span>✨ Новый чат<span class="sub">Jarvis начнёт с чистого листа</span></span></button>
     <button type="button" role="menuitem" id="m-costs">💸 Расходы</button>
     <hr>
     <a role="menuitem" class="only-embed" href="/voice" target="_blank" rel="noopener">↗ Открыть отдельно</a>
@@ -208,18 +254,23 @@ _HTML = r"""<!doctype html>
     <div id="log" aria-live="polite"></div>
   </main>
 
-  <section class="view" id="v-history" aria-label="История разговоров"><div class="pad" id="hist-body"><p class="empty">Загружаю…</p></div></section>
-  <section class="view" id="v-conv" aria-label="Разговор"><div class="pad"><div id="conv-head"></div><div id="conv-log"></div></div></section>
+  <section class="view" id="v-history" aria-label="Чаты"><div class="pad" id="hist-body"><p class="empty">Загружаю…</p></div></section>
   <section class="view" id="v-sum" aria-label="Резюме разговора"><div class="pad" id="sum-body"></div></section>
   <section class="view" id="v-costs" aria-label="Расходы"><div class="pad" id="costs-body"><p class="empty">Загружаю…</p></div></section>
 
+  <form class="compose" id="compose" autocomplete="off">
+    <input id="say" type="text" maxlength="2000" placeholder="Написать Jarvis…" aria-label="Написать Jarvis">
+    <button class="round" id="say-send" type="submit" aria-label="Отправить" title="Отправить">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </form>
   <footer class="bar" id="bar">
     <button class="round" id="mute" type="button" aria-pressed="false" aria-label="Выключить микрофон" title="Микрофон" disabled>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button class="main" id="main" type="button">Начать разговор</button>
-    <button class="round" id="fresh" type="button" aria-label="Новый разговор" title="Новый разговор">
+    <button class="round" id="fresh" type="button" aria-label="Новый чат" title="Новый чат">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button>
   </footer>
+</div>
 </div>
 <script>
 (() => {
@@ -272,6 +323,13 @@ _HTML = r"""<!doctype html>
     log.appendChild(d); scrollDown(); return d;
   }
   const note = text => bubble('sys', text);
+  // Ответ Jarvis — в свой чат, даже если Макс уже открыл другой (HQ#839): там он не показывается, но сохраняется.
+  function keepAnswer(conv, text) {
+    if (conv === convId) { bubble('jarvis', text); addTurn('jarvis', text); return; }
+    if (!conv || goneIds.has(conv)) return;
+    fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: conv, from: 0, turns: [{ who: 'jarvis', text, at: Date.now() }] }) }).then(() => refreshChats()).catch(() => {});
+  }
 
   // ---------- история: реплики → Mac mini (история + corp-crm) ----------
   const newConvId = () => 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -281,18 +339,25 @@ _HTML = r"""<!doctype html>
   }
   function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveNow(false), 4000); }
   // Шлём только новые реплики (from = сколько уже на Mac mini): тело маленькое, keepalive переживает закрытие вкладки.
+  const SAVE_BATCH = window.__JV_SAVE_BATCH || 400;  // = MAX_BATCH в jarvis_voice_history.py (тест ставит меньше)
+  const goneIds = new Set();  // чаты, удалённые из списка (на этом или другом Mac): их не создаём заново
   function saveNow(ended) {
     clearTimeout(saveTimer);
-    if (!convId || !turns.length) return Promise.resolve();
-    const id = convId, from = Math.min(savedCount, turns.length), part = turns.slice(from);
+    if (!convId || !turns.length || goneIds.has(convId)) return Promise.resolve();
+    // Не больше SAVE_BATCH реплик за запрос (столько сервер принимает, MAX_BATCH): остальное — следующими запросами.
+    const id = convId, from = Math.min(savedCount, turns.length), part = turns.slice(from, from + SAVE_BATCH);
+    const more = from + part.length < turns.length;
     if (!part.length && !ended) return Promise.resolve();
-    const body = JSON.stringify({ id, from, turns: part, ended: !!ended });
+    const body = JSON.stringify({ id, from, turns: part, ended: !!ended && !more });
     const bytes = new TextEncoder().encode(body).length;
     const run = () => fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', keepalive: bytes < 60000,
       headers: { 'Content-Type': 'application/json' }, body }).then(async r => {
         const d = await r.json().catch(() => ({}));
         if (id !== convId) return;
-        if (r.ok) { savedCount = d.have ?? (from + part.length); saveFailed(false); }
+        // Считаем то, что отправила эта вкладка: на сервере реплик может быть больше (чат дописали с другого Mac).
+        // Остаток — следующей порцией; промис не возвращаем: иначе цепочка saving ждала бы сама себя.
+        if (r.ok) { savedCount = from + part.length; saveFailed(false); if (more) { saveNow(ended); return; } if (!chatIds.has(id) || ended) refreshChats(); }
+        else if (r.status === 410) { goneIds.add(id); note('🗑 Этот чат удалён из списка — новые реплики сюда не сохраняются. Начни новый чат.'); }
         else if (r.status === 409) { savedCount = 0; saveNow(ended); }
         else saveFailed(true);
       }).catch(() => { if (id === convId) saveFailed(true); });
@@ -345,7 +410,7 @@ _HTML = r"""<!doctype html>
     const conv = convId; activeDelegation = id; lastDelegationAt = Date.now(); setState('thinking', 'Jarvis смотрит на Mac mini…');
     think(id, 'Jarvis уже смотрит, это займёт несколько секунд.');
     let job;
-    try { job = await api('POST', '/api/jarvis-voice/ask', { text: prompt, context }); }
+    try { job = await api('POST', '/api/jarvis-voice/ask', { text: prompt, context, conv: conv || undefined }); }
     catch (e) { speak(id, 'Не могу достучаться до Jarvis на Mac mini: ' + e.message); activeDelegation = null; setState('listening', 'Ошибка: ' + e.message); return; }
     const started = Date.now(); let lastThink = Date.now(), lastTool = null, pollErrors = 0;
     while (activeDelegation === id) {
@@ -361,17 +426,19 @@ _HTML = r"""<!doctype html>
         }
         continue;
       }
-      if (activeDelegation !== id) return;
+      if (activeDelegation !== id) break;
       if (st.state === 'done') {
         const text = st.text || 'Готово.';
-        if (conv !== convId) return;
-        speak(id, text); bubble('jarvis', text); addTurn('jarvis', text); activeDelegation = null; setState(speaking ? 'speaking' : 'listening', 'Слушаю'); return;
+        if (conv !== convId) { keepAnswer(conv, text); return; }
+        speak(id, text); keepAnswer(conv, text); activeDelegation = null; setState(speaking ? 'speaking' : 'listening', 'Слушаю'); return;
       }
       if (st.state === 'error') { speak(id, 'Jarvis не ответил: ' + (st.error || 'ошибка')); activeDelegation = null; setState('listening', 'Ошибка: ' + (st.error || '')); return; }
       if (st.tool && st.tool !== lastTool) { lastTool = st.tool; think(id, 'Jarvis работает: ' + st.tool); statusEl.textContent = 'Jarvis работает: ' + st.tool; lastThink = Date.now(); }
       else if (Date.now() - lastThink > 12000) { think(id, 'Всё ещё смотрю, ещё немного.'); lastThink = Date.now(); }
       if (Date.now() - started > 230000) { speak(id, 'Jarvis слишком долго думает, спроси ещё раз.'); activeDelegation = null; setState('listening'); return; }
     }
+    // Макс открыл другой чат, пока Jarvis думал: ответ дождёмся и сохраним в этот чат.
+    if (conv !== convId) waitJob(job.id).then(st => { if (st.state === 'done') keepAnswer(conv, st.text || 'Готово.'); });
   }
 
   function flushVoice() { clearTimeout(voiceTimer); if (voiceBuf.trim()) { addTurn('voice', voiceBuf); if (voiceBubble) voiceBubble.classList.remove('live'); } voiceBuf = ''; voiceBubble = null; }
@@ -441,11 +508,11 @@ _HTML = r"""<!doctype html>
       const { context } = delegationPrompt();
       note('Передаю Jarvis: «' + text.slice(0, 80) + '»');
       try {
-        const job = await api('POST', '/api/jarvis-voice/ask', { text, context });
+        const job = await api('POST', '/api/jarvis-voice/ask', { text, context, conv: conv || undefined });
         for (let i = 0; i < 260; i++) {
           await new Promise(r => setTimeout(r, 900));
           const st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id));
-          if (st.state === 'done') { if (conv !== convId) return; const t = st.text || 'Готово.'; bubble('jarvis', t); addTurn('jarvis', t); return; }
+          if (st.state === 'done') { keepAnswer(conv, st.text || 'Готово.'); return; }
           if (st.state === 'error') { note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка')); return; }
         }
       } catch (e) { note('⚠️ Jarvis недоступен: ' + e.message); }
@@ -491,8 +558,9 @@ _HTML = r"""<!doctype html>
   }
 
   async function start() {
-    if (!convId || !turns.length) convId = newConvId();
-    if (turns.length) { convId = newConvId(); turns = []; savedCount = 0; log.textContent = ''; document.body.classList.remove('has-log'); }
+    // Разговор идёт в открытом чате (HQ#839): старый чат продолжается, новый получает номер при первом слове.
+    if (!convId) { convId = newConvId(); remember(convId); }
+    transcript = [];
     setState('connecting', 'Подключаюсь к Jarvis…');
     try {
       const st = await api('GET', '/api/jarvis-voice/status');
@@ -548,7 +616,7 @@ _HTML = r"""<!doctype html>
     const ok = reason === 'close_requested';
     setState('idle', ok ? 'Разговор сохранён. Он в «Истории».' : 'Связь прервалась. Нажми на точку, чтобы начать снова.');
     if (turns.length) note(ok ? 'Разговор закончен и сохранён' : 'Связь прервалась · сказанное сохранено');
-    if (convId && turns.some(t => t.who === 'you') && !leaving) showSummary(convId);
+    if (convId && turns.some(t => t.who === 'you') && !leaving && reason !== 'switch') showSummary(convId);
   }
   function stop(why) {
     if (finished) return;
@@ -561,17 +629,88 @@ _HTML = r"""<!doctype html>
     send({ type: muted ? 'session.input_audio.mute' : 'session.input_audio.unmute', event_id: nextId('mute') });
     muteBtn.setAttribute('aria-pressed', String(muted)); muteBtn.setAttribute('aria-label', muted ? 'Включить микрофон' : 'Выключить микрофон');
     statusEl.textContent = muted ? 'Микрофон выключен: Jarvis тебя не слышит.' : 'Говори, я слушаю.'; });
-  async function fresh() {
-    transcript = []; activeDelegation = null;
-    try { await api('POST', '/api/jarvis-voice/reset', { fresh: true }); } catch (e) { note('⚠️ ' + e.message); return; }
-    if (finished) { flushUser(); flushVoice(); saveNow(true); turns = []; savedCount = 0; convId = null; log.textContent = ''; document.body.classList.remove('has-log'); setState('idle', 'Новый разговор: Jarvis начнёт с чистого листа.'); }
-    else note('Новый разговор: Jarvis начнёт с чистого листа');
+  // ---------- чаты (HQ#839) ----------
+  const CHAT_KEY = 'jarvis-voice.chat.v1';
+  const remember = id => { try { if (id) sessionStorage.setItem(CHAT_KEY, id); else sessionStorage.removeItem(CHAT_KEY); } catch (e) {} };
+  // Уйти из текущего чата: живой разговор закрывается, сказанное сохраняется.
+  function leaveChat(endIt) {
+    if (!finished) { send({ type: 'session.close' }); finish('switch'); }
+    else { flushUser(); flushVoice(); if (convId && turns.length) saveNow(endIt); }
+    transcript = []; activeDelegation = null; failNoted = false;
+    log.textContent = ''; document.body.classList.remove('has-log');
+  }
+  function fresh() {
+    leaveChat(true); turns = []; savedCount = 0; convId = null; remember(null);
+    view('talk'); setState('idle', 'Новый чат: Jarvis начнёт с чистого листа.'); markCurrent();
+  }
+  async function openChat(id) {
+    if (id === convId) { view('talk'); return true; }
+    let c;
+    try { c = await api('GET', '/api/jarvis-voice/history?id=' + encodeURIComponent(id)); }
+    catch (e) { note('⚠️ Чат не открылся: ' + e.message); return false; }
+    leaveChat(false);
+    convId = c.id; turns = (c.turns || []).map(t => ({ who: t.who, text: t.text, at: t.at })); savedCount = turns.length;
+    for (const t of turns) bubble(t.who, t.text);
+    remember(convId); view('talk'); markCurrent();
+    setState('idle', 'Продолжаем этот чат: нажми на точку или напиши — Jarvis помнит, о чём говорили.');
+    return true;
+  }
+  // «Hey Jarvis»: продолжить последний чат, если в нём говорили меньше 30 минут назад, иначе новый чат.
+  async function recentChat() {
+    try {
+      const h = await Promise.race([refreshChats(), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
+      const top = h && h.items && h.items[0];
+      return top && (h.now - (top.updated || 0)) < (h.recent_s || 1800) ? top.id : null;
+    } catch (e) { return null; }
+  }
+  let waking = false;
+  async function wakeStart() {
+    if (!finished || waking) return; waking = true;
+    try {
+      const last = turns.length ? turns[turns.length - 1].at : 0;
+      if (convId && Date.now() - last > 1800000) fresh();
+      if (!convId) { const id = await recentChat(); if (id) await openChat(id); }
+      if (!finished) return;
+      finished = false; view('talk'); start();
+    } finally { waking = false; }
   }
   freshBtn.addEventListener('click', fresh);
+  $('side-new').addEventListener('click', fresh);
+
+  // Текстом в тот же чат: удобно за столом и для проверки без микрофона.
+  let typing = false;
+  async function waitJob(id, onTick) {
+    const t0 = Date.now(); let errs = 0;
+    while (Date.now() - t0 < 235000) {
+      await new Promise(r => setTimeout(r, 900));
+      let st;
+      try { st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(id)); errs = 0; }
+      catch (e) { if (++errs >= 8 || e.message === 'unknown_job' || e.message === 'owner_token_required') return { state: 'error', error: e.message }; continue; }
+      if (st.state !== 'running') return st;
+      if (onTick) onTick(st);
+    }
+    return { state: 'error', error: 'timeout' };
+  }
+  $('compose').addEventListener('submit', async e => {
+    e.preventDefault(); const input = $('say'), text = input.value.replace(/\s+/g, ' ').trim();
+    if (!text || typing) return; input.value = ''; typing = true;
+    if (!convId) { convId = newConvId(); remember(convId); }
+    const conv = convId;
+    bubble('you', text); addTurn('you', text); await saveNow(false);
+    const wait = bubble('sys', 'Jarvis думает…');
+    try {
+      const job = await api('POST', '/api/jarvis-voice/ask', { text, context: '', conv });
+      const st = await waitJob(job.id, s => { if (s.tool) wait.textContent = 'Jarvis работает: ' + s.tool; });
+      wait.remove();
+      if (st.state === 'done') { keepAnswer(conv, st.text || 'Готово.'); if (conv === convId) saveNow(false); }
+      else if (conv === convId) note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка'));
+    } catch (err) { wait.remove(); if (conv === convId) note('⚠️ Jarvis недоступен: ' + err.message); }
+    finally { typing = false; }
+  });
 
   // ---------- меню, виды ----------
-  const view = v => { document.body.dataset.view = v; closeMenu(); $('title').textContent = { talk: 'Jarvis', history: 'История', conv: 'Разговор', costs: 'Расходы', sum: 'Резюме' }[v] || 'Jarvis';
-    sub.hidden = v !== 'talk'; if (v === 'history') loadHistory(); if (v === 'costs') loadCosts(); };
+  const view = v => { document.body.dataset.view = v; closeMenu(); $('title').textContent = { talk: 'Jarvis', history: 'Чаты', costs: 'Расходы', sum: 'Резюме' }[v] || 'Jarvis';
+    sub.hidden = v !== 'talk'; if (v === 'history') refreshChats(); if (v === 'costs') loadCosts(); };
   const openMenu = () => { menu.hidden = false; moreBtn.setAttribute('aria-expanded', 'true'); menu.querySelector('button').focus(); };
   const closeMenu = () => { if (!menu.hidden) { menu.hidden = true; moreBtn.setAttribute('aria-expanded', 'false'); } };
   moreBtn.addEventListener('click', e => { e.stopPropagation(); menu.hidden ? openMenu() : closeMenu(); });
@@ -579,7 +718,7 @@ _HTML = r"""<!doctype html>
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (!menu.hidden) { closeMenu(); moreBtn.focus(); } else if (document.body.dataset.view !== 'talk') view('talk'); else toParent({ type: 'jarvis-dock-minimize' }); }
   });
-  $('back').addEventListener('click', () => view(document.body.dataset.view === 'conv' ? 'history' : 'talk'));
+  $('back').addEventListener('click', () => view('talk'));
 
   // ---------- резюме после разговора (HQ#811) ----------
   let sumFor = null;
@@ -606,8 +745,8 @@ _HTML = r"""<!doctype html>
       if (s && v.telegram) { const n = document.createElement('p'); n.className = 'note'; n.textContent = '📨 Резюме и расшифровка отправлены тебе в Telegram.'; box.appendChild(n); }
       const act = document.createElement('div'); act.className = 'sum-actions';
       const add = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pill ' + cls; b.textContent = label; b.addEventListener('click', fn); act.appendChild(b); };
-      add('🎙 Новый разговор', 'primary', () => { view('talk'); if (finished) { finished = false; start(); } });
-      add('📜 Расшифровка', '', () => openConv(id));
+      add('💬 Продолжить чат', 'primary', () => { openChat(id).then(() => view('talk')); });
+      add('✨ Новый чат', '', () => fresh());
       if (EMBED) add('Закрыть', '', () => toParent({ type: 'jarvis-dock-off' }));
       box.appendChild(act);
     };
@@ -653,14 +792,14 @@ _HTML = r"""<!doctype html>
       : s.blocked ? 'нет доступа к микрофону — разреши его сайту' : s.on ? 'слушаю «Джарвис» / «Hey Jarvis»' : 'включать голосом';
   }
   if (EMBED) toParent({ type: 'jarvis-wake-query' });
-  else { localWake = makeJarvisWake(() => { if (finished) { finished = false; view('talk'); start(); } }, showWake); showWake(localWake.state()); }
+  else { localWake = makeJarvisWake(() => { wakeStart(); }, showWake); showWake(localWake.state()); }
   wakeItem.addEventListener('click', () => { const on = wakeItem.getAttribute('aria-checked') !== 'true';
     if (localWake) localWake.set(on); else toParent({ type: 'jarvis-wake-set', on }); });
   window.addEventListener('message', e => {
     if (e.origin !== location.origin || e.source !== window.parent) return;
     const d = e.data || {};
     if (d.type === 'jarvis-wake-state') showWake(d);
-    if (d.type === 'jarvis-voice-start' && finished) { view('talk'); finished = false; start(); }
+    if (d.type === 'jarvis-voice-start' && finished) wakeStart();
   });
 
   const fmtDay = ts => { const d = new Date(ts * 1000), now = new Date(); const y = new Date(now); y.setDate(now.getDate() - 1);
@@ -669,37 +808,59 @@ _HTML = r"""<!doctype html>
     if (d.toDateString() === y.toDateString()) return 'вчера, ' + hm;
     return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) + ', ' + hm; };
   const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? b : c);
-  async function loadHistory() {
-    const box = $('hist-body');
-    try {
-      const h = await api('GET', '/api/jarvis-voice/history');
-      box.textContent = '';
-      if (!h.items.length) { box.innerHTML = '<p class="empty">Пока пусто. Каждый разговор появится здесь, как только закончится.</p>'; return; }
-      for (const it of h.items) {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'item';
-        b.innerHTML = '<span class="t"></span><span class="p"></span><span class="m"><span class="d"></span><span class="badge n"></span></span>';
-        b.querySelector('.t').textContent = it.title; b.querySelector('.p').textContent = it.preview || '';
-        b.querySelector('.d').textContent = fmtDay(it.started || it.updated);
-        b.querySelector('.n').textContent = it.turns + ' ' + plural(it.turns, 'реплика', 'реплики', 'реплик');
-        if (it.in_crm) { const c = document.createElement('span'); c.className = 'badge'; c.textContent = 'в CRM'; b.querySelector('.m').appendChild(c); }
-        b.addEventListener('click', () => openConv(it.id)); box.appendChild(b);
-      }
-      const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Хранится только на Mac mini. Законченные разговоры копируются в CRM: ' + h.crm_dir + '.'; box.appendChild(p);
-    } catch (e) { box.innerHTML = '<p class="empty"></p>'; box.firstChild.textContent = e.message === 'owner_token_required' ? 'Только для Макса: войди через Command Center.' : 'История недоступна: ' + e.message; }
+  // Список чатов: слева на широком экране и в виде «Чаты» на узком. Данные — только с Mac mini владельцу.
+  let chatIds = new Set();
+  function chatRow(it) {
+    const row = document.createElement('div'); row.className = 'chat-row'; row.dataset.id = it.id;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chat';
+    b.innerHTML = '<span class="t"></span><span class="d"></span>';
+    b.querySelector('.t').textContent = it.title; b.title = it.title;
+    b.querySelector('.d').textContent = fmtDay(it.updated || it.started) + ' · ' + it.turns + ' ' + plural(it.turns, 'реплика', 'реплики', 'реплик');
+    b.addEventListener('click', () => openChat(it.id));
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.setAttribute('aria-label', 'Удалить чат «' + it.title + '»'); del.title = 'Удалить из списка';
+    del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    del.addEventListener('click', () => removeChat(it));
+    row.append(b, del); return row;
   }
-  async function openConv(id) {
-    view('conv'); const head = $('conv-head'), body = $('conv-log'); head.textContent = ''; body.textContent = 'Загружаю…';
-    try {
-      const c = await api('GET', '/api/jarvis-voice/history?id=' + encodeURIComponent(id));
-      head.innerHTML = '<div class="card"><b class="t"></b><div class="note d"></div></div>';
-      head.querySelector('.t').textContent = c.title; head.querySelector('.d').textContent = fmtDay(c.started) + (c.crm ? ' · в CRM: ' + c.crm : '');
-      if (c.summary && c.summary.state === 'ready') sumCard(head, c.summary, 'Резюме');
-      body.textContent = '';
-      for (const t of c.turns || []) { const d = document.createElement('div'); d.className = 'msg ' + t.who;
-        if (t.who === 'jarvis') { d.innerHTML = '<span class="lbl">Jarvis · подробно</span><span class="txt"></span>'; d.querySelector('.txt').textContent = t.text; }
-        else d.textContent = t.text; body.appendChild(d); }
-    } catch (e) { body.textContent = 'Не открылся: ' + e.message; }
+  function markCurrent() {
+    document.querySelectorAll('.chat-row').forEach(r => { const on = r.dataset.id === convId; r.dataset.current = String(on); r.querySelector('.chat').setAttribute('aria-current', on ? 'true' : 'false'); });
   }
+  function renderChats(box, h, full) {
+    box.textContent = '';
+    if (full) { const n = document.createElement('button'); n.type = 'button'; n.className = 'newchat'; n.textContent = '＋ Новый чат'; n.addEventListener('click', fresh); box.appendChild(n); }
+    if (!h.items.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Пока пусто. Начни разговор или напиши Jarvis — чат появится здесь.'; box.appendChild(p); return; }
+    let group = '';
+    for (const it of h.items) {
+      const g = fmtDay(it.updated || it.started).split(',')[0];
+      if (g !== group) { group = g; const t = document.createElement('div'); t.className = 'h'; t.textContent = g; box.appendChild(t); }
+      box.appendChild(chatRow(it));
+    }
+    if (full) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Чаты хранятся на Mac mini и видны с любого Mac. Законченные разговоры копируются в CRM: ' + h.crm_dir + '.'; box.appendChild(p); }
+  }
+  let chatsLoading = null;
+  function refreshChats() {
+    if (chatsLoading) return chatsLoading;
+    chatsLoading = api('GET', '/api/jarvis-voice/history').then(h => {
+      chatIds = new Set(h.items.map(i => i.id));
+      renderChats($('side-list'), h, false);
+      if (document.body.dataset.view === 'history') renderChats($('hist-body'), h, true);
+      markCurrent(); return h;
+    }).catch(e => {
+      const msg = e.message === 'owner_token_required' ? 'Только для Макса: войди через Command Center.' : 'Чаты недоступны: ' + e.message;
+      for (const box of [$('side-list'), $('hist-body')]) { box.innerHTML = '<p class="empty"></p>'; box.firstChild.textContent = msg; }
+      throw e;
+    }).finally(() => { chatsLoading = null; });
+    return chatsLoading;
+  }
+  async function removeChat(it) {
+    if (!confirm('Удалить чат «' + it.title + '» из списка? Копия в CRM останется.')) return;
+    if (it.id === convId) { if (!finished) { send({ type: 'session.close' }); finish('switch'); } clearTimeout(saveTimer); convId = null; turns = []; savedCount = 0; remember(null);
+      log.textContent = ''; document.body.classList.remove('has-log'); setState('idle', 'Чат удалён. Начни новый.');
+      await Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]); }
+    try { await api('POST', '/api/jarvis-voice/history/delete', { id: it.id }); } catch (e) { note('⚠️ Не удалился: ' + e.message); }
+    refreshChats().catch(() => {});
+  }
+  window.addEventListener('focus', () => refreshChats().catch(() => {}));
 
   const usd = v => '$' + (Number(v) || 0).toFixed(2);
   function costRow(name, b) { return '<tr><td>' + name + '</td><td>' + (b ? usd(b.usd) + (b.minutes !== undefined ? ' · ' + b.minutes + ' мин' : '') : '—') + '</td></tr>'; }
@@ -717,7 +878,14 @@ _HTML = r"""<!doctype html>
     } catch (e) { box.innerHTML = '<p class="empty">Расходы недоступны.</p>'; }
   }
 
-  if (params.get('autostart') === '1') { finished = false; start(); }
+  // Открыть чат: перезагрузка вкладки возвращает тот же чат; «Hey Jarvis» (autostart) — последний недавний или новый.
+  (async () => {
+    let kept = null; try { kept = sessionStorage.getItem(CHAT_KEY); } catch (e) {}
+    let h = null; try { h = await refreshChats(); } catch (e) {}
+    // Пока список грузился, Макс мог уже начать говорить или открыть чат — тогда ничего не переключаем.
+    if (kept && h && finished && !convId && h.items.some(i => i.id === kept)) await openChat(kept);
+    if (params.get('autostart') === '1') wakeStart();
+  })();
   api('GET', '/api/jarvis-voice/status').then(st => { if (st.state !== 'ready' && finished) statusEl.textContent = 'Голос недоступен: ' + st.state; })
     .catch(e => { if (finished) statusEl.textContent = e.message === 'owner_token_required' ? 'Только для Макса: войди через Command Center.' : 'Нет связи с Command Center'; });
 })();

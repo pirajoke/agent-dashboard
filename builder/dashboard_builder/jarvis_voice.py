@@ -37,6 +37,7 @@ TURN_TIMEOUT_S = 240
 FAILED_STATUSES = {"error", "failed", "interrupted", "cancelled", "canceled"}
 JOBS_KEEP = 30
 PING_EVERY_S = 15
+SESSIONS_KEEP = 20        # сессий Jarvis на чаты (HQ#839): старые забываются, контекст чата всё равно придёт из истории
 
 
 class Unavailable(RuntimeError):
@@ -252,7 +253,7 @@ def _default_connect():
 
 
 class Bridge:
-    """Одно постоянное соединение с бэкендом: одна сессия Jarvis на весь голосовой разговор."""
+    """Одно постоянное соединение с бэкендом: своя сессия Jarvis на каждый чат (HQ#839), чаты не смешиваются."""
 
     def __init__(self, connect=None):
         self._connect = connect or _default_connect
@@ -261,8 +262,12 @@ class Bridge:
         self._rid = 0
         self._waiting: dict = {}
         self._listeners: dict = {}
-        self.session_id = None
+        self._sessions: dict = {}   # чат → сессия Jarvis; None — без чата (старые страницы)
         self._last_used = 0.0
+
+    @property
+    def session_id(self):
+        return self._sessions.get(None)
 
     # соединение
     def _ensure(self):
@@ -276,7 +281,7 @@ class Bridge:
             except (OSError, ValueError) as exc:
                 raise Unavailable(type(exc).__name__) from None
             self._ws = ws
-            self.session_id = None
+            self._sessions.clear()
             threading.Thread(target=self._reader, args=(ws,), daemon=True).start()
             threading.Thread(target=self._pinger, args=(ws,), daemon=True).start()
             return ws
@@ -285,7 +290,7 @@ class Bridge:
         with self._lock:
             if self._ws is ws:
                 self._ws = None
-                self.session_id = None
+                self._sessions.clear()
             waiting, self._waiting = self._waiting, {}
         for slot in waiting.values():
             slot["error"] = "disconnected"
@@ -355,19 +360,22 @@ class Bridge:
             raise Unavailable(f"{method}: {(err.get('message') if isinstance(err, dict) else err) or 'error'}"[:160])
         return reply.get("result") or {}
 
-    def _session(self) -> str:
-        if self.session_id:
-            return self.session_id
+    def _session(self, conv=None) -> str:
+        sid = self._sessions.get(conv)
+        if sid:
+            return sid
         result = self.rpc("session.create", {})
         sid = result.get("session_id")
         if not sid:
             raise Unavailable("no_session")
-        self.session_id = sid
+        self._sessions[conv] = sid
+        while len(self._sessions) > SESSIONS_KEEP:
+            self._sessions.pop(next(iter(self._sessions)))
         return sid
 
-    def ask(self, text: str, context: str, on_progress=None) -> str:
-        """Один ход Jarvis. on_progress(text_so_far, tool_label) — для «думаю…» в голосе."""
-        sid = self._session()
+    def ask(self, text: str, context: str, on_progress=None, conv=None) -> str:
+        """Один ход Jarvis в чате conv. on_progress(text_so_far, tool_label) — для «думаю…» в голосе."""
+        sid = self._session(conv)
         done = threading.Event()
         state = {"text": "", "final": None, "error": None}
 
@@ -405,8 +413,8 @@ class Bridge:
         return (state["final"] or state["text"]).strip()
 
     def reset(self):
-        """Новый разговор: следующая реплика откроет новую сессию Jarvis."""
-        self.session_id = None
+        """Новый разговор: следующая реплика каждого чата откроет новую сессию Jarvis."""
+        self._sessions.clear()
 
 
 # ---------- задания для страницы ----------
@@ -418,7 +426,7 @@ class Jobs:
         self._lock = threading.Lock()
         self._turn_lock = threading.Lock()  # одна реплика Jarvis за раз, как в Desktop
 
-    def start(self, text: str, context: str = "") -> str:
+    def start(self, text: str, context: str = "", conv=None) -> str:
         text = " ".join(str(text or "").split())[:TEXT_MAX]
         if not text:
             raise ValueError("empty_text")
@@ -429,17 +437,17 @@ class Jobs:
             self._jobs[job_id] = job
             for old in sorted(self._jobs.values(), key=lambda j: j["started"])[:-JOBS_KEEP]:
                 self._jobs.pop(old["id"], None)
-        threading.Thread(target=self._run, args=(job, text, context), daemon=True).start()
+        threading.Thread(target=self._run, args=(job, text, context, conv), daemon=True).start()
         return job_id
 
-    def _run(self, job, text, context):
+    def _run(self, job, text, context, conv=None):
         def progress(partial, tool):
             job["partial"] = partial[-4000:]
             if tool:
                 job["tool"] = str(tool)[:60]
         try:
             with self._turn_lock:
-                job["text"] = self.bridge.ask(text, context, on_progress=progress)
+                job["text"] = self.bridge.ask(text, context, on_progress=progress, conv=conv)
             job["state"] = "done"
         except Unavailable as exc:
             job["state"], job["error"] = "error", str(exc)[:160]
