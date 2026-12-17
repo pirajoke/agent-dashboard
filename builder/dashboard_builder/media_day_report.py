@@ -100,9 +100,11 @@ def _headline(lanes, counts, active_pauses, now):
     for brand, until in active_pauses:
         tomorrow = until.astimezone(PARIS).date() > now.astimezone(PARIS).date()
         parts.append(f"⏸ Instagram на паузе до {_clock(until)}{' завтра' if tomorrow else ''} · {brand}")
-    failures = list(dict.fromkeys(post["note"] for lane in lanes for post in lane["failed"]))
+    failures = list(dict.fromkeys(
+        post["note"].removeprefix("Не вышло: ") for lane in lanes for post in lane["failed"]
+    ))
     if failures:
-        reasons = " · ".join(note.removeprefix("Не вышло: ") for note in failures[:2])
+        reasons = " · ".join(failures[:2])
         parts.append(f"⚠️ Не вышло {counts['failed']} · {reasons}")
     if not parts and counts["moved"]:
         parts.append(f"⏸ Перенесено {counts['moved']}")
@@ -121,6 +123,7 @@ def summarize(day, *, now, rows, pauses, metrics):
     now = now.astimezone(timezone.utc)
     lanes = {
         key: {"id": key, "brand": brand, "network": network, "network_label": label,
+              "plan": 0, "due": 0,
               **{group: [] for group in GROUPS}}
         for key, (_, brand, network, label) in LANES.items()
     }
@@ -138,9 +141,7 @@ def summarize(day, *, now, rows, pauses, metrics):
             active_pauses.append((lanes[lane]["brand"], until))
 
     included = set()
-    already_out = set()
-    planned = {key: {} for key in LANES}
-    future = {key: {} for key in LANES}
+    future = {key: [] for key in LANES}
     # A post that returns to its original day supersedes the earlier move.
     for row in sorted(rows, key=lambda row: row["status"] == "moved"):
         key, status = row["lane"], row["status"]
@@ -154,10 +155,10 @@ def summarize(day, *, now, rows, pauses, metrics):
         due_today = start <= due < stop
         arrived = (sent or due) if status == "published" and (sent or due) <= now else None
         plan_note = None
-        if due_today and not cancelled and row["id"] not in planned[key]:
-            planned[key][row["id"]] = due
-            if due > now and status not in ("moved", "missed") and not arrived and row["id"] not in already_out:
-                future[key][row["id"]] = due
+        if due_today and not cancelled and status != "moved":
+            # A move belongs to the new slot's day. The old entry only explains the move.
+            lane["plan"] += 1
+            lane["due"] += int(due <= now)
         if status == "moved" and row["id"] in included:
             continue
         until = row.get("paused_until", pauses.get(key))
@@ -218,11 +219,17 @@ def summarize(day, *, now, rows, pauses, metrics):
         else:
             continue
 
+        # A terminal miss with no replacement slot is already an outcome. Count it
+        # in the progress denominator even before its original time, like every failure.
+        if group == "failed" and due > now:
+            lane["due"] += 1
+        elif group == "queued":
+            future[key].append(due)
+
         item = {"time": _clock(at), "at": at.astimezone(PARIS).isoformat(), "title": _title(row, lane["brand"])}
         if note:
             item["note"] = note
         if group == "published":
-            already_out.add(row["id"])
             if plan_note:
                 item["plan_note"] = plan_note
             item["url"] = media_factory.safe_http_url(row.get("url"))
@@ -237,10 +244,8 @@ def summarize(day, *, now, rows, pauses, metrics):
 
     next_slots = []
     for key, lane in lanes.items():
-        lane["plan"] = len(planned[key])
-        lane["due"] = sum(at <= now for at in planned[key].values())
         lane["ahead"] = len(future[key])
-        next_at = min(future[key].values(), default=None)
+        next_at = min(future[key], default=None)
         if next_at is not None:
             next_slots.append(next_at)
         lane["next_time"] = _clock(next_at) if next_at is not None else None
