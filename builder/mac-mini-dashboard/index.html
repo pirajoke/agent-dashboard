@@ -4365,6 +4365,7 @@ body:has(#section-media.active:is([data-media-view="console"], [data-media-view=
 .mc-day-report h5 { margin: 8px 0 0; font-size: 13px; }
 .mc-day-report .mc-day-progress { margin-left: auto; font-size: 13px; text-align: right; }
 .mc-day-report .mc-day-total { padding: 3px 0; }
+.mc-day-report .mc-day-pause { color: #ffe08a; font-weight: 650; }
 .mc-glass .mc-list { padding: 0; }
 .mc-glass .mc-day { margin-top: 14px; }
 #mc-console > *, #mc-next { min-width: 0; }
@@ -20855,7 +20856,7 @@ function mcRenderWeek() {
 let mediaDayReportPeriod = 'today';
 let mediaDayReportRequest = null;
 const mediaDayReportGroups = {
-  published: 'Вышло', failed: 'Не вышло', cancelled: 'Снято тобой', queued: 'Ещё в плане', pending: 'В обработке',
+  published: 'Вышло', failed: 'Не вышло', moved: 'Перенесено', cancelled: 'Снято тобой', queued: 'Впереди', pending: 'В обработке',
 };
 
 function mediaDayReportPost(post, network) {
@@ -20872,23 +20873,24 @@ function mediaDayReportPost(post, network) {
 
 function mediaDayReportRender(report, target) {
   const totals = report.totals;
-  const progress = (count, plan) => mediaEsc(`${count}/${plan}`);
-  const counts = Object.entries(mediaDayReportGroups).filter(([key]) => key !== 'published' && totals[key])
+  const counts = Object.entries(mediaDayReportGroups).filter(([key]) => ['cancelled', 'pending'].includes(key) && totals[key])
     .map(([key, label]) => `${label.toLowerCase()} ${totals[key]}`);
   const date = report.date.slice(5).split('-').reverse().join('.');
   const groups = new Map();
   for (const lane of report.lanes) {
     if (!groups.has(lane.brand)) groups.set(lane.brand, []);
-    const summary = Object.entries(mediaDayReportGroups).filter(([key]) => lane[key].length)
+    const summary = Object.entries(mediaDayReportGroups).filter(([key]) => lane[key]?.length)
       .map(([key, label]) => `<h5>${label}</h5><ul class="mc-list">${lane[key].map(post => mediaDayReportPost(post, lane.network)).join('')}</ul>`).join('');
     groups.get(lane.brand).push(`<details data-day-report-lane="${mediaEsc(lane.id)}">
       <summary>${mcNet(lane.network)} <b>${mediaEsc(lane.network_label)}</b>
-        <span class="mc-day-progress">${progress(lane.published.length, lane.plan)}</span></summary>
+        <span class="mc-day-progress">${mediaEsc(lane.progress)}</span></summary>
       ${lane.pause ? `<p class="mc-why">Ограничение Instagram · пауза до ${mediaEsc(lane.pause)}</p>` : ''}
       ${summary || '<p class="mc-mut">На этот день постов в очереди нет.</p>'}
     </details>`);
   }
-  const html = `<p class="mc-day-total">${mediaEsc(date)} · Вышло ${progress(totals.published, totals.plan)}${counts.length ? ` · ${counts.join(' · ')}` : ''}</p>
+  const tone = { ok: 'mc-ok', warning: 'mc-why', pause: 'mc-day-pause' }[report.tone];
+  const html = `<p class="${tone || ''}">${mediaEsc(report.status)}</p>
+    <p class="mc-day-total">${mediaEsc(date)} · ${report.closed ? 'Вышло ' : ''}${mediaEsc(totals.progress)}${counts.length ? ` · ${counts.join(' · ')}` : ''}</p>
     <div class="mc-day-lanes">${[...groups].map(([brand, lanes]) => `<div><h4>${mediaEsc(brand)}</h4>${lanes.join('')}</div>`).join('')}</div>`;
   if (target.reportHtml === html) return;
   const open = new Set([...target.querySelectorAll('details[open]')].map(node => node.dataset.dayReportLane));

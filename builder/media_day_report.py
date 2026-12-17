@@ -21,7 +21,7 @@ class ReportError(ValueError):
 
 def render(report):
     day = date.fromisoformat(report["date"]).strftime("%d.%m")
-    lines = [f"📊 Медиа · итог {day}"]
+    lines = [report["status"], f"📊 Медиа · {'итог' if report['closed'] else 'сегодня'} {day}"]
     details = []
     brand = None
     for lane in report["lanes"]:
@@ -29,29 +29,26 @@ def render(report):
             brand = lane["brand"]
             lines.extend(("", brand))
         name = lane["network_label"]
-        count, plan = len(lane["published"]), lane["plan"]
-        progress = f"{count}/{plan}"
-        if plan and count >= plan:
-            progress += " ✅"
-        lines.append(f"{name} {progress}")
+        lines.append(f"{name} · {lane['progress']}")
         if lane.get("pause"):
             lines.append(f"Пауза {name} до {lane['pause']} по Парижу")
-        for group, label in (("failed", "Не вышло"), ("cancelled", "Снято тобой")):
+        for group, label in (("failed", "Не вышло"), ("moved", "Перенесено"), ("cancelled", "Снято тобой")):
             posts = lane[group]
             by_reason = {}
             for post in posts:
-                reason = post["note"] if group == "failed" else ""
+                reason = post["note"] if group != "cancelled" else ""
                 by_reason.setdefault(reason, []).append(post["title"])
             for reason, titles in by_reason.items():
                 sample = ", ".join(" ".join(title.split())[:55] for title in titles[:2])
                 extra = f" и ещё {len(titles) - 2}" if len(titles) > 2 else ""
-                where = f"{label} · {brand}, {name}"
+                where = f"{brand}, {name}"
+                if group != "moved" and not reason.startswith("Не вышло: "):
+                    where = f"{label} · {where}"
                 details.append((f"{where} · {reason}" if reason else where, sample + extra))
     totals = report["totals"]
-    count, plan = totals["published"], totals["plan"]
-    total = f"Итого вышло {count}/{plan}"
-    for group, label in (("failed", "не вышло"), ("cancelled", "снято тобой"),
-                         ("queued", "ещё в плане"), ("pending", "в обработке")):
+    progress = totals["progress"]
+    total = f"Вышло {progress}" if report["closed"] else progress
+    for group, label in (("cancelled", "снято тобой"), ("pending", "в обработке")):
         if totals[group]:
             total += f" · {label} {totals[group]}"
     # Keep one short message even on a day with many distinct delivery errors.
@@ -118,12 +115,16 @@ def main(argv=None, *, now=None, state=STATE_DIR, route_loader=load_route):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="print the report without sending")
     mode.add_argument("--send", action="store_true", help="send today's report once through Jarvis")
+    parser.add_argument("--yesterday", action="store_true", help="show the previous Paris day with --dry-run")
     args = parser.parse_args(argv)
+    if args.send and args.yesterday:
+        parser.error("--yesterday requires --dry-run")
     now = now or datetime.now(media_day_report.PARIS)
     try:
         if args.send:
             check_hours(now)
-        text = render(media_day_report.overview(now=now))
+        period = "yesterday" if args.yesterday else "today"
+        text = render(media_day_report.overview(period, now=now))
         if args.dry_run:
             print(text)
         else:
