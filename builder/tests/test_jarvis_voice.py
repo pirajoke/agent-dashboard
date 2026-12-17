@@ -1002,6 +1002,17 @@ class ChatsTests(unittest.TestCase):
             wait(second, "done")
         self.assertEqual([t["text"] for t in H.get("ordered")["turns"]], ["answer1", "answer2"])
 
+    def test_committed_positions_for_questions_and_speech_survive_retries(self):
+        cid = "pos123"
+        question = {"who": "you", "text": "first", "at": 100}
+        self.assertEqual(H.save(cid, [question])["positions"], [0])
+        self.assertEqual(H.save_answer(cid, "answer", 1)[0]["position"], 1)
+        batch = [question, {"who": "you", "text": "second", "at": 101},
+                 {"who": "voice", "text": "thinking", "at": 102}]
+        for _ in range(2):
+            self.assertEqual(H.save(cid, batch, start=1)["positions"], [0, 2, 3])
+        self.assertEqual(len(H.get(cid)["turns"]), 4)
+
     def test_late_answer_keeps_completed_summary_and_delivery_marker(self):
         for state in ("ready", "skipped"):
             cid = "test_" + state
@@ -1116,7 +1127,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
     if (p === '/api/jarvis-voice/status') return res({ state: 'voice_off' });
     if (p === '/api/jarvis-voice/history' && m === 'GET') {
       const id = u.searchParams.get('id');
-      if (id && CFG.restore === 'reverseOffline') return res({}, 503);
+      if (id && String(CFG.restore).endsWith('Offline')) return res({}, 503);
       if (id && CFG.restore === 'click' && !window.SLOW) { window.SLOW = true; const snapshot = res(STORE[id]); return new Promise(r => setTimeout(() => r(snapshot), 1800)); }
       if (id) return STORE[id] ? res(STORE[id]) : res({ error: 'unknown_conversation' }, 404);
       const items = Object.values(STORE).sort((a, b) => b.updated - a.updated).map(c => ({ id: c.id, title: c.title, started: c.started,
@@ -1129,18 +1140,20 @@ class ChatsPageBrowserTests(unittest.TestCase):
       const c = STORE[body.id] || (STORE[body.id] = { id: body.id, title: body.turns[0].text, started: now(), turns: [] });
       if (body.from > c.turns.length) return res({ ok: false, error: 'resend_all', have: c.turns.length }, 409);
       const seen = new Set(c.turns.map(t => t.who + '|' + t.text + '|' + t.at));  // appends only, like the server
-      c.turns = c.turns.concat(body.turns.slice(0, 1).filter(t => !seen.has(t.who + '|' + t.text + '|' + t.at))); c.updated = now(); c.ended = !!body.ended; return res({ ok: true, have: c.turns.length });
+      c.turns = c.turns.concat(body.turns.slice(0, 1).filter(t => !seen.has(t.who + '|' + t.text + '|' + t.at))); c.updated = now(); c.ended = !!body.ended;
+      const positions = body.turns.map(t => c.turns.findIndex(o => o.who === t.who && o.at === t.at && o.text === t.text));
+      return res({ ok: true, have: c.turns.length, positions });
     }
     if (p === '/api/jarvis-voice/history/delete') { delete STORE[body.id]; return res({ deleted: true }); }
     if (p === '/api/jarvis-voice/ask' && u.searchParams.has('active')) {
-      if (['reverse','reverseOffline'].includes(CFG.restore)) {
+      if (['reverse','reverseOffline','between','betweenOffline'].includes(CFG.restore)) {
         return new Promise(r=>setTimeout(()=>{
           const job = {id:'late',label:'Q1',conv:ASKS[0].conv};
           JOBS.late = {b:{text:'Q1',conv:job.conv},polls:0};
           r(res({items:[job]}));
         },650));
       }
-      if (!CFG.restore || CFG.restore === 'order') return res({ items: [] });
+      if (!CFG.restore || CFG.restore === 'order' || String(CFG.restore).startsWith('voiceAck')) return res({ items: [] });
       const job = { id: 'bg01', label: 'поздно', conv: 'vold0001' };
       JOBS.bg01 = job;
       return res({ items: [job] });
@@ -1150,11 +1163,19 @@ class ChatsPageBrowserTests(unittest.TestCase):
       return res({ state: 'done', text: t.text, saved_turns: [t] });
     }
     if (p === '/api/jarvis-voice/ask' && body.cancel_job) { JOBS[body.cancel_job].cancelled = true; return res({ requested: true }); }
-    if (p === '/api/jarvis-voice/ask' && m === 'POST') { ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 }; return res({ id }); }
+    if (p === '/api/jarvis-voice/ask' && m === 'POST') {
+      ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 };
+      if (body.voice_call) return new Promise(r => setTimeout(() => r(res({id})), 450));
+      return res({ id });
+    }
     if (p === '/api/jarvis-voice/ask') { const j = JOBS[u.searchParams.get('id')];
       if (j.b.text === 'Q1' && ++j.polls === 1) return res({ state: 'unsaved', text: 'A1', error: 'history_unwritable' });
       if (j.b.text === 'Q1' || j.b.text === 'Q2') {
         const c = STORE[j.b.conv];
+        if (c.turns.some(t => t.text === 'A1') && !c.turns.some(t => t.text === 'A2')) {
+          c.turns.push({who:'jarvis', text:'A2', at:102, position:c.turns.length});
+          c.replies = c.turns.filter(t => t.who === 'jarvis');
+        }
         const answers = c.replies || (c.replies = [1,2].map(n => ({who:'jarvis', text:'A'+n, at:100+n, position:c.turns.length+n-1})));
         if (!c.turns.some(t => t.text === 'A1')) c.turns.push(...answers);
         const t = answers[j.b.text === 'Q1' ? 0 : 1];
@@ -1179,6 +1200,15 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const out = {};
   try {
     await sleep(300);
+    if (['between','betweenOffline','voiceAck','voiceAckOffline'].includes(__RESTORE__)) {
+      if (window.simulateSpeech) window.simulateSpeech(); else say('Q1');
+      await until(() => ASKS.length, 'Q1 submitted');
+      const c = STORE[ASKS[0].conv];
+      // The server committed A1 before Q2, but Q2's result is observed first.
+      c.turns.push({who:'jarvis', text:'A1', at:101, position:1});
+      say('Q2'); await sleep(5500);
+      out.ordered = texts(); out.stored = c.turns.map(t => t.text); throw null;
+    }
     if (['reverse','reverseOffline'].includes(__RESTORE__)) {
       say('Q2'); await sleep(5500); out.ordered = texts(); throw null;
     }
@@ -1230,6 +1260,12 @@ class ChatsPageBrowserTests(unittest.TestCase):
         page = PAGE.decode().replace("<head>", "<head>" + self.MOCK.replace("__CFG__", json.dumps({"age": age, "restore": restore})), 1)
         if restore is True:
             page = page.replace("<head>", "<head><script>sessionStorage.setItem('jarvis-voice.chat.v1','vold0001')</script>", 1)
+        if str(restore).startswith("voiceAck"):
+            page = page.replace("let typing = false;", """let typing = false;
+              window.simulateSpeech = () => {
+                convId = newConvId(); userBuf = 'Q1'; userBubble = bubble('you live', userBuf);
+                transcript = [{who:'user',text:'Q1',start:0,end:1}]; onDelegation('first');
+              };""")
         probe = self.PROBE.replace("__RESTORE__", json.dumps(restore))
         page = page.replace("</body>", probe.replace("__WAKE__", "true" if wake else "false") + "</body>", 1)
         with tempfile.TemporaryDirectory() as tmp:
@@ -1249,6 +1285,13 @@ class ChatsPageBrowserTests(unittest.TestCase):
         for mode in ("reverse", "reverseOffline"):
             result = self.render(390, restore=mode)
             self.assertEqual([t for t in result["ordered"] if t in ("A1", "A2")], ["A1", "A2"])
+
+    def test_answer_already_committed_before_second_question(self):
+        for mode in ("between", "betweenOffline", "voiceAck", "voiceAckOffline"):
+            with self.subTest(mode=mode):
+                result = self.render(390, restore=mode)
+                self.assertEqual(result["stored"], ["Q1", "A1", "Q2", "A2"])
+                self.assertEqual(result["ordered"], result["stored"])
 
     def test_slow_save_poll_does_not_invert_answers_on_screen(self):
         result = self.render(390, restore="order")

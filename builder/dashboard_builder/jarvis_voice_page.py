@@ -332,25 +332,39 @@ _HTML = r"""<!doctype html>
   const note = text => bubble('sys', text);
   // Ответ Jarvis — в свой чат, даже если Макс уже открыл другой (HQ#839): там он не показывается, но сохраняется.
   let opening = null;
-  const replyNodes = new WeakMap();
+  // Keep the append-only upload buffer independent of display order. Moving a
+  // server reply ahead of a local question must never advance its save cursor.
+  const visibleTurns = new Map();
+  // Match the history writer's MAX_TEXT in Unicode code points.
+  const turnKey = t => JSON.stringify([t.who, t.at, t.text.length <= 4000 ? t.text : Array.from(t.text).slice(0, 4000).join('')]);
+  function showTurn(t, position, node) {
+    const key = turnKey(t), old = visibleTurns.get(key);
+    if (old) { if (position != null) old.position = position; return; }
+    visibleTurns.set(key, { node: node || bubble(t.who, t.text), position, at: t.at });
+  }
+  function orderTurns() {
+    // Positions come from the same file for speech, typed questions and
+    // worker replies. Leave unacknowledged speech at the end until saved.
+    const ordered = [...visibleTurns.values()].sort((a, b) =>
+      (a.position ?? Infinity) - (b.position ?? Infinity) || a.at - b.at);
+    let next;
+    for (let i = ordered.length - 1; i >= 0; --i) {
+      const { node } = ordered[i];
+      if (next && (next.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) next.before(node);
+      next = node;
+    }
+  }
   function keepAnswer(conv, text, saved) {
     if (saved && saved.length) {
       if (opening && opening.id === conv) opening.arrivals.push(...saved);
       // The server already appended these exact turns, possibly before this tab reopened.
-      if (conv === convId) for (const t of saved) {
-        if (turns.some(old => old.at === t.at && old.who === t.who && old.text === t.text)) continue;
-        const node = bubble(t.who, t.text);
-        replyNodes.set(t, node);
-        // Even when the history read failed, later polls can restore the
-        // order of server-stamped replies without replacing a live bubble.
-        const index = turns.findIndex(old => old.who === 'jarvis' && replyNodes.has(old) &&
-          (old.position != null && t.position != null ? old.position > t.position : old.at > t.at));
-        if (index < 0) turns.push(t);
-        else { replyNodes.get(turns[index]).before(node); turns.splice(index, 0, t); }
+      if (conv === convId) {
+        for (const t of saved) showTurn(t, t.position);
+        orderTurns();
       }
       refreshChats(); return;
     }
-    if (conv === convId) { bubble('jarvis', text); addTurn('jarvis', text); return; }
+    if (conv === convId) { addTurn('jarvis', text); return; }
     if (!conv || goneIds.has(conv)) return;
     fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: conv, from: 0, turns: [{ who: 'jarvis', text, at: Date.now() }] }) }).then(() => refreshChats()).catch(() => {});
@@ -358,9 +372,10 @@ _HTML = r"""<!doctype html>
 
   // ---------- история: реплики → Mac mini (история + corp-crm) ----------
   const newConvId = () => 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  function addTurn(who, text) {
+  function addTurn(who, text, node) {
     text = (text || '').replace(/\s+/g, ' ').trim(); if (!text) return;
-    turns.push({ who, text, at: Date.now() }); scheduleSave();
+    const t = { who, text, at: Date.now() };
+    turns.push(t); showTurn(t, null, node); scheduleSave();
   }
   function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveNow(false), 4000); }
   // Шлём только новые реплики (from = сколько уже на Mac mini): тело маленькое, keepalive переживает закрытие вкладки.
@@ -370,7 +385,7 @@ _HTML = r"""<!doctype html>
     clearTimeout(saveTimer);
     if (!convId || !turns.length || goneIds.has(convId)) return Promise.resolve();
     // Не больше SAVE_BATCH реплик за запрос (столько сервер принимает, MAX_BATCH): остальное — следующими запросами.
-    const id = convId, from = Math.min(savedCount, turns.length), part = turns.slice(from, from + SAVE_BATCH);
+    const id = convId, buffer = turns, from = Math.min(savedCount, turns.length), part = turns.slice(from, from + SAVE_BATCH);
     const more = from + part.length < turns.length;
     if (!part.length && !ended) return Promise.resolve();
     const body = JSON.stringify({ id, from, turns: part, ended: !!ended && !more });
@@ -378,14 +393,22 @@ _HTML = r"""<!doctype html>
     const run = () => fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', keepalive: bytes < 60000,
       headers: { 'Content-Type': 'application/json' }, body }).then(async r => {
         const d = await r.json().catch(() => ({}));
-        if (id !== convId) return r.ok && !more && !d.truncated;
+        // A delayed acknowledgement for a previous opening of this chat
+        // must not mark new speech as saved.
+        if (buffer !== turns) return r.ok && !more && !d.truncated;
         // Считаем то, что отправила эта вкладка: на сервере реплик может быть больше (чат дописали с другого Mac).
         // Остаток — следующей порцией; промис не возвращаем: иначе цепочка saving ждала бы сама себя.
-        if (r.ok && !d.truncated) { savedCount = from + part.length; saveFailed(false); if (more) { saveNow(ended); return; } if (!chatIds.has(id) || ended) refreshChats(); }
+        if (r.ok && !d.truncated) {
+          part.forEach((t, i) => showTurn(t, d.positions?.[i] ?? (d.have ?? from + part.length) - part.length + i));
+          if (part.length) orderTurns();
+          savedCount = Math.max(savedCount, from + part.length); saveFailed(false);
+          if (more) { saveNow(ended); return; }
+          if (!chatIds.has(id) || ended) refreshChats();
+        }
         else if (r.status === 410) { goneIds.add(id); note('🗑 Этот чат удалён из списка — новые реплики сюда не сохраняются. Начни новый чат.'); }
         else if (r.status === 409) { savedCount = 0; saveNow(ended); }
         else saveFailed(true);
-      }).catch(() => { if (id === convId) saveFailed(true); });
+      }).catch(() => { if (buffer === turns) saveFailed(true); });
     saving = (saving || Promise.resolve()).then(run, run);
     return saving;
   }
@@ -489,11 +512,11 @@ _HTML = r"""<!doctype html>
     }
   }
 
-  function flushVoice() { clearTimeout(voiceTimer); if (voiceBuf.trim()) { addTurn('voice', voiceBuf); if (voiceBubble) voiceBubble.classList.remove('live'); } voiceBuf = ''; voiceBubble = null; }
+  function flushVoice() { clearTimeout(voiceTimer); if (voiceBuf.trim()) { addTurn('voice', voiceBuf, voiceBubble); if (voiceBubble) voiceBubble.classList.remove('live'); } voiceBuf = ''; voiceBubble = null; }
   function flushUser(delegated = false) {
     clearTimeout(settleTimer); const u = userBuf; userBuf = '';
-    if (userBubble) userBubble.classList.remove('live'); userBubble = null;
-    if (u.trim()) { addTurn('you', u); const vc = volumeCmd(u);
+    const node = userBubble; if (node) node.classList.remove('live'); userBubble = null;
+    if (u.trim()) { addTurn('you', u, node); const vc = volumeCmd(u);
       if (isStop(u)) stop('phrase'); else if (vc) setVolume(vc); else if (!delegated && ACTION.test(u)) ensureBrain(u); }
   }
   // Громкость голоса (Макс 17.12, HQ#833: «громче» / «тише» / «на максимум», «голос иногда плохо слышно»).
@@ -699,7 +722,7 @@ _HTML = r"""<!doctype html>
     else { flushUser(); flushVoice(); if (convId && turns.length) saveNow(endIt); }
     voiceCall = { stopped: false, id: newConvId() };
     transcript = []; activeDelegation = null; failNoted = false;
-    log.textContent = ''; document.body.classList.remove('has-log');
+    visibleTurns.clear(); log.textContent = ''; document.body.classList.remove('has-log');
   }
   function fresh() {
     opening = null;
@@ -720,10 +743,7 @@ _HTML = r"""<!doctype html>
     opening = null;
     leaveChat(false);
     convId = c.id; turns = (c.turns || []).map(t => ({ who: t.who, text: t.text, at: t.at })); savedCount = turns.length;
-    turns.forEach((t, i) => {
-      const node = bubble(t.who, t.text);
-      if (t.who === 'jarvis') { t.position = i; replyNodes.set(t, node); }
-    });
+    turns.forEach((t, i) => showTurn(t, i));
     if (pending.arrivals.length) keepAnswer(id, '', pending.arrivals);
     remember(convId); view('talk'); markCurrent();
     setState('idle', 'Продолжаем этот чат: нажми на точку или напиши — Jarvis помнит, о чём говорили.');
@@ -741,7 +761,7 @@ _HTML = r"""<!doctype html>
   async function wakeStart() {
     if (!finished || waking) return; waking = true;
     try {
-      const last = turns.length ? turns[turns.length - 1].at : 0;
+      const last = Math.max(0, ...Array.from(visibleTurns.values(), t => t.at));
       if (convId && Date.now() - last > 1800000) fresh();
       if (!convId) { const id = await recentChat(); if (id) await openChat(id); }
       if (!finished) return;
@@ -812,13 +832,13 @@ _HTML = r"""<!doctype html>
         if (st.saved_turns?.length) {
           cancel.disabled = true; cancel.textContent = 'Готово';
           // Read the committed order, including jobs started in another tab.
-          // Only missing answers are appended. Never replace local speech.
+          // Reuse the existing bubbles, including local speech.
           let history;
           try { history = await api('GET', '/api/jarvis-voice/history?id=' + encodeURIComponent(conv)); }
           catch (e) { /* the individual results remain available */ }
-          const replies = history?.turns?.map((t, position) => ({ ...t, position })).filter(t => t.who === 'jarvis') || [];
-          if (st.saved_turns.every(t => replies.some(r => r.at === t.at && r.text === t.text))) {
-            keepAnswer(conv, st.text, replies);
+          const committed = history?.turns?.map((t, position) => ({ ...t, position })) || [];
+          if (st.saved_turns.every(t => committed.some(r => r.who === t.who && r.at === t.at && r.text === t.text))) {
+            keepAnswer(conv, st.text, committed);
             return st;
           }
         }
@@ -840,7 +860,7 @@ _HTML = r"""<!doctype html>
     if (!text || typing) return; input.value = ''; typing = true;
     if (!convId) { convId = newConvId(); remember(convId); }
     const conv = convId;
-    bubble('you', text); addTurn('you', text);
+    addTurn('you', text);
     try {
       await saveQuestion(conv);
       const job = await api('POST', '/api/jarvis-voice/ask', { text, context: '', conv, background: true });
@@ -996,7 +1016,7 @@ _HTML = r"""<!doctype html>
   async function removeChat(it) {
     if (!confirm('Удалить чат «' + it.title + '» из списка? Копия в CRM останется.')) return;
     if (it.id === convId) { if (!finished) { send({ type: 'session.close' }); finish('switch'); } clearTimeout(saveTimer); convId = null; turns = []; savedCount = 0; remember(null);
-      log.textContent = ''; document.body.classList.remove('has-log'); setState('idle', 'Чат удалён. Начни новый.');
+      visibleTurns.clear(); log.textContent = ''; document.body.classList.remove('has-log'); setState('idle', 'Чат удалён. Начни новый.');
       await Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]); }
     try { await api('POST', '/api/jarvis-voice/history/delete', { id: it.id }); } catch (e) { note('⚠️ Не удалился: ' + e.message); }
     refreshChats().catch(() => {});

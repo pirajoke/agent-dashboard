@@ -131,8 +131,6 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
         merged = have + [t for t in clean if (t["who"], t["text"], t["at"]) not in known]
         if _answer and len(merged) > MAX_TURNS:
             raise ValueError("history_full")
-        if _answer:
-            positions = {(t["who"], t["text"], t["at"]): i for i, t in enumerate(merged)}
         truncated = len(merged) > MAX_TURNS
         merged = merged[:MAX_TURNS]
         if not merged and not old:
@@ -161,7 +159,10 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
     if data["ended"] and not was_ended:
         _ended(conv_id)
     result = {"ok": True, "saved": True, "have": len(merged), "crm": data.get("crm"), "truncated": truncated}
-    if _answer:
+    # A worker may have appended a reply between the client's last read and
+    # this write. Acknowledge actual indices, including retried questions.
+    if clean and not truncated:
+        positions = {(t["who"], t["text"], t["at"]): i for i, t in enumerate(merged)}
         result["positions"] = [positions[t["who"], t["text"], t["at"]] for t in clean]
     return result
 
