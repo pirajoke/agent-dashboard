@@ -467,6 +467,55 @@ class PageBehaviourTests(unittest.TestCase):
         out = self.node(f"const a={only},b={any_};console.log(JSON.stringify({json.dumps(phrases)}.map(p=>a.test(p.trim())||(b.test(p.trim())&&p.trim().split(/\\s+/).length<=7))))")
         self.assertEqual(out, [True] * 9 + [False] * 7)
 
+    def test_volume_phrases_and_steps(self):
+        """«громче» / «тише» / «на максимум» (HQ#833): короткая реплика = команда, шаги в пределах, уровень помнится."""
+        text = PAGE.decode()
+        block = text.split("  const GAINS = ", 1)[1].split("  // Голосовая модель иногда", 1)[0]
+        said = ["Громче", "сделай погромче, пожалуйста", "Джарвис, потише", "Громкость на максимум", "давай на полную",
+                "louder please", "убавь звук",
+                "Джарвис, говори чуть громче!", "turn it up", "сделай звук громче", "сделай погромче звук", "звук потише",
+                "прибавь десять минут к таймеру", "в деревне стало тише и спокойнее, чем было в прошлом году летом",
+                "расскажи про погоду", "запомни слово тише", "напомни завтра сделать музыку тише",
+                "почему ты стал громче", "louder than before"]
+        code = ("const store={};global.localStorage={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v}};"
+                "const notes=[];const note=t=>notes.push(t);let audio=null;"
+                f"const GAINS = {block}"
+                f"const cmds={json.dumps(said)}.map(volumeCmd);"
+                "const start=GAINS[gainIdx],lv=[];for(const c of ['up','up','up','up','up','down','max','up']){"
+                "setVolume(c);lv.push(GAINS[gainIdx]);}"
+                "console.log(JSON.stringify({cmds,start,lv,saved:store[VOL_KEY],notes,said:volumeSay('up')}))")
+        out = self.node(code)
+        self.assertEqual(out["cmds"], ["up", "up", "down", "max", "max", "up", "down", "up", "up", "up", "up", "down"] + [None] * 7)
+        self.assertEqual(out["start"], 1)
+        self.assertEqual(out["lv"], [1.3, 1.7, 2.2, 3, 3, 2.2, 3, 3])
+        self.assertEqual(out["saved"], "3")
+        self.assertEqual(out["notes"][-1], "🔊 Громкость голоса 300% — это максимум")
+        self.assertEqual(out["said"], "Это уже максимум, громкость 300 процентов.")
+        for needle in ("localStorage.setItem(VOL_KEY", "routeAudio(s)", "createDynamicsCompressor",
+                       "const vc = volumeCmd(prompt); if (vc)", "boostOut.ctx.close()"):
+            self.assertIn(needle, text)
+
+    def test_volume_gain_routing(self):
+        """Выше 100% — плеер приглушён и звук идёт через усиление; WebAudio не запущен — плеер играет сам (голос не пропадает)."""
+        text = PAGE.decode()
+        block = text.split("  const GAINS = ", 1)[1].split("  // Голосовая модель иногда", 1)[0]
+        code = ("global.localStorage={getItem:()=>null,setItem:()=>{}};const note=()=>{};"
+                "let audio={muted:false,volume:1};"
+                f"const GAINS = {block}"
+                "const out={};const mk=st=>({ctx:{state:st,resume:()=>Promise.resolve(),close:()=>Promise.resolve()},gain:{gain:{value:0}}});"
+                "setVolume('max');boostOut=mk('suspended');applyGain();out.susp={m:audio.muted,v:audio.volume,g:boostOut.gain.gain.value};"
+                "boostOut.ctx.state='running';applyGain();out.run={m:audio.muted,v:audio.volume,g:boostOut.gain.gain.value};"
+                "setVolume('down');setVolume('down');setVolume('down');setVolume('down');setVolume('down');"
+                "out.low={m:audio.muted,v:audio.volume,g:boostOut.gain.gain.value};"
+                "boostOut=null;setVolume('max');out.none={m:audio.muted,v:audio.volume,said:volumeSay('max')};"
+                "console.log(JSON.stringify(out))")
+        out = self.node(code)
+        self.assertEqual(out["susp"], {"m": False, "v": 1, "g": 0})
+        self.assertEqual(out["run"], {"m": True, "v": 1, "g": 3})
+        self.assertEqual(out["low"], {"m": False, "v": 0.7, "g": 0})
+        self.assertFalse(out["none"]["m"])
+        self.assertIn("не усиливает", out["none"]["said"])
+
     def test_wake_word_regex(self):
         from dashboard_builder.jarvis_dock import WAKE_JS
         rx = WAKE_JS.split("WAKE = ", 1)[1].split(";\n", 1)[0]
