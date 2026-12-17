@@ -738,7 +738,7 @@ window.addEventListener('load', () => setTimeout(() => {
                 "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width'>"
                 f"<style>{rules}</style></head><body><details class='cc-ask-panel' id='ask'><summary>Спросить</summary></details>"
                 f"<script>{DOCK.decode()}</script>{self.PROBE}</body></html>", encoding="utf-8")
-            r = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/prof",
+            r = subprocess.run([chrome, "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/prof",
                                 f"--window-size={width},800", "--virtual-time-budget=3000", "--dump-dom", page.as_uri()],
                                capture_output=True, text=True, timeout=60)
         found = re.search(r'<pre id="result">(.*?)</pre>', r.stdout, re.S)
@@ -1040,7 +1040,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "voice.html"
             path.write_text(page, encoding="utf-8")
-            r = subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/prof",
+            r = subprocess.run([chrome, "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", f"--user-data-dir={tmp}/prof",
                                 f"--window-size={width},800", "--virtual-time-budget=60000", "--dump-dom",
                                 path.as_uri() + ("?autostart=1&talk=oa-1" if wake else "")],
                                capture_output=True, text=True, timeout=90)
