@@ -296,7 +296,7 @@ _HTML = r"""<!doctype html>
     return STOP_ONLY.test(t) || (STOP_END.test(t) && t.split(/\s+/).length <= 7); };
   let pc = null, dc = null, mic = null, audio = null, transcript = [], activeDelegation = null, muted = false, counter = 0;
   let userBuf = '', userBubble = null, voiceBuf = '', voiceBubble = null, settleTimer = null, voiceTimer = null, speaking = false, probe = null;
-  let turns = [], convId = null, saveTimer = null, localWake = null, savedCount = 0, saving = null;
+  let turns = [], convId = null, saveTimer = null, localWake = null, saving = null;
 
   const params = new URLSearchParams(location.search), EMBED = params.get('embed') === '1' && window.parent !== window;
   // Orange Audio's tag for the talk it opened this page for (?talk=…, HQ#828): read once and removed from the address,
@@ -354,14 +354,18 @@ _HTML = r"""<!doctype html>
       next = node;
     }
   }
+  function showCommitted(conv, saved) {
+    // A GET may have captured the chat just before another tab, job or
+    // earlier opening of the same chat committed these turns.
+    if (opening && opening.id === conv) opening.arrivals.push(...saved);
+    if (conv === convId) {
+      for (const t of saved) showTurn(t, t.position);
+      orderTurns();
+    }
+  }
   function keepAnswer(conv, text, saved) {
     if (saved && saved.length) {
-      if (opening && opening.id === conv) opening.arrivals.push(...saved);
-      // The server already appended these exact turns, possibly before this tab reopened.
-      if (conv === convId) {
-        for (const t of saved) showTurn(t, t.position);
-        orderTurns();
-      }
+      showCommitted(conv, saved);
       refreshChats(); return;
     }
     if (conv === convId) { addTurn('jarvis', text); return; }
@@ -381,50 +385,59 @@ _HTML = r"""<!doctype html>
   // Шлём только новые реплики (from = сколько уже на Mac mini): тело маленькое, keepalive переживает закрытие вкладки.
   const SAVE_BATCH = window.__JV_SAVE_BATCH || 400;  // = MAX_BATCH в jarvis_voice_history.py (тест ставит меньше)
   const goneIds = new Set();  // чаты, удалённые из списка (на этом или другом Mac): их не создаём заново
-  function saveNow(ended) {
+  // Each opening owns a different append-only buffer, even for the same
+  // conversation. A question waits for its own prefix, never a later GET.
+  const savedThrough = new WeakMap();
+  function saveNow(ended, question = false) {
     clearTimeout(saveTimer);
-    if (!convId || !turns.length || goneIds.has(convId)) return Promise.resolve();
-    // Не больше SAVE_BATCH реплик за запрос (столько сервер принимает, MAX_BATCH): остальное — следующими запросами.
-    const id = convId, buffer = turns, from = Math.min(savedCount, turns.length), part = turns.slice(from, from + SAVE_BATCH);
-    const more = from + part.length < turns.length;
-    if (!part.length && !ended) return Promise.resolve();
-    const body = JSON.stringify({ id, from, turns: part, ended: !!ended && !more });
-    const bytes = new TextEncoder().encode(body).length;
-    const run = () => fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', keepalive: bytes < 60000,
-      headers: { 'Content-Type': 'application/json' }, body }).then(async r => {
-        const d = await r.json().catch(() => ({}));
-        // A delayed acknowledgement for a previous opening of this chat
-        // must not mark new speech as saved.
-        if (buffer !== turns) return r.ok && !more && !d.truncated;
-        // Считаем то, что отправила эта вкладка: на сервере реплик может быть больше (чат дописали с другого Mac).
-        // Остаток — следующей порцией; промис не возвращаем: иначе цепочка saving ждала бы сама себя.
-        if (r.ok && !d.truncated) {
-          part.forEach((t, i) => showTurn(t, d.positions?.[i] ?? (d.have ?? from + part.length) - part.length + i));
-          if (part.length) orderTurns();
-          savedCount = Math.max(savedCount, from + part.length); saveFailed(false);
-          if (more) { saveNow(ended); return; }
-          if (!chatIds.has(id) || ended) refreshChats();
+    const id = convId, buffer = turns, target = buffer.length;
+    if (!id || !target || goneIds.has(id)) return Promise.resolve(false);
+    const run = async () => {
+      let failures = 0, resynced = false;
+      while (!goneIds.has(id)) {
+        const from = savedThrough.get(buffer) || 0;
+        if (from >= target && !ended) return true;
+        const part = buffer.slice(from, Math.min(target, from + SAVE_BATCH));
+        const through = from + part.length, more = through < target;
+        const body = JSON.stringify({ id, from, turns: part, ended: !!ended && !more });
+        let r, d;
+        try {
+          r = await fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin',
+            keepalive: new TextEncoder().encode(body).length < 60000,
+            headers: { 'Content-Type': 'application/json' }, body });
+          d = await r.json();
+        } catch (e) { /* retry the same prefix on a lost acknowledgement */ }
+        if (r?.ok && d?.ok && !d.truncated && d.saved !== false) {
+          savedThrough.set(buffer, through);
+          if (part.length) showCommitted(id, part.map((t, i) => ({
+            ...t, position: d.positions?.[i] ?? (d.have ?? through) - part.length + i
+          })));
+          if (buffer === turns) saveFailed(false);
+          if (more) { failures = 0; continue; }
+          if (!chatIds.has(id) || ended) refreshChats().catch(() => {});
+          return true;
         }
-        else if (r.status === 410) { goneIds.add(id); note('🗑 Этот чат удалён из списка — новые реплики сюда не сохраняются. Начни новый чат.'); }
-        else if (r.status === 409) { savedCount = 0; saveNow(ended); }
-        else saveFailed(true);
-      }).catch(() => { if (buffer === turns) saveFailed(true); });
+        if (r?.status === 410) {
+          goneIds.add(id);
+          if (id === convId) note('🗑 Этот чат удалён из списка — новые реплики сюда не сохраняются. Начни новый чат.');
+          return false;
+        }
+        if (r?.status === 409 && !resynced) {
+          resynced = true; savedThrough.set(buffer, 0); continue;
+        }
+        if (question && ++failures < 2) continue;
+        if (buffer === turns) saveFailed(true);
+        return false;
+      }
+      return false;
+    };
     saving = (saving || Promise.resolve()).then(run, run);
     return saving;
   }
   async function saveQuestion(conv) {
-    // Never start a managed turn whose question has not reached disk.
-    // Retry a transient error once. A successful batch may need a continuation.
-    const target = turns.length;
-    let failures = 0;
-    while (conv === convId && !goneIds.has(conv) && failures < 2) {
-      if (savedCount >= target) return;
-      const before = savedCount;
-      const complete = await saveNow(false);
-      if (conv !== convId && complete) return;
-      if (savedCount <= before) failures++;
+    if (conv !== convId || !await saveNow(false, true)) {
+      throw new Error('Вопрос не сохранён. Запрос не запущен.');
     }
-    throw new Error('Вопрос не сохранён. Запрос не запущен.');
   }
   let failNoted = false;
   function saveFailed(bad) { if (bad && !failNoted) { failNoted = true; note('⚠️ Не сохраняется на Mac mini — разговор пока только в этой вкладке'); } if (!bad) failNoted = false; }
@@ -726,7 +739,7 @@ _HTML = r"""<!doctype html>
   }
   function fresh() {
     opening = null;
-    leaveChat(true); turns = []; savedCount = 0; convId = null; remember(null);
+    leaveChat(true); turns = []; convId = null; remember(null);
     view('talk'); setState('idle', 'Новый чат: Jarvis начнёт с чистого листа.'); markCurrent();
   }
   async function openChat(id) {
@@ -742,7 +755,7 @@ _HTML = r"""<!doctype html>
     if (opening !== pending) return false;
     opening = null;
     leaveChat(false);
-    convId = c.id; turns = (c.turns || []).map(t => ({ who: t.who, text: t.text, at: t.at })); savedCount = turns.length;
+    convId = c.id; turns = (c.turns || []).map(t => ({ who: t.who, text: t.text, at: t.at })); savedThrough.set(turns, turns.length);
     turns.forEach((t, i) => showTurn(t, i));
     if (pending.arrivals.length) keepAnswer(id, '', pending.arrivals);
     remember(convId); view('talk'); markCurrent();
@@ -1015,7 +1028,7 @@ _HTML = r"""<!doctype html>
   }
   async function removeChat(it) {
     if (!confirm('Удалить чат «' + it.title + '» из списка? Копия в CRM останется.')) return;
-    if (it.id === convId) { if (!finished) { send({ type: 'session.close' }); finish('switch'); } clearTimeout(saveTimer); convId = null; turns = []; savedCount = 0; remember(null);
+    if (it.id === convId) { if (!finished) { send({ type: 'session.close' }); finish('switch'); } clearTimeout(saveTimer); convId = null; turns = []; remember(null);
       visibleTurns.clear(); log.textContent = ''; document.body.classList.remove('has-log'); setState('idle', 'Чат удалён. Начни новый.');
       await Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]); }
     try { await api('POST', '/api/jarvis-voice/history/delete', { id: it.id }); } catch (e) { note('⚠️ Не удалился: ' + e.message); }

@@ -1120,6 +1120,12 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const STORE = window.STORE = {}; const ASKS = window.ASKS = []; const JOBS = {};
   STORE.vold0001 = { id: 'vold0001', title: 'Кодовое слово бегемот', started: now() - CFG.age, updated: now() - CFG.age, ended: true,
     turns: [{ who: 'you', text: 'Кодовое слово бегемот', at: 1 }, { who: 'jarvis', text: 'Запомнил: бегемот.', at: 2 }] };
+  const switching = String(CFG.restore).startsWith('switch');
+  if (switching) {
+    STORE.vold0001.turns = [{who:'you',text:'Q1',at:10},{who:'jarvis',text:'A1',at:11}];
+    STORE.vother01 = { ...STORE.vold0001, id:'vother01', turns:[{who:'you',text:'OTHER',at:1}] };
+    window.FAILED_ONCE = true;
+  }
   const res = (o, status = 200) => Promise.resolve(new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } }));
   window.fetch = (url, opt = {}) => {
     const u = new URL(url, 'http://cc.test'), p = u.pathname, m = (opt.method || 'GET').toUpperCase();
@@ -1135,6 +1141,14 @@ class ChatsPageBrowserTests(unittest.TestCase):
       return res({ items, crm_dir: 'corp-crm/raw/jarvis-voice', now: now(), recent_s: 1800 });
     }
     if (p === '/api/jarvis-voice/history' && m === 'POST') {
+      if (switching && body.turns.some(t => t.text === 'Q2')) {
+        if (!window.DELAYED) {
+          window.DELAYED = true;
+          if (CFG.restore === 'switchFailed') STORE.vold0001.turns.push({who:'jarvis',text:'A0',at:12});
+          return new Promise(r => setTimeout(() => r(window.fetch(url, opt)), 1600));
+        }
+        if (CFG.restore === 'switchFailed') return res({}, 503);
+      }
       if (window.FAIL_SAVES) return res({}, 503);
       if (!window.FAILED_ONCE) { window.FAILED_ONCE = true; return res({ error: 'busy' }, 500); }  // next save resends 2 turns at once
       const c = STORE[body.id] || (STORE[body.id] = { id: body.id, title: body.turns[0].text, started: now(), turns: [] });
@@ -1153,7 +1167,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
           r(res({items:[job]}));
         },650));
       }
-      if (!CFG.restore || CFG.restore === 'order' || String(CFG.restore).startsWith('voiceAck')) return res({ items: [] });
+      if (!CFG.restore || switching || CFG.restore === 'order' || String(CFG.restore).startsWith('voiceAck')) return res({ items: [] });
       const job = { id: 'bg01', label: 'поздно', conv: 'vold0001' };
       JOBS.bg01 = job;
       return res({ items: [job] });
@@ -1200,6 +1214,17 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const out = {};
   try {
     await sleep(300);
+    if (String(__RESTORE__).startsWith('switch')) {
+      const open = id => document.querySelector('#side-list .chat-row[data-id="' + id + '"] .chat').click();
+      open('vold0001'); await until(()=>texts().length===2, 'first chat'); say('Q2');
+      await sleep(300); open('vother01'); await until(()=>texts()[0]==='OTHER', 'switch');
+      await sleep(300); open('vold0001'); await until(()=>texts()[0]==='Q1', 'reopen');
+      await sleep(3500);
+      out.asks = ASKS.map(a=>[a.conv,a.text]); out.screen = texts();
+      out.stored = STORE.vold0001.turns.map(t=>t.text);
+      out.refused = $('log').textContent.includes('Запрос не запущен');
+      throw null;
+    }
     if (['between','betweenOffline','voiceAck','voiceAckOffline'].includes(__RESTORE__)) {
       if (window.simulateSpeech) window.simulateSpeech(); else say('Q1');
       await until(() => ASKS.length, 'Q1 submitted');
@@ -1285,6 +1310,20 @@ class ChatsPageBrowserTests(unittest.TestCase):
         for mode in ("reverse", "reverseOffline"):
             result = self.render(390, restore=mode)
             self.assertEqual([t for t in result["ordered"] if t in ("A1", "A2")], ["A1", "A2"])
+
+    def test_pending_question_survives_switch_back_to_stale_history(self):
+        result = self.render(1100, restore="switchSave")
+        self.assertEqual(result["asks"], [["vold0001", "Q2"]])
+        self.assertFalse(result["refused"])
+        self.assertEqual(result["screen"], ["Q1", "A1", "Q2", "A2"])
+        self.assertEqual(result["stored"], result["screen"])
+
+    def test_unrelated_committed_turn_cannot_acknowledge_failed_question(self):
+        result = self.render(1100, restore="switchFailed")
+        self.assertEqual(result["asks"], [])
+        self.assertTrue(result["refused"])
+        self.assertEqual(result["screen"], ["Q1", "A1", "A0"])
+        self.assertEqual(result["stored"], result["screen"])
 
     def test_answer_already_committed_before_second_question(self):
         for mode in ("between", "betweenOffline", "voiceAck", "voiceAckOffline"):
