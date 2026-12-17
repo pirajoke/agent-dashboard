@@ -480,14 +480,18 @@ def _pct(value: Any) -> float | None:
 
 def _month_row(m: dict) -> dict | None:
     month, total = m.get("month"), _cents(m.get("total_cents"), signed=True)
-    if not isinstance(month, str) or not _MONTH_RE.fullmatch(month) or total is None:
+    # Итог `null` (у части операций нет курса, #380) — месяц остаётся с посчитанной частью `converted_cents`
+    # и никогда не полный; нет и её — месяца нет.
+    converted = _cents(m.get("converted_cents"), signed=True)
+    if not isinstance(month, str) or not _MONTH_RE.fullmatch(month) or (total is None and converted is None):
         return None
     days = m.get("days_with_data")
     categories = [{"label": _text(c.get("label"), 30), "cents": _cents(c.get("cents"), signed=True)}
                   for c in _list(m.get("categories"), MAX_STAT_CATEGORIES)]
     top = [{"merchant": _text(t.get("merchant"), 40), "cents": _cents(t.get("cents"), signed=True)}
            for t in _list(m.get("top"), MAX_STAT_TOP)]
-    return {"month": month, "total_cents": total, "complete": m.get("complete") is True,
+    return {"month": month, "total_cents": total, "converted_cents": total if total is not None else converted,
+            "complete": total is not None and m.get("complete") is True,
             "days_with_data": days if isinstance(days, int) and not isinstance(days, bool) and 0 <= days <= 31 else None,
             "categories": [c for c in categories if c["label"] and c["cents"] is not None],
             "top": [t for t in top if t["merchant"] and t["cents"] is not None]}

@@ -283,10 +283,12 @@ class ScrubTests(unittest.TestCase):
         # на метке, за которой 6000 одинаковых разделителей, — меньше 0,2 с.
         import re as _re
         import time
-        patterns = [v for v in vars(scrubber).values() if isinstance(v, _re.Pattern)]
+        patterns = [v for v in vars(scrubber).values() if isinstance(v, _re.Pattern)] + list(scrubber._TOKENS)
         for sep in (" ", "\u00a0", "\t", " \u00a0", "\n", " \n ", "-", " -", "/", ".", ":", " :", "=", '"', "—"):
             for label in ("chat", "PIN", "код", "password", "token", "Bearer", "Authorization", "пароль от", "1234",
-                          "tel", "+7", "key", "x", "a.b", "~", "@", "Телефон"):
+                          "tel", "+7", "key", "x", "a.b", "~", "@", "Телефон",
+                          # #380: метки выражений из `_TOKENS` (ключи по виду)
+                          "sk-", "AKIA", "eyJabcde.", "123456:", "-----BEGIN PRIVATE KEY-----"):
                 text = label + sep * 6000 + "x"
                 for pattern in patterns:
                     started = time.monotonic()
@@ -789,6 +791,47 @@ class PrivatePromptTests(unittest.TestCase):
         self.assertIn("const ASK_PRIVATE_SECTIONS = new Set(['telephony']);", PAGE)
         script = PAGE.split("function askPageText() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("!ASK_PRIVATE_SECTIONS.has(", script)
+
+    def test_page_text_has_margin_and_body_fits_the_server_limit(self):
+        # #380: браузер шлёт текст с запасом (сервер чистит, потом режет до PAGE_LIMIT), край — на конце строки,
+        # тело запроса — меньше MAX_BODY_BYTES сервера даже для длинного кириллического текста и длинной истории.
+        import json
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node")
+        start = PAGE.index("const ASK_PAGE_CHARS")
+        end = PAGE.index("\n}", PAGE.index("function askBody(")) + 2
+        script = PAGE[start:end] + """
+const line = 'Фикстура строки с подписью код и числом 1234 ' ;
+const text = Array.from({length: 2000}, (_, i) => line + i).join('\\n');
+const page = askClipLines(text, ASK_PAGE_CHARS);
+const history = Array.from({length: 6}, () => ({role: 'assistant', text: 'ж'.repeat(3000)}));
+const body = askBody({question: 'в'.repeat(1200), page: 'money', page_text: page, history});
+const small = askBody({question: 'q', page: 'money', page_text: 'короткий текст', history: []});
+// ревью #389: реплики с управляющими символами (\\u00XX в JSON — 6 байт) — лишние старые реплики уходят
+const ctrl = Array.from({length: 6}, (_, i) => ({role: i % 2 ? 'assistant' : 'user', text: '\\u0001'.repeat(3000)}));
+const heavy = askBody({question: 'q', page: 'money', page_text: page, history: ctrl});
+// край без переноса — незаконченная строка не уходит
+const oneLine = askClipLines('пароль: ' + 'x'.repeat(30000), ASK_PAGE_CHARS);
+const twoLines = askClipLines('первая строка\\nкод подтверждения ' + 'x'.repeat(30000), ASK_PAGE_CHARS);
+console.log(JSON.stringify({chars: page.length, endsLine: text.startsWith(page) && text[page.length] === '\\n',
+  bytes: new TextEncoder().encode(body).length, sentChars: JSON.parse(body).page_text.length,
+  small: JSON.parse(small).page_text, heavyBytes: new TextEncoder().encode(heavy).length,
+  heavyTurns: JSON.parse(heavy).history.length, oneLine, twoLines}));
+"""
+        out = json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
+        self.assertGreater(out["chars"], assistant.PAGE_LIMIT)
+        self.assertLessEqual(out["chars"], 2 * assistant.PAGE_LIMIT)
+        self.assertTrue(out["endsLine"])
+        self.assertLessEqual(out["bytes"], assistant.MAX_BODY_BYTES)
+        self.assertGreater(out["sentChars"], 0)
+        self.assertEqual(out["small"], "короткий текст")
+        self.assertLessEqual(out["heavyBytes"], assistant.MAX_BODY_BYTES)
+        self.assertLess(out["heavyTurns"], 6)
+        self.assertEqual(out["oneLine"], "")
+        self.assertEqual(out["twoLines"], "первая строка")
 
 
 class AllowListTests(unittest.TestCase):
