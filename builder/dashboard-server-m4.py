@@ -2376,6 +2376,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = self._platform_owner_body(jarvis_voice.TEXT_MAX * 4 + jarvis_voice.CONTEXT_MAX * 4 + 512)
             if body is None:
                 return
+            if 'cancel_id' in body:
+                self._json_response(200, {'requested': jarvis_voice.jobs().cancel(body['cancel_id'])})
+                return
             # A chat (HQ#839): Jarvis gets that chat's own session and its saved turns as context, so an old chat
             # continued after a closed tab or from another Mac remembers what was said.
             conv = body.get('conv') or None

@@ -373,7 +373,7 @@ class Bridge:
             self._sessions.pop(next(iter(self._sessions)))
         return sid
 
-    def ask(self, text: str, context: str, on_progress=None, conv=None) -> str:
+    def ask(self, text: str, context: str, on_progress=None, conv=None, cancel=None) -> str:
         """Один ход Jarvis в чате conv. on_progress(text_so_far, tool_label) — для «думаю…» в голосе."""
         sid = self._session(conv)
         done = threading.Event()
@@ -401,10 +401,21 @@ class Bridge:
 
         self._listeners[sid] = listener
         try:
+            if cancel is not None and cancel.is_set():
+                raise Unavailable("turn_cancelled")
             self.rpc("prompt.submit", {"session_id": sid, "text": text[:TEXT_MAX], "surface": "voice-live",
                                        "voice_context": context[:CONTEXT_MAX], "voice_turn": True})
-            if not done.wait(TURN_TIMEOUT_S):
-                raise Unavailable("turn_timeout")
+            deadline = time.monotonic() + TURN_TIMEOUT_S
+            while not done.wait(0.05):
+                if cancel is not None and cancel.is_set():
+                    # Still holding Jobs._turn_lock. Retire this session so late
+                    # completion events cannot finish a later turn in the chat.
+                    if self._sessions.get(conv) == sid:
+                        self._sessions.pop(conv)
+                    self.rpc("session.interrupt", {"session_id": sid})
+                    raise Unavailable("turn_cancelled")
+                if time.monotonic() >= deadline:
+                    raise Unavailable("turn_timeout")
         finally:
             self._listeners.pop(sid, None)
         if state["error"] and not (state["final"] or "").strip():
@@ -434,11 +445,21 @@ class Jobs:
         job_id = secrets.token_hex(8)
         job = {"id": job_id, "state": "running", "text": "", "partial": "", "tool": None, "started": time.time()}
         with self._lock:
+            job["cancel"] = threading.Event()
             self._jobs[job_id] = job
             for old in sorted(self._jobs.values(), key=lambda j: j["started"])[:-JOBS_KEEP]:
-                self._jobs.pop(old["id"], None)
+                if old["state"] != "running":
+                    self._jobs.pop(old["id"], None)
         threading.Thread(target=self._run, args=(job, text, context, conv), daemon=True).start()
         return job_id
+
+    def cancel(self, job_id):
+        with self._lock:
+            job = self._jobs.get(str(job_id))
+            if job is None or job["state"] != "running":
+                return False
+            job["cancel"].set()
+            return True
 
     def _run(self, job, text, context, conv=None):
         def progress(partial, tool):
@@ -447,7 +468,9 @@ class Jobs:
                 job["tool"] = str(tool)[:60]
         try:
             with self._turn_lock:
-                job["text"] = self.bridge.ask(text, context, on_progress=progress, conv=conv)
+                if job["cancel"].is_set():
+                    raise Unavailable("turn_cancelled")
+                job["text"] = self.bridge.ask(text, context, on_progress=progress, conv=conv, cancel=job["cancel"])
             job["state"] = "done"
         except Unavailable as exc:
             job["state"], job["error"] = "error", str(exc)[:160]

@@ -455,6 +455,58 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
+    def test_stop_running_and_queued_turn_only(self):
+        ws = FakeWS(events=[])
+        original = ws.send_text
+
+        def send(text):
+            original(text)
+            msg = json.loads(text)
+            if msg["method"] == "session.interrupt":
+                ws._push({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
+
+        ws.send_text = send
+        jobs = V.Jobs(V.Bridge(connect=lambda: ws))
+        first = jobs.start("one", conv="chat1")
+        deadline = time.monotonic() + 3
+        while not any(m["method"] == "prompt.submit" for m in ws.sent) and time.monotonic() < deadline:
+            time.sleep(.01)
+        second = jobs.start("two", conv="chat1")
+        self.assertFalse(jobs.cancel("unknown"))
+        self.assertTrue(jobs.cancel(second))
+        self.assertTrue(jobs.cancel(first))
+        while any(jobs.get(j)["state"] == "running" for j in (first, second)) and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertEqual([jobs.get(j)["error"] for j in (first, second)], ["turn_cancelled"] * 2)
+        self.assertFalse(jobs.cancel(first))
+        self.assertEqual([m["method"] for m in ws.sent], ["session.create", "prompt.submit", "session.interrupt"])
+        self.assertEqual(ws.sent[-1]["params"], {"session_id": "s1"})
+        ws.close()
+
+    def test_immediate_stop_late_post_and_stale_timer(self):
+        page = PAGE.decode()
+        def part(a, b):
+            return page[page.index(a):page.index(b, page.index(a))]
+        js = part("let voiceCall =", "async function onDelegation") + part("function stop(why)", "const toggle") + part("function ensureBrain", "function onEvent")
+        result = self.node(js + """
+        let finished=false, convId='one', lastDelegationAt=0, activeDelegation=null;
+        const log=[], timers=[], setTimeout=f=>timers.push(f);
+        const send=()=>true, finish=()=>{finished=true;log.push('closed')};
+        let resolve;
+        const api=async (m,path,b)=>b.cancel_id ? log.push(b.cancel_id) : new Promise(r=>resolve=r);
+        (async()=>{
+          voiceCall.jobs.add('first');
+          const late=askVoice(voiceCall,{});
+          ensureBrain('напомни');
+          stop('phrase'); stop('phrase');
+          finished=false; voiceCall={stopped:false,jobs:new Set(['other'])};
+          resolve({id:'late'}); await late;
+          await timers[0]();
+          console.log(JSON.stringify(log));
+        })();
+        """)
+        self.assertEqual(result, ["closed", "first", "late"])
+
     def test_stop_phrases(self):
         text = PAGE.decode()
         only = text.split("const STOP_ONLY = ", 1)[1].split(";\n", 1)[0]
