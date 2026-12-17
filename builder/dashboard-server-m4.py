@@ -2376,6 +2376,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = self._platform_owner_body(jarvis_voice.TEXT_MAX * 4 + jarvis_voice.CONTEXT_MAX * 4 + 512)
             if body is None:
                 return
+            if 'cancel_job' in body:
+                job_id = body['cancel_job']
+                if not isinstance(job_id, str) or not jarvis_voice_history.valid_id(job_id):
+                    self._json_response(400, {'error': 'invalid_job'})
+                    return
+                self._json_response(200, {'requested': jarvis_voice.jobs().cancel_job(job_id)})
+                return
             call = body.get('voice_call')
             if 'voice_call' in body or 'cancel_call' in body:
                 if not isinstance(call, str) or not jarvis_voice_history.valid_id(call):
@@ -2394,7 +2401,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 context = jarvis_voice_history.context_for(conv, body.get('context') or '', jarvis_voice.CONTEXT_MAX,
                                                            ask=str(body.get('text') or ''))
-                self._json_response(200, {'id': jarvis_voice.jobs().start(body.get('text'), context, conv=conv, call=call)})
+                opts = {'managed': True} if conv and body.get('background') is True else {}
+                job_id = jarvis_voice.jobs().start(body.get('text'), context, conv=conv, call=call, **opts)
+                self._json_response(200, {'id': job_id})
             except ValueError as exc:
                 self._json_response(400, {'error': 'call_stopped' if str(exc) == 'call_stopped' else 'empty_text'})
             return
@@ -3972,6 +3981,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/api/jarvis-voice/ask':
             if not self._decision_owner_authorized():
                 self._json_response(401, {'error': 'owner_token_required'})
+                return
+            if parse_qs(parsed.query).get('active') == ['1']:
+                self._json_response(200, {'items': jarvis_voice.jobs().active()})
                 return
             job = jarvis_voice.jobs().get(parse_qs(parsed.query).get('id', [''])[0])
             self._json_response(200 if job else 404, job or {'error': 'unknown_job'})

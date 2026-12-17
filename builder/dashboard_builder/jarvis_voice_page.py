@@ -158,6 +158,12 @@ _HTML = r"""<!doctype html>
     border-top:1px solid var(--line); background:var(--bg); }
   body:not([data-view="talk"]) .bar, body:not([data-view="talk"]) .compose { display:none; }
   /* написать Jarvis текстом (HQ#839): тот же чат, без голоса */
+  #pending { flex:0 0 auto; max-height:24vh; overflow:auto; }
+  body:not([data-view="talk"]) #pending { display:none; }
+  #pending > div { display:flex; align-items:center; gap:8px; padding:6px 16px; background:var(--soft); border-top:1px solid var(--line); }
+  #pending button { background:none; border:none; font-size:14px; cursor:pointer; padding:9px 0; min-height:40px; }
+  #pending button:first-child { flex:1; min-width:0; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #pending button:last-child { color:var(--err); font-weight:600; }
   .compose { flex:0 0 auto; display:flex; gap:8px; padding:10px 16px 0; background:var(--bg); border-top:1px solid var(--line); }
   .compose input { flex:1; min-width:0; height:42px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--fg);
     padding:0 16px; font:inherit; }
@@ -258,6 +264,7 @@ _HTML = r"""<!doctype html>
   <section class="view" id="v-sum" aria-label="Резюме разговора"><div class="pad" id="sum-body"></div></section>
   <section class="view" id="v-costs" aria-label="Расходы"><div class="pad" id="costs-body"><p class="empty">Загружаю…</p></div></section>
 
+  <div id="pending" aria-label="Задачи Jarvis" aria-live="polite"></div>
   <form class="compose" id="compose" autocomplete="off">
     <input id="say" type="text" maxlength="2000" placeholder="Написать Jarvis…" aria-label="Написать Jarvis">
     <button class="round" id="say-send" type="submit" aria-label="Отправить" title="Отправить">
@@ -304,7 +311,7 @@ _HTML = r"""<!doctype html>
   const toParent = msg => { if (EMBED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} };
 
   const api = async (method, path, body) => {
-    const r = await fetch(path, { method, credentials: 'same-origin', keepalive: !!(body && body.cancel_call),
+    const r = await fetch(path, { method, credentials: 'same-origin', keepalive: !!(body && (body.cancel_call || body.cancel_job)),
       headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     let data = {}; try { data = await r.json(); } catch (e) {}
     if (!r.ok) throw new Error(data.error || data.state || ('HTTP ' + r.status));
@@ -324,7 +331,15 @@ _HTML = r"""<!doctype html>
   }
   const note = text => bubble('sys', text);
   // Ответ Jarvis — в свой чат, даже если Макс уже открыл другой (HQ#839): там он не показывается, но сохраняется.
-  function keepAnswer(conv, text) {
+  function keepAnswer(conv, text, saved) {
+    if (saved && saved.length) {
+      // The server already appended these exact turns, possibly before this tab reopened.
+      if (conv === convId) for (const t of saved) {
+        if (turns.some(old => old.at === t.at && old.who === t.who && old.text === t.text)) continue;
+        bubble(t.who, t.text); turns.push(t);
+      }
+      refreshChats(); return;
+    }
     if (conv === convId) { bubble('jarvis', text); addTurn('jarvis', text); return; }
     if (!conv || goneIds.has(conv)) return;
     fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
@@ -364,6 +379,11 @@ _HTML = r"""<!doctype html>
     saving = (saving || Promise.resolve()).then(run, run);
     return saving;
   }
+  async function saveQuestion(conv) {
+    await saveNow(false);
+    // Retry an interrupted write before an answer can overtake its question.
+    if (conv === convId && failNoted) await saveNow(false);
+  }
   let failNoted = false;
   function saveFailed(bad) { if (bad && !failNoted) { failNoted = true; note('⚠️ Не сохраняется на Mac mini — разговор пока только в этой вкладке'); } if (!bad) failNoted = false; }
 
@@ -394,11 +414,14 @@ _HTML = r"""<!doctype html>
 
   function delegationPrompt() {
     const last = transcript.at(-1); if (!last) return { prompt: '', context: '' };
-    const recent = transcript.filter(f => f.end >= last.end - 300000).slice(-80);
     const ts = [];
-    for (const f of recent) { const t = ts.at(-1); if (t && t.who === f.who) t.text += f.text; else ts.push({ who: f.who, text: f.text }); }
+    for (const f of transcript) {
+      const t = ts.at(-1);
+      if (t && t.who === f.who && f.start - t.end < 1500) { t.text += f.text; t.end = f.end; }
+      else ts.push({ who: f.who, text: f.text, end: f.end });
+    }
     const lastUser = [...ts].reverse().find(t => t.who === 'user');
-    const context = ts.map(t => (t.who === 'user' ? 'User' : 'Voice assistant') + ': ' + t.text.replace(/\s+/g, ' ').trim()).filter(l => !l.endsWith(': ')).join('\n');
+    const context = ts.filter(t => t !== lastUser).map(t => (t.who === 'user' ? 'User' : 'Voice assistant') + ': ' + t.text.replace(/\s+/g, ' ').trim()).filter(l => !l.endsWith(': ')).join('\n').slice(-20000);
     const prompt = (lastUser ? lastUser.text : '').replace(/\s+/g, ' ').trim();
     return { prompt: prompt || context.slice(-400), context };
   }
@@ -411,7 +434,7 @@ _HTML = r"""<!doctype html>
   }
   async function askVoice(call, body) {
     if (call.stopped) return null;
-    const job = await api('POST', '/api/jarvis-voice/ask', { ...body, voice_call: call.id });
+    const job = await api('POST', '/api/jarvis-voice/ask', { ...body, voice_call: call.id, background: true });
     return call.stopped ? null : job;
   }
   async function onDelegation(id) {
@@ -421,46 +444,38 @@ _HTML = r"""<!doctype html>
     const vc = volumeCmd(prompt); if (vc) { if (userBuf) flushUser(); speak(id, volumeSay(vc)); return; }
     const conv = convId; activeDelegation = id; lastDelegationAt = Date.now(); setState('thinking', 'Jarvis смотрит на Mac mini…');
     think(id, 'Jarvis уже смотрит, это займёт несколько секунд.');
-    let job;
-    try { job = await askVoice(call, { text: prompt, context, conv: conv || undefined }); if (!job) return; }
-    catch (e) { if (call.stopped) return; speak(id, 'Не могу достучаться до Jarvis на Mac mini: ' + e.message); activeDelegation = null; setState('listening', 'Ошибка: ' + e.message); return; }
-    const started = Date.now(); let lastThink = Date.now(), lastTool = null, pollErrors = 0;
-    while (activeDelegation === id) {
-      await new Promise(r => setTimeout(r, 900));
-      let st;
-      try { st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id)); pollErrors = 0; }
-      catch (e) {
-        if (call.stopped || activeDelegation !== id) return;
-        pollErrors += 1;
-        const lost = e.message === 'owner_token_required' || e.message === 'unknown_job' || pollErrors >= 8;
-        if (lost || Date.now() - started > 230000) {
-          const why = e.message === 'owner_token_required' ? 'вход в Command Center истёк, обнови страницу' : 'связь с Jarvis потеряна';
-          speak(id, 'Не получил ответ: ' + why + '.'); activeDelegation = null; setState('listening', 'Ошибка: ' + why); return;
-        }
-        continue;
-      }
+    const current = () => !call.stopped && voiceCall === call && activeDelegation === id && convId === conv;
+    try {
+      flushUser(true); await saveQuestion(conv);
       if (call.stopped) return;
-      if (activeDelegation !== id) break;
-      if (st.state === 'done') {
-        const text = st.text || 'Готово.';
-        if (conv !== convId) { keepAnswer(conv, text); return; }
-        speak(id, text); keepAnswer(conv, text); activeDelegation = null; setState(speaking ? 'speaking' : 'listening', 'Слушаю'); return;
+      const job = await askVoice(call, { text: prompt, context, conv: conv || undefined });
+      if (!job) return;
+      let lastTool = null;
+      const st = await trackJob(job.id, conv, prompt, s => {
+        if (!current()) return;
+        if (s.seconds >= 20) {
+          speak(id, 'Продолжаю в фоне. Ответ появится в этом чате.');
+          activeDelegation = null; setState('listening', 'Слушаю');
+        } else if (s.tool && s.tool !== lastTool) {
+          lastTool = s.tool; think(id, 'Jarvis работает: ' + s.tool); statusEl.textContent = 'Jarvis работает: ' + s.tool;
+        }
+      });
+      if (current()) {
+        speak(id, st.state === 'done' ? st.text || 'Готово.' : jobError(st));
+        activeDelegation = null; setState(speaking ? 'speaking' : 'listening', 'Слушаю');
       }
-      if (st.state === 'error') { speak(id, 'Jarvis не ответил: ' + (st.error || 'ошибка')); activeDelegation = null; setState('listening', 'Ошибка: ' + (st.error || '')); return; }
-      if (st.tool && st.tool !== lastTool) { lastTool = st.tool; think(id, 'Jarvis работает: ' + st.tool); statusEl.textContent = 'Jarvis работает: ' + st.tool; lastThink = Date.now(); }
-      else if (Date.now() - lastThink > 12000) { think(id, 'Всё ещё смотрю, ещё немного.'); lastThink = Date.now(); }
-      if (Date.now() - started > 230000) { speak(id, 'Jarvis слишком долго думает, спроси ещё раз.'); activeDelegation = null; setState('listening'); return; }
+    } catch (e) {
+      if (!current()) return;
+      speak(id, 'Нет связи с Jarvis на Mac mini.'); activeDelegation = null; setState('listening', 'Ошибка: ' + e.message);
     }
-    // Макс открыл другой чат, пока Jarvis думал: ответ дождёмся и сохраним в этот чат.
-    if (conv !== convId) waitJob(job.id).then(st => { if (st.state === 'done') keepAnswer(conv, st.text || 'Готово.'); });
   }
 
   function flushVoice() { clearTimeout(voiceTimer); if (voiceBuf.trim()) { addTurn('voice', voiceBuf); if (voiceBubble) voiceBubble.classList.remove('live'); } voiceBuf = ''; voiceBubble = null; }
-  function flushUser() {
+  function flushUser(delegated = false) {
     clearTimeout(settleTimer); const u = userBuf; userBuf = '';
     if (userBubble) userBubble.classList.remove('live'); userBubble = null;
     if (u.trim()) { addTurn('you', u); const vc = volumeCmd(u);
-      if (isStop(u)) stop('phrase'); else if (vc) setVolume(vc); else if (ACTION.test(u)) ensureBrain(u); }
+      if (isStop(u)) stop('phrase'); else if (vc) setVolume(vc); else if (!delegated && ACTION.test(u)) ensureBrain(u); }
   }
   // Громкость голоса (Макс 17.12, HQ#833: «громче» / «тише» / «на максимум», «голос иногда плохо слышно»).
   // До 100% — громкость самого плеера (прежний путь звука). Выше — усиление WebAudio до ×3 с лимитером, чтобы не
@@ -522,15 +537,10 @@ _HTML = r"""<!doctype html>
       const { context } = delegationPrompt();
       note('Передаю Jarvis: «' + text.slice(0, 80) + '»');
       try {
+        await saveQuestion(conv);
         const job = await askVoice(call, { text, context, conv: conv || undefined });
         if (!job) return;
-        for (let i = 0; i < 260; i++) {
-          await new Promise(r => setTimeout(r, 900));
-          const st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id));
-          if (call.stopped) return;
-          if (st.state === 'done') { keepAnswer(conv, st.text || 'Готово.'); return; }
-          if (st.state === 'error') { note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка')); return; }
-        }
+        await trackJob(job.id, conv, text);
       } catch (e) { note('⚠️ Jarvis недоступен: ' + e.message); }
     }, 6000);
   }
@@ -711,33 +721,72 @@ _HTML = r"""<!doctype html>
   $('side-new').addEventListener('click', fresh);
 
   // Текстом в тот же чат: удобно за столом и для проверки без микрофона.
-  let typing = false;
-  async function waitJob(id, onTick) {
-    const t0 = Date.now(); let errs = 0;
-    while (Date.now() - t0 < 235000) {
-      await new Promise(r => setTimeout(r, 900));
-      let st;
-      try { st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(id)); errs = 0; }
-      catch (e) { if (++errs >= 8 || e.message === 'unknown_job' || e.message === 'owner_token_required') return { state: 'error', error: e.message }; continue; }
-      if (st.state !== 'running') return st;
-      if (onTick) onTick(st);
-    }
-    return { state: 'error', error: 'timeout' };
+  const tracking = new Map();
+  function jobError(st) {
+    if (st.error === 'turn_cancelled') return 'Задача остановлена.';
+    if (st.error === 'turn_timeout') return 'Задача остановлена через 30 минут.';
+    if (st.error === 'unknown_job') return 'Не удалось найти задачу на Mac mini. Проверь историю чата.';
+    return 'Не получил ответ. Проверь историю чата.';
   }
+  function trackJob(id, conv, label, onTick) {
+    if (!tracking.has(id)) {
+      const entry = { onTick };
+      entry.promise = monitorJob(id, conv, label, entry).finally(() => tracking.delete(id));
+      tracking.set(id, entry);
+    } else if (onTick) tracking.get(id).onTick = onTick;
+    return tracking.get(id).promise;
+  }
+  async function monitorJob(id, conv, label, entry) {
+    const row = document.createElement('div'), open = document.createElement('button'), cancel = document.createElement('button');
+    open.textContent = 'В работе · ' + label; open.title = label;
+    open.onclick = () => openChat(conv);
+    cancel.textContent = 'Остановить';
+    cancel.onclick = async () => {
+      cancel.disabled = true; cancel.textContent = 'Останавливаю…';
+      try {
+        const res = await api('POST', '/api/jarvis-voice/ask', { cancel_job: id });
+        if (!res.requested) cancel.textContent = 'Завершается…';
+      } catch (e) { cancel.disabled = false; cancel.textContent = 'Повторить остановку'; }
+    };
+    row.append(open, cancel); $('pending').appendChild(row);
+    let st, errors = 0, background = false;
+    try {
+      while (true) {
+        await new Promise(r => setTimeout(r, background ? 3000 : 900));
+        try { st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(id)); errors = 0; }
+        catch (e) {
+          if (++errors < 8 && !['unknown_job', 'owner_token_required'].includes(e.message)) continue;
+          st = { state: 'error', error: e.message }; break;
+        }
+        if (st.state !== 'running') break;
+        if (!background && st.seconds >= 20) {
+          background = true; open.textContent = 'В фоне · ' + label;
+        }
+        if (entry.onTick) entry.onTick(st);
+      }
+      if (st.state === 'done') keepAnswer(conv, st.text || 'Готово.', st.saved_turns);
+      else if (conv === convId) note(jobError(st));
+      return st;
+    } finally { row.remove(); }
+  }
+  async function restoreJobs() {
+    try {
+      const active = await api('GET', '/api/jarvis-voice/ask?active=1');
+      for (const j of active.items || []) trackJob(j.id, j.conv, j.label);
+    } catch (e) { /* owner may be signed out */ }
+  }
+  let typing = false;
   $('compose').addEventListener('submit', async e => {
     e.preventDefault(); const input = $('say'), text = input.value.replace(/\s+/g, ' ').trim();
     if (!text || typing) return; input.value = ''; typing = true;
     if (!convId) { convId = newConvId(); remember(convId); }
     const conv = convId;
-    bubble('you', text); addTurn('you', text); await saveNow(false);
-    const wait = bubble('sys', 'Jarvis думает…');
+    bubble('you', text); addTurn('you', text);
     try {
-      const job = await api('POST', '/api/jarvis-voice/ask', { text, context: '', conv });
-      const st = await waitJob(job.id, s => { if (s.tool) wait.textContent = 'Jarvis работает: ' + s.tool; });
-      wait.remove();
-      if (st.state === 'done') { keepAnswer(conv, st.text || 'Готово.'); if (conv === convId) saveNow(false); }
-      else if (conv === convId) note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка'));
-    } catch (err) { wait.remove(); if (conv === convId) note('⚠️ Jarvis недоступен: ' + err.message); }
+      await saveQuestion(conv);
+      const job = await api('POST', '/api/jarvis-voice/ask', { text, context: '', conv, background: true });
+      trackJob(job.id, conv, text).then(st => { if (st && st.state === 'done' && conv === convId && !st.saved_turns?.length) saveNow(false); });
+    } catch (err) { if (conv === convId) note('⚠️ Jarvis недоступен: ' + err.message); }
     finally { typing = false; }
   });
 
@@ -917,6 +966,7 @@ _HTML = r"""<!doctype html>
     let h = null; try { h = await refreshChats(); } catch (e) {}
     // Пока список грузился, Макс мог уже начать говорить или открыть чат — тогда ничего не переключаем.
     if (kept && h && finished && !convId && h.items.some(i => i.id === kept)) await openChat(kept);
+    restoreJobs();
     if (params.get('autostart') === '1') wakeStart();
   })();
   api('GET', '/api/jarvis-voice/status').then(st => { if (st.state !== 'ready' && finished) statusEl.textContent = 'Голос недоступен: ' + st.state; })

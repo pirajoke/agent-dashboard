@@ -122,6 +122,50 @@ class BridgeTests(unittest.TestCase):
 
 
 class JobsTests(unittest.TestCase):
+    def test_long_context_keeps_newest_20k_and_uses_background_deadline(self):
+        ws = FakeWS()
+        jobs = V.Jobs(V.Bridge(connect=lambda: ws))
+        ctx = "x" * 8000 + "я" * 19995 + "12345"
+        jid = jobs.start("short", ctx)
+        self.wait_done(jobs, jid)
+        self.assertEqual(next(m["params"] for m in ws.sent if m["method"] == "prompt.submit")["voice_context"], ctx[-20000:])
+        self.assertEqual(V.TURN_TIMEOUT_S, 1800)
+        self.assertEqual(H.context_for(None, ctx, V.CONTEXT_MAX), ctx[-20000:])
+
+    def wait_done(self, jobs, jid):
+        with jobs._ready:
+            self.assertTrue(jobs._ready.wait_for(lambda: jobs._jobs[jid]["state"] != "running", 3))
+
+    def test_background_two_chats_progress_cancel_queued_and_running(self):
+        seen, started, release = [], threading.Event(), threading.Event()
+
+        class Bridge:
+            def ask(self, text, ctx, on_progress, conv, cancel):
+                seen.append(text)
+                if text == "first":
+                    started.set()
+                    release.wait(3)
+                return "result " + text
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(H, "ROOT", Path(tmp)):
+            jobs = V.Jobs(Bridge())
+            first = jobs.start("first", conv="chat111", managed=True)
+            self.assertTrue(started.wait(2))
+            second = jobs.start("second", conv="chat111", managed=True)
+            other = jobs.start("other", conv="chat222", managed=True)
+            self.wait_done(jobs, other)
+            self.assertEqual(H.get("chat222")["turns"][0]["text"], "result other")
+            self.assertEqual({j["id"] for j in jobs.active()}, {first, second})
+            self.assertTrue(jobs.cancel_job(second))
+            self.wait_done(jobs, second)
+            self.assertTrue(jobs.cancel_job(first))
+            release.set()
+            self.wait_done(jobs, first)
+            self.assertEqual([jobs.get(j)["error"] for j in (first, second)], ["turn_cancelled"] * 2)
+            self.assertEqual(seen, ["first", "other"])
+            self.assertIsNone(H.get("chat111"))
+            self.assertFalse(jobs.cancel_job(other))
+
     def test_job_lifecycle(self):
         jobs = V.Jobs(V.Bridge(connect=lambda: FakeWS()))
         jid = jobs.start("  что   в системе  ", "ctx")
@@ -227,6 +271,8 @@ class RouteTests(unittest.TestCase):
     def test_all_api_routes_owner_only(self):
         with patch.object(V, "create_live_session") as live, patch.object(V, "jobs") as jobs:
             for method, path, body in (("GET", "/api/jarvis-voice/status", None), ("GET", "/api/jarvis-voice/ask?id=x", None),
+                                       ("GET", "/api/jarvis-voice/ask?active=1", None),
+                                       ("POST", "/api/jarvis-voice/ask", {"cancel_job": "0123456789abcdef"}),
                                        ("POST", "/api/jarvis-voice/live", {"sdp": "v=0"}),
                                        ("POST", "/api/jarvis-voice/ask", {"text": "привет"}),
                                        ("POST", "/api/jarvis-voice/reset", {"fresh": True}),
@@ -240,6 +286,19 @@ class RouteTests(unittest.TestCase):
             live.assert_not_called()
             jobs.assert_not_called()
             self.assertEqual(self.call("POST", "/api/jarvis-voice/ask", {"text": "x"}, origin="https://evil.example")["status"], 403)
+
+    def test_active_and_cancel_only_managed_jobs(self):
+        path = "/api/jarvis-voice/ask"
+        with patch.object(V, "jobs") as factory:
+            jobs = factory.return_value
+            jobs.active.return_value = [{"id": "0123456789abcdef"}]
+            jobs.cancel_job.return_value = True
+            self.assertEqual(self.call("GET", path + "?active=1")["payload"]["items"], jobs.active.return_value)
+            self.assertEqual(self.call("POST", path, {"cancel_job": "0123456789abcdef"}, origin="https://evil.example")["status"], 403)
+            self.assertEqual(self.call("POST", path, {"cancel_job": []})["status"], 400)
+            self.assertEqual(self.call("POST", path, {"cancel_job": "0123456789abcdef"})["payload"], {"requested": True})
+            jobs.cancel_job.assert_called_once_with("0123456789abcdef")
+            jobs.start.assert_not_called()
 
     def test_owner_flow(self):
         with patch.object(V, "create_live_session", return_value={"sdp": "ans", "session_id": "L"}):
@@ -881,6 +940,19 @@ class ChatsTests(unittest.TestCase):
         self.assertNotIn("telegram", conv)
         self.assertFalse(conv["ended"])
 
+    def test_closed_tab_persists_long_answer_once_without_reopening_or_resending(self):
+        with patch.object(H, "ENDED_HOOK") as end:
+            H.save("closed1", [{"who": "you", "text": "first", "at": 1}], ended=True)
+            parts = H.save_answer("closed1", "x" * 4000 + "tail")
+            self.assertEqual(len(parts), 2)
+            H.save("closed1", parts)
+            self.assertTrue(H.get("closed1")["ended"])
+            self.assertEqual(H.get("closed1")["turns"][1:], parts)
+            end.assert_called_once_with("closed1")
+            H.delete("closed1")
+            self.assertEqual(H.save_answer("closed1", "late"), [])
+            self.assertIsNone(H.get("closed1"))
+
     def test_typed_question_is_not_repeated_in_context(self):
         t0 = time.time() * 1000
         H.save("vchat10", [{"who": "you", "text": "Кодовое слово бегемот", "at": t0},
@@ -984,9 +1056,13 @@ class ChatsPageBrowserTests(unittest.TestCase):
       c.turns = c.turns.concat(body.turns.slice(0, 1).filter(t => !seen.has(t.who + '|' + t.text + '|' + t.at))); c.updated = now(); c.ended = !!body.ended; return res({ ok: true, have: c.turns.length });
     }
     if (p === '/api/jarvis-voice/history/delete') { delete STORE[body.id]; return res({ deleted: true }); }
+    if (p === '/api/jarvis-voice/ask' && u.searchParams.has('active')) return res({ items: [] });
+    if (p === '/api/jarvis-voice/ask' && body.cancel_job) { JOBS[body.cancel_job].cancelled = true; return res({ requested: true }); }
     if (p === '/api/jarvis-voice/ask' && m === 'POST') { ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 }; return res({ id }); }
     if (p === '/api/jarvis-voice/ask') { const j = JOBS[u.searchParams.get('id')];
-      if (j.b.text.startsWith('Долгий') && ++j.polls < 4) return res({ state: 'running' });
+      if (j.cancelled) return res({ state: 'error', error: 'turn_cancelled' });
+      if (j.b.text === 'Отмени') return res({ state: 'running', seconds: 300 });
+      if (j.b.text.startsWith('Долгий') && ++j.polls < 4) return res({ state: 'running', seconds: 300 });
       return res({ state: 'done', text: 'Ответ на «' + j.b.text + '»' }); }
     return res({}, 404);
   };
@@ -1023,6 +1099,10 @@ class ChatsPageBrowserTests(unittest.TestCase):
     window.confirm = () => true; const test = ASKS[0].conv;
     document.querySelector('.chat-row[data-id="' + test + '"] .del').click(); await until(() => !STORE[test] && rows('#side-list') === 1, 'deleted');
     out.deleted = true;
+    say('Отмени'); await until(() => $('pending').textContent.includes('В фоне'), 'background');
+    $('pending').querySelector('button:last-child').click();
+    await until(() => !$('pending').children.length, 'cancel');
+    out.cancelled = $('log').textContent.includes('Задача остановлена.');
   } catch (e) { if (e) out.error = String(e); }
   const pre = document.createElement('pre'); pre.id = 'result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
@@ -1057,6 +1137,8 @@ class ChatsPageBrowserTests(unittest.TestCase):
         self.assertEqual(first["log"], ["Привет, это тест", "Ответ на «Привет, это тест»"])
         self.assertEqual((first["ask"]["text"], first["ask"]["context"]), ("Привет, это тест", ""))
         self.assertTrue(first["ask"]["conv"].startswith("v"))
+        self.assertTrue(first["ask"]["background"])
+        self.assertTrue(out["cancelled"])
         self.assertEqual(first["kept"], first["ask"]["conv"])            # a reload reopens this chat
         self.assertEqual(out["current"], first["ask"]["conv"])
         self.assertEqual(out["afterNew"], 0)
