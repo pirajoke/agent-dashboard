@@ -52,6 +52,8 @@ _DONE_HINT = re.compile(r"(?i)\b(поставил|завёл|завел|созд
                         r"поменял|изменил|добавил|напомню|передал|готово)\b")
 _WAIT_HINT = re.compile(r"(?i)(ждёт тебя|ждет тебя|нужно твоё|нужно твое|нужен твой|подтверди|твоё решение|твое решение|"
                         r"реши|выбери|needs-max)")
+_STOP = re.compile(r"(?i)(выключ|отключ|заверш|законч|стоп|хватит|отбой|пока|спасибо за работу|конец связи|до свидания|"
+                   r"на сегодня|это вс|bye|thank|stop|that'?s all)")
 _INNER = re.compile(r"(~/|/Users/|\b[\w-]+\.(?:py|sh|json|jsonl|plist)\b)")
 
 
@@ -68,8 +70,8 @@ def _short(text: str, limit: int = ITEM_MAX) -> str:
 def has_substance(turns: list[dict]) -> bool:
     """Был ли разговор: слова Макса (без последней фразы выключения) и хоть один ответ."""
     mine = [t for t in turns if t.get("who") == "you"]
-    if mine and _words(mine[-1].get("text")) <= 7:
-        mine = mine[:-1]  # «Джарвис, выключись» содержанием не считается
+    if mine and _words(mine[-1].get("text")) <= 7 and _STOP.search(mine[-1].get("text") or ""):
+        mine = mine[:-1]  # «Джарвис, выключись» содержанием не считается, короткая просьба — считается
     answered = any(t.get("who") in ("voice", "jarvis") for t in turns)
     return answered and sum(_words(t.get("text")) for t in mine) >= MIN_MAX_WORDS
 
@@ -87,10 +89,13 @@ def fallback(conv: dict) -> dict:
             talked.append(_short(t["text"], 140))
         if t.get("who") in ("jarvis", "voice"):
             for s in _sentences(t.get("text")):
-                if (_ISSUE.search(s) or _DONE_HINT.search(s)) and len(done) < LIST_MAX and _short(s) not in done:
+                # Сначала «ждёт Макса»: «нужно твоё решение по #811» — не сделанное. Номер задачи сам по себе
+                # не доказывает, что дело сделано: нужен глагол «поставил / отправил / настроил…».
+                if _WAIT_HINT.search(s):
+                    if len(waiting) < 4 and _short(s) not in waiting:
+                        waiting.append(_short(s))
+                elif _DONE_HINT.search(s) and len(done) < LIST_MAX and _short(s) not in done:
                     done.append(_short(s))
-                elif _WAIT_HINT.search(s) and len(waiting) < 4 and _short(s) not in waiting:
-                    waiting.append(_short(s))
     return {"topic": _short(conv.get("title") or "Разговор с Jarvis", 80), "talked": talked, "done": done,
             "waiting": waiting, "by": "rules"}
 
@@ -221,14 +226,16 @@ class Summaries:
     def telegram_on(self) -> bool:
         return os.environ.get("JARVIS_VOICE_SUMMARY_TELEGRAM", "1") != "0"
 
-    def start(self, conv_id: str) -> bool:
+    def start(self, conv_id: str, *, orphaned: bool = False) -> bool:
+        """orphaned=True — «думаю» остался от прошлого запуска сервера (поток умер вместе с ним), собрать заново."""
         conv = H.get(conv_id)
         if not conv or not conv.get("ended"):
             return False
         old = conv.get("summary") or {}
         if old.get("state") in ("ready", "skipped"):
             return False
-        if old.get("state") == "thinking" and self._clock() - float(old.get("at") or 0) < STALE_THINKING_S:
+        if (old.get("state") == "thinking" and not orphaned
+                and self._clock() - float(old.get("at") or 0) < STALE_THINKING_S):
             return False
         with self._lock:
             if conv_id in self._busy:
@@ -268,10 +275,31 @@ class Summaries:
                                             "file": bool(sent.get("file"))}})
         return summary
 
+    def recover(self, max_age_s: float = 86400) -> list[str]:
+        """При старте сервера: законченные за сутки разговоры, чьё резюме прервал рестарт (автодеплой), собрать заново."""
+        now, out = self._clock(), []
+        try:
+            paths = list(H.ROOT.glob("*.json"))
+        except OSError:
+            return out
+        for path in paths:
+            try:
+                d = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if (d.get("ended") and (d.get("summary") or {}).get("state") == "thinking"
+                    and now - float(d.get("updated") or 0) < max_age_s and self.start(str(d.get("id")), orphaned=True)):
+                out.append(str(d.get("id")))
+        return out
+
     def view(self, conv_id: str) -> dict | None:
         conv = H.get(conv_id)
         if conv is None:
             return None
+        old = conv.get("summary") or {}
+        if (conv.get("ended") and old.get("state") == "thinking"
+                and self._clock() - float(old.get("at") or 0) >= STALE_THINKING_S and self.start(conv_id)):
+            conv = H.get(conv_id) or conv
         summary = conv.get("summary") or {"state": "waiting" if not conv.get("ended") else "thinking"}
         tg = conv.get("telegram") or {}
         return {"id": conv_id, "title": conv.get("title"), "started": conv.get("started"),

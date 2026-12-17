@@ -2027,6 +2027,8 @@ CALL_CHAT = call_chat.CallChat(_call_chat_runner, lambda: call_chat.chats_dir(HO
 VOICE_SUMMARIES = jarvis_voice_summary.Summaries(_call_chat_runner)
 if 'unittest' not in sys.modules:  # тесты импортируют сервер: никаких вызовов модели и отправок в Telegram
     jarvis_voice_history.ENDED_HOOK = VOICE_SUMMARIES.start
+    # Резюме, которые прервал прошлый рестарт (автодеплой), дособираются в фоне (ревью #388).
+    threading.Thread(target=VOICE_SUMMARIES.recover, daemon=True).start()
 
 
 def _architecture_payload() -> dict:

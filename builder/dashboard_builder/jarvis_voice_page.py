@@ -228,9 +228,9 @@ _HTML = r"""<!doctype html>
   const mainBtn = $('main'), muteBtn = $('mute'), freshBtn = $('fresh'), menu = $('menu'), moreBtn = $('more');
   const APPEND_LIMIT = 1400;
   // «Спасибо за работу, выключайся» и похожие (Макс 13.12). Короткие слова — только целой фразой, длинные — где угодно.
-  const STOP_ONLY = /^\s*((джарвис|jarvis)[\s,]+)?(стоп|хватит|отбой|пока|stop|bye|goodbye|выключись|выключайся|отключись|отключайся|закончи(м)?( разговор)?|заверши(м)?( (сессию|разговор))?|завершай( (сессию|разговор))?|это (всё|все)|на сегодня (всё|все))[\s.!,]*(джарвис|jarvis)?[\s.!]*$/i;
+  const STOP_ONLY = /^\s*((джарвис|jarvis)[\s,]+)?(стоп|хватит|отбой|пока|stop|bye|goodbye|выключись|выключайся|отключись|отключайся|закончи(м)?( разговор)?|заверши(м)?( (сессию|разговор))?|завершай( (сессию|разговор))?|это (всё|все)|на сегодня (всё|все))[\s.!,]*(джарвис|jarvis)?[\s.!,]*(пожалуйста|please)?[\s.!]*$/i;
   // Длинные фразы — в конце короткой реплики (до 7 слов): «передай команде спасибо за работу» не выключает.
-  const STOP_END = /(выключайся|выключись|отключайся|отключись|спасибо за работу|конец связи|заканчиваем разговор|закончим разговор|заверши(м)? (сессию|разговор)|завершай (сессию|разговор)|до свидания|thank you|thanks|goodbye|that'?s all)[\s.!,]*(джарвис|jarvis)?[\s.!]*$/i;
+  const STOP_END = /(выключайся|выключись|отключайся|отключись|спасибо за работу|конец связи|заканчиваем разговор|закончим разговор|заверши(м)? (сессию|разговор)|завершай (сессию|разговор)|до свидания|thank you|thanks|goodbye|that'?s all)[\s.!,]*(джарвис|jarvis)?[\s.!,]*(пожалуйста|please)?[\s.!]*$/i;
   // Вопрос о выключении — не команда (Макс 17.12): «как тебя выключить?», «а если скажу „выключись“, что будет?»,
   // «не выключайся». Знак вопроса, вопросительное начало или «как/чтобы … выключ…» — разговор продолжается.
   const NOT_STOP = /\?|^\s*((джарвис|jarvis)[\s,]+)?(а\s+)?(как|почему|зачем|что|когда|где|можно|можешь|сможешь|если|how|why|what|can|could|should|do you)(\s|$)|(^|\s)(как|чтобы|если)\s.*(выключ|отключ|заверш|законч)|(^|\s)не\s+(выключайся|выключись|отключайся|отключись|завершай|заканчивай)/i;
@@ -481,20 +481,18 @@ _HTML = r"""<!doctype html>
     if (audio) { audio.srcObject = null; audio.pause(); }
     pc = dc = mic = audio = null; activeDelegation = null; muted = false; muteBtn.setAttribute('aria-pressed', 'false'); muteBtn.setAttribute('aria-label', 'Выключить микрофон');
   }
-  let byPhrase = false;
   function finish(reason) {
     if (finished) return; finished = true; flushUser(); flushVoice(); cleanup(); saveNow(true);
     const ok = reason === 'close_requested';
     setState('idle', ok ? 'Разговор сохранён. Он в «Истории».' : 'Связь прервалась. Нажми на точку, чтобы начать снова.');
     if (turns.length) note(ok ? 'Разговор закончен и сохранён' : 'Связь прервалась · сказанное сохранено');
-    byPhrase = false;
     if (convId && turns.some(t => t.who === 'you') && !leaving) showSummary(convId);
   }
   function stop(why) {
-    if (finished) return; if (why === 'phrase') byPhrase = true;
+    if (finished) return;
     if (!send({ type: 'session.close' })) { finish('close_requested'); return; } setTimeout(() => finish('close_requested'), 4000);
   }
-  const toggle = () => { if (finished) { finished = false; start(); } else stop(); };
+  const toggle = () => { if (finished) { finished = false; view('talk'); start(); } else stop(); };
   dot.addEventListener('click', toggle);
   mainBtn.addEventListener('click', toggle);
   muteBtn.addEventListener('click', () => { muted = !muted; if (mic) mic.getAudioTracks().forEach(t => t.enabled = !muted);
@@ -593,7 +591,7 @@ _HTML = r"""<!doctype html>
       : s.blocked ? 'нет доступа к микрофону — разреши его сайту' : s.on ? 'слушаю «Джарвис» / «Hey Jarvis»' : 'включать голосом';
   }
   if (EMBED) toParent({ type: 'jarvis-wake-query' });
-  else { localWake = makeJarvisWake(() => { if (finished) { finished = false; start(); } }, showWake); showWake(localWake.state()); }
+  else { localWake = makeJarvisWake(() => { if (finished) { finished = false; view('talk'); start(); } }, showWake); showWake(localWake.state()); }
   wakeItem.addEventListener('click', () => { const on = wakeItem.getAttribute('aria-checked') !== 'true';
     if (localWake) localWake.set(on); else toParent({ type: 'jarvis-wake-set', on }); });
   window.addEventListener('message', e => {
