@@ -46,6 +46,7 @@ function setup(channel) {
     mediaSettings: null, mediaDigests: null, mediaComments: [], mediaChannelPosts: [],
     mmHeaders: () => ({}),
     fetch: url => requests[url].promise,
+    mediaStudio: { clear() { context.studioCleared = true; } },
     mediaDirectoryLoad() {}, mediaDirectoryClear() {},
     mediaScheduleLoad() {}, mediaScheduleClear() {},
     mediaDayReportLoad() {},
@@ -57,6 +58,7 @@ function setup(channel) {
   return {
     requests, load: () => context.mediaLoad(),
     state: () => ({
+      studioCleared: !!context.studioCleared,
       hidden: node('media-body').hidden,
       chrome: context.mediaChannel,
       feed: node('media-publication-list').innerHTML,
@@ -127,5 +129,6 @@ class MediaIndependentLoadingTests(unittest.TestCase):
         self.assertIn("X draft", states["beforeRevocation"]["feed"])
         for endpoint, state in states["denied"].items():
             with self.subTest(denied=endpoint):
+                self.assertTrue(state["studioCleared"])
                 self.assertTrue(state["hidden"])
                 self.assertEqual(state["feed"], "")
