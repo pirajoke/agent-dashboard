@@ -33,6 +33,7 @@ CHECK_PATIENCE = timedelta(days=1)
 DELIVERY_SWEEP_MAX_AGE = timedelta(days=14)
 RESTRICTION_PAUSE = timedelta(hours=24)
 MAX_QUEUED = 90
+CAPACITY_STATUSES = ("queued", "sending", "published")
 # Finished posts shown with the queue. A post that waits or needs the owner is never left out.
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
@@ -376,7 +377,7 @@ def experiment_tags(raw: object) -> dict:
     return raw
 
 
-def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = None) -> dict:
+def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = None, per_day=None) -> dict:
     """Plan a new post in the owner's slot, or in the next free one when `due_at` is absent."""
     platform = config.get("platform", "instagram")
     if not isinstance(body, dict):
@@ -429,7 +430,7 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         ).fetchone()[0]
         if count >= MAX_QUEUED:
             raise ScheduleError("queue_full", 409)
-        free = list(_free_slots(conn, config, account, now))
+        free = list(_free_slots(conn, config, account, now, per_day))
         if "due_at" in body and wanted not in free:
             raise ScheduleError("slot_unavailable", 409)
         if not free:
@@ -467,14 +468,37 @@ def lane_paused(config: dict, *, db_path=None, now: datetime | None = None) -> b
     return until is not None and until > _utc(now)
 
 
-def _free_slots(conn, config: dict, account: str, now: datetime):
+def _daily_limit(config, per_day):
+    return min(len(slots) for slots in config["week"].values()) if per_day is None else per_day
+
+
+def _slot_usage(conn, account, zone, first_day, stop_day, *, exclude_id="", moving_until=None):
+    """Occupied times and daily usage over whole calendar days, including earlier releases."""
+    start = datetime.combine(first_day, time.min, tzinfo=zone).astimezone(timezone.utc)
+    stop = datetime.combine(stop_day, time.min, tzinfo=zone).astimezone(timezone.utc)
+    occupied, filled = set(), Counter()
+    for row in conn.execute("""
+        SELECT due_at, status FROM media_schedule_queue
+        WHERE account = ? AND id <> ? AND due_at >= ? AND due_at < ? AND status <> 'cancelled'
+    """, (account, exclude_id, _stamp(start), _stamp(stop))):
+        occupied.add(row["due_at"])
+        if moving_until is not None and row["status"] == "queued" and row["due_at"] <= moving_until:
+            continue  # The worker is moving these reservations out of the pause.
+        if row["status"] in CAPACITY_STATUSES:
+            day = datetime.fromisoformat(row["due_at"]).astimezone(zone).date()
+            filled[day.isoformat()] += 1
+    return occupied, filled
+
+
+def _free_slots(conn, config: dict, account: str, now: datetime, per_day, *, exclude_id=""):
     now = max(now, _pause_deadline(conn, account) or now)
-    occupied = {row[0] for row in conn.execute(
-        "SELECT due_at FROM media_schedule_queue WHERE account = ? AND due_at > ? AND status <> 'cancelled'",
-        (account, _stamp(now)),
-    )}
+    limit = _daily_limit(config, per_day)
+    zone = ZoneInfo(config["timezone"])
+    first_day = now.astimezone(zone).date()
+    occupied, filled = _slot_usage(conn, account, zone, first_day, first_day + timedelta(days=35),
+                                   exclude_id=exclude_id)
     return (slot["due_at"] for due, slot in _calendar(config, now, 35)
-            if due > now and slot["due_at"] not in occupied)
+            if due > now and slot["due_at"] not in occupied and filled[slot["date"]] < limit)
 
 
 @contextmanager
@@ -508,7 +532,7 @@ def cancel(config: dict, job_id: str, *, db_path=None, now: datetime | None = No
         return _public_row(_row(conn, row["id"]), now)
 
 
-def restore(config: dict, job_id: str, *, db_path=None, now: datetime | None = None) -> dict:
+def restore(config: dict, job_id: str, *, db_path=None, now: datetime | None = None, per_day=None) -> dict:
     """Return a stopped post to its own slot, or to the next free one when that is gone."""
     now = _utc(now)
     account = _queue_account(config)
@@ -518,7 +542,7 @@ def restore(config: dict, job_id: str, *, db_path=None, now: datetime | None = N
         saved = conn.execute("SELECT edition, payload FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
         if _same_post(conn, config, saved["edition"], saved["payload"], row["id"]):
             raise ScheduleError("duplicate_post", 409)
-        free = list(_free_slots(conn, config, account, now))
+        free = list(_free_slots(conn, config, account, now, per_day, exclude_id=row["id"]))
         if not free:
             raise ScheduleError("no_free_slot", 409)
         _plan(conn, row["id"], row["due_at"] if row["due_at"] in free else free[0])
@@ -535,24 +559,32 @@ def _plan(conn, job_id: str, due_at: str) -> None:
     """, (due_at, job_id))
 
 
-def move(config: dict, job_id: str, due_at: object, *, db_path=None, now: datetime | None = None) -> dict:
+def move(config: dict, job_id: str, due_at: object, *, db_path=None, now: datetime | None = None, per_day=None) -> dict:
     """Give a planned post another free slot of the same calendar."""
     now = _utc(now)
     with _owned_row(config, job_id, "move", db_path, now) as (conn, row):
         if due_at != row["due_at"]:
-            if due_at not in _free_slots(conn, config, _queue_account(config), now):
+            if due_at not in _free_slots(conn, config, _queue_account(config), now, per_day, exclude_id=row["id"]):
                 raise ScheduleError("slot_unavailable", 409)
             _plan(conn, row["id"], due_at)
         return _public_row(_row(conn, row["id"]), now)
 
 
-def publish_now(config: dict, job_id: str, *, db_path=None, now: datetime | None = None) -> dict:
+def publish_now(config: dict, job_id: str, *, db_path=None, now: datetime | None = None, per_day=None) -> dict:
     """Make a planned post due at once. The worker sends it like any other, exactly once."""
     now = _utc(now)
+    account = _queue_account(config)
     with _owned_row(config, job_id, "now", db_path, now) as (conn, row):
-        if (_pause_deadline(conn, _queue_account(config)) or now) > now:
+        if (_pause_deadline(conn, account) or now) > now:
             raise ScheduleError("paused_restriction", 409)
         if datetime.fromisoformat(row["due_at"]) > now:
+            zone = ZoneInfo(config["timezone"])
+            day = now.astimezone(zone).date()
+            # Count today's other posts so this post is counted once. A day
+            # already over its limit still cannot accept an immediate send.
+            _, filled = _slot_usage(conn, account, zone, day, day + timedelta(days=1), exclude_id=row["id"])
+            if filled[day.isoformat()] >= _daily_limit(config, per_day):
+                raise ScheduleError("daily_limit_reached", 409)
             _plan(conn, row["id"], _stamp(now))
         return _public_row(_row(conn, row["id"]), now)
 
@@ -596,20 +628,20 @@ def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None
         return _public_row(_row(conn, job_id), now)
 
 
-def act(config: dict, body: dict, *, db_path=None, now: datetime | None = None) -> dict:
+def act(config: dict, body: dict, *, db_path=None, now: datetime | None = None, per_day=None) -> dict:
     """One owner request from the page: an action on a row, or a new post."""
     keys, options = set(body), {"db_path": db_path, "now": now}
     if keys == {"cancel_id"}:
         return cancel(config, body["cancel_id"], **options)
     if keys == {"restore_id"}:
-        return restore(config, body["restore_id"], **options)
+        return restore(config, body["restore_id"], per_day=per_day, **options)
     if keys == {"now_id"}:
-        return publish_now(config, body["now_id"], **options)
+        return publish_now(config, body["now_id"], per_day=per_day, **options)
     if keys == {"move_id", "due_at"}:
-        return move(config, body["move_id"], body["due_at"], **options)
+        return move(config, body["move_id"], body["due_at"], per_day=per_day, **options)
     if keys == {"edit_id", "title", "text"}:
         return edit(config, body["edit_id"], body["title"], body["text"], **options)
-    return enqueue(config, body, **options)
+    return enqueue(config, body, per_day=per_day, **options)
 
 
 def image(config: dict, job_id: object, number: object, *, db_path=None) -> tuple[bytes, str] | None:
@@ -633,10 +665,14 @@ def image(config: dict, job_id: object, number: object, *, db_path=None) -> tupl
     return data, "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
 
 
-def overview(config: dict, *, db_path=None, now: datetime | None = None, provider_configured=False) -> dict:
+def overview(config: dict, *, db_path=None, now: datetime | None = None, provider_configured=False,
+             per_day=None) -> dict:
     now = _utc(now)
     calendar = list(_calendar(config, now, 7))
     account = _queue_account(config)
+    limit = _daily_limit(config, per_day)
+    zone = ZoneInfo(config["timezone"])
+    first_day = now.astimezone(zone).date()
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN")
         paused_until = _pause_deadline(conn, account)
@@ -650,16 +686,30 @@ def overview(config: dict, *, db_path=None, now: datetime | None = None, provide
             ORDER BY CASE status WHEN 'queued' THEN 0 WHEN 'sending' THEN 0 ELSE 1 END,
                 CASE WHEN status IN ('queued', 'sending') THEN due_at END, due_at DESC, id
         """, (account, account, DISPLAY_LIMIT))]
+        for row in queue:
+            if row["status"] == "queued":
+                row["schedule_date"] = datetime.fromisoformat(row["due_at"]).astimezone(zone).date().isoformat()
         last_slot = calendar[-1][1]["due_at"]
         occupied = {row["due_at"]: _public_row(row, now) for row in conn.execute(f"""
             SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE account = ? AND status <> 'cancelled'
                 AND due_at BETWEEN ? AND ?
         """, (account, calendar[0][1]["due_at"], last_slot))}
+        _, filled = _slot_usage(conn, account, zone, first_day, first_day + timedelta(days=7))
     slots = []
     for due, slot in calendar:
         row = occupied.get(slot["due_at"])
-        status = "passed" if due <= now else "paused" if paused_until and due <= paused_until else "free"
-        slots.append({**slot, "status": status, **(row or {})})
+        used = filled[slot["date"]]
+        status = "free" if used < limit else "full"
+        if due <= now:
+            status = "passed"
+        elif paused_until and due <= paused_until:
+            status = "paused"
+        # A slot at the exact limit is only viable if a post vacates another
+        # reservation on this same day. An over-limit or paused day stays closed.
+        projected = {**slot, "status": status, **(row or {})}
+        if row is None and status == "full" and used == limit and limit > 0:
+            projected["move_within_day"] = True
+        slots.append(projected)
     return {**config, "slots": slots, "queue": queue, "provider_configured": bool(provider_configured),
             "paused_until": _stamp(paused_until) if paused_until else None}
 
@@ -725,20 +775,9 @@ def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, rea
         if retry_until <= earliest:
             end = today
     days = max(0, (end - today).days)
-    occupied, filled = set(), Counter()
     if days and per_day:
-        start = datetime.combine(today, time.min, tzinfo=zone).astimezone(timezone.utc)
-        stop = datetime.combine(end, time.min, tzinfo=zone).astimezone(timezone.utc)
-        for slot in conn.execute("""
-            SELECT due_at, status FROM media_schedule_queue
-            WHERE account = ? AND id <> ? AND due_at >= ? AND due_at < ? AND status <> 'cancelled'
-        """, (account, row["id"], _stamp(start), _stamp(stop))):
-            occupied.add(slot["due_at"])
-            if paused_until is not None and slot["status"] == "queued" and slot["due_at"] <= _stamp(paused_until):
-                continue  # These reservations are also moving, so they do not fill the day's quota.
-            if slot["status"] in ("queued", "sending", "published"):
-                day = datetime.fromisoformat(slot["due_at"]).astimezone(zone).date()
-                filled[day.isoformat()] += 1
+        occupied, filled = _slot_usage(conn, account, zone, today, end, exclude_id=row["id"],
+                                       moving_until=_stamp(paused_until) if paused_until is not None else None)
         for due, slot in _calendar(config, earliest, days):
             if retry_until is not None and due > retry_until:
                 break
@@ -856,8 +895,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
     fixed_now, now = now, _utc(now)
     is_x = config.get("platform") == "x"
     account = _queue_account(config)
-    if per_day is None:
-        per_day = min(len(slots) for slots in config["week"].values())
+    per_day = _daily_limit(config, per_day)
     checking_legacy = (provider_configured and check_restriction is not None
                        and _backfill_restrictions(account, now, db_path, check_restriction))
     with _db(db_path) as conn, conn:

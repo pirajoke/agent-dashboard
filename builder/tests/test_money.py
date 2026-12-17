@@ -487,6 +487,19 @@ class StatsAdviceTests(unittest.TestCase):
         self.assertEqual(stats["unconverted"], [{"currency": "EUR", "cents": 1250}])
         json.dumps(stats, allow_nan=False)
 
+    def test_stats_month_without_fx_keeps_converted_part(self):
+        # #380, ревью #389: итог null (у части операций нет курса) — месяц остаётся с converted_cents, неполный;
+        # ноль и минус — тоже суммы; без обеих сумм месяца нет.
+        row = lambda m, total, conv, complete=True: {"month": m, "total_cents": total, "converted_cents": conv,
+                                                      "complete": complete, "days_with_data": 30, "categories": [], "top": []}
+        self.write("money-stats.json", {"currency": "RUB", "months": [
+            row("2026-08", 400000, 400000), row("2026-09", None, 120000), row("2026-10", None, 0),
+            row("2026-11", None, -500), row("2026-12", None, None), row("2027-01", None, 1.5)]})
+        months = money.stats(self.base)["months"]
+        self.assertEqual([(m["month"], m["total_cents"], m["converted_cents"], m["complete"]) for m in months], [
+            ("2026-08", 400000, 400000, True), ("2026-09", None, 120000, False), ("2026-10", None, 0, False),
+            ("2026-11", None, -500, False)])
+
     def test_stats_change_keeps_sign_and_precision(self):
         # Ревью #364: −0,04% из файла доходит до страницы как −0,04, а не −0,0
         self.write("money-stats.json", {"currency": "RUB", "since": "2024-10-01", "months": [],

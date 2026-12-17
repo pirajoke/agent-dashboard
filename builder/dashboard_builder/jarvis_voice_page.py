@@ -52,6 +52,13 @@ _HTML = r"""<!doctype html>
   body:not(.embed) .only-embed { display:none; }
   body.embed .only-page { display:none; }
   .back { display:none; }
+  /* «← Назад» в Командный центр (Макс 17.12, HQ#809): видно сразу, не прячется в иконку. */
+  .home { display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 13px 0 9px; flex:0 0 auto; border-radius:999px;
+    border:1px solid var(--line); background:var(--card); color:var(--fg); font-weight:600; font-size:14px; text-decoration:none; cursor:pointer; }
+  .home:hover, .home:focus-visible { background:var(--soft); outline:none; }
+  .home:focus-visible { box-shadow:0 0 0 2px var(--acc); }
+  .home svg { width:16px; height:16px; }
+  body:not([data-view="talk"]) .home { display:none; }
   body[data-view="history"] .back, body[data-view="conv"] .back, body[data-view="costs"] .back { display:inline-grid; }
 
   /* меню */
@@ -146,6 +153,8 @@ _HTML = r"""<!doctype html>
 <body data-view="talk">
 <div class="app">
   <header class="top">
+    <a class="home" id="home" href="/" title="Вернуться в Командный центр" aria-label="Назад в Командный центр">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Назад</a>
     <button class="icon back" id="back" type="button" aria-label="Назад к разговору" title="Назад">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
     <div class="who"><span class="mini" aria-hidden="true"></span><b id="title">Jarvis</b><small id="sub" aria-live="polite">готов</small></div>
@@ -157,8 +166,6 @@ _HTML = r"""<!doctype html>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 18h14"/></svg></button>
     <button class="icon only-embed" id="off" type="button" aria-label="Выключить Jarvis" title="Выключить">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <a class="icon only-page" href="/" aria-label="Command Center" title="Command Center">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></a>
   </header>
   <div class="menu" id="menu" role="menu" hidden>
     <button type="button" role="menuitemcheckbox" id="m-wake" aria-checked="false"><span>«Hey Jarvis»<span class="sub" id="m-wake-sub">включать голосом</span></span><span class="switch" aria-hidden="true"></span></button>
@@ -213,6 +220,14 @@ _HTML = r"""<!doctype html>
   let turns = [], convId = null, saveTimer = null, localWake = null, savedCount = 0, saving = null;
 
   const params = new URLSearchParams(location.search), EMBED = params.get('embed') === '1' && window.parent !== window;
+  // Orange Audio's tag for the talk it opened this page for (?talk=…, HQ#828): read once and removed from the address,
+  // so a reload, a synced tab or a copied link does not carry it into another talk; only the page's first talk sends it.
+  const TALK = /^[A-Za-z0-9-]{1,64}$/.test(params.get('talk') || '') ? params.get('talk') : undefined;
+  if (params.has('talk')) {
+    params.delete('talk');
+    try { history.replaceState(history.state, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash); } catch (e) {}
+  }
+  let talkSid = null;
   if (EMBED) document.body.classList.add('embed');
   const toParent = msg => { if (EMBED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} };
 
@@ -438,7 +453,9 @@ _HTML = r"""<!doctype html>
   const SOURCE = params.get('autostart') === '1' ? 'wake' : (EMBED ? 'dock' : 'page');
   function report() {
     if (!talk) return;
-    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000), source: SOURCE });
+    if (TALK && talkSid === null) talkSid = talk.id;  // the talk Orange Audio opened the page for
+    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000), source: SOURCE,
+      talk: TALK && talk.id === talkSid ? TALK : undefined });
     fetch('/api/jarvis-voice/usage', { method: 'POST', credentials: 'same-origin', keepalive: true,
       headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
   }
@@ -500,6 +517,18 @@ _HTML = r"""<!doctype html>
   // «Выключить» закрывает панель сразу: разговор сначала закрывается и сохраняется как законченный (с записью в CRM).
   $('off').addEventListener('click', () => { if (!finished) { send({ type: 'session.close' }); finish('close_requested'); }
     Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]).then(() => toParent({ type: 'jarvis-dock-off' })); });
+
+  // «← Назад»: во встроенной панели сворачивает её (Командный центр уже под ней), на отдельной странице
+  // сначала закрывает и сохраняет разговор (как «Выключить»), потом открывает главную Командного центра.
+  let leaving = false;
+  $('home').addEventListener('click', e => {
+    if (EMBED) { e.preventDefault(); toParent({ type: 'jarvis-dock-minimize' }); return; }
+    if (finished && !saving) return;
+    e.preventDefault(); if (leaving) return; leaving = true;
+    if (!finished) { send({ type: 'session.close' }); finish('close_requested'); }
+    statusEl.textContent = 'Сохраняю разговор и возвращаюсь…';
+    Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]).then(() => { location.href = '/'; });
+  });
 
   // «Hey Jarvis»: во встроенной панели слушает кнопка снаружи, на отдельной странице — сама страница.
   const wakeItem = $('m-wake'), wakeSub = $('m-wake-sub');

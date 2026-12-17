@@ -67,8 +67,14 @@ def _private_bytes(path: Path) -> bytes:
     return raw
 
 
+def _lane(platform):
+    if platform not in LANES:
+        raise media_schedule.ScheduleError("invalid_schedule_platform")
+    return LANES[platform]
+
+
 def config(platform: str = "instagram") -> dict | None:
-    lane = LANES[platform]
+    lane = _lane(platform)
     data = _read(lane.config)
     if data is None:
         return None
@@ -81,6 +87,7 @@ def config(platform: str = "instagram") -> dict | None:
 
 def per_day(platform: str, slots: int) -> int:
     """How many posts a day whoever prepares them should plan; never more than the day has slots."""
+    _lane(platform)
     try:
         wanted = (_read(PER_DAY_FILE) or {}).get(platform)
     except (OSError, ValueError):
@@ -94,6 +101,7 @@ def _slots_a_day(schedule: dict) -> int:
 
 def set_per_day(platform: str, schedule: dict, value: object) -> dict:
     """The owner's number. Posts that are already planned stay where they are."""
+    _lane(platform)
     most = _slots_a_day(schedule)
     if type(value) is not int or not 0 <= value <= most:
         raise media_schedule.ScheduleError("invalid_per_day")
@@ -163,9 +171,10 @@ def overview(platform: str = "instagram") -> dict:
     health = _health(platform)
     credentials = health.get("provider_configured") is True
     available = credentials and health.get("editorial_filter") is True
-    data = media_schedule.overview(schedule, provider_configured=available)
     most = _slots_a_day(schedule)
-    return {**data, "state": "ready", "per_day": per_day(platform, most), "max_per_day": most, "worker_online": bool(health),
+    limit = per_day(platform, most)
+    data = media_schedule.overview(schedule, provider_configured=available, per_day=limit)
+    return {**data, "state": "ready", "per_day": limit, "max_per_day": most, "worker_online": bool(health),
             "provider_configured": credentials, "editorial_filter": health.get("editorial_filter") is True}
 
 
@@ -180,7 +189,7 @@ def act(platform: str, schedule: dict, body: dict) -> dict:
         access = health.get("credentials", health.get("provider_configured"))
         if access is not True or health.get("editorial_filter") is not True:
             raise media_schedule.ScheduleError("sender_unavailable", 409)
-    return media_schedule.act(schedule, body)
+    return media_schedule.act(schedule, body, per_day=per_day(platform, _slots_a_day(schedule)))
 
 
 def record_health(*, provider_configured: bool, editorial_filter: bool, platform: str = "instagram",

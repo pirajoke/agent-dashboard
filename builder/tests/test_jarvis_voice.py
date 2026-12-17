@@ -271,8 +271,10 @@ class RouteTests(unittest.TestCase):
     def test_usage_and_costs_owner_flow(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(U, "USAGE_FILE", Path(tmp) / "u.jsonl"), \
                 patch.object(V, "brain_usage_cached", side_effect=V.Unavailable("no_token")):
-            ok = self.call("POST", "/api/jarvis-voice/usage", {"session_id": "s1", "seconds": 120, "source": "dock"})
+            ok = self.call("POST", "/api/jarvis-voice/usage", {"session_id": "s1", "seconds": 120, "source": "dock",
+                                                               "talk": "T-828"})
             self.assertEqual(ok["status"], 200)
+            self.assertEqual(json.loads((Path(tmp) / "u.jsonl").read_text().splitlines()[0])["talk"], "T-828")
             self.assertEqual(self.call("POST", "/api/jarvis-voice/usage", {"session_id": "../x", "seconds": 1})["status"], 400)
             self.assertEqual(self.call("POST", "/api/jarvis-voice/usage", {"session_id": "s1", "seconds": -1})["status"], 400)
             costs = self.call("GET", "/api/jarvis-voice/costs")["payload"]
@@ -328,6 +330,24 @@ class UsageTests(unittest.TestCase):
             self.assertEqual(v["days"][-1]["minutes"], 1.5)
             total = U.summary(brain_loader=lambda: {"month": {"usd": 3.0}}, now=now)
             self.assertEqual(total["month_total_usd"], round(v["month"]["usd"] + 3.0, 2))
+
+    def test_talk_tag_recorded_only_when_valid(self):
+        # HQ#828: Orange Audio finds its own talk by the tag it put in the page URL
+        with tempfile.TemporaryDirectory() as tmp, patch.object(U, "USAGE_FILE", Path(tmp) / "u.jsonl"):
+            U.record("a", 0, talk="6F1C2B7E-0A4D-4F55-9E7B-1D2C3B4A5F60")
+            U.record("a", 30, talk="../../etc")
+            U.record("a", 60, talk=7)
+            U.record("a", 75, talk="A" * 64 + "\n")
+            U.record("a", 90)
+            rows = [json.loads(line) for line in (Path(tmp) / "u.jsonl").read_text().splitlines()]
+        self.assertEqual(rows[0]["talk"], "6F1C2B7E-0A4D-4F55-9E7B-1D2C3B4A5F60")
+        self.assertTrue(all("talk" not in r for r in rows[1:]))
+
+    def test_page_sends_its_talk_tag(self):
+        from dashboard_builder.jarvis_voice_page import PAGE
+        self.assertIn(b"params.get('talk')", PAGE)
+        self.assertIn(b"talk: TALK && talk.id === talkSid ? TALK : undefined", PAGE)
+        self.assertIn(b"history.replaceState", PAGE)  # gone from the address once read
 
     def test_device_of(self):
         self.assertEqual(U.device_of("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0)"), "phone")
@@ -464,6 +484,36 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertNotIn("/api/", dock)
         self.assertNotIn("jd-bar", dock)  # шапка теперь внутри страницы
 
+    def test_back_button_to_command_center(self):
+        """«← Назад» (HQ#809): видна в шапке разговора, закрывает и сохраняет разговор, потом ведёт на главную."""
+        page = PAGE.decode()
+        header = page.split('<header class="top">', 1)[1].split("</header>", 1)[0]
+        self.assertTrue(header.lstrip().startswith('<a class="home" id="home" href="/"'))
+        self.assertIn("Назад</a>", header)
+        self.assertNotIn('aria-label="Command Center"', header)  # старая незаметная иконка-домик убрана
+        self.assertIn('body:not([data-view="talk"]) .home { display:none; }', page)
+        handler = page.split("let leaving = false;", 1)[1].split("// «Hey Jarvis»", 1)[0]
+        harness = """
+const run = (embed, finished0) => {
+  const log = []; let h = null, finished = finished0, saving = null; const EMBED = embed;
+  const $ = () => ({ addEventListener: (t, f) => { h = f; } });
+  const send = m => { log.push('send:' + m.type); return true; };
+  const finish = r => { finished = true; log.push('finish:' + r); saving = Promise.resolve(); };
+  const toParent = m => log.push('parent:' + m.type);
+  const statusEl = {}; const location = { set href(v) { log.push('go:' + v); } };
+  const setTimeout = (f) => 0;
+  let leaving = false;
+  eval(HANDLER);
+  let prevented = false; h({ preventDefault() { prevented = true; } });
+  h({ preventDefault() {} });  // двойной клик не закрывает дважды
+  return new Promise(r => global.setTimeout(() => r({ log, prevented }), 20));
+};
+Promise.all([run(false, false), run(true, false), run(false, true)]).then(o => console.log(JSON.stringify(o)));
+""".replace("HANDLER", json.dumps(handler))
+        talking, embed, idle = self.node(harness)
+        self.assertEqual(talking, {"log": ["send:session.close", "finish:close_requested", "go:/"], "prevented": True})
+        self.assertEqual(embed, {"log": ["parent:jarvis-dock-minimize", "parent:jarvis-dock-minimize"], "prevented": True})
+        self.assertEqual(idle, {"log": [], "prevented": False})
 
 def _chrome():
     import shutil

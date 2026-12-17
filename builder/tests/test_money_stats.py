@@ -114,7 +114,7 @@ async function check(browser, width, scheme) {
     assert.equal(await page.evaluate(() => document.querySelector('.money-flow').nextElementSibling.id), 'money-stats');
     assert.equal(clean(await page.locator('#money-stats-note').textContent()), 'в ₽ · с 1 окт. 2024 г.');
     assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean),
-      ['В среднем за месяц 48 733,81 ₽', 'январь 2025, неполный 12 345,67 ₽']);
+      ['В среднем за месяц 48 734 ₽', 'январь 2025, неполный 12 346 ₽']);
     // Столбики по месяцам: неполный месяц пунктиром и подписан, среднее — пунктирная линия
     const chart = page.locator('#money-stats-chart svg');
     assert.equal(await chart.locator('rect').count(), 4);
@@ -131,6 +131,8 @@ async function check(browser, width, scheme) {
     assert.deepEqual(await page.locator('#money-stats-cats .money-stats-chg').evaluateAll(nodes => nodes.slice(0, 4).map(n => n.dataset.dir)),
       ['up', 'down', 'none', 'same']);
     assert.equal(clean(await rows.nth(2).locator('.money-stats-chg').textContent()), '— нет сравнения');
+    // #380: категория без истории — «раньше не было», а не «в среднем 0 ₽»
+    assert.equal(clean(await rows.nth(2).textContent()), 'Fixture New — нет сравнения раньше не было · в этом месяце 500 ₽');
     const tone = await page.evaluate(() => {
       const color = sel => getComputedStyle(document.querySelector(sel)).color;
       return { up: color('.money-stats-chg[data-dir="up"]'), down: color('.money-stats-chg[data-dir="down"]') };
@@ -191,7 +193,39 @@ async function check(browser, width, scheme) {
     // «€»: статистика остаётся в рублях и так и подписана
     await page.locator('#money-fx [data-money-fx="EUR"]').evaluate(button => button.click());
     assert.match(clean(await page.locator('#money-stats-note').textContent()), /^в ₽/);
-    assert.match(clean(await page.locator('#money-stats-sum').textContent()), /48 733,81 ₽/);
+    assert.match(clean(await page.locator('#money-stats-sum').textContent()), /48 734 ₽/);
+
+    // #380: месяц, где у части операций нет курса (total null), виден — посчитанной частью, пунктиром, «нет курса»
+    payload = base();
+    payload.stats.months[3] = { ...payload.stats.months[3], total_cents: null, converted_cents: 1000000 };
+    await open();
+    assert.equal(await chart.locator('rect').count(), 4);
+    assert.equal(await chart.locator('rect[data-partial]').count(), 1);
+    assert.ok((await chart.locator('text').allTextContents()).includes('нет курса'), 'No-FX month labelled in the chart');
+    assert.match(clean(await chart.locator('g title').last().textContent()), /^январь 2025: 10 000 ₽ — посчитано без операций, для которых нет курса$/);
+    assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean),
+      ['В среднем за месяц 48 734 ₽', 'январь 2025, часть без курса 10 000 ₽']);
+    assert.equal(clean(await page.locator('#money-stats-legend').textContent()), 'полный месяц нет курса среднее 48 734 ₽');
+    assert.equal(await chart.locator('circle[data-nofx]').count(), 1);
+    // Ревью #389, круг 2: узкий график, 12 месяцев, неполный и без курса вместе — у месяца без курса своя точка,
+    // в легенде оба состояния отдельно, точка внутри графика
+    payload = base();
+    payload.stats.months = Array.from({ length: 12 }, (_, i) => month(`2024-${String(i + 1).padStart(2, '0')}`, 4000000 + i * 10000));
+    payload.stats.months[10] = { ...payload.stats.months[10], total_cents: null, converted_cents: 9000000, complete: false };
+    payload.stats.months[11] = month('2024-12', 1000000, false, 8);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await open();
+    const dots = await page.evaluate(() => [...document.querySelectorAll('#money-stats-chart svg circle[data-nofx]')].map(c => +c.getAttribute('cy') - +c.getAttribute('r')));
+    assert.equal(dots.length, 1, 'Exactly one no-FX marker');
+    assert.ok(dots[0] >= 0, 'Marker inside the chart');
+    assert.equal(await chart.locator('text').filter({ hasText: /^(нет курса|неполный)$/ }).count(), 0, 'Narrow chart has no bar labels');
+    assert.equal(clean(await page.locator('#money-stats-legend').textContent()), 'полный месяц неполный нет курса среднее 48 734 ₽');
+    await page.setViewportSize({ width, height: 900 });
+    // Месяц без итога и без посчитанной части не рисуется
+    payload = base();
+    payload.stats.months[3] = { ...payload.stats.months[3], total_cents: null, converted_cents: null };
+    await open();
+    assert.equal(await chart.locator('rect').count(), 3);
 
     // Советы устарели: ошибка агента или снимок старше 48 часов — пометка, старые советы на месте
     payload = base();
@@ -219,15 +253,56 @@ async function check(browser, width, scheme) {
     assert.equal(await adviceBox.isVisible(), false);
     assert.equal(await page.locator('#money-tips > li').count(), 2);
 
-    // Нет ни одного полного месяца — честное пустое состояние
+    // Нет ни одного полного месяца — пометка «копится», но график и суммы уже видны; без среднего (ревью #389)
     payload = base();
     payload.stats.months = [month('2025-01', 1234567, false, 8)];
+    payload.stats.average_month_cents = null;
+    payload.stats.categories = [cat('Fixture Food', 0, 600000, null, null)];
     payload.stats.unconverted = [];
     await open();
     assert.equal(await page.locator('#money-stats-empty').isVisible(), true);
     assert.equal(clean(await page.locator('#money-stats-empty').textContent()), 'Статистика копится: нужен хотя бы один полный месяц');
-    assert.equal(await page.locator('#money-stats-body').isVisible(), false);
+    assert.equal(await page.locator('#money-stats-body').isVisible(), true);
+    assert.equal(await page.locator('#money-stats-chart svg rect').count(), 1);
+    assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean), ['январь 2025, неполный 12 346 ₽']);
+    assert.equal(clean(await page.locator('#money-stats-cats > li').first().textContent()), 'Fixture Food — нет сравнения в этом месяце 6 000 ₽');
     assert.equal(await page.locator('#money-stats-fx').isVisible(), false);
+    // У всех месяцев нет курса — посчитанные части всё равно видны
+    payload = base();
+    payload.stats.months = [{ ...month('2024-12', null, false), converted_cents: 300000 }, { ...month('2025-01', null, false, 8), converted_cents: 0 }];
+    payload.stats.average_month_cents = null;
+    await open();
+    assert.equal(await page.locator('#money-stats-body').isVisible(), true);
+    assert.equal(await page.locator('#money-stats-chart svg rect[data-partial]').count(), 2, 'Zero no-FX month still has an outline');
+    assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean), ['январь 2025, часть без курса 0 ₽']);
+    // Нет месяцев вовсе — только пометка
+    payload = base();
+    payload.stats.months = [];
+    payload.stats.average_month_cents = null;
+    await open();
+    assert.equal(await page.locator('#money-stats-empty').isVisible(), true);
+    assert.equal(await page.locator('#money-stats-body').isVisible(), false);
+    // Малый минус в целых рублях — «0 ₽», а не «-0 ₽»
+    payload = base();
+    payload.stats.months[3] = month('2025-01', -25, false, 8);
+    await open();
+    assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean),
+      ['В среднем за месяц 48 734 ₽', 'январь 2025, неполный 0 ₽']);
+    // Граница округления как у обычного формата: −49 коп. → 0 ₽, −50 и −51 → −1 ₽
+    for (const [cents, shown] of [[-49, '0 ₽'], [-50, '-1 ₽'], [-51, '-1 ₽']]) {
+      payload = base();
+      payload.stats.months[3] = month('2025-01', cents, false, 8);
+      await open();
+      assert.equal(clean(await page.locator('#money-stats-sum > div b').last().textContent()).replace('−', '-'), shown, `${cents} коп.`);
+    }
+    // Полных месяцев нет, а в снимке среднее 0 — среднего нет нигде
+    payload = base();
+    payload.stats.months = [month('2025-01', 1234567, false, 8)];
+    payload.stats.average_month_cents = 0;
+    await open();
+    assert.equal(await page.locator('#money-stats-chart svg line[data-avg]').count(), 0);
+    assert.doesNotMatch(clean(await page.locator('#money-stats-sum').textContent()), /В среднем/);
+    assert.doesNotMatch(clean(await page.locator('#money-stats-legend').textContent()), /среднее/);
 
     // Ревью #364: месяц ниже нуля виден под нулём, среднее 0 ₽ — тоже линия, 0,4% — рост, а не «как обычно»
     payload = base();
