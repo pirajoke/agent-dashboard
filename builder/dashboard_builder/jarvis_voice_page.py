@@ -331,8 +331,10 @@ _HTML = r"""<!doctype html>
   }
   const note = text => bubble('sys', text);
   // Ответ Jarvis — в свой чат, даже если Макс уже открыл другой (HQ#839): там он не показывается, но сохраняется.
+  let opening = null;
   function keepAnswer(conv, text, saved) {
     if (saved && saved.length) {
+      if (opening && opening.id === conv) opening.arrivals.push(...saved);
       // The server already appended these exact turns, possibly before this tab reopened.
       if (conv === convId) for (const t of saved) {
         if (turns.some(old => old.at === t.at && old.who === t.who && old.text === t.text)) continue;
@@ -368,10 +370,10 @@ _HTML = r"""<!doctype html>
     const run = () => fetch('/api/jarvis-voice/history', { method: 'POST', credentials: 'same-origin', keepalive: bytes < 60000,
       headers: { 'Content-Type': 'application/json' }, body }).then(async r => {
         const d = await r.json().catch(() => ({}));
-        if (id !== convId) return;
+        if (id !== convId) return r.ok && !more && !d.truncated;
         // Считаем то, что отправила эта вкладка: на сервере реплик может быть больше (чат дописали с другого Mac).
         // Остаток — следующей порцией; промис не возвращаем: иначе цепочка saving ждала бы сама себя.
-        if (r.ok) { savedCount = from + part.length; saveFailed(false); if (more) { saveNow(ended); return; } if (!chatIds.has(id) || ended) refreshChats(); }
+        if (r.ok && !d.truncated) { savedCount = from + part.length; saveFailed(false); if (more) { saveNow(ended); return; } if (!chatIds.has(id) || ended) refreshChats(); }
         else if (r.status === 410) { goneIds.add(id); note('🗑 Этот чат удалён из списка — новые реплики сюда не сохраняются. Начни новый чат.'); }
         else if (r.status === 409) { savedCount = 0; saveNow(ended); }
         else saveFailed(true);
@@ -380,9 +382,18 @@ _HTML = r"""<!doctype html>
     return saving;
   }
   async function saveQuestion(conv) {
-    await saveNow(false);
-    // Retry an interrupted write before an answer can overtake its question.
-    if (conv === convId && failNoted) await saveNow(false);
+    // Never start a managed turn whose question has not reached disk.
+    // Retry a transient error once. A successful batch may need a continuation.
+    const target = turns.length;
+    let failures = 0;
+    while (conv === convId && !goneIds.has(conv) && failures < 2) {
+      if (savedCount >= target) return;
+      const before = savedCount;
+      const complete = await saveNow(false);
+      if (conv !== convId && complete) return;
+      if (savedCount <= before) failures++;
+    }
+    throw new Error('Вопрос не сохранён. Запрос не запущен.');
   }
   let failNoted = false;
   function saveFailed(bad) { if (bad && !failNoted) { failNoted = true; note('⚠️ Не сохраняется на Mac mini — разговор пока только в этой вкладке'); } if (!bad) failNoted = false; }
@@ -683,17 +694,26 @@ _HTML = r"""<!doctype html>
     log.textContent = ''; document.body.classList.remove('has-log');
   }
   function fresh() {
+    opening = null;
     leaveChat(true); turns = []; savedCount = 0; convId = null; remember(null);
     view('talk'); setState('idle', 'Новый чат: Jarvis начнёт с чистого листа.'); markCurrent();
   }
   async function openChat(id) {
-    if (id === convId) { view('talk'); return true; }
+    if (id === convId) { opening = null; view('talk'); return true; }
+    // A GET may have captured the chat just before a background write.
+    const pending = opening = { id, arrivals: [] };
     let c;
     try { c = await api('GET', '/api/jarvis-voice/history?id=' + encodeURIComponent(id)); }
-    catch (e) { note('⚠️ Чат не открылся: ' + e.message); return false; }
+    catch (e) {
+      if (opening === pending) { opening = null; note('⚠️ Чат не открылся: ' + e.message); }
+      return false;
+    }
+    if (opening !== pending) return false;
+    opening = null;
     leaveChat(false);
     convId = c.id; turns = (c.turns || []).map(t => ({ who: t.who, text: t.text, at: t.at })); savedCount = turns.length;
     for (const t of turns) bubble(t.who, t.text);
+    if (pending.arrivals.length) keepAnswer(id, '', pending.arrivals);
     remember(convId); view('talk'); markCurrent();
     setState('idle', 'Продолжаем этот чат: нажми на точку или напиши — Jarvis помнит, о чём говорили.');
     return true;

@@ -976,6 +976,32 @@ class ChatsTests(unittest.TestCase):
         self.assertEqual(len(H.get("closed3")["turns"]), 2)
         self.assertEqual(sum(m["method"] == "prompt.submit" for m in ws.sent), 1)
 
+    def test_unsaved_reply_blocks_only_its_chat_until_retry(self):
+        class Echo:
+            def ask(self, text, ctx, on_progress, conv, cancel):
+                return text
+        jobs = V.Jobs(Echo())
+        store = H.save_answer
+        failed = []
+        def outage(conv, answer, stamp):
+            if answer == "answer1" and not failed:
+                failed.append(1)
+                raise OSError("disk")
+            return store(conv, answer, stamp)
+        def wait(jid, state):
+            with jobs._ready:
+                self.assertTrue(jobs._ready.wait_for(lambda: jobs._jobs[jid]["state"] == state, 4))
+        with patch.object(H, "save_answer", side_effect=outage):
+            first = jobs.start("answer1", conv="ordered", managed=True)
+            wait(first, "unsaved")
+            second = jobs.start("answer2", conv="ordered", managed=True)
+            other = jobs.start("answer3", conv="another", managed=True)
+            wait(other, "done")
+            self.assertEqual(jobs.get(second)["state"], "running")
+            wait(first, "done")
+            wait(second, "done")
+        self.assertEqual([t["text"] for t in H.get("ordered")["turns"]], ["answer1", "answer2"])
+
     def test_late_answer_keeps_completed_summary_and_delivery_marker(self):
         for state in ("ready", "skipped"):
             cid = "test_" + state
@@ -1088,12 +1114,15 @@ class ChatsPageBrowserTests(unittest.TestCase):
     const body = opt.body ? JSON.parse(opt.body) : {};
     if (p === '/api/jarvis-voice/status') return res({ state: 'voice_off' });
     if (p === '/api/jarvis-voice/history' && m === 'GET') {
-      const id = u.searchParams.get('id'); if (id) return STORE[id] ? res(STORE[id]) : res({ error: 'unknown_conversation' }, 404);
+      const id = u.searchParams.get('id');
+      if (id && CFG.restore === 'click') { const snapshot = res(STORE[id]); return new Promise(r => setTimeout(() => r(snapshot), 1800)); }
+      if (id) return STORE[id] ? res(STORE[id]) : res({ error: 'unknown_conversation' }, 404);
       const items = Object.values(STORE).sort((a, b) => b.updated - a.updated).map(c => ({ id: c.id, title: c.title, started: c.started,
         updated: c.updated, ended: c.ended, turns: c.turns.length }));
       return res({ items, crm_dir: 'corp-crm/raw/jarvis-voice', now: now(), recent_s: 1800 });
     }
     if (p === '/api/jarvis-voice/history' && m === 'POST') {
+      if (window.FAIL_SAVES) return res({}, 503);
       if (!window.FAILED_ONCE) { window.FAILED_ONCE = true; return res({ error: 'busy' }, 500); }  // next save resends 2 turns at once
       const c = STORE[body.id] || (STORE[body.id] = { id: body.id, title: body.turns[0].text, started: now(), turns: [] });
       if (body.from > c.turns.length) return res({ ok: false, error: 'resend_all', have: c.turns.length }, 409);
@@ -1133,6 +1162,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const out = {};
   try {
     await sleep(300);
+    if (__RESTORE__ === 'click') document.querySelector('#pending button').click();
     if (__RESTORE__) { await sleep(2200); out.restored = texts(); throw null; }
     if (__WAKE__) { await sleep(1500); out.wakeLog = texts(); throw null; }
     await until(() => rows('#side-list') === 1, 'list');
@@ -1158,6 +1188,9 @@ class ChatsPageBrowserTests(unittest.TestCase):
     $('pending').querySelector('button:last-child').click();
     await until(() => !$('pending').children.length, 'cancel');
     out.cancelled = $('log').textContent.includes('Задача остановлена.');
+    window.FAIL_SAVES = true; const count = ASKS.length;
+    say('Диск недоступен'); await sleep(400);
+    out.refused = count === ASKS.length && $('log').textContent.includes('Запрос не запущен');
   } catch (e) { if (e) out.error = String(e); }
   const pre = document.createElement('pre'); pre.id = 'result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
@@ -1171,7 +1204,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
         if not chrome:
             self.skipTest("chrome not installed")
         page = PAGE.decode().replace("<head>", "<head>" + self.MOCK.replace("__CFG__", json.dumps({"age": age, "restore": restore})), 1)
-        if restore:
+        if restore is True:
             page = page.replace("<head>", "<head><script>sessionStorage.setItem('jarvis-voice.chat.v1','vold0001')</script>", 1)
         probe = self.PROBE.replace("__RESTORE__", json.dumps(restore))
         page = page.replace("</body>", probe.replace("__WAKE__", "true" if wake else "false") + "</body>", 1)
@@ -1192,6 +1225,10 @@ class ChatsPageBrowserTests(unittest.TestCase):
         result = self.render(390, restore=True)
         self.assertEqual(result["restored"].count("Уже готово"), 1)
 
+    def test_job_finishes_while_opening_from_pending_button(self):
+        result = self.render(390, restore="click")
+        self.assertEqual(result["restored"].count("Уже готово"), 1)
+
     def test_desktop_new_chat_continue_old_switch_and_delete(self):
         out = self.render(1280)
         self.assertTrue(out["side"])
@@ -1201,6 +1238,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
         self.assertTrue(first["ask"]["conv"].startswith("v"))
         self.assertTrue(first["ask"]["background"])
         self.assertTrue(out["cancelled"])
+        self.assertTrue(out["refused"])
         self.assertEqual(first["kept"], first["ask"]["conv"])            # a reload reopens this chat
         self.assertEqual(out["current"], first["ask"]["conv"])
         self.assertEqual(out["afterNew"], 0)

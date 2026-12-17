@@ -520,7 +520,10 @@ class Jobs:
             for other in self._jobs.values():
                 if other is job:
                     return True
-                if other["state"] == "running" and other["conv"] == conv:
+                # A failed write blocks only this chat until its reply is on
+                # disk. Never let a later answer overtake the retry.
+                if other["conv"] == conv and (other["state"] == "running" or
+                                              other.get("error") == "history_unwritable"):
                     return False
             return False
 
