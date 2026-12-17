@@ -636,5 +636,154 @@ window.addEventListener('load', () => setTimeout(() => {
         self.assertAlmostEqual(out["oa"]["right"], out["jd"]["right"], delta=1)
 
 
+class ChatsTests(unittest.TestCase):
+    """HQ#839: несколько чатов — продолжить старый чат с тем же контекстом, своя сессия Jarvis на чат, удалить из списка."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        (root / "HQ/corp-crm/raw").mkdir(parents=True)
+        self.patches = [patch.object(H, "ROOT", root / "conv"), patch.object(H, "CRM_DIR", root / "HQ/corp-crm/raw/jarvis-voice")]
+        for p in self.patches:
+            p.start()
+        self.root = root
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def test_continued_chat_reopens_and_gets_a_fresh_summary_without_second_telegram(self):
+        t0 = time.time() * 1000
+        H.save("vchat01", [{"who": "you", "text": "Кодовое слово бегемот", "at": t0},
+                           {"who": "jarvis", "text": "Запомнил: бегемот.", "at": t0 + 1}], ended=True)
+        H.update("vchat01", {"summary": {"state": "ready", "topic": "Кодовое слово"}, "telegram": {"text": True}})
+        ended = []
+        with patch.object(H, "ENDED_HOOK", ended.append):
+            # the chat is opened again and continued: open again, old summary gone, Telegram mark kept
+            H.save("vchat01", [{"who": "you", "text": "Какое слово?", "at": t0 + 9}], start=2)
+            conv = H.get("vchat01")
+            self.assertFalse(conv["ended"])
+            self.assertNotIn("summary", conv)
+            self.assertEqual(conv["telegram"], {"text": True})
+            self.assertEqual(len(conv["turns"]), 3)
+            # ending it again calls the summary hook again (it will not resend to Telegram)
+            H.save("vchat01", [], start=3, ended=True)
+            self.assertEqual(ended, ["vchat01"])
+            self.assertTrue(H.get("vchat01")["ended"])
+            # a resend of the same turns (409 path) does not reopen an ended chat
+            H.save("vchat01", H.get("vchat01")["turns"], start=0)
+            self.assertTrue(H.get("vchat01")["ended"])
+
+    def test_list_uses_model_topic_as_title_and_reports_server_time(self):
+        H.save("vchat02", [{"who": "you", "text": "Длинная первая фраза про отпуск", "at": time.time() * 1000}])
+        self.assertEqual(H.listing()["items"][0]["title"], "Длинная первая фраза про отпуск")
+        H.update("vchat02", {"summary": {"state": "ready", "topic": "План отпуска"}})
+        out = H.listing()
+        self.assertEqual(out["items"][0]["title"], "План отпуска")
+        self.assertAlmostEqual(out["now"], time.time(), delta=5)
+        self.assertEqual(out["recent_s"], H.RECENT_S)
+
+    def test_context_for_mixes_saved_turns_with_live_transcript(self):
+        t0 = time.time() * 1000
+        H.save("vchat03", [{"who": "you", "text": "Кодовое слово бегемот", "at": t0},
+                           {"who": "jarvis", "text": "Запомнил.", "at": t0 + 1},
+                           {"who": "you", "text": "Какое слово?", "at": t0 + 2}])
+        ctx = H.context_for("vchat03", "User: Какое слово?", 6000)
+        self.assertTrue(ctx.startswith("Earlier in this chat:\nUser: Кодовое слово бегемот\nJarvis: Запомнил."))
+        self.assertTrue(ctx.endswith("\n\nUser: Какое слово?"))
+        self.assertEqual(ctx.count("Какое слово?"), 1)  # already in the live part, not repeated
+        self.assertEqual(H.context_for(None, "live", 6000), "live")
+        self.assertEqual(H.context_for("../etc", "live", 6000), "live")
+        self.assertEqual(H.context_for("vnone00", "", 6000), "")
+        # the budget holds: newest turns win, long answers are cut
+        many = [{"who": "jarvis" if i % 2 else "you", "text": f"реплика {i} " + "х" * 2000, "at": t0 + i} for i in range(40)]
+        H.save("vchat04", many)
+        ctx = H.context_for("vchat04", "", 6000)
+        self.assertLessEqual(len(ctx), 6000)
+        self.assertIn("реплика 39", ctx)
+        self.assertNotIn("реплика 0 ", ctx)
+
+    def test_delete_moves_the_chat_out_of_the_list(self):
+        H.save("vchat05", [{"who": "you", "text": "тест", "at": time.time() * 1000}])
+        self.assertTrue(H.delete("vchat05"))
+        self.assertIsNone(H.get("vchat05"))
+        self.assertEqual(H.listing()["items"], [])
+        self.assertEqual(len(list((self.root / "conv/deleted").glob("vchat05-*.json"))), 1)
+        self.assertFalse(H.delete("vchat05"))
+        with self.assertRaises(ValueError):
+            H.delete("../x")
+
+
+class CountingWS(FakeWS):
+    def send_text(self, text, opcode=1):
+        msg = json.loads(text)
+        if msg["method"] == "session.create":
+            self.sent.append(msg)
+            n = sum(1 for m in self.sent if m["method"] == "session.create")
+            self._push({"jsonrpc": "2.0", "id": msg["id"], "result": {"session_id": f"s{n}"}})
+            return
+        super().send_text(text, opcode)
+
+
+class ChatSessionTests(unittest.TestCase):
+    def test_each_chat_has_its_own_jarvis_session(self):
+        ws = CountingWS()
+        b = V.Bridge(connect=lambda: ws)
+        b.ask("a", "", conv="vchatAA")
+        b.ask("b", "", conv="vchatBB")
+        b.ask("c", "", conv="vchatAA")
+        subs = [m["params"]["session_id"] for m in ws.sent if m["method"] == "prompt.submit"]
+        self.assertEqual(subs, ["s1", "s2", "s1"])
+        jobs = V.Jobs(b)
+        jid = jobs.start("d", "ctx", conv="vchatBB")
+        for _ in range(50):
+            if jobs.get(jid)["state"] != "running":
+                break
+            time.sleep(0.05)
+        self.assertEqual([m["params"]["session_id"] for m in ws.sent if m["method"] == "prompt.submit"][-1], "s2")
+
+
+class ChatRouteTests(unittest.TestCase):
+    call = RouteTests.call
+
+    @classmethod
+    def setUpClass(cls):
+        RouteTests.setUpClass()
+        cls.server = RouteTests.server
+
+    def test_ask_with_chat_gets_chat_context_and_delete_is_owner_only(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(H, "ROOT", Path(d) / "conv"):
+            H.save("vchat06", [{"who": "you", "text": "Кодовое слово бегемот", "at": time.time() * 1000}])
+            seen = {}
+
+            class Jobs:
+                def start(self, text, context="", conv=None):
+                    seen.update(text=text, context=context, conv=conv)
+                    return "j1"
+            with patch.object(V, "jobs", return_value=Jobs()):
+                out = self.call("POST", "/api/jarvis-voice/ask", {"text": "Какое слово?", "conv": "vchat06"})
+                self.assertEqual(out["status"], 200)
+                self.assertEqual(seen["conv"], "vchat06")
+                self.assertIn("User: Кодовое слово бегемот", seen["context"])
+                self.assertEqual(self.call("POST", "/api/jarvis-voice/ask", {"text": "x", "conv": "../x"})["status"], 400)
+                self.call("POST", "/api/jarvis-voice/ask", {"text": "x", "context": "live"})
+                self.assertEqual((seen["conv"], seen["context"]), (None, "live"))  # old pages work as before
+            path = "/api/jarvis-voice/history/delete"
+            self.assertEqual(self.call("POST", path, {"id": "vchat06"}, token=None)["status"], 401)
+            self.assertEqual(self.call("POST", path, {"id": "vchat06"}, token="wrong")["status"], 401)
+            self.assertIsNotNone(H.get("vchat06"))
+            self.assertEqual(self.call("POST", path, {"id": "vchat06"}), {"status": 200, "payload": {"deleted": True}})
+            self.assertEqual(self.call("POST", path, {"id": "vchat06"})["status"], 404)
+            self.assertEqual(self.call("POST", path, {"id": "../x"})["status"], 400)
+
+    def test_page_has_chats_sidebar_new_chat_and_text_input(self):
+        page = PAGE.decode()
+        for needle in ('id="side"', 'id="side-new"', 'id="compose"', "/api/jarvis-voice/history/delete", "conv: conv",
+                       "sessionStorage", "wakeStart"):
+            self.assertIn(needle, page)
+        self.assertNotIn("openConv", page)
+
+
 if __name__ == "__main__":
     unittest.main()

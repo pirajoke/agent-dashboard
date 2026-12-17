@@ -2376,8 +2376,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = self._platform_owner_body(jarvis_voice.TEXT_MAX * 4 + jarvis_voice.CONTEXT_MAX * 4 + 512)
             if body is None:
                 return
+            # A chat (HQ#839): Jarvis gets that chat's own session and its saved turns as context, so an old chat
+            # continued after a closed tab or from another Mac remembers what was said.
+            conv = body.get('conv') or None
+            if conv is not None and not jarvis_voice_history.valid_id(conv):
+                self._json_response(400, {'error': 'invalid_conv'})
+                return
             try:
-                self._json_response(200, {'id': jarvis_voice.jobs().start(body.get('text'), body.get('context') or '')})
+                context = jarvis_voice_history.context_for(conv, body.get('context') or '', jarvis_voice.CONTEXT_MAX)
+                self._json_response(200, {'id': jarvis_voice.jobs().start(body.get('text'), context, conv=conv)})
             except ValueError:
                 self._json_response(400, {'error': 'empty_text'})
             return
@@ -2406,6 +2413,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(200 if saved.get('ok') else 409, saved)
             except ValueError as error:
                 self._json_response(400, {'error': str(error)})
+            except OSError:
+                self._json_response(503, {'error': 'history_unwritable'})
+            return
+        if parsed.path == '/api/jarvis-voice/history/delete':
+            # Remove a chat from the list (HQ#839): the file moves to conversations/deleted/, the CRM copy stays.
+            body = self._platform_owner_body(256)
+            if body is None:
+                return
+            try:
+                gone = jarvis_voice_history.delete(body.get('id'))
+                self._json_response(200 if gone else 404, {'deleted': gone})
+            except ValueError:
+                self._json_response(400, {'error': 'invalid_id'})
             except OSError:
                 self._json_response(503, {'error': 'history_unwritable'})
             return
