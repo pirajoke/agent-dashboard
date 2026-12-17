@@ -482,6 +482,24 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertEqual(ws.sent[-1]["params"], {"session_id": "s1"})
         ws.close()
 
+    def test_timeout_before_stop_interrupts_only_unconfirmed_turn(self):
+        for failure in ("prompt.submit_timeout", "turn_timeout", "prompt.submit: busy"):
+            with self.subTest(failure=failure):
+                bridge = V.Bridge()
+                cancel = threading.Event()
+                def rpc(method, params, **kwargs):
+                    if method == "session.create":
+                        return {"session_id": "old"}
+                    if method == "prompt.submit" and failure != "turn_timeout":
+                        raise V.Unavailable(failure)
+                with patch.object(bridge, "rpc", side_effect=rpc) as calls, patch.object(V, "TURN_TIMEOUT_S", 0):
+                    with self.assertRaisesRegex(V.Unavailable, failure):
+                        bridge.ask("one", "", conv="chat1", cancel=cancel)
+                    cancel.set()  # Stop arrives after the job already returned an error.
+                    self.assertNotIn("chat1", bridge._sessions)
+                    interrupts = [c.args[1] for c in calls.call_args_list if c.args[0] == "session.interrupt"]
+                    self.assertEqual(interrupts, [] if failure.endswith("busy") else [{"session_id": "old"}])
+
     def test_submit_timeout_does_not_reuse_session(self):
         bridge = V.Bridge()
         cancel = threading.Event()

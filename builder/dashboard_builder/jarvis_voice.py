@@ -401,18 +401,26 @@ class Bridge:
 
         self._listeners[sid] = listener
         submitted = False
+        interrupt = False
         try:
             if cancel is not None and cancel.is_set():
                 raise Unavailable("turn_cancelled")
             submitted = True
             self.rpc("prompt.submit", {"session_id": sid, "text": text[:TEXT_MAX], "surface": "voice-live",
                                        "voice_context": context[:CONTEXT_MAX], "voice_turn": True})
+            interrupt = True  # Hermes accepted this turn.
             deadline = time.monotonic() + TURN_TIMEOUT_S
             while not done.wait(0.05):
                 if cancel is not None and cancel.is_set():
                     raise Unavailable("turn_cancelled")
                 if time.monotonic() >= deadline:
                     raise Unavailable("turn_timeout")
+        except Unavailable as exc:
+            # Lost acknowledgement: stop now, before the job leaves the queue.
+            # An explicit rejection (e.g. busy) may refer to another turn.
+            if str(exc) == "prompt.submit_timeout":
+                interrupt = True
+            raise
         finally:
             self._listeners.pop(sid, None)
             # Even a timed-out submit may have reached Hermes. Never reuse
@@ -420,7 +428,7 @@ class Bridge:
             if submitted and (not done.is_set() or state["error"]):
                 if self._sessions.get(conv) == sid:
                     self._sessions.pop(conv)
-                if cancel is not None and cancel.is_set() and not done.is_set():
+                if interrupt and not done.is_set():
                     self.rpc("session.interrupt", {"session_id": sid}, timeout=5)
         if state["error"] and not (state["final"] or "").strip():
             raise Unavailable(state["error"])
