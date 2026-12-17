@@ -9,6 +9,10 @@ Center (светлая и тёмная тема берутся из сайта),
 как в мессенджере, одна нижняя панель управления, меню: «История», «Hey Jarvis», «Расходы», «Открыть отдельно».
 Каждый разговор сохраняется на Mac mini (история + запись в corp-crm), закончить можно фразой
 «спасибо за работу, выключайся» и похожими.
+
+17.12 (Макс, HQ#811): «Джарвис, выключись» / «заверши сессию» закрывает разговор и микрофон, но вопрос «как тебя
+выключить?» командой не считается. После конца разговора (фразой, кнопкой) на экране резюме как в Granola: о чём
+говорили, что сделано, что ждёт Макса; то же резюме с расшифровкой уходит в Telegram (jarvis_voice_summary).
 """
 
 from dashboard_builder.jarvis_dock import WAKE_JS
@@ -59,7 +63,7 @@ _HTML = r"""<!doctype html>
   .home:focus-visible { box-shadow:0 0 0 2px var(--acc); }
   .home svg { width:16px; height:16px; }
   body:not([data-view="talk"]) .home { display:none; }
-  body[data-view="history"] .back, body[data-view="conv"] .back, body[data-view="costs"] .back { display:inline-grid; }
+  body[data-view="history"] .back, body[data-view="conv"] .back, body[data-view="costs"] .back, body[data-view="sum"] .back { display:inline-grid; }
 
   /* меню */
   .menu { position:absolute; right:10px; top:52px; z-index:5; min-width:250px; background:var(--card); border:1px solid var(--line); border-radius:14px;
@@ -146,6 +150,18 @@ _HTML = r"""<!doctype html>
   .bars div { flex:1; background:var(--acc); opacity:.75; border-radius:4px 4px 0 0; min-height:2px; }
   .days { display:flex; gap:5px; font-size:10.5px; color:var(--mute); } .days span { flex:1; text-align:center; }
   #conv-log { display:flex; flex-direction:column; gap:10px; }
+  /* резюме разговора как в Granola (HQ#811) */
+  body[data-view="sum"] #v-sum { display:flex; } #v-sum { flex-direction:column; }
+  .sum { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:16px 16px 6px; }
+  .sum .when { color:var(--mute); font-size:12.5px; }
+  .sum h3 { margin:2px 0 8px; font-size:18px; letter-spacing:-.01em; }
+  .sum h4 { margin:12px 0 4px; font-size:13px; font-weight:650; color:var(--mute); }
+  .sum ul { margin:0 0 6px; padding-left:20px; } .sum li { margin:3px 0; }
+  .sum .none { color:var(--mute); font-size:14px; margin:0 0 6px; }
+  .sum-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .pill { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:8px 14px; cursor:pointer; font-size:14px; font-weight:600; }
+  .pill:hover, .pill:focus-visible { background:var(--soft); outline:none; }
+  .pill.primary { background:var(--fg); color:var(--bg); border-color:transparent; }
   @media (prefers-reduced-motion: reduce) { .dot, .switch, .switch::after { transition:none; animation:none !important; } .dot[data-state="speaking"] { transform:none; } }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
 </style>
@@ -186,7 +202,7 @@ _HTML = r"""<!doctype html>
       </div>
       <div class="tips" id="tips">
         <span class="tip">Начать: <b>«Hey Jarvis»</b> или точка</span>
-        <span class="tip">Закончить: <b>«Спасибо за работу, выключайся»</b></span>
+        <span class="tip">Закончить: <b>«Джарвис, выключись»</b> или <b>«заверши сессию»</b></span>
       </div>
     </section>
     <div id="log" aria-live="polite"></div>
@@ -194,6 +210,7 @@ _HTML = r"""<!doctype html>
 
   <section class="view" id="v-history" aria-label="История разговоров"><div class="pad" id="hist-body"><p class="empty">Загружаю…</p></div></section>
   <section class="view" id="v-conv" aria-label="Разговор"><div class="pad"><div id="conv-head"></div><div id="conv-log"></div></div></section>
+  <section class="view" id="v-sum" aria-label="Резюме разговора"><div class="pad" id="sum-body"></div></section>
   <section class="view" id="v-costs" aria-label="Расходы"><div class="pad" id="costs-body"><p class="empty">Загружаю…</p></div></section>
 
   <footer class="bar" id="bar">
@@ -211,10 +228,14 @@ _HTML = r"""<!doctype html>
   const mainBtn = $('main'), muteBtn = $('mute'), freshBtn = $('fresh'), menu = $('menu'), moreBtn = $('more');
   const APPEND_LIMIT = 1400;
   // «Спасибо за работу, выключайся» и похожие (Макс 13.12). Короткие слова — только целой фразой, длинные — где угодно.
-  const STOP_ONLY = /^\s*(стоп|хватит|отбой|пока|stop|bye|goodbye|закончи(м)?( разговор)?|это (всё|все)|на сегодня (всё|все))[\s.!,]*(джарвис|jarvis)?[\s.!]*$/i;
+  const STOP_ONLY = /^\s*((джарвис|jarvis)[\s,]+)?(стоп|хватит|отбой|пока|stop|bye|goodbye|выключись|выключайся|отключись|отключайся|закончи(м)?( разговор)?|заверши(м)?( (сессию|разговор))?|завершай( (сессию|разговор))?|это (всё|все)|на сегодня (всё|все))[\s.!,]*(джарвис|jarvis)?[\s.!,]*(пожалуйста|please)?[\s.!]*$/i;
   // Длинные фразы — в конце короткой реплики (до 7 слов): «передай команде спасибо за работу» не выключает.
-  const STOP_END = /(выключайся|выключись|отключайся|отключись|спасибо за работу|конец связи|заканчиваем разговор|закончим разговор|до свидания|thank you|thanks|goodbye|that'?s all)[\s.!,]*(джарвис|jarvis)?[\s.!]*$/i;
-  const isStop = t => { t = (t || '').trim(); return STOP_ONLY.test(t) || (STOP_END.test(t) && t.split(/\s+/).length <= 7); };
+  const STOP_END = /(выключайся|выключись|отключайся|отключись|спасибо за работу|конец связи|заканчиваем разговор|закончим разговор|заверши(м)? (сессию|разговор)|завершай (сессию|разговор)|до свидания|thank you|thanks|goodbye|that'?s all)[\s.!,]*(джарвис|jarvis)?[\s.!,]*(пожалуйста|please)?[\s.!]*$/i;
+  // Вопрос о выключении — не команда (Макс 17.12): «как тебя выключить?», «а если скажу „выключись“, что будет?»,
+  // «не выключайся». Знак вопроса, вопросительное начало или «как/чтобы … выключ…» — разговор продолжается.
+  const NOT_STOP = /\?|^\s*((джарвис|jarvis)[\s,]+)?(а\s+)?(как|почему|зачем|что|когда|где|можно|можешь|сможешь|если|how|why|what|can|could|should|do you)(\s|$)|(^|\s)(как|чтобы|если)\s.*(выключ|отключ|заверш|законч)|(^|\s)не\s+(выключайся|выключись|отключайся|отключись|завершай|заканчивай)/i;
+  const isStop = t => { t = (t || '').trim(); if (!t || NOT_STOP.test(t)) return false;
+    return STOP_ONLY.test(t) || (STOP_END.test(t) && t.split(/\s+/).length <= 7); };
   let pc = null, dc = null, mic = null, audio = null, transcript = [], activeDelegation = null, muted = false, counter = 0;
   let userBuf = '', userBubble = null, voiceBuf = '', voiceBubble = null, settleTimer = null, voiceTimer = null, speaking = false, probe = null;
   let turns = [], convId = null, saveTimer = null, localWake = null, savedCount = 0, saving = null;
@@ -470,19 +491,18 @@ _HTML = r"""<!doctype html>
     if (audio) { audio.srcObject = null; audio.pause(); }
     pc = dc = mic = audio = null; activeDelegation = null; muted = false; muteBtn.setAttribute('aria-pressed', 'false'); muteBtn.setAttribute('aria-label', 'Выключить микрофон');
   }
-  let byPhrase = false;
   function finish(reason) {
     if (finished) return; finished = true; flushUser(); flushVoice(); cleanup(); saveNow(true);
     const ok = reason === 'close_requested';
     setState('idle', ok ? 'Разговор сохранён. Он в «Истории».' : 'Связь прервалась. Нажми на точку, чтобы начать снова.');
     if (turns.length) note(ok ? 'Разговор закончен и сохранён' : 'Связь прервалась · сказанное сохранено');
-    if (byPhrase) { byPhrase = false; setTimeout(() => toParent({ type: 'jarvis-dock-minimize' }), 1200); }
+    if (convId && turns.some(t => t.who === 'you') && !leaving) showSummary(convId);
   }
   function stop(why) {
-    if (finished) return; if (why === 'phrase') byPhrase = true;
+    if (finished) return;
     if (!send({ type: 'session.close' })) { finish('close_requested'); return; } setTimeout(() => finish('close_requested'), 4000);
   }
-  const toggle = () => { if (finished) { finished = false; start(); } else stop(); };
+  const toggle = () => { if (finished) { finished = false; view('talk'); start(); } else stop(); };
   dot.addEventListener('click', toggle);
   mainBtn.addEventListener('click', toggle);
   muteBtn.addEventListener('click', () => { muted = !muted; if (mic) mic.getAudioTracks().forEach(t => t.enabled = !muted);
@@ -498,7 +518,7 @@ _HTML = r"""<!doctype html>
   freshBtn.addEventListener('click', fresh);
 
   // ---------- меню, виды ----------
-  const view = v => { document.body.dataset.view = v; closeMenu(); $('title').textContent = { talk: 'Jarvis', history: 'История', conv: 'Разговор', costs: 'Расходы' }[v] || 'Jarvis';
+  const view = v => { document.body.dataset.view = v; closeMenu(); $('title').textContent = { talk: 'Jarvis', history: 'История', conv: 'Разговор', costs: 'Расходы', sum: 'Резюме' }[v] || 'Jarvis';
     sub.hidden = v !== 'talk'; if (v === 'history') loadHistory(); if (v === 'costs') loadCosts(); };
   const openMenu = () => { menu.hidden = false; moreBtn.setAttribute('aria-expanded', 'true'); menu.querySelector('button').focus(); };
   const closeMenu = () => { if (!menu.hidden) { menu.hidden = true; moreBtn.setAttribute('aria-expanded', 'false'); } };
@@ -508,14 +528,57 @@ _HTML = r"""<!doctype html>
     if (e.key === 'Escape') { if (!menu.hidden) { closeMenu(); moreBtn.focus(); } else if (document.body.dataset.view !== 'talk') view('talk'); else toParent({ type: 'jarvis-dock-minimize' }); }
   });
   $('back').addEventListener('click', () => view(document.body.dataset.view === 'conv' ? 'history' : 'talk'));
+
+  // ---------- резюме после разговора (HQ#811) ----------
+  let sumFor = null;
+  function sumCard(box, s, meta) {
+    const card = document.createElement('div'); card.className = 'sum';
+    const when = document.createElement('div'); when.className = 'when'; when.textContent = meta; card.appendChild(when);
+    const h = document.createElement('h3'); h.textContent = s.topic || 'Разговор с Jarvis'; card.appendChild(h);
+    for (const [title, key, empty] of [['🗣 О чём говорили', 'talked', ''], ['✅ Что сделано', 'done', 'Ничего не менял — только разговор.'],
+                                        ['⏳ Ждёт тебя', 'waiting', 'Ничего, всё закрыто.']]) {
+      const items = s[key] || []; if (!items.length && !empty) continue;
+      const h4 = document.createElement('h4'); h4.textContent = title; card.appendChild(h4);
+      if (!items.length) { const p = document.createElement('p'); p.className = 'none'; p.textContent = empty; card.appendChild(p); continue; }
+      const ul = document.createElement('ul'); for (const it of items) { const li = document.createElement('li'); li.textContent = it; ul.appendChild(li); }
+      card.appendChild(ul);
+    }
+    box.appendChild(card);
+  }
+  async function showSummary(id) {
+    sumFor = id; view('sum'); const box = $('sum-body');
+    const render = (text, s, v) => {
+      box.textContent = '';
+      if (s) sumCard(box, s, fmtDay(v.started) + ' · ' + v.minutes + ' мин');
+      else { const p = document.createElement('p'); p.className = 'empty'; p.textContent = text; box.appendChild(p); }
+      if (s && v.telegram) { const n = document.createElement('p'); n.className = 'note'; n.textContent = '📨 Резюме и расшифровка отправлены тебе в Telegram.'; box.appendChild(n); }
+      const act = document.createElement('div'); act.className = 'sum-actions';
+      const add = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pill ' + cls; b.textContent = label; b.addEventListener('click', fn); act.appendChild(b); };
+      add('🎙 Новый разговор', 'primary', () => { view('talk'); if (finished) { finished = false; start(); } });
+      add('📜 Расшифровка', '', () => openConv(id));
+      if (EMBED) add('Закрыть', '', () => toParent({ type: 'jarvis-dock-off' }));
+      box.appendChild(act);
+    };
+    render('📝 Собираю резюме разговора…');
+    await Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]);
+    for (let i = 0; i < 90 && sumFor === id && document.body.dataset.view === 'sum'; i++) {
+      let v = null; try { v = await api('GET', '/api/jarvis-voice/summary?id=' + encodeURIComponent(id)); } catch (e) {}
+      const st = v && v.summary && v.summary.state;
+      if (st === 'ready') { render('', v.summary, v); if (v.telegram || i > 40) return; }
+      else if (st === 'skipped') { render('Короткий разговор — резюме не нужно. Сказанное сохранено в «Истории».'); return; }
+      await new Promise(r => setTimeout(r, 2000));
+    }
+    if (sumFor === id && box.querySelector('.empty')) render('Резюме пока не готово — оно придёт в Telegram и появится в «Истории».');
+  }
   $('hist').addEventListener('click', () => view(document.body.dataset.view === 'history' ? 'talk' : 'history'));
   $('m-hist').addEventListener('click', () => view('history'));
   $('m-costs').addEventListener('click', () => view('costs'));
   $('m-new').addEventListener('click', () => { view('talk'); fresh(); });
-  $('m-help').addEventListener('click', () => { view('talk'); note('Начать: «Hey Jarvis» или точка. Закончить: «спасибо за работу, выключайся», «отключайся», «конец связи» или «стоп». Всё сказанное сохраняется в «Истории» и в CRM на Mac mini.'); });
+  $('m-help').addEventListener('click', () => { view('talk'); note('Начать: «Hey Jarvis» или точка. Закончить: «Джарвис, выключись», «заверши сессию», «спасибо за работу, выключайся» или «стоп» — микрофон выключится, а резюме появится здесь и придёт в Telegram. Вопрос «как тебя выключить?» разговор не заканчивает. Всё сказанное сохраняется в «Истории» и в CRM на Mac mini.'); });
   $('min').addEventListener('click', () => toParent({ type: 'jarvis-dock-minimize' }));
   // «Выключить» закрывает панель сразу: разговор сначала закрывается и сохраняется как законченный (с записью в CRM).
-  $('off').addEventListener('click', () => { if (!finished) { send({ type: 'session.close' }); finish('close_requested'); }
+  // Во время разговора «Выключить» заканчивает его и показывает резюме (HQ#811); второе нажатие закрывает панель.
+  $('off').addEventListener('click', () => { if (!finished) { send({ type: 'session.close' }); finish('close_requested'); if (document.body.dataset.view === 'sum') return; }
     Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]).then(() => toParent({ type: 'jarvis-dock-off' })); });
 
   // «← Назад»: во встроенной панели сворачивает её (Командный центр уже под ней), на отдельной странице
@@ -538,7 +601,7 @@ _HTML = r"""<!doctype html>
       : s.blocked ? 'нет доступа к микрофону — разреши его сайту' : s.on ? 'слушаю «Джарвис» / «Hey Jarvis»' : 'включать голосом';
   }
   if (EMBED) toParent({ type: 'jarvis-wake-query' });
-  else { localWake = makeJarvisWake(() => { if (finished) { finished = false; start(); } }, showWake); showWake(localWake.state()); }
+  else { localWake = makeJarvisWake(() => { if (finished) { finished = false; view('talk'); start(); } }, showWake); showWake(localWake.state()); }
   wakeItem.addEventListener('click', () => { const on = wakeItem.getAttribute('aria-checked') !== 'true';
     if (localWake) localWake.set(on); else toParent({ type: 'jarvis-wake-set', on }); });
   window.addEventListener('message', e => {
@@ -578,6 +641,7 @@ _HTML = r"""<!doctype html>
       const c = await api('GET', '/api/jarvis-voice/history?id=' + encodeURIComponent(id));
       head.innerHTML = '<div class="card"><b class="t"></b><div class="note d"></div></div>';
       head.querySelector('.t').textContent = c.title; head.querySelector('.d').textContent = fmtDay(c.started) + (c.crm ? ' · в CRM: ' + c.crm : '');
+      if (c.summary && c.summary.state === 'ready') sumCard(head, c.summary, 'Резюме');
       body.textContent = '';
       for (const t of c.turns || []) { const d = document.createElement('div'); d.className = 'msg ' + t.who;
         if (t.who === 'jarvis') { d.innerHTML = '<span class="lbl">Jarvis · подробно</span><span class="txt"></span>'; d.querySelector('.txt').textContent = t.text; }

@@ -31,6 +31,19 @@ LIST_LIMIT = 60
 WHO = {"you": "Макс", "voice": "Jarvis (голос)", "jarvis": "Jarvis"}
 _ID = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _lock = threading.Lock()
+# Кого позвать, когда разговор впервые стал законченным (резюме на экран и в Telegram, HQ#811). Сервер ставит сюда
+# jarvis_voice_summary; вызывается вне блокировки, ошибки хука историю не ломают.
+ENDED_HOOK = None
+
+
+def _ended(conv_id: str) -> None:
+    hook = ENDED_HOOK
+    if hook is None:
+        return
+    try:
+        hook(conv_id)
+    except Exception:  # noqa: BLE001 - резюме не должно мешать сохранению разговора
+        pass
 
 
 def _clean(text) -> str:
@@ -102,6 +115,7 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
         have = old.get("turns") or []
         if start < 0 or start > len(have):
             return {"ok": False, "error": "resend_all", "have": len(have)}
+        was_ended = bool(old.get("ended"))
         merged = have[:start] + clean
         truncated = len(merged) > MAX_TURNS
         merged = merged[:MAX_TURNS]
@@ -111,9 +125,14 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
         data = {"id": conv_id, "started": round(float(started), 3), "updated": round(now, 3),
                 "ended": bool(ended or old.get("ended")), "device": device or old.get("device") or "other",
                 "title": _title(merged), "turns": merged, "crm": old.get("crm")}
+        for key in ("summary", "telegram"):  # их пишет jarvis_voice_summary, сохранение реплик их не стирает
+            if old.get(key) is not None:
+                data[key] = old[key]
         if data["ended"]:
             data["crm"] = _write_crm(data) or data.get("crm")
         _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
+    if data["ended"] and not was_ended:
+        _ended(conv_id)
     return {"ok": True, "saved": True, "have": len(merged), "crm": data.get("crm"), "truncated": truncated}
 
 
@@ -147,6 +166,7 @@ def _write_crm(data: dict) -> str | None:
 
 def _close_stale(now: float) -> None:
     """Разговор, оборванный закрытием вкладки, считается законченным через STALE_S и тоже уходит в CRM."""
+    closed = []
     for path in ROOT.glob("*.json"):
         try:
             d = json.loads(path.read_text(encoding="utf-8"))
@@ -158,6 +178,10 @@ def _close_stale(now: float) -> None:
             d["ended"] = True
             d["crm"] = _write_crm(d) or d.get("crm")
             _write_private(path, json.dumps(d, ensure_ascii=False, indent=1))
+        closed.append(d.get("id"))
+    for conv_id in closed:
+        if conv_id:
+            _ended(conv_id)
 
 
 def listing(limit: int = LIST_LIMIT, now: float | None = None) -> dict:
@@ -181,6 +205,19 @@ def listing(limit: int = LIST_LIMIT, now: float | None = None) -> dict:
                       "started": d.get("started"), "updated": d.get("updated"), "ended": bool(d.get("ended")),
                       "turns": len(turns), "preview": last[:140], "in_crm": bool(d.get("crm"))})
     return {"items": items, "crm_dir": "corp-crm/raw/jarvis-voice"}
+
+
+def update(conv_id: str, fields: dict) -> dict | None:
+    """Дописать поля (резюме, отметку об отправке) в сохранённый разговор. None — разговора нет."""
+    path = _path(conv_id)
+    with _lock:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        data.update(fields)
+        _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
+    return data
 
 
 def get(conv_id: str) -> dict | None:
