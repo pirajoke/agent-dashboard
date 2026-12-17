@@ -478,6 +478,9 @@ class PageBehaviourTests(unittest.TestCase):
         # Открытая панель Jarvis прячет ссылку; для этого ссылка — сосед после #jd-btn.
         self.assertIn("#jd-btn[aria-expanded=true] ~ #oa-btn{display:none}", dock)
         self.assertIn("document.body.append(panel, btn, orange)", dock)
+        # Открытая «Спросить» прячет и Jarvis, и Orange Audio (ревью #385).
+        index = (BUILDER / "mac-mini-dashboard" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { display: none; }", index)
         self.assertNotIn("/api/", dock)
 
 if __name__ == "__main__":
