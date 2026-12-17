@@ -451,5 +451,36 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertNotIn("/api/", dock)
         self.assertNotIn("jd-bar", dock)  # шапка теперь внутри страницы
 
+    def test_back_button_to_command_center(self):
+        """«← Назад» (HQ#809): видна в шапке разговора, закрывает и сохраняет разговор, потом ведёт на главную."""
+        page = PAGE.decode()
+        header = page.split('<header class="top">', 1)[1].split("</header>", 1)[0]
+        self.assertTrue(header.lstrip().startswith('<a class="home" id="home" href="/"'))
+        self.assertIn("Назад</a>", header)
+        self.assertNotIn('aria-label="Command Center"', header)  # старая незаметная иконка-домик убрана
+        self.assertIn('body:not([data-view="talk"]) .home { display:none; }', page)
+        handler = page.split("let leaving = false;", 1)[1].split("// «Hey Jarvis»", 1)[0]
+        harness = """
+const run = (embed, finished0) => {
+  const log = []; let h = null, finished = finished0, saving = null; const EMBED = embed;
+  const $ = () => ({ addEventListener: (t, f) => { h = f; } });
+  const send = m => { log.push('send:' + m.type); return true; };
+  const finish = r => { finished = true; log.push('finish:' + r); saving = Promise.resolve(); };
+  const toParent = m => log.push('parent:' + m.type);
+  const statusEl = {}; const location = { set href(v) { log.push('go:' + v); } };
+  const setTimeout = (f) => 0;
+  let leaving = false;
+  eval(HANDLER);
+  let prevented = false; h({ preventDefault() { prevented = true; } });
+  h({ preventDefault() {} });  // двойной клик не закрывает дважды
+  return new Promise(r => global.setTimeout(() => r({ log, prevented }), 20));
+};
+Promise.all([run(false, false), run(true, false), run(false, true)]).then(o => console.log(JSON.stringify(o)));
+""".replace("HANDLER", json.dumps(handler))
+        talking, embed, idle = self.node(harness)
+        self.assertEqual(talking, {"log": ["send:session.close", "finish:close_requested", "go:/"], "prevented": True})
+        self.assertEqual(embed, {"log": ["parent:jarvis-dock-minimize", "parent:jarvis-dock-minimize"], "prevented": True})
+        self.assertEqual(idle, {"log": [], "prevented": False})
+
 if __name__ == "__main__":
     unittest.main()
