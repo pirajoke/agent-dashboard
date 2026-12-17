@@ -8047,7 +8047,7 @@ html:has(.cc-ask-panel[open]) .site-update { display: none; }
 @media (max-width: 760px) { body:has(#section-platforms.active) .cc-ask-open { bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 74px); } }
 /* 🎙 Jarvis (jarvis-dock.js) stands right above «Спросить», never on top of it (Max 2026-12-09). */
 body { --jd-right: 22px; --jd-bottom: 82px; }
-html:has(.cc-ask-panel[open]) #jd-btn { display: none; }
+html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { display: none; }
 @media (max-width: 760px) {
   body { --jd-right: 14px; --jd-bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 70px); }
   body:has(#section-platforms.active) { --jd-bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 130px); }
