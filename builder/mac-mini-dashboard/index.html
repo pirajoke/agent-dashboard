@@ -17696,6 +17696,7 @@ function moneyStatsChart(box, months, avg) {
   const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="${v === 0 ? '.3' : '.12'}" stroke-dasharray="3 4"/>`
     + `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${mediaEsc(tickLabel(v))}</text>`).join('');
   const step = Math.max(1, Math.ceil(months.length / Math.max(2, Math.floor((W - L - R) / 46))));
+  const markers = [];
   const bars = months.map((m, i) => {
     // Крошечный столбик (±1 коп.) всё равно виден и растёт от нуля в свою сторону, не заходя за ноль (ревью #364, круг 3).
     // У неполного месяца запас на обводку: внутренний прямоугольник не меньше 1px.
@@ -17709,17 +17710,18 @@ function moneyStatsChart(box, months, avg) {
     const shape = m.complete
       ? `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--g-line-chart)"/>`
       : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
-        // Месяц без курса — точка над столбиком при любой ширине (ревью #389, круг 2): на узком графике подписи нет,
-        // а пунктир у него такой же, как у неполного месяца.
-        + (m.nofx ? `<circle cx="${(x + bw / 2).toFixed(1)}" cy="${(top - 6).toFixed(1)}" r="3.5" fill="var(--g-ink)" data-nofx="1"/>` : '')
         + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - (m.nofx ? 14 : 5)).toFixed(1)}" text-anchor="middle">${m.nofx ? 'нет курса' : 'неполный'}</text>` : '');
     const label = i % step === 0 || i === months.length - 1
       ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${mediaEsc(moneyMonth(m.month) + (i === 0 || m.month.endsWith('-01') ? ` ’${m.month.slice(2, 4)}` : ''))}</text>` : '';
+    // Месяц без курса — точка над столбиком при любой ширине (ревью #389, круг 2): на узком графике подписи нет,
+    // а пунктир у него такой же, как у неполного месяца. Точка рисуется после линии среднего и с обводкой цветом
+    // карточки (#390): линия, прошедшая через точку, её не перечёркивает.
+    if (m.nofx) markers.push(`<circle cx="${(x + bw / 2).toFixed(1)}" cy="${(top - 6).toFixed(1)}" r="3.5" fill="var(--g-ink)" stroke="var(--g-press-ink)" stroke-width="2" data-nofx="1"><title>${mediaEsc(title)}</title></circle>`);
     return `<g><title>${mediaEsc(title)}</title>${shape}</g>${label}`;
   }).join('');
   const line = moneyIsCents(avg)
     ? `<line x1="${L}" x2="${W - R}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}" stroke="var(--g-ink)" stroke-width="1.5" stroke-dasharray="6 4" data-avg="1"><title>В среднем за полный месяц: ${mediaEsc(moneyRub(avg))}</title></line>` : '';
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="color:var(--g-muted)">${grid}${bars}${line}</svg>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="color:var(--g-muted)">${grid}${bars}${line}${markers.join('')}</svg>`;
 }
 function moneyRenderStats(stats) {
   const card = document.getElementById('money-stats');
@@ -17758,7 +17760,7 @@ function moneyRenderStats(stats) {
   const partial = months.filter(m => m.complete !== true);
   chart.setAttribute('aria-label', `Расходы по месяцам в рублях: ${months.map(m => `${moneyMonth(m.month, 'long')} ${moneyRub(m.total_cents)}${m.nofx ? ' (посчитано без операций, для которых нет курса)' : m.complete ? '' : ' (неполный)'}`).join('; ')}`
     + (avg !== null ? `. В среднем за полный месяц ${moneyRub(avg)}` : ''));
-  document.getElementById('money-stats-legend').innerHTML = ['<span><i aria-hidden="true"></i>полный месяц</span>',
+  document.getElementById('money-stats-legend').innerHTML = [hasComplete ? '<span><i aria-hidden="true"></i>полный месяц</span>' : '',
     partial.some(m => !m.nofx) ? '<span><i data-kind="partial" aria-hidden="true"></i>неполный</span>' : '',
     partial.some(m => m.nofx) ? '<span><i data-kind="nofx" aria-hidden="true"></i>нет курса</span>' : '',
     avg !== null ? `<span><i data-kind="avg" aria-hidden="true"></i>среднее ${mediaEsc(moneyRubWhole(avg))}</span>` : ''].filter(Boolean).join(' ');
