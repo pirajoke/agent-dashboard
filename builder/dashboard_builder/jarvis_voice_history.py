@@ -131,6 +131,8 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
         merged = have + [t for t in clean if (t["who"], t["text"], t["at"]) not in known]
         if _answer and len(merged) > MAX_TURNS:
             raise ValueError("history_full")
+        if _answer:
+            positions = {(t["who"], t["text"], t["at"]): i for i, t in enumerate(merged)}
         truncated = len(merged) > MAX_TURNS
         merged = merged[:MAX_TURNS]
         if not merged and not old:
@@ -158,7 +160,10 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
         _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
     if data["ended"] and not was_ended:
         _ended(conv_id)
-    return {"ok": True, "saved": True, "have": len(merged), "crm": data.get("crm"), "truncated": truncated}
+    result = {"ok": True, "saved": True, "have": len(merged), "crm": data.get("crm"), "truncated": truncated}
+    if _answer:
+        result["positions"] = [positions[t["who"], t["text"], t["at"]] for t in clean]
+    return result
 
 
 def save_answer(conv_id: str, text: str, stamp=None) -> list[dict]:
@@ -170,7 +175,7 @@ def save_answer(conv_id: str, text: str, stamp=None) -> list[dict]:
     if len(parts) > MAX_BATCH:
         raise ValueError("history_full")
     result = save(conv_id, parts, device="", _answer=True)
-    return parts if result.get("saved") and not result.get("truncated") else []
+    return [dict(t, position=i) for t, i in zip(parts, result.get("positions", []))]
 
 
 def _write_crm(data: dict) -> str | None:

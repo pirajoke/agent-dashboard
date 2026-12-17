@@ -1018,7 +1018,8 @@ class ChatsTests(unittest.TestCase):
             self.assertEqual(len(parts), 2)
             H.save("closed1", parts)
             self.assertTrue(H.get("closed1")["ended"])
-            self.assertEqual(H.get("closed1")["turns"][1:], parts)
+            self.assertEqual([t["position"] for t in parts], [1, 2])
+            self.assertEqual(H.get("closed1")["turns"][1:], [{k: v for k, v in t.items() if k != "position"} for t in parts])
             end.assert_called_once_with("closed1")
             H.delete("closed1")
             self.assertEqual(H.save_answer("closed1", "late"), [])
@@ -1115,7 +1116,8 @@ class ChatsPageBrowserTests(unittest.TestCase):
     if (p === '/api/jarvis-voice/status') return res({ state: 'voice_off' });
     if (p === '/api/jarvis-voice/history' && m === 'GET') {
       const id = u.searchParams.get('id');
-      if (id && CFG.restore === 'click') { const snapshot = res(STORE[id]); return new Promise(r => setTimeout(() => r(snapshot), 1800)); }
+      if (id && CFG.restore === 'reverseOffline') return res({}, 503);
+      if (id && CFG.restore === 'click' && !window.SLOW) { window.SLOW = true; const snapshot = res(STORE[id]); return new Promise(r => setTimeout(() => r(snapshot), 1800)); }
       if (id) return STORE[id] ? res(STORE[id]) : res({ error: 'unknown_conversation' }, 404);
       const items = Object.values(STORE).sort((a, b) => b.updated - a.updated).map(c => ({ id: c.id, title: c.title, started: c.started,
         updated: c.updated, ended: c.ended, turns: c.turns.length }));
@@ -1131,6 +1133,13 @@ class ChatsPageBrowserTests(unittest.TestCase):
     }
     if (p === '/api/jarvis-voice/history/delete') { delete STORE[body.id]; return res({ deleted: true }); }
     if (p === '/api/jarvis-voice/ask' && u.searchParams.has('active')) {
+      if (['reverse','reverseOffline'].includes(CFG.restore)) {
+        return new Promise(r=>setTimeout(()=>{
+          const job = {id:'late',label:'Q1',conv:ASKS[0].conv};
+          JOBS.late = {b:{text:'Q1',conv:job.conv},polls:0};
+          r(res({items:[job]}));
+        },650));
+      }
       if (!CFG.restore || CFG.restore === 'order') return res({ items: [] });
       const job = { id: 'bg01', label: 'поздно', conv: 'vold0001' };
       JOBS.bg01 = job;
@@ -1146,7 +1155,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
       if (j.b.text === 'Q1' && ++j.polls === 1) return res({ state: 'unsaved', text: 'A1', error: 'history_unwritable' });
       if (j.b.text === 'Q1' || j.b.text === 'Q2') {
         const c = STORE[j.b.conv];
-        const answers = [1,2].map(n => ({who:'jarvis', text:'A'+n, at:100+n}));
+        const answers = c.replies || (c.replies = [1,2].map(n => ({who:'jarvis', text:'A'+n, at:100+n, position:c.turns.length+n-1})));
         if (!c.turns.some(t => t.text === 'A1')) c.turns.push(...answers);
         const t = answers[j.b.text === 'Q1' ? 0 : 1];
         return res({ state: 'done', text:t.text, saved_turns:[t] });
@@ -1170,6 +1179,9 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const out = {};
   try {
     await sleep(300);
+    if (['reverse','reverseOffline'].includes(__RESTORE__)) {
+      say('Q2'); await sleep(5500); out.ordered = texts(); throw null;
+    }
     if (__RESTORE__ === 'order') {
       say('Q1'); await sleep(100); say('Q2');
       await sleep(4500); out.ordered = texts(); throw null;
@@ -1232,6 +1244,11 @@ class ChatsPageBrowserTests(unittest.TestCase):
         out = json.loads(_html.unescape(found.group(1)))
         self.assertNotIn("error", out)
         return out
+
+    def test_late_restore_does_not_determine_reply_order(self):
+        for mode in ("reverse", "reverseOffline"):
+            result = self.render(390, restore=mode)
+            self.assertEqual([t for t in result["ordered"] if t in ("A1", "A2")], ["A1", "A2"])
 
     def test_slow_save_poll_does_not_invert_answers_on_screen(self):
         result = self.render(390, restore="order")

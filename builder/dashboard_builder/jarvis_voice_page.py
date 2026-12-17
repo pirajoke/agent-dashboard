@@ -332,13 +332,21 @@ _HTML = r"""<!doctype html>
   const note = text => bubble('sys', text);
   // Ответ Jarvis — в свой чат, даже если Макс уже открыл другой (HQ#839): там он не показывается, но сохраняется.
   let opening = null;
+  const replyNodes = new WeakMap();
   function keepAnswer(conv, text, saved) {
     if (saved && saved.length) {
       if (opening && opening.id === conv) opening.arrivals.push(...saved);
       // The server already appended these exact turns, possibly before this tab reopened.
       if (conv === convId) for (const t of saved) {
         if (turns.some(old => old.at === t.at && old.who === t.who && old.text === t.text)) continue;
-        bubble(t.who, t.text); turns.push(t);
+        const node = bubble(t.who, t.text);
+        replyNodes.set(t, node);
+        // Even when the history read failed, later polls can restore the
+        // order of server-stamped replies without replacing a live bubble.
+        const index = turns.findIndex(old => old.who === 'jarvis' && replyNodes.has(old) &&
+          (old.position != null && t.position != null ? old.position > t.position : old.at > t.at));
+        if (index < 0) turns.push(t);
+        else { replyNodes.get(turns[index]).before(node); turns.splice(index, 0, t); }
       }
       refreshChats(); return;
     }
@@ -712,7 +720,10 @@ _HTML = r"""<!doctype html>
     opening = null;
     leaveChat(false);
     convId = c.id; turns = (c.turns || []).map(t => ({ who: t.who, text: t.text, at: t.at })); savedCount = turns.length;
-    for (const t of turns) bubble(t.who, t.text);
+    turns.forEach((t, i) => {
+      const node = bubble(t.who, t.text);
+      if (t.who === 'jarvis') { t.position = i; replyNodes.set(t, node); }
+    });
     if (pending.arrivals.length) keepAnswer(id, '', pending.arrivals);
     remember(convId); view('talk'); markCurrent();
     setState('idle', 'Продолжаем этот чат: нажми на точку или напиши — Jarvis помнит, о чём говорили.');
@@ -750,10 +761,7 @@ _HTML = r"""<!doctype html>
   }
   function trackJob(id, conv, label, onTick) {
     if (!tracking.has(id)) {
-      // Each request keeps its own polling and Stop button. Only delivery is
-      // serialized: a 900 ms poll can overtake a 3 s poll for an earlier reply.
-      const prior = [...tracking.values()].filter(e => e.conv === conv);
-      const entry = { onTick, conv, prior };
+      const entry = { onTick };
       entry.promise = monitorJob(id, conv, label, entry).finally(() => tracking.delete(id));
       tracking.set(id, entry);
     } else if (onTick) tracking.get(id).onTick = onTick;
@@ -782,7 +790,6 @@ _HTML = r"""<!doctype html>
           st = { state: 'error', error: e.message }; break;
         }
         if (st.state === 'unsaved') {
-          entry.full = st.error === 'history_full';
           if (!row.dataset.unsaved) {
             row.dataset.unsaved = '1';
             background = true;
@@ -800,19 +807,20 @@ _HTML = r"""<!doctype html>
         if (entry.onTick) entry.onTick(st);
       }
       if (st.state === 'done') {
-        if (entry.prior.length) {
+        // A restored job, a delayed POST acknowledgement and a new turn
+        // may reach the browser in any order. Never infer order from arrival.
+        if (st.saved_turns?.length) {
           cancel.disabled = true; cancel.textContent = 'Готово';
           // Read the committed order, including jobs started in another tab.
           // Only missing answers are appended. Never replace local speech.
           let history;
           try { history = await api('GET', '/api/jarvis-voice/history?id=' + encodeURIComponent(conv)); }
           catch (e) { /* the individual results remain available */ }
-          const replies = history?.turns?.filter(t => t.who === 'jarvis') || [];
-          if (st.saved_turns?.length && st.saved_turns.every(t => replies.some(r => r.at === t.at && r.text === t.text))) {
+          const replies = history?.turns?.map((t, position) => ({ ...t, position })).filter(t => t.who === 'jarvis') || [];
+          if (st.saved_turns.every(t => replies.some(r => r.at === t.at && r.text === t.text))) {
             keepAnswer(conv, st.text, replies);
             return st;
           }
-          await Promise.allSettled(entry.prior.filter(e => !e.full).map(e => e.promise));
         }
         keepAnswer(conv, st.text || 'Готово.', st.saved_turns);
       }
