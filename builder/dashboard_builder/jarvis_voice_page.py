@@ -355,6 +355,7 @@ _HTML = r"""<!doctype html>
         const d = await r.json().catch(() => ({}));
         if (id !== convId) return;
         // Считаем то, что отправила эта вкладка: на сервере реплик может быть больше (чат дописали с другого Mac).
+        // Остаток — следующей порцией; промис не возвращаем: иначе цепочка saving ждала бы сама себя.
         if (r.ok) { savedCount = from + part.length; saveFailed(false); if (more) { saveNow(ended); return; } if (!chatIds.has(id) || ended) refreshChats(); }
         else if (r.status === 410) { goneIds.add(id); note('🗑 Этот чат удалён из списка — новые реплики сюда не сохраняются. Начни новый чат.'); }
         else if (r.status === 409) { savedCount = 0; saveNow(ended); }

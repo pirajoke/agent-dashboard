@@ -846,6 +846,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
       return res({ items, crm_dir: 'corp-crm/raw/jarvis-voice', now: now(), recent_s: 1800 });
     }
     if (p === '/api/jarvis-voice/history' && m === 'POST') {
+      if (!window.FAILED_ONCE) { window.FAILED_ONCE = true; return res({ error: 'busy' }, 500); }  // next save resends 2 turns at once
       const c = STORE[body.id] || (STORE[body.id] = { id: body.id, title: body.turns[0].text, started: now(), turns: [] });
       if (body.from > c.turns.length) return res({ ok: false, error: 'resend_all', have: c.turns.length }, 409);
       const seen = new Set(c.turns.map(t => t.who + '|' + t.text + '|' + t.at));  // appends only, like the server
