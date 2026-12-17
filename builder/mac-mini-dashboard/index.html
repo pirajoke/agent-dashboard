@@ -17700,11 +17700,11 @@ function moneyStatsChart(box, months, avg) {
     if (bottom - top < least) [top, bottom] = v > 0 ? [y(0) - least, y(0)] : [y(0), y(0) + least];
     const h = bottom - top;
     const days = Number.isInteger(m.days_with_data) && !m.complete ? `, данные за ${m.days_with_data} дн.` : '';
-    const title = `${moneyMonth(m.month, 'long')}: ${moneyRub(m.total_cents)}${m.complete ? '' : ` — неполный${days}`}`;
+    const title = `${moneyMonth(m.month, 'long')}: ${moneyRub(m.total_cents)}${m.nofx ? ' — посчитано без операций, для которых нет курса' : m.complete ? '' : ` — неполный${days}`}`;
     const shape = m.complete
       ? `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--g-line-chart)"/>`
       : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
-        + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - 5).toFixed(1)}" text-anchor="middle">неполный</text>` : '');
+        + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - 5).toFixed(1)}" text-anchor="middle">${m.nofx ? 'нет курса' : 'неполный'}</text>` : '');
     const label = i % step === 0 || i === months.length - 1
       ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${mediaEsc(moneyMonth(m.month) + (i === 0 || m.month.endsWith('-01') ? ` ’${m.month.slice(2, 4)}` : ''))}</text>` : '';
     return `<g><title>${mediaEsc(title)}</title>${shape}</g>${label}`;
@@ -17717,7 +17717,11 @@ function moneyRenderStats(stats) {
   const card = document.getElementById('money-stats');
   if (!stats || typeof stats !== 'object' || !Array.isArray(stats.months)) { card.hidden = true; return; }
   card.hidden = false;
-  const months = stats.months.filter(m => m && /^\d{4}-\d{2}$/.test(m.month) && moneyIsCents(m.total_cents));
+  // Месяц, где у части операций нет курса (`total_cents: null`), не прячется (#380): столбик — посчитанная часть,
+  // пунктиром и с пометкой «нет курса»; полным такой месяц не бывает.
+  const months = stats.months.filter(m => m && /^\d{4}-\d{2}$/.test(m.month)
+    && (moneyIsCents(m.total_cents) || moneyIsCents(m.converted_cents)))
+    .map(m => moneyIsCents(m.total_cents) ? m : { ...m, total_cents: m.converted_cents, complete: false, nofx: true });
   const avg = moneyIsCents(stats.average_month_cents) ? stats.average_month_cents : null;
   const since = moneyValidDay(stats.since);
   document.getElementById('money-stats-note').textContent = `в ₽${since ? ` · с ${moneyDay(since, true)}` : ''}`;
@@ -17736,14 +17740,15 @@ function moneyRenderStats(stats) {
     return;
   }
   const last = months[months.length - 1];
-  document.getElementById('money-stats-sum').innerHTML = (avg !== null ? `<div><span>В среднем за месяц</span> <b>${mediaEsc(moneyRub(avg))}</b></div>` : '')
-    + `<div><span>${mediaEsc(moneyMonth(last.month, 'long'))}${last.complete ? '' : ', неполный'}</span> <b>${mediaEsc(moneyRub(last.total_cents))}</b></div>`;
+  // Рубли без копеек, как в советах (#380): «30 728,6 ₽» читается как ошибка. Копейки остаются в подсказках графика.
+  document.getElementById('money-stats-sum').innerHTML = (avg !== null ? `<div><span>В среднем за месяц</span> <b>${mediaEsc(moneyRub(avg, 0))}</b></div>` : '')
+    + `<div><span>${mediaEsc(moneyMonth(last.month, 'long'))}${last.nofx ? ', часть без курса' : last.complete ? '' : ', неполный'}</span> <b>${mediaEsc(moneyRub(last.total_cents, 0))}</b></div>`;
   moneyStatsChart(chart, months, avg);
   const partial = months.filter(m => m.complete !== true);
-  chart.setAttribute('aria-label', `Расходы по месяцам в рублях: ${months.map(m => `${moneyMonth(m.month, 'long')} ${moneyRub(m.total_cents)}${m.complete ? '' : ' (неполный)'}`).join('; ')}`
+  chart.setAttribute('aria-label', `Расходы по месяцам в рублях: ${months.map(m => `${moneyMonth(m.month, 'long')} ${moneyRub(m.total_cents)}${m.nofx ? ' (посчитано без операций, для которых нет курса)' : m.complete ? '' : ' (неполный)'}`).join('; ')}`
     + (avg !== null ? `. В среднем за полный месяц ${moneyRub(avg)}` : ''));
   document.getElementById('money-stats-legend').innerHTML = ['<span><i aria-hidden="true"></i>полный месяц</span>',
-    partial.length ? '<span><i data-kind="partial" aria-hidden="true"></i>неполный</span>' : '',
+    partial.length ? `<span><i data-kind="partial" aria-hidden="true"></i>${partial.some(m => m.nofx) ? 'неполный или без курса' : 'неполный'}</span>` : '',
     avg !== null ? `<span><i data-kind="avg" aria-hidden="true"></i>среднее ${mediaEsc(moneyRub(avg, 0))}</span>` : ''].filter(Boolean).join(' ');
   const cats = (Array.isArray(stats.categories) ? stats.categories : [])
     .filter(c => c && typeof c.label === 'string' && c.label && moneyIsCents(c.avg_cents) && moneyIsCents(c.last_cents));
@@ -17755,8 +17760,9 @@ function moneyRenderStats(stats) {
     return `<span class="money-stats-chg" data-dir="${dir}"><span aria-hidden="true">${{ up: '▲', down: '▼', same: '=' }[dir]} </span>${shown}%`
       + `<span class="cc-visually-hidden">${{ up: ' больше среднего', down: ' меньше среднего', same: ' как обычно' }[dir]}</span></span>`;
   };
+  // Категории без истории в полных месяцах (avg 0) — «раньше не было», а не «в среднем 0 ₽» (#380, как в Jarvis HQ#791).
   document.getElementById('money-stats-cats').innerHTML = cats.length ? cats.map(c => `<li><b>${mediaEsc(c.label)}</b> ${change(c.change_pct)} `
-    + `<span>в среднем ${mediaEsc(moneyRub(c.avg_cents))} в месяц · в этом месяце ${mediaEsc(moneyRub(c.last_cents))}</span></li>`).join('')
+    + `<span>${c.avg_cents ? `в среднем ${mediaEsc(moneyRub(c.avg_cents, 0))} в месяц` : 'раньше не было'} · в этом месяце ${mediaEsc(moneyRub(c.last_cents, 0))}</span></li>`).join('')
     : '<li><span class="money-muted">Категорий пока нет.</span></li>';
 }
 // «Советы агента» (Макс 16.12): money-advice.json от Jarvis — отдельной группой над советами-правилами.
@@ -30693,7 +30699,28 @@ function askPageText() {
   const parts = [...document.querySelectorAll('.section.active')]
     .filter(s => !ASK_PRIVATE_SECTIONS.has(s.id.replace('section-', '')))
     .map(s => s.innerText || '');
-  return parts.join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 12000);
+  return askClipLines(parts.join('\n\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim(), ASK_PAGE_CHARS);
+}
+// Текст вкладки уходит с запасом (#380): сервер сначала чистит, потом режет до 12 000 знаков, и его край не отрывает
+// подпись от кода. Свой край браузер ставит на конец строки, а тело запроса держит под 64 КБ сервера.
+const ASK_PAGE_CHARS = 24000;
+const ASK_BODY_BYTES = 60 * 1024;
+function askClipLines(text, limit) {
+  if (text.length <= limit) return text;
+  const cut = text.slice(0, limit);
+  const nl = cut.lastIndexOf('\n');
+  return (nl > limit * 0.5 ? cut.slice(0, nl) : cut).trim();
+}
+function askBody(fields) {
+  const bytes = body => new TextEncoder().encode(body).length;
+  let pageText = fields.page_text || '';
+  let body = JSON.stringify({ ...fields, page_text: pageText });
+  while (bytes(body) > ASK_BODY_BYTES && pageText) {
+    pageText = askClipLines(pageText, Math.floor(pageText.length * 0.8));
+    if (pageText.length < 200) pageText = '';
+    body = JSON.stringify({ ...fields, page_text: pageText });
+  }
+  return body;
 }
 
 function askSetBusy(busy) {
@@ -30722,7 +30749,7 @@ async function askSend(question) {
     const response = await fetch(ASK_API, {
       method: 'POST', cache: 'no-store',
       headers: { ...mmHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: text, page: askOpenTab(), page_text: askPageText(), history: askHistory.slice(-6) }),
+      body: askBody({ question: text, page: askOpenTab(), page_text: askPageText(), history: askHistory.slice(-6).map(t => ({ ...t, text: String(t.text || '').slice(0, 3000) })) }),
     });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) { finish('Спрашивать может только владелец. Войди как владелец и спроси снова.', 'note'); return; }
