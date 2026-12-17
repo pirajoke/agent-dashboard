@@ -750,7 +750,10 @@ _HTML = r"""<!doctype html>
   }
   function trackJob(id, conv, label, onTick) {
     if (!tracking.has(id)) {
-      const entry = { onTick };
+      // Each request keeps its own polling and Stop button. Only delivery is
+      // serialized: a 900 ms poll can overtake a 3 s poll for an earlier reply.
+      const prior = [...tracking.values()].filter(e => e.conv === conv);
+      const entry = { onTick, conv, prior };
       entry.promise = monitorJob(id, conv, label, entry).finally(() => tracking.delete(id));
       tracking.set(id, entry);
     } else if (onTick) tracking.get(id).onTick = onTick;
@@ -779,6 +782,7 @@ _HTML = r"""<!doctype html>
           st = { state: 'error', error: e.message }; break;
         }
         if (st.state === 'unsaved') {
+          entry.full = st.error === 'history_full';
           if (!row.dataset.unsaved) {
             row.dataset.unsaved = '1';
             background = true;
@@ -795,7 +799,23 @@ _HTML = r"""<!doctype html>
         }
         if (entry.onTick) entry.onTick(st);
       }
-      if (st.state === 'done') keepAnswer(conv, st.text || 'Готово.', st.saved_turns);
+      if (st.state === 'done') {
+        if (entry.prior.length) {
+          cancel.disabled = true; cancel.textContent = 'Готово';
+          // Read the committed order, including jobs started in another tab.
+          // Only missing answers are appended. Never replace local speech.
+          let history;
+          try { history = await api('GET', '/api/jarvis-voice/history?id=' + encodeURIComponent(conv)); }
+          catch (e) { /* the individual results remain available */ }
+          const replies = history?.turns?.filter(t => t.who === 'jarvis') || [];
+          if (st.saved_turns?.length && st.saved_turns.every(t => replies.some(r => r.at === t.at && r.text === t.text))) {
+            keepAnswer(conv, st.text, replies);
+            return st;
+          }
+          await Promise.allSettled(entry.prior.filter(e => !e.full).map(e => e.promise));
+        }
+        keepAnswer(conv, st.text || 'Готово.', st.saved_turns);
+      }
       else if (conv === convId) note(jobError(st));
       return st;
     } finally { row.remove(); }

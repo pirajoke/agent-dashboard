@@ -1131,7 +1131,7 @@ class ChatsPageBrowserTests(unittest.TestCase):
     }
     if (p === '/api/jarvis-voice/history/delete') { delete STORE[body.id]; return res({ deleted: true }); }
     if (p === '/api/jarvis-voice/ask' && u.searchParams.has('active')) {
-      if (!CFG.restore) return res({ items: [] });
+      if (!CFG.restore || CFG.restore === 'order') return res({ items: [] });
       const job = { id: 'bg01', label: 'поздно', conv: 'vold0001' };
       JOBS.bg01 = job;
       return res({ items: [job] });
@@ -1143,6 +1143,14 @@ class ChatsPageBrowserTests(unittest.TestCase):
     if (p === '/api/jarvis-voice/ask' && body.cancel_job) { JOBS[body.cancel_job].cancelled = true; return res({ requested: true }); }
     if (p === '/api/jarvis-voice/ask' && m === 'POST') { ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 }; return res({ id }); }
     if (p === '/api/jarvis-voice/ask') { const j = JOBS[u.searchParams.get('id')];
+      if (j.b.text === 'Q1' && ++j.polls === 1) return res({ state: 'unsaved', text: 'A1', error: 'history_unwritable' });
+      if (j.b.text === 'Q1' || j.b.text === 'Q2') {
+        const c = STORE[j.b.conv];
+        const answers = [1,2].map(n => ({who:'jarvis', text:'A'+n, at:100+n}));
+        if (!c.turns.some(t => t.text === 'A1')) c.turns.push(...answers);
+        const t = answers[j.b.text === 'Q1' ? 0 : 1];
+        return res({ state: 'done', text:t.text, saved_turns:[t] });
+      }
       if (j.cancelled) return res({ state: 'error', error: 'turn_cancelled' });
       if (j.b.text === 'Отмени') return res({ state: 'running', seconds: 300 });
       if (j.b.text.startsWith('Долгий') && ++j.polls < 4) return res({ state: 'running', seconds: 300 });
@@ -1162,6 +1170,10 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const out = {};
   try {
     await sleep(300);
+    if (__RESTORE__ === 'order') {
+      say('Q1'); await sleep(100); say('Q2');
+      await sleep(4500); out.ordered = texts(); throw null;
+    }
     if (__RESTORE__ === 'click') document.querySelector('#pending button').click();
     if (__RESTORE__) { await sleep(2200); out.restored = texts(); throw null; }
     if (__WAKE__) { await sleep(1500); out.wakeLog = texts(); throw null; }
@@ -1220,6 +1232,10 @@ class ChatsPageBrowserTests(unittest.TestCase):
         out = json.loads(_html.unescape(found.group(1)))
         self.assertNotIn("error", out)
         return out
+
+    def test_slow_save_poll_does_not_invert_answers_on_screen(self):
+        result = self.render(390, restore="order")
+        self.assertEqual(result["ordered"], ["Q1", "Q2", "A1", "A2"])
 
     def test_job_finishes_while_restoring_history(self):
         result = self.render(390, restore=True)
