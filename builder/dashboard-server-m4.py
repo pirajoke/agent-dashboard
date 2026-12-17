@@ -68,7 +68,7 @@ from dashboard_builder.genealogy import GenealogyUnavailable, load_genealogy
 from dashboard_builder import rules_library
 from dashboard_builder import weekly_reports
 from dashboard_builder import local_owner
-from dashboard_builder import jarvis_voice, jarvis_voice_history, jarvis_voice_usage
+from dashboard_builder import jarvis_voice, jarvis_voice_history, jarvis_voice_summary, jarvis_voice_usage
 from dashboard_builder.jarvis_dock import SCRIPT as JARVIS_DOCK_JS
 from dashboard_builder.jarvis_voice_page import PAGE as JARVIS_VOICE_PAGE, CSP as JARVIS_VOICE_CSP
 from dashboard_builder.repair_log import MAX_BODY_BYTES as REPAIR_LOG_MAX_BYTES, change_entries as change_repair_log, load_entries as load_repair_log
@@ -2023,6 +2023,10 @@ def _call_chat_runner(system: str, prompt: str, model: str) -> str:
 
 
 CALL_CHAT = call_chat.CallChat(_call_chat_runner, lambda: call_chat.chats_dir(HOME))
+# Резюме голосового разговора с Jarvis (HQ#811): законченный разговор → резюме тем же Claude CLI → экран /voice и Telegram.
+VOICE_SUMMARIES = jarvis_voice_summary.Summaries(_call_chat_runner)
+if 'unittest' not in sys.modules:  # тесты импортируют сервер: никаких вызовов модели и отправок в Telegram
+    jarvis_voice_history.ENDED_HOOK = VOICE_SUMMARIES.start
 
 
 def _architecture_payload() -> dict:
@@ -3918,6 +3922,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(200 if conv else 404, conv or {'error': 'unknown_conversation'})
             else:
                 self._json_response(200, jarvis_voice_history.listing())
+            return
+        if parsed.path == '/api/jarvis-voice/summary':
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required'})
+                return
+            view = VOICE_SUMMARIES.view(parse_qs(parsed.query).get('id', [''])[0])
+            self._json_response(200 if view else 404, view or {'error': 'unknown_conversation'})
             return
         if parsed.path == '/api/jarvis-voice/status':
             if not self._decision_owner_authorized():
