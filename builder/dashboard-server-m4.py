@@ -2376,9 +2376,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = self._platform_owner_body(jarvis_voice.TEXT_MAX * 4 + jarvis_voice.CONTEXT_MAX * 4 + 512)
             if body is None:
                 return
-            if 'cancel_id' in body:
-                self._json_response(200, {'requested': jarvis_voice.jobs().cancel(body['cancel_id'])})
-                return
+            call = body.get('voice_call')
+            if 'voice_call' in body or 'cancel_call' in body:
+                if not isinstance(call, str) or not jarvis_voice_history.valid_id(call):
+                    self._json_response(400, {'error': 'invalid_voice_call'})
+                    return
+                if body.get('cancel_call') is True:
+                    jarvis_voice.jobs().cancel_call(call)
+                    self._json_response(200, {'requested': True})
+                    return
             # A chat (HQ#839): Jarvis gets that chat's own session and its saved turns as context, so an old chat
             # continued after a closed tab or from another Mac remembers what was said.
             conv = body.get('conv') or None
@@ -2388,9 +2394,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 context = jarvis_voice_history.context_for(conv, body.get('context') or '', jarvis_voice.CONTEXT_MAX,
                                                            ask=str(body.get('text') or ''))
-                self._json_response(200, {'id': jarvis_voice.jobs().start(body.get('text'), context, conv=conv)})
-            except ValueError:
-                self._json_response(400, {'error': 'empty_text'})
+                self._json_response(200, {'id': jarvis_voice.jobs().start(body.get('text'), context, conv=conv, call=call)})
+            except ValueError as exc:
+                self._json_response(400, {'error': 'call_stopped' if str(exc) == 'call_stopped' else 'empty_text'})
             return
         if parsed.path == '/api/jarvis-voice/usage':
             # How long a voice talk lasts (the page reports every 30 s and at the end) → the «💸 Расходы» card.

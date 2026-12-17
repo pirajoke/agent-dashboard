@@ -400,24 +400,28 @@ class Bridge:
                 done.set()
 
         self._listeners[sid] = listener
+        submitted = False
         try:
             if cancel is not None and cancel.is_set():
                 raise Unavailable("turn_cancelled")
+            submitted = True
             self.rpc("prompt.submit", {"session_id": sid, "text": text[:TEXT_MAX], "surface": "voice-live",
                                        "voice_context": context[:CONTEXT_MAX], "voice_turn": True})
             deadline = time.monotonic() + TURN_TIMEOUT_S
             while not done.wait(0.05):
                 if cancel is not None and cancel.is_set():
-                    # Still holding Jobs._turn_lock. Retire this session so late
-                    # completion events cannot finish a later turn in the chat.
-                    if self._sessions.get(conv) == sid:
-                        self._sessions.pop(conv)
-                    self.rpc("session.interrupt", {"session_id": sid})
                     raise Unavailable("turn_cancelled")
                 if time.monotonic() >= deadline:
                     raise Unavailable("turn_timeout")
         finally:
             self._listeners.pop(sid, None)
+            # Even a timed-out submit may have reached Hermes. Never reuse
+            # that session for a new job, even if interruption itself fails.
+            if submitted and (not done.is_set() or state["error"]):
+                if self._sessions.get(conv) == sid:
+                    self._sessions.pop(conv)
+                if cancel is not None and cancel.is_set() and not done.is_set():
+                    self.rpc("session.interrupt", {"session_id": sid}, timeout=5)
         if state["error"] and not (state["final"] or "").strip():
             raise Unavailable(state["error"])
         self._last_used = time.time()
@@ -437,7 +441,19 @@ class Jobs:
         self._lock = threading.Lock()
         self._turn_lock = threading.Lock()  # одна реплика Jarvis за раз, как в Desktop
 
-    def start(self, text: str, context: str = "", conv=None) -> str:
+        self._stopped = {}
+
+    def cancel_call(self, call):
+        # Keep a tombstone for a POST still in flight at the time of stop.
+        with self._lock:
+            now = time.monotonic()
+            self._stopped = {key: expiry for key, expiry in self._stopped.items() if expiry > now}
+            self._stopped[call] = now + 600
+            for job in self._jobs.values():
+                if job["call"] == call and job["state"] == "running":
+                    job["cancel"].set()
+
+    def start(self, text: str, context: str = "", conv=None, call=None) -> str:
         text = " ".join(str(text or "").split())[:TEXT_MAX]
         if not text:
             raise ValueError("empty_text")
@@ -445,6 +461,9 @@ class Jobs:
         job_id = secrets.token_hex(8)
         job = {"id": job_id, "state": "running", "text": "", "partial": "", "tool": None, "started": time.time()}
         with self._lock:
+            if call and call in self._stopped:
+                raise ValueError("call_stopped")
+            job["call"] = call
             job["cancel"] = threading.Event()
             self._jobs[job_id] = job
             for old in sorted(self._jobs.values(), key=lambda j: j["started"])[:-JOBS_KEEP]:
@@ -453,14 +472,6 @@ class Jobs:
         threading.Thread(target=self._run, args=(job, text, context, conv), daemon=True).start()
         return job_id
 
-    def cancel(self, job_id):
-        with self._lock:
-            job = self._jobs.get(str(job_id))
-            if job is None or job["state"] != "running":
-                return False
-            job["cancel"].set()
-            return True
-
     def _run(self, job, text, context, conv=None):
         def progress(partial, tool):
             job["partial"] = partial[-4000:]
@@ -468,8 +479,9 @@ class Jobs:
                 job["tool"] = str(tool)[:60]
         try:
             with self._turn_lock:
-                if job["cancel"].is_set():
-                    raise Unavailable("turn_cancelled")
+                with self._lock:
+                    if job["cancel"].is_set():
+                        raise Unavailable("turn_cancelled")
                 job["text"] = self.bridge.ask(text, context, on_progress=progress, conv=conv, cancel=job["cancel"])
             job["state"] = "done"
         except Unavailable as exc:

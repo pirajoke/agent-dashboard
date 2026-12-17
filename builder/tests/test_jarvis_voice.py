@@ -467,21 +467,36 @@ class PageBehaviourTests(unittest.TestCase):
 
         ws.send_text = send
         jobs = V.Jobs(V.Bridge(connect=lambda: ws))
-        first = jobs.start("one", conv="chat1")
+        first = jobs.start("one", conv="chat1", call="callA")
         deadline = time.monotonic() + 3
         while not any(m["method"] == "prompt.submit" for m in ws.sent) and time.monotonic() < deadline:
             time.sleep(.01)
-        second = jobs.start("two", conv="chat1")
-        self.assertFalse(jobs.cancel("unknown"))
-        self.assertTrue(jobs.cancel(second))
-        self.assertTrue(jobs.cancel(first))
+        second = jobs.start("two", conv="chat1", call="callA")
+        jobs.cancel_call("callA")
+        with self.assertRaisesRegex(ValueError, "call_stopped"):
+            jobs.start("late", conv="chat1", call="callA")
         while any(jobs.get(j)["state"] == "running" for j in (first, second)) and time.monotonic() < deadline:
             time.sleep(.01)
         self.assertEqual([jobs.get(j)["error"] for j in (first, second)], ["turn_cancelled"] * 2)
-        self.assertFalse(jobs.cancel(first))
         self.assertEqual([m["method"] for m in ws.sent], ["session.create", "prompt.submit", "session.interrupt"])
         self.assertEqual(ws.sent[-1]["params"], {"session_id": "s1"})
         ws.close()
+
+    def test_submit_timeout_does_not_reuse_session(self):
+        bridge = V.Bridge()
+        cancel = threading.Event()
+        def rpc(method, params, **kwargs):
+            if method == "session.create":
+                return {"session_id": "old"}
+            if method == "prompt.submit":
+                cancel.set()
+                raise V.Unavailable("prompt.submit_timeout")
+            self.assertEqual((method, params), ("session.interrupt", {"session_id": "old"}))
+        with patch.object(bridge, "rpc", side_effect=rpc) as calls:
+            with self.assertRaisesRegex(V.Unavailable, "prompt.submit_timeout"):
+                bridge.ask("one", "", conv="chat1", cancel=cancel)
+            self.assertNotIn("chat1", bridge._sessions)
+            self.assertEqual(calls.call_count, 3)
 
     def test_immediate_stop_late_post_and_stale_timer(self):
         page = PAGE.decode()
@@ -489,13 +504,13 @@ class PageBehaviourTests(unittest.TestCase):
             return page[page.index(a):page.index(b, page.index(a))]
         js = part("let voiceCall =", "async function onDelegation") + part("function stop(why)", "const toggle") + part("function ensureBrain", "function onEvent")
         result = self.node(js + """
+        function newConvId(){ return "first"; }
         let finished=false, convId='one', lastDelegationAt=0, activeDelegation=null;
         const log=[], timers=[], setTimeout=f=>timers.push(f);
         const send=()=>true, finish=()=>{finished=true;log.push('closed')};
         let resolve;
-        const api=async (m,path,b)=>b.cancel_id ? log.push(b.cancel_id) : new Promise(r=>resolve=r);
+        const api=async (m,path,b)=>b.cancel_call ? log.push(b.voice_call) : new Promise(r=>resolve=r);
         (async()=>{
-          voiceCall.jobs.add('first');
           const late=askVoice(voiceCall,{});
           ensureBrain('напомни');
           stop('phrase'); stop('phrase');
@@ -505,7 +520,7 @@ class PageBehaviourTests(unittest.TestCase):
           console.log(JSON.stringify(log));
         })();
         """)
-        self.assertEqual(result, ["closed", "first", "late"])
+        self.assertEqual(result, ["closed", "first"])
 
     def test_stop_phrases(self):
         text = PAGE.decode()
@@ -854,7 +869,7 @@ class ChatRouteTests(unittest.TestCase):
             seen = {}
 
             class Jobs:
-                def start(self, text, context="", conv=None):
+                def start(self, text, context="", conv=None, call=None):
                     seen.update(text=text, context=context, conv=conv)
                     return "j1"
             with patch.object(V, "jobs", return_value=Jobs()):

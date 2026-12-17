@@ -405,15 +405,14 @@ _HTML = r"""<!doctype html>
 
   // Only spoken requests belong to this call. A late POST response still
   // carries the original call object, even after a new conversation starts.
-  let voiceCall = { stopped: false, jobs: new Set() };
-  function cancelVoiceJob(id) {
-    api('POST', '/api/jarvis-voice/ask', { cancel_id: id }).catch(() => note('Не удалось подтвердить остановку задачи.'));
+  let voiceCall = { stopped: false, id: newConvId() };
+  function cancelVoiceCall(id) {
+    api('POST', '/api/jarvis-voice/ask', { voice_call: id, cancel_call: true }).catch(() => note('Не удалось подтвердить остановку задачи.'));
   }
   async function askVoice(call, body) {
-    const job = await api('POST', '/api/jarvis-voice/ask', body);
-    if (call.stopped) { cancelVoiceJob(job.id); return null; }
-    call.jobs.add(job.id);
-    return job;
+    if (call.stopped) return null;
+    const job = await api('POST', '/api/jarvis-voice/ask', { ...body, voice_call: call.id });
+    return call.stopped ? null : job;
   }
   async function onDelegation(id) {
     const call = voiceCall;
@@ -441,7 +440,6 @@ _HTML = r"""<!doctype html>
         continue;
       }
       if (call.stopped) return;
-      if (st.state === 'done' || st.state === 'error') call.jobs.delete(job.id);
       if (activeDelegation !== id) break;
       if (st.state === 'done') {
         const text = st.text || 'Готово.';
@@ -530,7 +528,6 @@ _HTML = r"""<!doctype html>
           await new Promise(r => setTimeout(r, 900));
           const st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id));
           if (call.stopped) return;
-          if (st.state === 'done' || st.state === 'error') call.jobs.delete(job.id);
           if (st.state === 'done') { keepAnswer(conv, st.text || 'Готово.'); return; }
           if (st.state === 'error') { note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка')); return; }
         }
@@ -580,7 +577,7 @@ _HTML = r"""<!doctype html>
   async function start() {
     // Разговор идёт в открытом чате (HQ#839): старый чат продолжается, новый получает номер при первом слове.
     if (!convId) { convId = newConvId(); remember(convId); }
-    voiceCall = { stopped: false, jobs: new Set() };
+    voiceCall = { stopped: false, id: newConvId() };
     const call = voiceCall;
     const stale = () => finished || voiceCall !== call;
     transcript = [];
@@ -655,7 +652,7 @@ _HTML = r"""<!doctype html>
     call.stopped = true;
     send({ type: 'session.close' });
     finish('close_requested');
-    for (const id of call.jobs) cancelVoiceJob(id);
+    cancelVoiceCall(call.id);
   }
   const toggle = () => { if (finished) { finished = false; view('talk'); start(); } else stop(); };
   dot.addEventListener('click', toggle);
@@ -671,7 +668,7 @@ _HTML = r"""<!doctype html>
   function leaveChat(endIt) {
     if (!finished) { send({ type: 'session.close' }); finish('switch'); }
     else { flushUser(); flushVoice(); if (convId && turns.length) saveNow(endIt); }
-    voiceCall = { stopped: false, jobs: new Set() };
+    voiceCall = { stopped: false, id: newConvId() };
     transcript = []; activeDelegation = null; failNoted = false;
     log.textContent = ''; document.body.classList.remove('has-log');
   }
