@@ -440,8 +440,10 @@ class PageBehaviourTests(unittest.TestCase):
         block = text.split("  const GAINS = ", 1)[1].split("  const volumeSay", 1)[0]
         said = ["Громче", "сделай погромче, пожалуйста", "Джарвис, потише", "Громкость на максимум", "давай на полную",
                 "louder please", "убавь звук",
+                "Джарвис, говори чуть громче!", "turn it up",
                 "прибавь десять минут к таймеру", "в деревне стало тише и спокойнее, чем было в прошлом году летом",
-                "расскажи про погоду"]
+                "расскажи про погоду", "запомни слово тише", "напомни завтра сделать музыку тише",
+                "почему ты стал громче", "louder than before"]
         code = ("const store={};global.localStorage={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v}};"
                 "const notes=[];const note=t=>notes.push(t);let audio=null;"
                 f"const GAINS = {block}"
@@ -450,7 +452,7 @@ class PageBehaviourTests(unittest.TestCase):
                 "setVolume(c);lv.push(GAINS[gainIdx]);}"
                 "console.log(JSON.stringify({cmds,start,lv,saved:store[VOL_KEY],notes}))")
         out = self.node(code)
-        self.assertEqual(out["cmds"], ["up", "up", "down", "max", "max", "up", "down", None, None, None])
+        self.assertEqual(out["cmds"], ["up", "up", "down", "max", "max", "up", "down", "up", "up"] + [None] * 7)
         self.assertEqual(out["start"], 1)
         self.assertEqual(out["lv"], [1.3, 1.7, 2.2, 3, 3, 2.2, 3, 3])
         self.assertEqual(out["saved"], "3")

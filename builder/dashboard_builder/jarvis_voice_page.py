@@ -354,13 +354,19 @@ _HTML = r"""<!doctype html>
   }
   // Громкость голоса (Макс 17.12, HQ#833: «громче» / «тише» / «на максимум», «голос иногда плохо слышно»).
   // До 100% — громкость самого плеера (прежний путь звука). Выше — усиление WebAudio до ×3 с лимитером, чтобы не
-  // хрипело. Уровень помнит этот браузер между разговорами. Команда — только короткая реплика (до 8 слов).
+  // хрипело. Уровень помнит этот браузер между разговорами.
   const GAINS = [0.3, 0.5, 0.7, 1, 1.3, 1.7, 2.2, 3];
-  const VOL_MAX = /(на максимум|на полную|максимальн\S* громкост|громкост\S* на максимум|max(imum)? volume|full volume)/i;
-  const VOL_UP = /(громче|прибавь (звук|громкость)|добавь (звук|громкость)|увеличь (звук|громкость)|louder|volume up|turn it up)/i;
-  const VOL_DOWN = /(тише|убавь (звук|громкость)|уменьши (звук|громкость)|quieter|volume down|turn it down)/i;
-  const volumeCmd = t => { t = (t || '').trim(); if (!t || t.split(/\s+/).length > 8) return null;
-    return VOL_MAX.test(t) ? 'max' : VOL_UP.test(t) ? 'up' : VOL_DOWN.test(t) ? 'down' : null; };
+  // Команда — только если вся реплика про громкость («Джарвис, сделай погромче, пожалуйста»). «Запомни слово тише» и
+  // «напомни сделать музыку тише» — не команда, они идут к Jarvis как раньше.
+  const VOL_FILL = new Set(['джарвис', 'жарвис', 'jarvis', 'пожалуйста', 'please', 'сделай', 'давай', 'можно', 'ещё', 'еще',
+    'чуть', 'чуть-чуть', 'немного', 'немножко', 'говори', 'ну', 'а', 'так', 'ок', 'окей', 'ok', 'бы', 'a', 'bit', 'little']);
+  const VOL_MAX = /^((громкость|звук) )?(на максимум|на полную)( громкость)?$|^максимальн\S* громкость$|^(max|maximum|full) volume$/;
+  const VOL_UP = /^((по)?громче( (по)?громче)*|(прибавь|добавь|увеличь) (звук|громкость)|louder|volume up|turn it up)$/;
+  const VOL_DOWN = /^((по)?тише( (по)?тише)*|(убавь|уменьши) (звук|громкость)|quieter|volume down|turn it down)$/;
+  const volumeCmd = t => {
+    const w = String(t || '').toLowerCase().replace(/[^\p{L}\s-]/gu, ' ').split(/\s+/).filter(x => x && !VOL_FILL.has(x));
+    if (!w.length || w.length > 6) return null; const r = w.join(' ');
+    return VOL_MAX.test(r) ? 'max' : VOL_UP.test(r) ? 'up' : VOL_DOWN.test(r) ? 'down' : null; };
   const VOL_KEY = 'jarvis-voice.gain.v1';
   let gainIdx = (() => { try { const i = GAINS.indexOf(Number(localStorage.getItem(VOL_KEY))); return i >= 0 ? i : 3; } catch (e) { return 3; } })();
   let boostOut = null;
