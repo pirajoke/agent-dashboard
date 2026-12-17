@@ -2383,7 +2383,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             try:
                 self._json_response(200, jarvis_voice_usage.record(
                     body.get('session_id'), body.get('seconds'), source=str(body.get('source') or 'page'),
-                    device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', ''))))
+                    device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', '')),
+                    talk=body.get('talk')))
             except ValueError as error:
                 self._json_response(400, {'error': str(error)})
             return

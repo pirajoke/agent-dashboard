@@ -220,6 +220,14 @@ _HTML = r"""<!doctype html>
   let turns = [], convId = null, saveTimer = null, localWake = null, savedCount = 0, saving = null;
 
   const params = new URLSearchParams(location.search), EMBED = params.get('embed') === '1' && window.parent !== window;
+  // Orange Audio's tag for the talk it opened this page for (?talk=…, HQ#828): read once and removed from the address,
+  // so a reload, a synced tab or a copied link does not carry it into another talk; only the page's first talk sends it.
+  const TALK = /^[A-Za-z0-9-]{1,64}$/.test(params.get('talk') || '') ? params.get('talk') : undefined;
+  if (params.has('talk')) {
+    params.delete('talk');
+    try { history.replaceState(history.state, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash); } catch (e) {}
+  }
+  let talkSid = null;
   if (EMBED) document.body.classList.add('embed');
   const toParent = msg => { if (EMBED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} };
 
@@ -445,7 +453,9 @@ _HTML = r"""<!doctype html>
   const SOURCE = params.get('autostart') === '1' ? 'wake' : (EMBED ? 'dock' : 'page');
   function report() {
     if (!talk) return;
-    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000), source: SOURCE });
+    if (TALK && talkSid === null) talkSid = talk.id;  // the talk Orange Audio opened the page for
+    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000), source: SOURCE,
+      talk: TALK && talk.id === talkSid ? TALK : undefined });
     fetch('/api/jarvis-voice/usage', { method: 'POST', credentials: 'same-origin', keepalive: true,
       headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
   }
