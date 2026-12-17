@@ -5211,6 +5211,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-stats-legend i { display: inline-block; width: 12px; height: 10px; border-radius: 3px; background: var(--g-line-chart); }
 .money-stats-legend i[data-kind="partial"] { background: transparent; border: 1.5px dashed var(--g-line-chart); }
 .money-stats-legend i[data-kind="avg"] { height: 0; border-radius: 0; background: none; border-top: 2px dashed var(--g-ink); }
+.money-stats-legend i[data-kind="nofx"] { width: 7px; height: 7px; border-radius: 50%; background: var(--g-ink); }
 .money-stats-sub { margin: 16px 0 4px; font-size: 13px; font-weight: 650; color: var(--g-muted); }
 .money-stats-cats { margin: 0; padding: 0; list-style: none; }
 .money-stats-cats > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; padding: 8px 0; }
@@ -17665,8 +17666,8 @@ function moneyRenderDept(data, now) {
 // «Статистика» (Макс 16.12 «статистику веди»): money-stats.json от Jarvis — месяцы, среднее за полный месяц, категории.
 // Суммы — целые копейки и только в рублях: при «€»/«$» карточка честно подписана «в ₽», без пересчёта по сегодняшнему курсу.
 const moneyRub = (cents, digits = 2) => moneyFmt(cents / 100, 'RUB', digits);
-// Целые рубли без «-0 ₽» (ревью #389): −25 коп. округляются в ноль без знака; точная сумма — в подсказке графика.
-const moneyRubWhole = cents => moneyRub(Math.round(cents / 100) === 0 ? 0 : cents, 0).replace(/^[-−](?=0 )/, '');
+// Целые рубли без «-0 ₽» (ревью #389): округление — как у обычного формата, знак у нуля снимается после него.
+const moneyRubWhole = cents => moneyRub(cents, 0).replace(/^[-−](?=0 )/, '');
 const moneyIsCents = value => Number.isInteger(value) && Math.abs(value) <= MONEY_MAX_CENTS;
 function moneyMonth(ym, style = 'short') {
   const match = /^(\d{4})-(\d{2})$/.exec(ym || '');
@@ -17676,7 +17677,8 @@ function moneyMonth(ym, style = 'short') {
     : when.toLocaleDateString('ru-RU', { timeZone: 'UTC', month: 'short' }).replace(/\.$/, '');
 }
 function moneyStatsChart(box, months, avg) {
-  const W = Math.max(280, Math.round(box.clientWidth || 640)), H = 180, L = 56, R = 8, T = 16, B = 24;
+  // Над столбиком без курса — точка и подпись: сверху запас побольше, чтобы они не уходили за край
+  const W = Math.max(280, Math.round(box.clientWidth || 640)), H = 180, L = 56, R = 8, T = months.some(m => m.nofx) ? 26 : 16, B = 24;
   // Шкала с обоими знаками (ревью #364): месяц с возвратами больше покупок уходит ниже нуля, а не пропадает.
   const values = [...months.map(m => m.total_cents), ...(moneyIsCents(avg) ? [avg] : [])];
   const niceUp = v => { const e = 10 ** Math.floor(Math.log10(v)); for (const k of [1, 2, 2.5, 5, 7.5, 10]) if (k * e >= v) return k * e; return 10 * e; };
@@ -17707,7 +17709,10 @@ function moneyStatsChart(box, months, avg) {
     const shape = m.complete
       ? `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--g-line-chart)"/>`
       : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
-        + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - 5).toFixed(1)}" text-anchor="middle">${m.nofx ? 'нет курса' : 'неполный'}</text>` : '');
+        // Месяц без курса — точка над столбиком при любой ширине (ревью #389, круг 2): на узком графике подписи нет,
+        // а пунктир у него такой же, как у неполного месяца.
+        + (m.nofx ? `<circle cx="${(x + bw / 2).toFixed(1)}" cy="${(top - 6).toFixed(1)}" r="3.5" fill="var(--g-ink)" data-nofx="1"/>` : '')
+        + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - (m.nofx ? 14 : 5)).toFixed(1)}" text-anchor="middle">${m.nofx ? 'нет курса' : 'неполный'}</text>` : '');
     const label = i % step === 0 || i === months.length - 1
       ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${mediaEsc(moneyMonth(m.month) + (i === 0 || m.month.endsWith('-01') ? ` ’${m.month.slice(2, 4)}` : ''))}</text>` : '';
     return `<g><title>${mediaEsc(title)}</title>${shape}</g>${label}`;
@@ -17725,7 +17730,7 @@ function moneyRenderStats(stats) {
   const months = stats.months.filter(m => m && /^\d{4}-\d{2}$/.test(m.month)
     && (moneyIsCents(m.total_cents) || moneyIsCents(m.converted_cents)))
     .map(m => moneyIsCents(m.total_cents) ? m : { ...m, total_cents: m.converted_cents, complete: false, nofx: true });
-  const avg = moneyIsCents(stats.average_month_cents) ? stats.average_month_cents : null;
+  let avg = moneyIsCents(stats.average_month_cents) ? stats.average_month_cents : null;
   const since = moneyValidDay(stats.since);
   document.getElementById('money-stats-note').textContent = `в ₽${since ? ` · с ${moneyDay(since, true)}` : ''}`;
   const unconverted = (Array.isArray(stats.unconverted) ? stats.unconverted : [])
@@ -17736,6 +17741,7 @@ function moneyRenderStats(stats) {
   // График и суммы — с первого месяца (ревью #389: даже если у всех месяцев нет курса); среднее и «раньше не было» —
   // только после полного месяца, до него — пометка «статистика копится».
   const hasComplete = months.some(m => m.complete === true);
+  if (!hasComplete) avg = null;  // среднее — только по полным месяцам (ревью #389, круг 2)
   document.getElementById('money-stats-empty').hidden = hasComplete;
   document.getElementById('money-stats-body').hidden = !months.length;
   const chart = document.getElementById('money-stats-chart');
@@ -17753,7 +17759,8 @@ function moneyRenderStats(stats) {
   chart.setAttribute('aria-label', `Расходы по месяцам в рублях: ${months.map(m => `${moneyMonth(m.month, 'long')} ${moneyRub(m.total_cents)}${m.nofx ? ' (посчитано без операций, для которых нет курса)' : m.complete ? '' : ' (неполный)'}`).join('; ')}`
     + (avg !== null ? `. В среднем за полный месяц ${moneyRub(avg)}` : ''));
   document.getElementById('money-stats-legend').innerHTML = ['<span><i aria-hidden="true"></i>полный месяц</span>',
-    partial.length ? `<span><i data-kind="partial" aria-hidden="true"></i>${partial.some(m => m.nofx) ? 'неполный или без курса' : 'неполный'}</span>` : '',
+    partial.some(m => !m.nofx) ? '<span><i data-kind="partial" aria-hidden="true"></i>неполный</span>' : '',
+    partial.some(m => m.nofx) ? '<span><i data-kind="nofx" aria-hidden="true"></i>нет курса</span>' : '',
     avg !== null ? `<span><i data-kind="avg" aria-hidden="true"></i>среднее ${mediaEsc(moneyRubWhole(avg))}</span>` : ''].filter(Boolean).join(' ');
   const cats = (Array.isArray(stats.categories) ? stats.categories : [])
     .filter(c => c && typeof c.label === 'string' && c.label && moneyIsCents(c.avg_cents) && moneyIsCents(c.last_cents));
