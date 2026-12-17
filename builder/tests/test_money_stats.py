@@ -221,6 +221,24 @@ async function check(browser, width, scheme) {
     assert.equal(await chart.locator('text').filter({ hasText: /^(нет курса|неполный)$/ }).count(), 0, 'Narrow chart has no bar labels');
     assert.equal(clean(await page.locator('#money-stats-legend').textContent()), 'полный месяц неполный нет курса среднее 48 734 ₽');
     await page.setViewportSize({ width, height: 900 });
+    // #390: линия среднего проходит прямо по точке «нет курса» — точка поверх линии
+    payload = base();
+    payload.stats.months = [month('2024-12', 4000000), { ...month('2025-01', null, false, 8), converted_cents: 3000000 }];
+    payload.stats.average_month_cents = 3230000;  // линия на высоте точки: столбик 3 000 000 коп. + 6px отступа ≈ 230 000 коп. на этой шкале
+    await open();
+    const overlap = await page.evaluate(() => {
+      const svg = document.querySelector('#money-stats-chart svg');
+      const dot = svg.querySelector('circle[data-nofx]'), avg = svg.querySelector('line[data-avg]');
+      const cy = +dot.getAttribute('cy'), ay = +avg.getAttribute('y1');
+      const style = getComputedStyle(dot);
+      return { cy, ay, dotLast: !!(avg.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING),
+        stroke: style.stroke, fill: style.fill, width: parseFloat(style.strokeWidth) };
+    });
+    assert.equal(overlap.dotLast, true, 'Marker above the average line in the SVG order');
+    assert.notEqual(overlap.stroke, 'none');
+    assert.notEqual(overlap.stroke, overlap.fill);
+    assert.ok(overlap.width >= 1.5, 'Marker outline is visible');
+    assert.ok(Math.abs(overlap.cy - overlap.ay) <= 2, `Average line passes through the marker: ${JSON.stringify(overlap)}`);
     // Месяц без итога и без посчитанной части не рисуется
     payload = base();
     payload.stats.months[3] = { ...payload.stats.months[3], total_cents: null, converted_cents: null };
@@ -264,6 +282,7 @@ async function check(browser, width, scheme) {
     assert.equal(clean(await page.locator('#money-stats-empty').textContent()), 'Статистика копится: нужен хотя бы один полный месяц');
     assert.equal(await page.locator('#money-stats-body').isVisible(), true);
     assert.equal(await page.locator('#money-stats-chart svg rect').count(), 1);
+    assert.equal(clean(await page.locator('#money-stats-legend').textContent()), 'неполный', '#390: no «полный месяц» without a complete month');
     assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean), ['январь 2025, неполный 12 346 ₽']);
     assert.equal(clean(await page.locator('#money-stats-cats > li').first().textContent()), 'Fixture Food — нет сравнения в этом месяце 6 000 ₽');
     assert.equal(await page.locator('#money-stats-fx').isVisible(), false);
@@ -275,6 +294,8 @@ async function check(browser, width, scheme) {
     assert.equal(await page.locator('#money-stats-body').isVisible(), true);
     assert.equal(await page.locator('#money-stats-chart svg rect[data-partial]').count(), 2, 'Zero no-FX month still has an outline');
     assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean), ['январь 2025, часть без курса 0 ₽']);
+    // #390: полных месяцев нет — «полный месяц» в легенде не показывается, «нет курса» остаётся
+    assert.equal(clean(await page.locator('#money-stats-legend').textContent()), 'нет курса');
     // Нет месяцев вовсе — только пометка
     payload = base();
     payload.stats.months = [];
