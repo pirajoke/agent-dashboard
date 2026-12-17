@@ -455,6 +455,128 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
+    def test_stop_running_and_queued_turn_only(self):
+        ws = FakeWS(events=[])
+        original = ws.send_text
+
+        def send(text):
+            original(text)
+            msg = json.loads(text)
+            if msg["method"] == "session.interrupt":
+                ws._push({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
+
+        ws.send_text = send
+        jobs = V.Jobs(V.Bridge(connect=lambda: ws))
+        first = jobs.start("one", conv="chat1", call="callA")
+        deadline = time.monotonic() + 3
+        while not any(m["method"] == "prompt.submit" for m in ws.sent) and time.monotonic() < deadline:
+            time.sleep(.01)
+        second = jobs.start("two", conv="chat1", call="callA")
+        jobs.cancel_call("callA")
+        with self.assertRaisesRegex(ValueError, "call_stopped"):
+            jobs.start("late", conv="chat1", call="callA")
+        while any(jobs.get(j)["state"] == "running" for j in (first, second)) and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertEqual([jobs.get(j)["error"] for j in (first, second)], ["turn_cancelled"] * 2)
+        self.assertEqual([m["method"] for m in ws.sent], ["session.create", "prompt.submit", "session.interrupt"])
+        self.assertEqual(ws.sent[-1]["params"], {"session_id": "s1"})
+        ws.close()
+
+    def test_stop_during_submit_wait_interrupts_before_ack(self):
+        ws = CountingWS()
+        original = ws.send_text
+        pending = threading.Event()
+        interrupted = threading.Event()
+
+        def send(text):
+            msg = json.loads(text)
+            if msg["method"] == "prompt.submit" and not pending.is_set():
+                ws.sent.append(msg)
+                pending.set()  # Hermes received it but does not acknowledge.
+            elif msg["method"] == "session.interrupt":
+                ws.sent.append(msg)
+                ws._push({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
+                interrupted.set()
+            else:
+                original(text)
+
+        ws.send_text = send
+        self.addCleanup(ws.close)
+        bridge = V.Bridge(connect=lambda: ws)
+        jobs = V.Jobs(bridge)
+        first = jobs.start("one", conv="chat1", call="callA")
+        self.assertTrue(pending.wait(2))
+        jobs.cancel_call("callA")
+        self.assertTrue(interrupted.wait(1), "Stop waited for the submit timeout")
+        self.assertEqual(ws.sent[-1]["params"], {"session_id": "s1"})
+        ws._push({"jsonrpc": "2.0", "id": ws.sent[1]["id"], "result": {}})
+        second = jobs.start("two", conv="chat1", call="callB")
+        deadline = time.monotonic() + 2
+        while jobs.get(second)["state"] == "running" and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertEqual(jobs.get(first)["error"], "turn_cancelled")
+        self.assertEqual(jobs.get(second)["state"], "done")
+        self.assertEqual(ws.sent[-1]["params"]["session_id"], "s2")
+        self.assertFalse(bridge._waiting)
+
+    def test_timeout_before_stop_interrupts_only_unconfirmed_turn(self):
+        for failure in ("prompt.submit_timeout", "turn_timeout", "prompt.submit: busy"):
+            with self.subTest(failure=failure):
+                bridge = V.Bridge()
+                cancel = threading.Event()
+                def rpc(method, params, **kwargs):
+                    if method == "session.create":
+                        return {"session_id": "old"}
+                    if method == "prompt.submit" and failure != "turn_timeout":
+                        raise V.Unavailable(failure)
+                with patch.object(bridge, "rpc", side_effect=rpc) as calls, patch.object(V, "TURN_TIMEOUT_S", 0):
+                    with self.assertRaisesRegex(V.Unavailable, failure):
+                        bridge.ask("one", "", conv="chat1", cancel=cancel)
+                    cancel.set()  # Stop arrives after the job already returned an error.
+                    self.assertNotIn("chat1", bridge._sessions)
+                    interrupts = [c.args[1] for c in calls.call_args_list if c.args[0] == "session.interrupt"]
+                    self.assertEqual(interrupts, [] if failure.endswith("busy") else [{"session_id": "old"}])
+
+    def test_submit_timeout_does_not_reuse_session(self):
+        bridge = V.Bridge()
+        cancel = threading.Event()
+        def rpc(method, params, **kwargs):
+            if method == "session.create":
+                return {"session_id": "old"}
+            if method == "prompt.submit":
+                cancel.set()
+                raise V.Unavailable("prompt.submit_timeout")
+            self.assertEqual((method, params), ("session.interrupt", {"session_id": "old"}))
+        with patch.object(bridge, "rpc", side_effect=rpc) as calls:
+            with self.assertRaisesRegex(V.Unavailable, "prompt.submit_timeout"):
+                bridge.ask("one", "", conv="chat1", cancel=cancel)
+            self.assertNotIn("chat1", bridge._sessions)
+            self.assertEqual(calls.call_count, 3)
+
+    def test_immediate_stop_late_post_and_stale_timer(self):
+        page = PAGE.decode()
+        def part(a, b):
+            return page[page.index(a):page.index(b, page.index(a))]
+        js = part("let voiceCall =", "async function onDelegation") + part("function stop(why)", "const toggle") + part("function ensureBrain", "function onEvent")
+        result = self.node(js + """
+        function newConvId(){ return "first"; }
+        let finished=false, convId='one', lastDelegationAt=0, activeDelegation=null;
+        const log=[], timers=[], setTimeout=f=>timers.push(f);
+        const send=()=>true, finish=()=>{finished=true;log.push('closed')};
+        let resolve;
+        const api=async (m,path,b)=>b.cancel_call ? log.push(b.voice_call) : new Promise(r=>resolve=r);
+        (async()=>{
+          const late=askVoice(voiceCall,{});
+          ensureBrain('напомни');
+          stop('phrase'); stop('phrase');
+          finished=false; voiceCall={stopped:false,jobs:new Set(['other'])};
+          resolve({id:'late'}); await late;
+          await timers[0]();
+          console.log(JSON.stringify(log));
+        })();
+        """)
+        self.assertEqual(result, ["closed", "first"])
+
     def test_stop_phrases(self):
         text = PAGE.decode()
         only = text.split("const STOP_ONLY = ", 1)[1].split(";\n", 1)[0]
@@ -533,6 +655,15 @@ class PageBehaviourTests(unittest.TestCase):
         self.assertNotIn("/api/", dock)
         self.assertNotIn("jd-bar", dock)  # шапка теперь внутри страницы
 
+    def test_off_stops_call_and_keeps_summary(self):
+        page = PAGE.decode()
+        handler = page[page.index("$('off').addEventListener"):page.index("// «← Назад»")]
+        self.assertEqual(self.node("""
+        const log=[], document={body:{dataset:{}}}, finished=false;
+        const stop=()=>{log.push('stop');document.body.dataset.view='sum'};
+        const $=()=>({addEventListener:(name,f)=>f()});
+        """ + handler + "console.log(JSON.stringify(log))"), ["stop"])
+
     def test_back_button_to_command_center(self):
         """«← Назад» (HQ#809): видна в шапке разговора, закрывает и сохраняет разговор, потом ведёт на главную."""
         page = PAGE.decode()
@@ -546,7 +677,7 @@ class PageBehaviourTests(unittest.TestCase):
 const run = (embed, finished0) => {
   const log = []; let h = null, finished = finished0, saving = null; const EMBED = embed;
   const $ = () => ({ addEventListener: (t, f) => { h = f; } });
-  const send = m => { log.push('send:' + m.type); return true; };
+  const stop = () => { finished = true; log.push('stop'); saving = Promise.resolve(); };
   const finish = r => { finished = true; log.push('finish:' + r); saving = Promise.resolve(); };
   const toParent = m => log.push('parent:' + m.type);
   const statusEl = {}; const location = { set href(v) { log.push('go:' + v); } };
@@ -560,7 +691,7 @@ const run = (embed, finished0) => {
 Promise.all([run(false, false), run(true, false), run(false, true)]).then(o => console.log(JSON.stringify(o)));
 """.replace("HANDLER", json.dumps(handler))
         talking, embed, idle = self.node(harness)
-        self.assertEqual(talking, {"log": ["send:session.close", "finish:close_requested", "go:/"], "prevented": True})
+        self.assertEqual(talking, {"log": ["stop", "go:/"], "prevented": True})
         self.assertEqual(embed, {"log": ["parent:jarvis-dock-minimize", "parent:jarvis-dock-minimize"], "prevented": True})
         self.assertEqual(idle, {"log": [], "prevented": False})
 
@@ -802,7 +933,7 @@ class ChatRouteTests(unittest.TestCase):
             seen = {}
 
             class Jobs:
-                def start(self, text, context="", conv=None):
+                def start(self, text, context="", conv=None, call=None):
                     seen.update(text=text, context=context, conv=conv)
                     return "j1"
             with patch.object(V, "jobs", return_value=Jobs()):

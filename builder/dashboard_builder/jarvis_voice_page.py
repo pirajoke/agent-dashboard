@@ -304,7 +304,7 @@ _HTML = r"""<!doctype html>
   const toParent = msg => { if (EMBED) try { window.parent.postMessage(msg, location.origin); } catch (e) {} };
 
   const api = async (method, path, body) => {
-    const r = await fetch(path, { method, credentials: 'same-origin',
+    const r = await fetch(path, { method, credentials: 'same-origin', keepalive: !!(body && body.cancel_call),
       headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     let data = {}; try { data = await r.json(); } catch (e) {}
     if (!r.ok) throw new Error(data.error || data.state || ('HTTP ' + r.status));
@@ -403,21 +403,34 @@ _HTML = r"""<!doctype html>
     return { prompt: prompt || context.slice(-400), context };
   }
 
+  // Only spoken requests belong to this call. A late POST response still
+  // carries the original call object, even after a new conversation starts.
+  let voiceCall = { stopped: false, id: newConvId() };
+  function cancelVoiceCall(id) {
+    api('POST', '/api/jarvis-voice/ask', { voice_call: id, cancel_call: true }).catch(() => note('Не удалось подтвердить остановку задачи.'));
+  }
+  async function askVoice(call, body) {
+    if (call.stopped) return null;
+    const job = await api('POST', '/api/jarvis-voice/ask', { ...body, voice_call: call.id });
+    return call.stopped ? null : job;
+  }
   async function onDelegation(id) {
+    const call = voiceCall;
     const { prompt, context } = delegationPrompt();
     if (isStop(prompt)) { stop('phrase'); return; }
     const vc = volumeCmd(prompt); if (vc) { if (userBuf) flushUser(); speak(id, volumeSay(vc)); return; }
     const conv = convId; activeDelegation = id; lastDelegationAt = Date.now(); setState('thinking', 'Jarvis смотрит на Mac mini…');
     think(id, 'Jarvis уже смотрит, это займёт несколько секунд.');
     let job;
-    try { job = await api('POST', '/api/jarvis-voice/ask', { text: prompt, context, conv: conv || undefined }); }
-    catch (e) { speak(id, 'Не могу достучаться до Jarvis на Mac mini: ' + e.message); activeDelegation = null; setState('listening', 'Ошибка: ' + e.message); return; }
+    try { job = await askVoice(call, { text: prompt, context, conv: conv || undefined }); if (!job) return; }
+    catch (e) { if (call.stopped) return; speak(id, 'Не могу достучаться до Jarvis на Mac mini: ' + e.message); activeDelegation = null; setState('listening', 'Ошибка: ' + e.message); return; }
     const started = Date.now(); let lastThink = Date.now(), lastTool = null, pollErrors = 0;
     while (activeDelegation === id) {
       await new Promise(r => setTimeout(r, 900));
       let st;
       try { st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id)); pollErrors = 0; }
       catch (e) {
+        if (call.stopped || activeDelegation !== id) return;
         pollErrors += 1;
         const lost = e.message === 'owner_token_required' || e.message === 'unknown_job' || pollErrors >= 8;
         if (lost || Date.now() - started > 230000) {
@@ -426,6 +439,7 @@ _HTML = r"""<!doctype html>
         }
         continue;
       }
+      if (call.stopped) return;
       if (activeDelegation !== id) break;
       if (st.state === 'done') {
         const text = st.text || 'Готово.';
@@ -502,16 +516,18 @@ _HTML = r"""<!doctype html>
   const ACTION = /(запомни|запиши|сохрани|добавь в (мои )?слова|пришли|скинь|отправь мне|напомни|remember|save this|send me)/i;
   let lastDelegationAt = 0;
   function ensureBrain(text) {
-    const said = Date.now(), conv = convId;
+    const said = Date.now(), conv = convId, call = voiceCall;
     setTimeout(async () => {
-      if (finished || lastDelegationAt >= said || activeDelegation) return;
+      if (finished || call !== voiceCall || call.stopped || lastDelegationAt >= said || activeDelegation) return;
       const { context } = delegationPrompt();
       note('Передаю Jarvis: «' + text.slice(0, 80) + '»');
       try {
-        const job = await api('POST', '/api/jarvis-voice/ask', { text, context, conv: conv || undefined });
+        const job = await askVoice(call, { text, context, conv: conv || undefined });
+        if (!job) return;
         for (let i = 0; i < 260; i++) {
           await new Promise(r => setTimeout(r, 900));
           const st = await api('GET', '/api/jarvis-voice/ask?id=' + encodeURIComponent(job.id));
+          if (call.stopped) return;
           if (st.state === 'done') { keepAnswer(conv, st.text || 'Готово.'); return; }
           if (st.state === 'error') { note('⚠️ Jarvis не ответил: ' + (st.error || 'ошибка')); return; }
         }
@@ -534,6 +550,7 @@ _HTML = r"""<!doctype html>
           clearTimeout(settleTimer); settleTimer = setTimeout(flushUser, 1500);
         } else {
           if (userBuf) flushUser();
+          if (finished) return;
           voiceBuf += ev.delta || ''; if (!voiceBubble) voiceBubble = bubble('voice live', '');
           voiceBubble.textContent = voiceBuf; scrollDown();
           clearTimeout(voiceTimer); voiceTimer = setTimeout(flushVoice, 2500);
@@ -560,31 +577,42 @@ _HTML = r"""<!doctype html>
   async function start() {
     // Разговор идёт в открытом чате (HQ#839): старый чат продолжается, новый получает номер при первом слове.
     if (!convId) { convId = newConvId(); remember(convId); }
+    voiceCall = { stopped: false, id: newConvId() };
+    const call = voiceCall;
+    const stale = () => finished || voiceCall !== call;
     transcript = [];
     setState('connecting', 'Подключаюсь к Jarvis…');
     try {
       const st = await api('GET', '/api/jarvis-voice/status');
+      if (stale()) return;
       if (st.state !== 'ready') throw new Error({ not_installed: 'голос ещё не установлен на Mac mini', backend_down: 'Jarvis на Mac mini не отвечает', voice_off: 'в Jarvis выключен живой голос' }[st.state] || st.state);
       pc = new RTCPeerConnection();
       audio = new Audio(); audio.autoplay = true; audio.playsInline = true;
-      pc.ontrack = e => { const s = new MediaStream([e.track]); audio.srcObject = s; audio.play().catch(() => {}); armProbe(s); routeAudio(s); };
-      pc.onconnectionstatechange = () => { if (['failed', 'disconnected'].includes(pc && pc.connectionState)) finish('connection_lost'); };
-      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      pc.ontrack = e => { if (stale()) return; const s = new MediaStream([e.track]); audio.srcObject = s; audio.play().catch(() => {}); armProbe(s); routeAudio(s); };
+      pc.onconnectionstatechange = () => { if (!stale() && ['failed', 'disconnected'].includes(pc && pc.connectionState)) finish('connection_lost'); };
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (stale()) { stream.getTracks().forEach(t => t.stop()); return; }
+      mic = stream;
       mic.getAudioTracks().forEach(t => pc.addTrack(t, mic));
       dc = pc.createDataChannel('oai-events');
-      dc.onmessage = e => onEvent(String(e.data));
-      dc.onclose = () => finish('connection_lost');
-      const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+      const channel = dc;
+      dc.onmessage = e => { if (dc === channel && !finished) onEvent(String(e.data)); };
+      dc.onclose = () => { if (dc === channel) finish('connection_lost'); };
+      const offer = await pc.createOffer(); if (stale()) return; await pc.setLocalDescription(offer); if (stale()) return;
       await new Promise(res => { if (pc.iceGatheringState === 'complete') return res();
-        const t = setTimeout(res, 8000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
+        const t = setTimeout(res, 8000); pc.addEventListener('icegatheringstatechange', () => { if (stale() || pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
+      if (stale()) return;
       const ans = await api('POST', '/api/jarvis-voice/live', { sdp: pc.localDescription.sdp });
+      if (stale()) return;
       await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
+      if (stale()) return;
       talk = { id: String(ans.session_id || ('t' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8))).slice(0, 80),
                started: Date.now() };
       clearInterval(beat); beat = setInterval(report, 30000); report();
       if (bc) bc.postMessage({ type: 'started', id: talk.id });
       setState('listening', 'Говори, я слушаю.');
     } catch (e) {
+      if (stale()) return;
       const msg = e && e.name === 'NotAllowedError' ? 'нет доступа к микрофону — разреши его в браузере' : (e.message || String(e));
       note('⚠️ ' + msg); finished = true; cleanup(); setState('idle', 'Не получилось: ' + msg);
     }
@@ -620,7 +648,11 @@ _HTML = r"""<!doctype html>
   }
   function stop(why) {
     if (finished) return;
-    if (!send({ type: 'session.close' })) { finish('close_requested'); return; } setTimeout(() => finish('close_requested'), 4000);
+    const call = voiceCall;
+    call.stopped = true;
+    send({ type: 'session.close' });
+    finish('close_requested');
+    cancelVoiceCall(call.id);
   }
   const toggle = () => { if (finished) { finished = false; view('talk'); start(); } else stop(); };
   dot.addEventListener('click', toggle);
@@ -636,6 +668,7 @@ _HTML = r"""<!doctype html>
   function leaveChat(endIt) {
     if (!finished) { send({ type: 'session.close' }); finish('switch'); }
     else { flushUser(); flushVoice(); if (convId && turns.length) saveNow(endIt); }
+    voiceCall = { stopped: false, id: newConvId() };
     transcript = []; activeDelegation = null; failNoted = false;
     log.textContent = ''; document.body.classList.remove('has-log');
   }
@@ -769,7 +802,7 @@ _HTML = r"""<!doctype html>
   $('min').addEventListener('click', () => toParent({ type: 'jarvis-dock-minimize' }));
   // «Выключить» закрывает панель сразу: разговор сначала закрывается и сохраняется как законченный (с записью в CRM).
   // Во время разговора «Выключить» заканчивает его и показывает резюме (HQ#811); второе нажатие закрывает панель.
-  $('off').addEventListener('click', () => { if (!finished) { send({ type: 'session.close' }); finish('close_requested'); if (document.body.dataset.view === 'sum') return; }
+  $('off').addEventListener('click', () => { if (!finished) { stop(); if (document.body.dataset.view === 'sum') return; }
     Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]).then(() => toParent({ type: 'jarvis-dock-off' })); });
 
   // «← Назад»: во встроенной панели сворачивает её (Командный центр уже под ней), на отдельной странице
@@ -779,7 +812,7 @@ _HTML = r"""<!doctype html>
     if (EMBED) { e.preventDefault(); toParent({ type: 'jarvis-dock-minimize' }); return; }
     if (finished && !saving) return;
     e.preventDefault(); if (leaving) return; leaving = true;
-    if (!finished) { send({ type: 'session.close' }); finish('close_requested'); }
+    if (!finished) { stop(); }
     statusEl.textContent = 'Сохраняю разговор и возвращаюсь…';
     Promise.race([saving || Promise.resolve(), new Promise(r => setTimeout(r, 3000))]).then(() => { location.href = '/'; });
   });
