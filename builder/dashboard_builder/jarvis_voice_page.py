@@ -361,15 +361,15 @@ _HTML = r"""<!doctype html>
   const VOL_FILL = new Set(['джарвис', 'жарвис', 'jarvis', 'пожалуйста', 'please', 'сделай', 'давай', 'можно', 'ещё', 'еще',
     'чуть', 'чуть-чуть', 'немного', 'немножко', 'говори', 'ну', 'а', 'так', 'ок', 'окей', 'ok', 'бы', 'a', 'bit', 'little']);
   const VOL_MAX = /^((громкость|звук) )?(на максимум|на полную)( громкость)?$|^максимальн\S* громкость$|^(max|maximum|full) volume$/;
-  const VOL_UP = /^((по)?громче( (по)?громче)*|(прибавь|добавь|увеличь) (звук|громкость)|louder|volume up|turn it up)$/;
-  const VOL_DOWN = /^((по)?тише( (по)?тише)*|(убавь|уменьши) (звук|громкость)|quieter|volume down|turn it down)$/;
+  const VOL_UP = /^(((звук|голос) )?(по)?громче( (по)?громче)*( (звук|голос))?|(прибавь|добавь|увеличь) (звук|громкость)|louder|volume up|turn it up)$/;
+  const VOL_DOWN = /^(((звук|голос) )?(по)?тише( (по)?тише)*( (звук|голос))?|(убавь|уменьши) (звук|громкость)|quieter|volume down|turn it down)$/;
   const volumeCmd = t => {
     const w = String(t || '').toLowerCase().replace(/[^\p{L}\s-]/gu, ' ').split(/\s+/).filter(x => x && !VOL_FILL.has(x));
     if (!w.length || w.length > 6) return null; const r = w.join(' ');
     return VOL_MAX.test(r) ? 'max' : VOL_UP.test(r) ? 'up' : VOL_DOWN.test(r) ? 'down' : null; };
   const VOL_KEY = 'jarvis-voice.gain.v1';
   let gainIdx = (() => { try { const i = GAINS.indexOf(Number(localStorage.getItem(VOL_KEY))); return i >= 0 ? i : 3; } catch (e) { return 3; } })();
-  let boostOut = null;
+  let boostOut = null, volMsg = '';
   const volPct = () => Math.round(GAINS[gainIdx] * 100);
   function applyGain() {
     if (!audio) return; const g = GAINS[gainIdx];
@@ -378,6 +378,7 @@ _HTML = r"""<!doctype html>
     audio.muted = boost; audio.volume = boost ? 1 : Math.min(1, g);
   }
   function routeAudio(stream) {
+    if (boostOut) boostOut.ctx.close().catch(() => {}); boostOut = null;
     try {
       const ctx = new AudioContext(), gain = ctx.createGain(), lim = ctx.createDynamicsCompressor();
       lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.15;
@@ -392,9 +393,14 @@ _HTML = r"""<!doctype html>
     try { localStorage.setItem(VOL_KEY, String(GAINS[gainIdx])); } catch (e) {}
     if (GAINS[gainIdx] > 1 && boostOut && boostOut.ctx.state !== 'running') boostOut.ctx.resume().catch(() => {});
     applyGain();
-    note('🔊 Громкость голоса ' + volPct() + '%' + (gainIdx === before ? (cmd === 'down' ? ' — это минимум' : ' — это максимум') : ''));
+    const same = gainIdx === before, noBoost = GAINS[gainIdx] > 1 && audio && !boostOut;
+    note('🔊 Громкость голоса ' + volPct() + '%' + (same ? (cmd === 'down' ? ' — это минимум' : ' — это максимум') : '') +
+      (noBoost ? ' (выше 100% этот браузер не усиливает)' : ''));
+    volMsg = (same ? (cmd === 'down' ? 'Это уже минимум' : 'Это уже максимум') : (cmd === 'down' ? 'Сделал тише' : 'Сделал громче')) +
+      ', громкость ' + volPct() + ' процентов.' + (noBoost ? ' Громче ста процентов этот браузер не усиливает.' : '');
   }
-  const volumeSay = cmd => (cmd === 'down' ? 'Сделал тише' : 'Сделал громче') + ', громкость ' + volPct() + ' процентов.';
+  // Голосом — то же, что сказала строка в ленте (а не «сделал громче», когда уже максимум).
+  const volumeSay = cmd => volMsg || ((cmd === 'down' ? 'Сделал тише' : 'Сделал громче') + ', громкость ' + volPct() + ' процентов.');
   // Голосовая модель иногда сама обещает «запомню / пришлю», не спрашивая Jarvis (13.12: слова не записались, в
   // Telegram ничего не пришло). Такие просьбы всегда доходят до Jarvis: если за 6 с он не позван, зовём сами.
   const ACTION = /(запомни|запиши|сохрани|добавь в (мои )?слова|пришли|скинь|отправь мне|напомни|remember|save this|send me)/i;
