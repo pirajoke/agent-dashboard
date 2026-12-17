@@ -101,6 +101,28 @@ class ScheduleCapacityTest(unittest.TestCase):
         self.assertEqual(self.act({"move_id": row["id"], "due_at": self.calendar[6]["due_at"]})["due_at"],
                          self.calendar[6]["due_at"])
 
+    def test_move_at_capacity_reuses_the_posts_reservation_for_its_own_day(self):
+        first = self.add("early", slot=0)
+        self.add("second", slot=1)
+        later = self.add("other-day", slot=3)
+        self.limit(2)
+        view = self.view()
+        target = view["slots"][2]
+        rows = {row["id"]: row for row in view["queue"]}
+        self.assertEqual(target["status"], "full")
+        self.assertTrue(target["move_within_day"])
+        self.assertEqual(rows[first["id"]]["schedule_date"], target["date"])
+        self.assertNotEqual(rows[later["id"]]["schedule_date"], target["date"])
+        self.assert_rejected("slot_unavailable", {"move_id": later["id"], "due_at": target["due_at"]})
+        moved = self.act({"move_id": first["id"], "due_at": target["due_at"]})
+        self.assertEqual(moved["due_at"], self.calendar[2]["due_at"])
+
+        self.limit(1)
+        old_slot = self.view()["slots"][0]
+        self.assertEqual(old_slot["status"], "full")
+        self.assertNotIn("move_within_day", old_slot)
+        self.assert_rejected("slot_unavailable", {"move_id": first["id"], "due_at": old_slot["due_at"]})
+
     def test_publications_and_confirmations_count_for_the_whole_day(self):
         row = self.add("early-release")
         media_schedule.publish_now(CONFIG, row["id"], db_path=self.db, now=NOW)

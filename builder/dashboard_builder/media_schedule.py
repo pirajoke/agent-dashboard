@@ -564,7 +564,7 @@ def move(config: dict, job_id: str, due_at: object, *, db_path=None, now: dateti
     now = _utc(now)
     with _owned_row(config, job_id, "move", db_path, now) as (conn, row):
         if due_at != row["due_at"]:
-            if due_at not in _free_slots(conn, config, _queue_account(config), now, per_day):
+            if due_at not in _free_slots(conn, config, _queue_account(config), now, per_day, exclude_id=row["id"]):
                 raise ScheduleError("slot_unavailable", 409)
             _plan(conn, row["id"], due_at)
         return _public_row(_row(conn, row["id"]), now)
@@ -580,7 +580,8 @@ def publish_now(config: dict, job_id: str, *, db_path=None, now: datetime | None
         if datetime.fromisoformat(row["due_at"]) > now:
             zone = ZoneInfo(config["timezone"])
             day = now.astimezone(zone).date()
-            # Sending a post already reserved for today reuses that reservation.
+            # Count today's other posts so this post is counted once. A day
+            # already over its limit still cannot accept an immediate send.
             _, filled = _slot_usage(conn, account, zone, day, day + timedelta(days=1), exclude_id=row["id"])
             if filled[day.isoformat()] >= _daily_limit(config, per_day):
                 raise ScheduleError("daily_limit_reached", 409)
@@ -685,6 +686,9 @@ def overview(config: dict, *, db_path=None, now: datetime | None = None, provide
             ORDER BY CASE status WHEN 'queued' THEN 0 WHEN 'sending' THEN 0 ELSE 1 END,
                 CASE WHEN status IN ('queued', 'sending') THEN due_at END, due_at DESC, id
         """, (account, account, DISPLAY_LIMIT))]
+        for row in queue:
+            if row["status"] == "queued":
+                row["schedule_date"] = datetime.fromisoformat(row["due_at"]).astimezone(zone).date().isoformat()
         last_slot = calendar[-1][1]["due_at"]
         occupied = {row["due_at"]: _public_row(row, now) for row in conn.execute(f"""
             SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE account = ? AND status <> 'cancelled'
@@ -694,12 +698,18 @@ def overview(config: dict, *, db_path=None, now: datetime | None = None, provide
     slots = []
     for due, slot in calendar:
         row = occupied.get(slot["due_at"])
-        status = "free" if filled[slot["date"]] < limit else "full"
+        used = filled[slot["date"]]
+        status = "free" if used < limit else "full"
         if due <= now:
             status = "passed"
         elif paused_until and due <= paused_until:
             status = "paused"
-        slots.append({**slot, "status": status, **(row or {})})
+        # A slot at the exact limit is only viable if a post vacates another
+        # reservation on this same day. An over-limit or paused day stays closed.
+        projected = {**slot, "status": status, **(row or {})}
+        if row is None and status == "full" and used == limit and limit > 0:
+            projected["move_within_day"] = True
+        slots.append(projected)
     return {**config, "slots": slots, "queue": queue, "provider_configured": bool(provider_configured),
             "paused_until": _stamp(paused_until) if paused_until else None}
 
