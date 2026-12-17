@@ -32,8 +32,8 @@ BACKEND = os.environ.get("JARVIS_VOICE_BACKEND", "http://127.0.0.1:9131")
 TOKEN_FILE = Path(os.environ.get("JARVIS_VOICE_TOKEN_FILE", Path.home() / ".config/jarvis-voice/session-token"))
 SDP_MAX = 60_000
 TEXT_MAX = 2_000
-CONTEXT_MAX = 6_000
-TURN_TIMEOUT_S = 240
+CONTEXT_MAX = 20_000
+TURN_TIMEOUT_S = 30 * 60  # hard stop for a stalled background turn
 FAILED_STATUSES = {"error", "failed", "interrupted", "cancelled", "canceled"}
 JOBS_KEEP = 30
 PING_EVERY_S = 15
@@ -288,14 +288,16 @@ class Bridge:
 
     def _drop(self, ws):
         with self._lock:
-            if self._ws is ws:
-                self._ws = None
-                self._sessions.clear()
+            if self._ws is not ws:
+                return  # the old pinger must not drop a reconnected session
+            self._ws = None
+            self._sessions.clear()
+            listeners = list(self._listeners.values())
             waiting, self._waiting = self._waiting, {}
         for slot in waiting.values():
             slot["error"] = "disconnected"
             slot["event"].set()
-        for fn in list(self._listeners.values()):
+        for fn in listeners:
             fn({"type": "_disconnected"})
         ws.close()
 
@@ -316,8 +318,7 @@ class Bridge:
             if self._ws is not ws:
                 return
             try:
-                self._rid += 1
-                ws.send_text(json.dumps({"jsonrpc": "2.0", "id": f"p{self._rid}", "method": "gateway.ping", "params": {}}))
+                ws.send_text(json.dumps({"jsonrpc": "2.0", "id": "ping", "method": "gateway.ping", "params": {}}))
             except OSError:
                 self._drop(ws)
                 return
@@ -417,7 +418,7 @@ class Bridge:
                 raise Unavailable("turn_cancelled")
             submitted = True
             self.rpc("prompt.submit", {"session_id": sid, "text": text[:TEXT_MAX], "surface": "voice-live",
-                                       "voice_context": context[:CONTEXT_MAX], "voice_turn": True}, cancel=cancel)
+                                       "voice_context": context[-CONTEXT_MAX:], "voice_turn": True}, cancel=cancel)
             interrupt = True  # Hermes accepted this turn.
             deadline = time.monotonic() + TURN_TIMEOUT_S
             while not done.wait(0.05):
@@ -457,7 +458,8 @@ class Jobs:
         self.bridge = bridge or Bridge()
         self._jobs: dict = {}
         self._lock = threading.Lock()
-        self._turn_lock = threading.Lock()  # одна реплика Jarvis за раз, как в Desktop
+        self._ready = threading.Condition(self._lock)
+        self._running = set()  # at most two different sessions, FIFO within a chat
 
         self._stopped = {}
 
@@ -468,24 +470,39 @@ class Jobs:
             self._stopped = {key: expiry for key, expiry in self._stopped.items() if expiry > now}
             self._stopped[call] = now + 600
             for job in self._jobs.values():
-                if job["call"] == call and job["state"] == "running":
+                if job["call"] == call and job["state"] == "running" and not job.get("finishing"):
                     job["cancel"].set()
+            self._ready.notify_all()
 
-    def start(self, text: str, context: str = "", conv=None, call=None) -> str:
+    def cancel_job(self, job_id):
+        with self._ready:
+            job = self._jobs.get(job_id)
+            if not job or not job["managed"] or job["state"] != "running" or job.get("finishing"):
+                return False
+            job["cancel"].set()
+            self._ready.notify_all()
+            return True
+
+    def active(self):
+        with self._lock:
+            return [{k: job[k] for k in ("id", "conv", "label")} for job in self._jobs.values()
+                    if job["managed"] and job["state"] in ("running", "unsaved")]
+
+    def start(self, text: str, context: str = "", conv=None, call=None, managed=False) -> str:
         text = " ".join(str(text or "").split())[:TEXT_MAX]
         if not text:
             raise ValueError("empty_text")
-        context = str(context or "")[:CONTEXT_MAX]
+        context = str(context or "")[-CONTEXT_MAX:]
         job_id = secrets.token_hex(8)
         job = {"id": job_id, "state": "running", "text": "", "partial": "", "tool": None, "started": time.time()}
         with self._lock:
             if call and call in self._stopped:
                 raise ValueError("call_stopped")
-            job["call"] = call
+            job.update(call=call, conv=conv, managed=bool(managed and conv), label=text[:80])
             job["cancel"] = threading.Event()
             self._jobs[job_id] = job
             for old in sorted(self._jobs.values(), key=lambda j: j["started"])[:-JOBS_KEEP]:
-                if old["state"] != "running":
+                if old["state"] in ("done", "error"):
                     self._jobs.pop(old["id"], None)
         threading.Thread(target=self._run, args=(job, text, context, conv), daemon=True).start()
         return job_id
@@ -495,32 +512,89 @@ class Jobs:
             job["partial"] = partial[-4000:]
             if tool:
                 job["tool"] = str(tool)[:60]
+        def ready():
+            if job["cancel"].is_set():
+                return True
+            if len(self._running) >= 2:
+                return False
+            for other in self._jobs.values():
+                if other is job:
+                    return True
+                # A failed write blocks only this chat until its reply is on
+                # disk. Never let a later answer overtake the retry.
+                if other["conv"] == conv and (other["state"] == "running" or
+                                              other.get("error") == "history_unwritable"):
+                    return False
+            return False
+
+        result = {"state": "error", "error": "turn_cancelled"}
         try:
-            with self._turn_lock:
-                with self._lock:
-                    if job["cancel"].is_set():
-                        raise Unavailable("turn_cancelled")
-                job["text"] = self.bridge.ask(text, context, on_progress=progress, conv=conv, cancel=job["cancel"])
-            job["state"] = "done"
+            with self._ready:
+                self._ready.wait_for(ready)
+                if job["cancel"].is_set():
+                    return
+                self._running.add(job["id"])
+            answer = self.bridge.ask(text, context, on_progress=progress, conv=conv, cancel=job["cancel"])
+            with self._lock:
+                if job["cancel"].is_set():
+                    return
+                job["finishing"] = True
+            result = {"state": "done", "text": answer}
+            if job["managed"]:
+                # Reuse the timestamp even if the acknowledgement of a successful
+                # write is lost. No retry ever resubmits the prompt to Hermes.
+                stamp = time.time_ns() // 1_000_000
+                result = self._persist(conv, answer or "Готово.", stamp)
         except Unavailable as exc:
-            job["state"], job["error"] = "error", str(exc)[:160]
-        except Exception as exc:  # никогда не роняет сервер Command Center
-            job["state"], job["error"] = "error", type(exc).__name__
+            result = {"state": "error", "error": str(exc)[:160]}
+        except Exception as exc:
+            result = {"state": "error", "error": type(exc).__name__}
+        finally:
+            with self._ready:
+                job.update(result)
+                self._running.discard(job["id"])
+                self._ready.notify_all()
+
+        # Release the session and capacity first. During a disk outage the
+        # owner can retrieve the answer and see the failure after a reload.
+        delay = 1
+        while result.get("error") == "history_unwritable":
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
+            result = self._persist(conv, result["text"], stamp)
+            with self._ready:
+                job.update(result)
+                self._ready.notify_all()
+
+    @staticmethod
+    def _persist(conv, answer, stamp):
+        from . import jarvis_voice_history as history
+        try:
+            parts = history.save_answer(conv, answer, stamp)
+        except (OSError, ValueError) as exc:
+            reason = "history_full" if str(exc) == "history_full" else "history_unwritable"
+            return {"state": "unsaved", "text": answer, "error": reason}
+        if not parts:
+            return {"state": "error", "text": "", "error": "chat_deleted"}
+        return {"state": "done", "text": answer, "saved_turns": parts, "error": None}
 
     def get(self, job_id: str) -> dict | None:
-        job = self._jobs.get(str(job_id or ""))
-        if job is None:
-            return None
-        out = {k: job.get(k) for k in ("id", "state", "text", "partial", "tool", "error")}
+        with self._lock:
+            job = self._jobs.get(str(job_id or ""))
+            if job is None:
+                return None
+            out = {k: job.get(k) for k in ("id", "state", "text", "partial", "tool", "error", "saved_turns")}
         out["seconds"] = round(time.time() - job["started"], 1)
         return out
 
 
 _JOBS = None
+_JOBS_LOCK = threading.Lock()
 
 
 def jobs() -> Jobs:
     global _JOBS
-    if _JOBS is None:
-        _JOBS = Jobs()
-    return _JOBS
+    with _JOBS_LOCK:
+        if _JOBS is None:
+            _JOBS = Jobs()
+        return _JOBS

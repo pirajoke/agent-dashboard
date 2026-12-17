@@ -122,6 +122,50 @@ class BridgeTests(unittest.TestCase):
 
 
 class JobsTests(unittest.TestCase):
+    def test_long_context_keeps_newest_20k_and_uses_background_deadline(self):
+        ws = FakeWS()
+        jobs = V.Jobs(V.Bridge(connect=lambda: ws))
+        ctx = "x" * 8000 + "я" * 19995 + "12345"
+        jid = jobs.start("short", ctx)
+        self.wait_done(jobs, jid)
+        self.assertEqual(next(m["params"] for m in ws.sent if m["method"] == "prompt.submit")["voice_context"], ctx[-20000:])
+        self.assertEqual(V.TURN_TIMEOUT_S, 1800)
+        self.assertEqual(H.context_for(None, ctx, V.CONTEXT_MAX), ctx[-20000:])
+
+    def wait_done(self, jobs, jid):
+        with jobs._ready:
+            self.assertTrue(jobs._ready.wait_for(lambda: jobs._jobs[jid]["state"] != "running", 3))
+
+    def test_background_two_chats_progress_cancel_queued_and_running(self):
+        seen, started, release = [], threading.Event(), threading.Event()
+
+        class Bridge:
+            def ask(self, text, ctx, on_progress, conv, cancel):
+                seen.append(text)
+                if text == "first":
+                    started.set()
+                    release.wait(3)
+                return "result " + text
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(H, "ROOT", Path(tmp)):
+            jobs = V.Jobs(Bridge())
+            first = jobs.start("first", conv="chat111", managed=True)
+            self.assertTrue(started.wait(2))
+            second = jobs.start("second", conv="chat111", managed=True)
+            other = jobs.start("other", conv="chat222", managed=True)
+            self.wait_done(jobs, other)
+            self.assertEqual(H.get("chat222")["turns"][0]["text"], "result other")
+            self.assertEqual({j["id"] for j in jobs.active()}, {first, second})
+            self.assertTrue(jobs.cancel_job(second))
+            self.wait_done(jobs, second)
+            self.assertTrue(jobs.cancel_job(first))
+            release.set()
+            self.wait_done(jobs, first)
+            self.assertEqual([jobs.get(j)["error"] for j in (first, second)], ["turn_cancelled"] * 2)
+            self.assertEqual(seen, ["first", "other"])
+            self.assertIsNone(H.get("chat111"))
+            self.assertFalse(jobs.cancel_job(other))
+
     def test_job_lifecycle(self):
         jobs = V.Jobs(V.Bridge(connect=lambda: FakeWS()))
         jid = jobs.start("  что   в системе  ", "ctx")
@@ -227,6 +271,8 @@ class RouteTests(unittest.TestCase):
     def test_all_api_routes_owner_only(self):
         with patch.object(V, "create_live_session") as live, patch.object(V, "jobs") as jobs:
             for method, path, body in (("GET", "/api/jarvis-voice/status", None), ("GET", "/api/jarvis-voice/ask?id=x", None),
+                                       ("GET", "/api/jarvis-voice/ask?active=1", None),
+                                       ("POST", "/api/jarvis-voice/ask", {"cancel_job": "0123456789abcdef"}),
                                        ("POST", "/api/jarvis-voice/live", {"sdp": "v=0"}),
                                        ("POST", "/api/jarvis-voice/ask", {"text": "привет"}),
                                        ("POST", "/api/jarvis-voice/reset", {"fresh": True}),
@@ -240,6 +286,19 @@ class RouteTests(unittest.TestCase):
             live.assert_not_called()
             jobs.assert_not_called()
             self.assertEqual(self.call("POST", "/api/jarvis-voice/ask", {"text": "x"}, origin="https://evil.example")["status"], 403)
+
+    def test_active_and_cancel_only_managed_jobs(self):
+        path = "/api/jarvis-voice/ask"
+        with patch.object(V, "jobs") as factory:
+            jobs = factory.return_value
+            jobs.active.return_value = [{"id": "0123456789abcdef"}]
+            jobs.cancel_job.return_value = True
+            self.assertEqual(self.call("GET", path + "?active=1")["payload"]["items"], jobs.active.return_value)
+            self.assertEqual(self.call("POST", path, {"cancel_job": "0123456789abcdef"}, origin="https://evil.example")["status"], 403)
+            self.assertEqual(self.call("POST", path, {"cancel_job": []})["status"], 400)
+            self.assertEqual(self.call("POST", path, {"cancel_job": "0123456789abcdef"})["payload"], {"requested": True})
+            jobs.cancel_job.assert_called_once_with("0123456789abcdef")
+            jobs.start.assert_not_called()
 
     def test_owner_flow(self):
         with patch.object(V, "create_live_session", return_value={"sdp": "ans", "session_id": "L"}):
@@ -881,6 +940,102 @@ class ChatsTests(unittest.TestCase):
         self.assertNotIn("telegram", conv)
         self.assertFalse(conv["ended"])
 
+    def test_read_error_and_invalid_json_never_replace_existing_chat(self):
+        H.save("closed2", [{"who": "you", "text": "first", "at": 1}])
+        path = H.ROOT / "closed2.json"
+        before = path.read_bytes()
+        with patch.object(Path, "read_text", side_effect=OSError("EIO")), self.assertRaises(OSError):
+            H.save_answer("closed2", "late")
+        self.assertEqual(path.read_bytes(), before)
+        path.write_text("{")
+        with self.assertRaises(OSError):
+            H.save_answer("closed2", "late")
+        self.assertEqual(path.read_text(), "{")
+
+    def test_answer_retries_after_lost_disk_ack_with_no_second_model_turn(self):
+        H.save("closed3", [{"who": "you", "text": "first", "at": 1}])
+        ws = FakeWS()
+        jobs = V.Jobs(V.Bridge(connect=lambda: ws))
+        saved = H._write_private
+        writes = []
+        def lost_ack(path, text):
+            saved(path, text)
+            writes.append(str(path))
+            if len(writes) == 1:
+                raise OSError("EIO")
+        with patch.object(H, "_write_private", side_effect=lost_ack):
+            jid = jobs.start("first", conv="closed3", managed=True)
+            with jobs._ready:
+                self.assertTrue(jobs._ready.wait_for(lambda: jobs._jobs[jid]["state"] != "running", 3))
+            self.assertEqual(jobs.get(jid)["error"], "history_unwritable")
+            self.assertTrue(jobs.get(jid)["text"])
+            self.assertEqual(jobs.active()[0]["id"], jid)
+            with jobs._ready:
+                self.assertTrue(jobs._ready.wait_for(lambda: jobs._jobs[jid]["state"] == "done", 4))
+        self.assertFalse(jobs.active())
+        self.assertEqual(len(H.get("closed3")["turns"]), 2)
+        self.assertEqual(sum(m["method"] == "prompt.submit" for m in ws.sent), 1)
+
+    def test_unsaved_reply_blocks_only_its_chat_until_retry(self):
+        class Echo:
+            def ask(self, text, ctx, on_progress, conv, cancel):
+                return text
+        jobs = V.Jobs(Echo())
+        store = H.save_answer
+        failed = []
+        def outage(conv, answer, stamp):
+            if answer == "answer1" and not failed:
+                failed.append(1)
+                raise OSError("disk")
+            return store(conv, answer, stamp)
+        def wait(jid, state):
+            with jobs._ready:
+                self.assertTrue(jobs._ready.wait_for(lambda: jobs._jobs[jid]["state"] == state, 4))
+        with patch.object(H, "save_answer", side_effect=outage):
+            first = jobs.start("answer1", conv="ordered", managed=True)
+            wait(first, "unsaved")
+            second = jobs.start("answer2", conv="ordered", managed=True)
+            other = jobs.start("answer3", conv="another", managed=True)
+            wait(other, "done")
+            self.assertEqual(jobs.get(second)["state"], "running")
+            wait(first, "done")
+            wait(second, "done")
+        self.assertEqual([t["text"] for t in H.get("ordered")["turns"]], ["answer1", "answer2"])
+
+    def test_committed_positions_for_questions_and_speech_survive_retries(self):
+        cid = "pos123"
+        question = {"who": "you", "text": "first", "at": 100}
+        self.assertEqual(H.save(cid, [question])["positions"], [0])
+        self.assertEqual(H.save_answer(cid, "answer", 1)[0]["position"], 1)
+        batch = [question, {"who": "you", "text": "second", "at": 101},
+                 {"who": "voice", "text": "thinking", "at": 102}]
+        for _ in range(2):
+            self.assertEqual(H.save(cid, batch, start=1)["positions"], [0, 2, 3])
+        self.assertEqual(len(H.get(cid)["turns"]), 4)
+
+    def test_late_answer_keeps_completed_summary_and_delivery_marker(self):
+        for state in ("ready", "skipped"):
+            cid = "test_" + state
+            H.save(cid, [{"who": "you", "text": "hello", "at": 1}], ended=True)
+            H.update(cid, {"summary": {"state": state}, "telegram": {"text": True}})
+            H.save_answer(cid, "late answer")
+            self.assertEqual(H.get(cid)["summary"]["state"], state)
+            self.assertTrue(H.get(cid)["telegram"]["text"])
+
+    def test_closed_tab_persists_long_answer_once_without_reopening_or_resending(self):
+        with patch.object(H, "ENDED_HOOK") as end:
+            H.save("closed1", [{"who": "you", "text": "first", "at": 1}], ended=True)
+            parts = H.save_answer("closed1", "x" * 4000 + "tail")
+            self.assertEqual(len(parts), 2)
+            H.save("closed1", parts)
+            self.assertTrue(H.get("closed1")["ended"])
+            self.assertEqual([t["position"] for t in parts], [1, 2])
+            self.assertEqual(H.get("closed1")["turns"][1:], [{k: v for k, v in t.items() if k != "position"} for t in parts])
+            end.assert_called_once_with("closed1")
+            H.delete("closed1")
+            self.assertEqual(H.save_answer("closed1", "late"), [])
+            self.assertIsNone(H.get("closed1"))
+
     def test_typed_question_is_not_repeated_in_context(self):
         t0 = time.time() * 1000
         H.save("vchat10", [{"who": "you", "text": "Кодовое слово бегемот", "at": t0},
@@ -965,28 +1120,84 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const STORE = window.STORE = {}; const ASKS = window.ASKS = []; const JOBS = {};
   STORE.vold0001 = { id: 'vold0001', title: 'Кодовое слово бегемот', started: now() - CFG.age, updated: now() - CFG.age, ended: true,
     turns: [{ who: 'you', text: 'Кодовое слово бегемот', at: 1 }, { who: 'jarvis', text: 'Запомнил: бегемот.', at: 2 }] };
+  const switching = String(CFG.restore).startsWith('switch');
+  if (switching) {
+    STORE.vold0001.turns = [{who:'you',text:'Q1',at:10},{who:'jarvis',text:'A1',at:11}];
+    STORE.vother01 = { ...STORE.vold0001, id:'vother01', turns:[{who:'you',text:'OTHER',at:1}] };
+    window.FAILED_ONCE = true;
+  }
   const res = (o, status = 200) => Promise.resolve(new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } }));
   window.fetch = (url, opt = {}) => {
     const u = new URL(url, 'http://cc.test'), p = u.pathname, m = (opt.method || 'GET').toUpperCase();
     const body = opt.body ? JSON.parse(opt.body) : {};
     if (p === '/api/jarvis-voice/status') return res({ state: 'voice_off' });
     if (p === '/api/jarvis-voice/history' && m === 'GET') {
-      const id = u.searchParams.get('id'); if (id) return STORE[id] ? res(STORE[id]) : res({ error: 'unknown_conversation' }, 404);
+      const id = u.searchParams.get('id');
+      if (id && String(CFG.restore).endsWith('Offline')) return res({}, 503);
+      if (id && CFG.restore === 'click' && !window.SLOW) { window.SLOW = true; const snapshot = res(STORE[id]); return new Promise(r => setTimeout(() => r(snapshot), 1800)); }
+      if (id) return STORE[id] ? res(STORE[id]) : res({ error: 'unknown_conversation' }, 404);
       const items = Object.values(STORE).sort((a, b) => b.updated - a.updated).map(c => ({ id: c.id, title: c.title, started: c.started,
         updated: c.updated, ended: c.ended, turns: c.turns.length }));
       return res({ items, crm_dir: 'corp-crm/raw/jarvis-voice', now: now(), recent_s: 1800 });
     }
     if (p === '/api/jarvis-voice/history' && m === 'POST') {
+      if (switching && body.turns.some(t => t.text === 'Q2')) {
+        if (!window.DELAYED) {
+          window.DELAYED = true;
+          if (CFG.restore === 'switchFailed') STORE.vold0001.turns.push({who:'jarvis',text:'A0',at:12});
+          return new Promise(r => setTimeout(() => r(window.fetch(url, opt)), 1600));
+        }
+        if (CFG.restore === 'switchFailed') return res({}, 503);
+      }
+      if (window.FAIL_SAVES) return res({}, 503);
       if (!window.FAILED_ONCE) { window.FAILED_ONCE = true; return res({ error: 'busy' }, 500); }  // next save resends 2 turns at once
       const c = STORE[body.id] || (STORE[body.id] = { id: body.id, title: body.turns[0].text, started: now(), turns: [] });
       if (body.from > c.turns.length) return res({ ok: false, error: 'resend_all', have: c.turns.length }, 409);
       const seen = new Set(c.turns.map(t => t.who + '|' + t.text + '|' + t.at));  // appends only, like the server
-      c.turns = c.turns.concat(body.turns.slice(0, 1).filter(t => !seen.has(t.who + '|' + t.text + '|' + t.at))); c.updated = now(); c.ended = !!body.ended; return res({ ok: true, have: c.turns.length });
+      c.turns = c.turns.concat(body.turns.slice(0, 1).filter(t => !seen.has(t.who + '|' + t.text + '|' + t.at))); c.updated = now(); c.ended = !!body.ended;
+      const positions = body.turns.map(t => c.turns.findIndex(o => o.who === t.who && o.at === t.at && o.text === t.text));
+      return res({ ok: true, have: c.turns.length, positions });
     }
     if (p === '/api/jarvis-voice/history/delete') { delete STORE[body.id]; return res({ deleted: true }); }
-    if (p === '/api/jarvis-voice/ask' && m === 'POST') { ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 }; return res({ id }); }
+    if (p === '/api/jarvis-voice/ask' && u.searchParams.has('active')) {
+      if (['reverse','reverseOffline','between','betweenOffline'].includes(CFG.restore)) {
+        return new Promise(r=>setTimeout(()=>{
+          const job = {id:'late',label:'Q1',conv:ASKS[0].conv};
+          JOBS.late = {b:{text:'Q1',conv:job.conv},polls:0};
+          r(res({items:[job]}));
+        },650));
+      }
+      if (!CFG.restore || switching || CFG.restore === 'order' || String(CFG.restore).startsWith('voiceAck')) return res({ items: [] });
+      const job = { id: 'bg01', label: 'поздно', conv: 'vold0001' };
+      JOBS.bg01 = job;
+      return res({ items: [job] });
+    }
+    if (p === '/api/jarvis-voice/ask' && u.searchParams.get('id') === 'bg01') {
+      const t = { who: 'jarvis', text: 'Уже готово', at: 3 };
+      return res({ state: 'done', text: t.text, saved_turns: [t] });
+    }
+    if (p === '/api/jarvis-voice/ask' && body.cancel_job) { JOBS[body.cancel_job].cancelled = true; return res({ requested: true }); }
+    if (p === '/api/jarvis-voice/ask' && m === 'POST') {
+      ASKS.push(body); const id = 'j' + ASKS.length; JOBS[id] = { b: body, polls: 0 };
+      if (body.voice_call) return new Promise(r => setTimeout(() => r(res({id})), 450));
+      return res({ id });
+    }
     if (p === '/api/jarvis-voice/ask') { const j = JOBS[u.searchParams.get('id')];
-      if (j.b.text.startsWith('Долгий') && ++j.polls < 4) return res({ state: 'running' });
+      if (j.b.text === 'Q1' && ++j.polls === 1) return res({ state: 'unsaved', text: 'A1', error: 'history_unwritable' });
+      if (j.b.text === 'Q1' || j.b.text === 'Q2') {
+        const c = STORE[j.b.conv];
+        if (c.turns.some(t => t.text === 'A1') && !c.turns.some(t => t.text === 'A2')) {
+          c.turns.push({who:'jarvis', text:'A2', at:102, position:c.turns.length});
+          c.replies = c.turns.filter(t => t.who === 'jarvis');
+        }
+        const answers = c.replies || (c.replies = [1,2].map(n => ({who:'jarvis', text:'A'+n, at:100+n, position:c.turns.length+n-1})));
+        if (!c.turns.some(t => t.text === 'A1')) c.turns.push(...answers);
+        const t = answers[j.b.text === 'Q1' ? 0 : 1];
+        return res({ state: 'done', text:t.text, saved_turns:[t] });
+      }
+      if (j.cancelled) return res({ state: 'error', error: 'turn_cancelled' });
+      if (j.b.text === 'Отмени') return res({ state: 'running', seconds: 300 });
+      if (j.b.text.startsWith('Долгий') && ++j.polls < 4) return res({ state: 'running', seconds: 300 });
       return res({ state: 'done', text: 'Ответ на «' + j.b.text + '»' }); }
     return res({}, 404);
   };
@@ -1003,6 +1214,35 @@ class ChatsPageBrowserTests(unittest.TestCase):
   const out = {};
   try {
     await sleep(300);
+    if (String(__RESTORE__).startsWith('switch')) {
+      const open = id => document.querySelector('#side-list .chat-row[data-id="' + id + '"] .chat').click();
+      open('vold0001'); await until(()=>texts().length===2, 'first chat'); say('Q2');
+      await sleep(300); open('vother01'); await until(()=>texts()[0]==='OTHER', 'switch');
+      await sleep(300); open('vold0001'); await until(()=>texts()[0]==='Q1', 'reopen');
+      await sleep(3500);
+      out.asks = ASKS.map(a=>[a.conv,a.text]); out.screen = texts();
+      out.stored = STORE.vold0001.turns.map(t=>t.text);
+      out.refused = $('log').textContent.includes('Запрос не запущен');
+      throw null;
+    }
+    if (['between','betweenOffline','voiceAck','voiceAckOffline'].includes(__RESTORE__)) {
+      if (window.simulateSpeech) window.simulateSpeech(); else say('Q1');
+      await until(() => ASKS.length, 'Q1 submitted');
+      const c = STORE[ASKS[0].conv];
+      // The server committed A1 before Q2, but Q2's result is observed first.
+      c.turns.push({who:'jarvis', text:'A1', at:101, position:1});
+      say('Q2'); await sleep(5500);
+      out.ordered = texts(); out.stored = c.turns.map(t => t.text); throw null;
+    }
+    if (['reverse','reverseOffline'].includes(__RESTORE__)) {
+      say('Q2'); await sleep(5500); out.ordered = texts(); throw null;
+    }
+    if (__RESTORE__ === 'order') {
+      say('Q1'); await sleep(100); say('Q2');
+      await sleep(4500); out.ordered = texts(); throw null;
+    }
+    if (__RESTORE__ === 'click') document.querySelector('#pending button').click();
+    if (__RESTORE__) { await sleep(2200); out.restored = texts(); throw null; }
     if (__WAKE__) { await sleep(1500); out.wakeLog = texts(); throw null; }
     await until(() => rows('#side-list') === 1, 'list');
     out.side = getComputedStyle($('side')).display !== 'none';
@@ -1023,20 +1263,36 @@ class ChatsPageBrowserTests(unittest.TestCase):
     window.confirm = () => true; const test = ASKS[0].conv;
     document.querySelector('.chat-row[data-id="' + test + '"] .del').click(); await until(() => !STORE[test] && rows('#side-list') === 1, 'deleted');
     out.deleted = true;
+    say('Отмени'); await until(() => $('pending').textContent.includes('В фоне'), 'background');
+    $('pending').querySelector('button:last-child').click();
+    await until(() => !$('pending').children.length, 'cancel');
+    out.cancelled = $('log').textContent.includes('Задача остановлена.');
+    window.FAIL_SAVES = true; const count = ASKS.length;
+    say('Диск недоступен'); await sleep(400);
+    out.refused = count === ASKS.length && $('log').textContent.includes('Запрос не запущен');
   } catch (e) { if (e) out.error = String(e); }
   const pre = document.createElement('pre'); pre.id = 'result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
 </script>"""
 
-    def render(self, width, *, wake=False, age=90000):
+    def render(self, width, *, wake=False, age=90000, restore=False):
         import html as _html
         import re
         import subprocess
         chrome = _chrome()
         if not chrome:
             self.skipTest("chrome not installed")
-        page = PAGE.decode().replace("<head>", "<head>" + self.MOCK.replace("__CFG__", json.dumps({"age": age})), 1)
-        page = page.replace("</body>", self.PROBE.replace("__WAKE__", "true" if wake else "false") + "</body>", 1)
+        page = PAGE.decode().replace("<head>", "<head>" + self.MOCK.replace("__CFG__", json.dumps({"age": age, "restore": restore})), 1)
+        if restore is True:
+            page = page.replace("<head>", "<head><script>sessionStorage.setItem('jarvis-voice.chat.v1','vold0001')</script>", 1)
+        if str(restore).startswith("voiceAck"):
+            page = page.replace("let typing = false;", """let typing = false;
+              window.simulateSpeech = () => {
+                convId = newConvId(); userBuf = 'Q1'; userBubble = bubble('you live', userBuf);
+                transcript = [{who:'user',text:'Q1',start:0,end:1}]; onDelegation('first');
+              };""")
+        probe = self.PROBE.replace("__RESTORE__", json.dumps(restore))
+        page = page.replace("</body>", probe.replace("__WAKE__", "true" if wake else "false") + "</body>", 1)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "voice.html"
             path.write_text(page, encoding="utf-8")
@@ -1050,6 +1306,44 @@ class ChatsPageBrowserTests(unittest.TestCase):
         self.assertNotIn("error", out)
         return out
 
+    def test_late_restore_does_not_determine_reply_order(self):
+        for mode in ("reverse", "reverseOffline"):
+            result = self.render(390, restore=mode)
+            self.assertEqual([t for t in result["ordered"] if t in ("A1", "A2")], ["A1", "A2"])
+
+    def test_pending_question_survives_switch_back_to_stale_history(self):
+        result = self.render(1100, restore="switchSave")
+        self.assertEqual(result["asks"], [["vold0001", "Q2"]])
+        self.assertFalse(result["refused"])
+        self.assertEqual(result["screen"], ["Q1", "A1", "Q2", "A2"])
+        self.assertEqual(result["stored"], result["screen"])
+
+    def test_unrelated_committed_turn_cannot_acknowledge_failed_question(self):
+        result = self.render(1100, restore="switchFailed")
+        self.assertEqual(result["asks"], [])
+        self.assertTrue(result["refused"])
+        self.assertEqual(result["screen"], ["Q1", "A1", "A0"])
+        self.assertEqual(result["stored"], result["screen"])
+
+    def test_answer_already_committed_before_second_question(self):
+        for mode in ("between", "betweenOffline", "voiceAck", "voiceAckOffline"):
+            with self.subTest(mode=mode):
+                result = self.render(390, restore=mode)
+                self.assertEqual(result["stored"], ["Q1", "A1", "Q2", "A2"])
+                self.assertEqual(result["ordered"], result["stored"])
+
+    def test_slow_save_poll_does_not_invert_answers_on_screen(self):
+        result = self.render(390, restore="order")
+        self.assertEqual(result["ordered"], ["Q1", "Q2", "A1", "A2"])
+
+    def test_job_finishes_while_restoring_history(self):
+        result = self.render(390, restore=True)
+        self.assertEqual(result["restored"].count("Уже готово"), 1)
+
+    def test_job_finishes_while_opening_from_pending_button(self):
+        result = self.render(390, restore="click")
+        self.assertEqual(result["restored"].count("Уже готово"), 1)
+
     def test_desktop_new_chat_continue_old_switch_and_delete(self):
         out = self.render(1280)
         self.assertTrue(out["side"])
@@ -1057,6 +1351,9 @@ class ChatsPageBrowserTests(unittest.TestCase):
         self.assertEqual(first["log"], ["Привет, это тест", "Ответ на «Привет, это тест»"])
         self.assertEqual((first["ask"]["text"], first["ask"]["context"]), ("Привет, это тест", ""))
         self.assertTrue(first["ask"]["conv"].startswith("v"))
+        self.assertTrue(first["ask"]["background"])
+        self.assertTrue(out["cancelled"])
+        self.assertTrue(out["refused"])
         self.assertEqual(first["kept"], first["ask"]["conv"])            # a reload reopens this chat
         self.assertEqual(out["current"], first["ask"]["conv"])
         self.assertEqual(out["afterNew"], 0)

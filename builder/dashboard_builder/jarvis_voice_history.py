@@ -97,7 +97,7 @@ def _write_private(path: Path, text: str) -> None:
 
 
 def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: str = "other",
-         now: float | None = None) -> dict:
+         now: float | None = None, _answer: bool = False) -> dict:
     """Дописать реплики разговора (страница шлёт только новое, `start` — сколько она уже отправила).
 
     start больше, чем знает сервер, — 409, страница пришлёт всё заново. Меньше — реплики только дописываются, уже
@@ -115,8 +115,12 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
     with _lock:
         try:
             old = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             old = {}
+        except ValueError as exc:
+            raise OSError("history_unreadable") from exc
+        if not isinstance(old, dict) or not isinstance(old.get("turns", []), list):
+            raise OSError("history_unreadable")
         if not old and _deleted(conv_id):
             return {"ok": False, "error": "deleted", "have": 0}
         have = old.get("turns") or []
@@ -125,13 +129,15 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
         was_ended = bool(old.get("ended"))
         known = {(t.get("who"), t.get("text"), t.get("at")) for t in have}
         merged = have + [t for t in clean if (t["who"], t["text"], t["at"]) not in known]
+        if _answer and len(merged) > MAX_TURNS:
+            raise ValueError("history_full")
         truncated = len(merged) > MAX_TURNS
         merged = merged[:MAX_TURNS]
         if not merged and not old:
             return {"ok": True, "saved": False, "have": 0}
         # Чат продолжили после конца разговора (HQ#839): он снова открыт. Старое резюме убираем, чтобы следующий конец
         # собрал новое по всему чату; отметка `telegram` остаётся — в Telegram второй раз не шлём.
-        reopened = was_ended and len(merged) > len(have)
+        reopened = was_ended and not _answer and len(merged) > len(have)
         if reopened:
             was_ended = False
         started = old.get("started") or (merged[0]["at"] / 1000 if merged and merged[0]["at"] else now)
@@ -139,15 +145,38 @@ def save(conv_id: str, turns, *, start: int = 0, ended: bool = False, device: st
                 "ended": bool(ended or (old.get("ended") and not reopened)),
                 "device": device or old.get("device") or "other",
                 "title": _title(merged), "turns": merged, "crm": old.get("crm")}
+        # Completed summaries describe the call at hang-up. Preserve them and
+        # their delivery flags. A worker still composing a summary will restart
+        # on changed content when it finds the empty summary.
+        rethink = (_answer and len(merged) > len(have)
+                   and (old.get("summary") or {}).get("state") == "thinking")
         for key in ("summary", "telegram"):  # их пишет jarvis_voice_summary, сохранение реплик их не стирает
-            if old.get(key) is not None and not (reopened and key == "summary"):
+            if old.get(key) is not None and not ((reopened or rethink) and key == "summary"):
                 data[key] = old[key]
         if data["ended"]:
             data["crm"] = _write_crm(data) or data.get("crm")
         _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
     if data["ended"] and not was_ended:
         _ended(conv_id)
-    return {"ok": True, "saved": True, "have": len(merged), "crm": data.get("crm"), "truncated": truncated}
+    result = {"ok": True, "saved": True, "have": len(merged), "crm": data.get("crm"), "truncated": truncated}
+    # A worker may have appended a reply between the client's last read and
+    # this write. Acknowledge actual indices, including retried questions.
+    if clean and not truncated:
+        positions = {(t["who"], t["text"], t["at"]): i for i, t in enumerate(merged)}
+        result["positions"] = [positions[t["who"], t["text"], t["at"]] for t in clean]
+    return result
+
+
+def save_answer(conv_id: str, text: str, stamp=None) -> list[dict]:
+    """Append even after pagehide, without reopening the chat or firing another end notification."""
+    stamp = stamp if stamp is not None else time.time_ns() // 1_000_000
+    text = " ".join(text.split())
+    parts = [{"who": "jarvis", "text": text[i:i + MAX_TEXT].strip(), "at": stamp + i // MAX_TEXT}
+             for i in range(0, len(text), MAX_TEXT)]
+    if len(parts) > MAX_BATCH:
+        raise ValueError("history_full")
+    result = save(conv_id, parts, device="", _answer=True)
+    return [dict(t, position=i) for t, i in zip(parts, result.get("positions", []))]
 
 
 def _write_crm(data: dict) -> str | None:
@@ -275,7 +304,8 @@ def context_for(conv_id, live: str, budget: int, ask: str = "") -> str:
         turns = turns[:-1]  # сам вопрос придёт текстом хода, второй раз в контекст не кладём
     if not turns:
         return live[-budget:]
-    live = live[-(budget * 3 // 5):]  # минимум 40% места — истории чата
+    recent = live[-budget:]
+    live = recent[-(budget * 3 // 5):]  # минимум 40% места — истории чата
     head = "Earlier in this chat:"
     room = budget - len(live) - len(head) - 2
     picked: list[str] = []
@@ -291,7 +321,7 @@ def context_for(conv_id, live: str, budget: int, ask: str = "") -> str:
         picked.append(line)
         room -= len(line) + 1
     if not picked:
-        return live
+        return recent
     return (head + "\n" + "\n".join(reversed(picked)) + ("\n\n" + live if live else ""))[-budget:]
 
 
