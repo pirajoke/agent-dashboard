@@ -1437,12 +1437,20 @@ class VideoVisionBrowserTests(unittest.TestCase):
     close() { return Promise.resolve(); }
   };
   const wrapStream = track => {
-    const s = new MediaStream();
+    let s;
+    if (track.kind === 'camera' || track.kind === 'screen') {
+      const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360;
+      const ctx = cv.getContext('2d'); ctx.fillStyle = '#334'; ctx.fillRect(0, 0, 640, 360);
+      s = cv.captureStream(1);
+    } else {
+      s = new MediaStream();
+    }
     s.getTracks = () => [track];
     s.getVideoTracks = () => (track.kind === 'camera' || track.kind === 'screen' ? [track] : []);
     s.getAudioTracks = () => (track.kind === 'audio' ? [track] : []);
     return s;
   };
+  let denyDisplay = false;
   const md = {
     getUserMedia: async c => {
       if (c && c.video) { lastCam = makeTrack('camera'); return wrapStream(lastCam); }
@@ -1450,8 +1458,12 @@ class VideoVisionBrowserTests(unittest.TestCase):
     },
   };
   if (__HAS_DISPLAY__) {
-    md.getDisplayMedia = async () => { lastScreen = makeTrack('screen'); return wrapStream(lastScreen); };
+    md.getDisplayMedia = async () => {
+      if (denyDisplay) throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+      lastScreen = makeTrack('screen'); return wrapStream(lastScreen);
+    };
   }
+  window.__setDenyDisplay = v => { denyDisplay = !!v; };
   Object.defineProperty(navigator, 'mediaDevices', { value: md, configurable: true });
   window.RTCPeerConnection = class {
     constructor() { this.iceGatheringState = 'complete'; this.localDescription = { sdp: 'v=0' }; this._dc = null; }
@@ -1505,9 +1517,17 @@ class VideoVisionBrowserTests(unittest.TestCase):
     if (!out.camDisabledAfterConnect) {
       $('cam').click();
       await until(() => !$('vprev').hidden, 'cam preview');
+      await sleep(50);
       out.camPressed = $('cam').getAttribute('aria-pressed');
       out.camLabel = $('vlabel').textContent;
+      out.docOverflowWithVideo = document.documentElement.scrollWidth > window.innerWidth;
+      out.barOverflowWithVideo = document.getElementById('bar').scrollWidth > window.innerWidth;
       if (__HAS_DISPLAY__) {
+        window.__setDenyDisplay(true);
+        $('screen').click();
+        await until(() => document.querySelector('#log .msg.sys:last-child')?.textContent?.includes('экрану'), 'screen denied keeps cam');
+        out.camStillOnAfterDeniedSwitch = $('cam').getAttribute('aria-pressed') === 'true' && !$('vprev').hidden;
+        window.__setDenyDisplay(false);
         $('screen').click();
         await until(() => $('screen').getAttribute('aria-pressed') === 'true', 'switch to screen');
         out.camPressedAfterSwitch = $('cam').getAttribute('aria-pressed');
@@ -1515,6 +1535,11 @@ class VideoVisionBrowserTests(unittest.TestCase):
         window.__fireScreenEnd();
         await until(() => $('vprev').hidden, 'screen ended');
         out.screenPressedAfterEnd = $('screen').getAttribute('aria-pressed');
+        $('cam').click();
+        await until(() => !$('vprev').hidden, 'cam restart');
+        $('vstop').click();
+        await until(() => $('vprev').hidden, 'vstop button');
+        out.stoppedByVstop = $('cam').getAttribute('aria-pressed') === 'false';
       }
     }
     $('main').click();
@@ -1541,20 +1566,25 @@ class VideoVisionBrowserTests(unittest.TestCase):
         return out
 
     def test_video_camera_and_screen_lifecycle_on_gpt_live_1_2(self):
-        out = self._run_browser(model="gpt-live-1.2", has_display=True, width=390)
+        out = self._run_browser(model="gpt-live-1.2", has_display=True, width=360)
         self.assertFalse(out["screenHidden"])
         self.assertFalse(out["initialBarOverflow"])
+        self.assertFalse(out["docOverflowWithVideo"])
+        self.assertFalse(out["barOverflowWithVideo"])
         self.assertFalse(out["camDisabledAfterConnect"])
         self.assertFalse(out["screenDisabledAfterConnect"])
         self.assertEqual(out["camPressed"], "true")
         self.assertEqual(out["camLabel"], "Камера видна Jarvis")
+        self.assertTrue(out["camStillOnAfterDeniedSwitch"])
         self.assertEqual(out["camPressedAfterSwitch"], "false")
         self.assertEqual(out["screenLabel"], "Экран виден Jarvis")
         self.assertEqual(out["screenPressedAfterEnd"], "false")
+        self.assertTrue(out["stoppedByVstop"])
         self.assertEqual(out["log"]["transceivers"], [["video", "sendonly"]])
-        self.assertEqual(out["log"]["replaced"], ["camera", "screen", None])
+        self.assertEqual(out["log"]["replaced"], ["camera", "screen", None, "camera", None])
         self.assertIn("camera", out["log"]["stopped"])
         self.assertIn("screen", out["log"]["stopped"])
+        self.assertTrue(all("video_seconds" in u for u in out["log"]["usage"]))
         types = [e["type"] for e in out["log"]["events"]]
         self.assertIn("session.thinking.append", types)
         self.assertIn("session.instructions.append", types)
@@ -1562,7 +1592,10 @@ class VideoVisionBrowserTests(unittest.TestCase):
     def test_screen_hidden_without_display_media_and_video_off_on_legacy_model(self):
         mobile = self._run_browser(model="gpt-live-1.2", has_display=False, width=390)
         self.assertTrue(mobile["screenHidden"])
+        self.assertFalse(mobile["docOverflowWithVideo"])
         self.assertFalse(mobile["camDisabledAfterConnect"])
+        double_digit = self._run_browser(model="gpt-live-1.10", has_display=False, width=390)
+        self.assertEqual(double_digit["log"]["transceivers"], [["video", "sendonly"]])
         legacy = self._run_browser(model="gpt-live-1.1", has_display=True, width=390)
         self.assertTrue(legacy["camDisabledAfterConnect"])
         self.assertTrue(legacy["screenDisabledAfterConnect"])

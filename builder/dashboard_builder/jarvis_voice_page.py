@@ -47,7 +47,7 @@ _HTML = r"""<!doctype html>
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
   button { font: inherit; color: inherit; }
   .shell { height:100%; display:flex; }
-  .app { height:100%; display:flex; flex-direction:column; flex:1; min-width:0; max-width:640px; margin:0 auto; }
+  .app { height:100%; width:100%; display:flex; flex-direction:column; flex:1; min-width:0; max-width:640px; margin:0 auto; overflow-x:hidden; }
   /* чаты слева (HQ#839): на широком экране; на узком и во встроенной панели — вид «История» */
   .side { display:none; }
   @media (min-width: 900px) {
@@ -114,7 +114,7 @@ _HTML = r"""<!doctype html>
   [aria-checked="true"] .switch::after { transform:translateX(14px); }
 
   /* виды */
-  .view { flex:1; min-height:0; overflow:auto; display:none; }
+  .view { flex:1; min-width:0; width:100%; min-height:0; overflow-y:auto; overflow-x:hidden; display:none; }
   body[data-view="talk"] #v-talk, body[data-view="history"] #v-history, body[data-view="costs"] #v-costs { display:flex; }
   #v-talk, #v-history, #v-costs { flex-direction:column; }
 
@@ -157,9 +157,9 @@ _HTML = r"""<!doctype html>
   .bar { flex:0 0 auto; display:flex; align-items:center; justify-content:center; gap:10px; padding:12px 12px max(14px, env(safe-area-inset-bottom));
     border-top:1px solid var(--line); background:var(--bg); }
   /* видео-превью камеры или экрана */
-  .vprev { flex:0 0 auto; margin:4px 16px 6px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); overflow:hidden; }
+  .vprev { flex:0 0 auto; min-width:0; max-width:calc(100% - 32px); margin:4px 16px 6px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); overflow:hidden; }
   .vprev[hidden] { display:none; }
-  .vprev video { display:block; width:100%; max-height:170px; object-fit:cover; background:#000; }
+  .vprev video { display:block; width:100%; max-width:100%; height:auto; max-height:170px; object-fit:cover; background:#000; }
   .vprev video.screen { object-fit:contain; }
   .vmeta { display:flex; align-items:center; gap:8px; padding:7px 10px; font-size:12.5px; color:var(--mute); border-top:1px solid var(--line); }
   .vdot { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:0 0 auto; animation: breathe 1.6s ease-in-out infinite; }
@@ -179,16 +179,21 @@ _HTML = r"""<!doctype html>
   .compose input:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
   .compose .round { width:42px; height:42px; }
   .compose + .bar { border-top:0; }
-  .round { width:46px; height:46px; border-radius:50%; border:1px solid var(--line); background:var(--card); display:grid; place-items:center; cursor:pointer; color:var(--fg); }
+  .round { width:46px; height:46px; flex:0 0 auto; border-radius:50%; border:1px solid var(--line); background:var(--card); display:grid; place-items:center; cursor:pointer; color:var(--fg); }
   .round svg { width:20px; height:20px; }
   .round:focus-visible, .main:focus-visible { outline:3px solid var(--acc); outline-offset:2px; }
   .round[disabled] { opacity:.35; cursor:default; }
   .round[aria-pressed="true"] { background:var(--err); color:#fff; border-color:transparent; }
   .round.share[aria-pressed="true"] { background:var(--ok); color:#fff; border-color:transparent; }
   .round[hidden] { display:none; }
-  .main { min-width:128px; height:50px; padding:0 18px; border-radius:999px; border:0; cursor:pointer; font-weight:650; font-size:15px;
+  .main { min-width:128px; height:50px; padding:0 18px; border-radius:999px; border:0; cursor:pointer; font-weight:650; font-size:15px; white-space:nowrap;
     background:var(--fg); color:var(--bg); display:flex; align-items:center; justify-content:center; gap:8px; }
   .main.stop { background:var(--err); color:#fff; }
+  @media (max-width: 420px) {
+    .bar { gap:8px; padding:10px 10px max(12px, env(safe-area-inset-bottom)); }
+    .round { width:42px; height:42px; }
+    .main { min-width:0; height:46px; padding:0 15px; font-size:14px; }
+  }
 
   /* история и расходы */
   .pad { padding:14px 16px 20px; display:flex; flex-direction:column; gap:10px; }
@@ -306,7 +311,7 @@ _HTML = r"""<!doctype html>
   const vprev = $('vprev'), vvid = $('vvid'), vlabel = $('vlabel'), vstopBtn = $('vstop');
   const supportsScreen = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
   if (!supportsScreen) screenBtn.hidden = true;
-  const supportsVideoModel = m => /^gpt-live-(1\.[2-9]\d*|[2-9])/i.test(String(m || ''));
+  const supportsVideoModel = m => /^gpt-live-(?:1\.(?:[2-9]|\d{2,})|[2-9]\d*)(?:$|[-.])/i.test(String(m || ''));
   const APPEND_LIMIT = 1400;
   // «Спасибо за работу, выключайся» и похожие (Макс 13.12). Короткие слова — только целой фразой, длинные — где угодно.
   const STOP_ONLY = /^\s*((джарвис|jarvis)[\s,]+)?(стоп|хватит|отбой|пока|stop|bye|goodbye|выключись|выключайся|отключись|отключайся|закончи(м)?( разговор)?|заверши(м)?( (сессию|разговор))?|завершай( (сессию|разговор))?|это (всё|все)|на сегодня (всё|все))[\s.!,]*(джарвис|jarvis)?[\s.!,]*(пожалуйста|please)?[\s.!]*$/i;
@@ -548,8 +553,8 @@ _HTML = r"""<!doctype html>
         try { await currentTx.sender.replaceTrack(null); } catch (e) {}
         return;
       }
-      if (prevStream) prevStream.getTracks().forEach(t => t.stop());
       shareStream = newStream; shareTrack = track; shareMode = kind;
+      if (prevStream) prevStream.getTracks().forEach(t => t.stop());
       if (!videoStartedAt) videoStartedAt = Date.now();
       vvid.srcObject = newStream;
       vvid.classList.toggle('screen', kind === 'screen');
@@ -568,7 +573,7 @@ _HTML = r"""<!doctype html>
         note('⚠️ Не удалось включить ' + (kind === 'screen' ? 'экран' : 'камеру') + ': ' + (e.message || e));
       }
     } finally {
-      sharingBusy = false; syncVideoButtons();
+      if (currentTx === videoTx) { sharingBusy = false; syncVideoButtons(); }
     }
   }
   const send = ev => { if (dc && dc.readyState === 'open') { dc.send(JSON.stringify(ev)); return true; } return false; };
