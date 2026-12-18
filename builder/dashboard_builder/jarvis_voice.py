@@ -61,7 +61,7 @@ def status() -> dict:
         return {"state": "backend_down", "reason": str(exc)[:120]}
     ok = bool(data.get("available")) and data.get("mode") == "gpt-live"
     return {"state": "ready" if ok else "voice_off", "mode": data.get("mode"), "voice": data.get("voice"),
-            "reason": data.get("reason")}
+            "model": data.get("model"), "reason": data.get("reason")}
 
 
 def _http(method: str, path: str, body, timeout: float = 45) -> dict:

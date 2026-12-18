@@ -241,6 +241,14 @@ class LiveSessionTests(unittest.TestCase):
             with self.assertRaises(V.Unavailable):
                 V.create_live_session("v=0\r\n")
 
+    def test_status_exposes_model(self):
+        with (patch.object(V, "_token", return_value="tok"),
+              patch.object(V, "_http", return_value={"available": True, "mode": "gpt-live",
+                                                      "voice": "marin", "model": "gpt-live-1.2"})):
+            st = V.status()
+            self.assertEqual(st["state"], "ready")
+            self.assertEqual(st["model"], "gpt-live-1.2")
+
 
 class RouteTests(unittest.TestCase):
     @classmethod
@@ -355,6 +363,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(sent, [200])
         body = handler.wfile.getvalue().decode()
         self.assertIn("/voice?embed=1", body)
+        self.assertIn("microphone; camera; display-capture; autoplay", body)
         self.assertNotIn("/api/", body)
         index = (BUILDER / "mac-mini-dashboard" / "index.html").read_text(encoding="utf-8")
         self.assertIn('<script src="/jarvis-dock.js" defer></script>', index)
@@ -371,6 +380,19 @@ class RouteTests(unittest.TestCase):
         handler.do_GET()
         self.assertEqual(sent, [200])
         self.assertIn("Orange Audio", handler.wfile.getvalue().decode())
+
+    def test_voice_page_allows_camera_and_screen_permissions(self):
+        handler = self.server.Handler.__new__(self.server.Handler)
+        handler.path, handler.command = "/voice", "GET"
+        handler.headers = {"Host": "localhost:9999"}
+        handler.wfile = io.BytesIO()
+        sent, hdrs = [], {}
+        handler.send_response = lambda code, *a: sent.append(code)
+        handler.send_header = lambda k, v: hdrs.setdefault(k, v)
+        handler.end_headers = lambda: None
+        handler.do_GET()
+        self.assertEqual(sent, [200])
+        self.assertEqual(hdrs.get("Permissions-Policy"), "microphone=(self), camera=(self), display-capture=(self)")
 
 
 class UsageTests(unittest.TestCase):
@@ -411,6 +433,20 @@ class UsageTests(unittest.TestCase):
     def test_device_of(self):
         self.assertEqual(U.device_of("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0)"), "phone")
         self.assertEqual(U.device_of("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0)"), "mac")
+
+    def test_video_seconds_billed_at_video_rate_and_validated(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(U, "USAGE_FILE", Path(tmp) / "u.jsonl"):
+            now = time.mktime((2026, 12, 18, 12, 0, 0, 0, 0, -1))
+            U.record("v1", 120, video_seconds=60, now=now)
+            U.record("v2", 60, video_seconds=90, now=now)  # clamps to total session length
+            with self.assertRaises(ValueError):
+                U.record("v3", 60, video_seconds=-1, now=now)
+            with self.assertRaises(ValueError):
+                U.record("v3", 60, video_seconds="bad", now=now)
+            summary = U.voice_summary(now)
+            self.assertEqual(summary["video_price_per_min"], U.VIDEO_USD_PER_MIN)
+            # 1 min audio-only ($0.05) + 1 min video ($0.07) + 1 min clamped video ($0.07) = $0.19
+            self.assertEqual(summary["today"], {"talks": 2, "minutes": 3.0, "usd": 0.19})
 
     def test_brain_usage_normalizes_hermes_analytics(self):
         now = time.mktime((2026, 12, 8, 21, 0, 0, 0, 0, -1))
@@ -1368,6 +1404,169 @@ class ChatsPageBrowserTests(unittest.TestCase):
     def test_hey_jarvis_continues_a_recent_chat_only(self):
         self.assertEqual(self.render(390, wake=True, age=60)["wakeLog"][:2], ["Кодовое слово бегемот", "Запомнил: бегемот."])
         self.assertEqual(self.render(390, wake=True, age=7200)["wakeLog"], [])
+
+
+class VideoVisionBrowserTests(unittest.TestCase):
+    def _run_browser(self, model="gpt-live-1.2", has_display=True, width=390):
+        import html as _html
+        import re
+        import subprocess
+        chrome = _chrome()
+        if not chrome:
+            self.skipTest("chrome not installed")
+        mock = """<script>
+(() => {
+  const LOG = window.__VLOG = { transceivers: [], replaced: [], stopped: [], events: [], usage: [] };
+  const makeTrack = kind => {
+    const ls = {};
+    return {
+      kind, readyState: 'live', enabled: true,
+      stop() { this.readyState = 'ended'; LOG.stopped.push(kind); },
+      addEventListener(ev, fn) { (ls[ev] = ls[ev] || []).push(fn); },
+      _fire(ev) { this.readyState = 'ended'; (ls[ev] || []).forEach(fn => fn()); },
+    };
+  };
+  let lastCam = null, lastScreen = null;
+  window.AudioContext = class {
+    constructor() { this.state = 'running'; this.destination = {}; }
+    createGain() { return { gain: { value: 0 }, connect() {} }; }
+    createDynamicsCompressor() { return { threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {} }; }
+    createAnalyser() { return { fftSize: 0, frequencyBinCount: 4 }; }
+    createMediaStreamSource() { return { connect() {} }; }
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+  };
+  const wrapStream = track => {
+    const s = new MediaStream();
+    s.getTracks = () => [track];
+    s.getVideoTracks = () => (track.kind === 'camera' || track.kind === 'screen' ? [track] : []);
+    s.getAudioTracks = () => (track.kind === 'audio' ? [track] : []);
+    return s;
+  };
+  const md = {
+    getUserMedia: async c => {
+      if (c && c.video) { lastCam = makeTrack('camera'); return wrapStream(lastCam); }
+      const t = makeTrack('audio'); return wrapStream(t);
+    },
+  };
+  if (__HAS_DISPLAY__) {
+    md.getDisplayMedia = async () => { lastScreen = makeTrack('screen'); return wrapStream(lastScreen); };
+  }
+  Object.defineProperty(navigator, 'mediaDevices', { value: md, configurable: true });
+  window.RTCPeerConnection = class {
+    constructor() { this.iceGatheringState = 'complete'; this.localDescription = { sdp: 'v=0' }; this._dc = null; }
+    addTrack() {}
+    addTransceiver(kind, opts) {
+      LOG.transceivers.push([kind, opts && opts.direction]);
+      const tx = {
+        currentDirection: 'sendonly',
+        sender: { replaceTrack: async t => { LOG.replaced.push(t ? t.kind : null); } },
+      };
+      return tx;
+    }
+    createDataChannel(name) {
+      this._dc = { readyState: 'open', send: s => LOG.events.push(JSON.parse(s)), close() {} };
+      return this._dc;
+    }
+    async createOffer() { return { type: 'offer', sdp: 'v=0' }; }
+    async setLocalDescription(d) { this.localDescription = d; }
+    async setRemoteDescription() {
+      setTimeout(() => this._dc && this._dc.onmessage && this._dc.onmessage({ data: JSON.stringify({ type: 'session.started', session: { id: 'live_test' } }) }), 10);
+    }
+    close() {}
+  };
+  window.fetch = async (url, opt = {}) => {
+    const p = new URL(url, 'http://cc.test').pathname;
+    if (p === '/api/jarvis-voice/status') return new Response(JSON.stringify({ state: 'ready', model: __MODEL__, voice: 'marin' }), { status: 200 });
+    if (p === '/api/jarvis-voice/live') return new Response(JSON.stringify({ sdp: 'v=0', session_id: 'live_test' }), { status: 200 });
+    if (p === '/api/jarvis-voice/usage') { LOG.usage.push(JSON.parse(opt.body)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); }
+    if (p === '/api/jarvis-voice/history') return new Response(JSON.stringify({ items: [], now: 0, recent_s: 1800, ok: true }), { status: 200 });
+    if (p === '/api/jarvis-voice/ask') return new Response(JSON.stringify({ items: [], requested: true }), { status: 200 });
+    return new Response('{}', { status: 200 });
+  };
+  window.__fireScreenEnd = () => lastScreen && lastScreen._fire('ended');
+})();
+</script>""".replace("__MODEL__", json.dumps(model)).replace("__HAS_DISPLAY__", "true" if has_display else "false")
+
+        probe = """<script>
+(async () => {
+  const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setTimeout(r, ms));
+  const until = async (f, what) => { for (let i = 0; i < 120; i++) { if (f()) return; await sleep(25); } throw new Error('timeout: ' + what); };
+  const out = {};
+  try {
+    await sleep(100);
+    out.screenHidden = $('screen').hidden;
+    out.initialBarOverflow = document.getElementById('bar').scrollWidth > window.innerWidth;
+    $('main').click();
+    await until(() => $('sub').textContent === 'слушаю', 'connected');
+    await sleep(30);
+    out.camDisabledAfterConnect = $('cam').disabled;
+    out.screenDisabledAfterConnect = $('screen').disabled;
+    if (!out.camDisabledAfterConnect) {
+      $('cam').click();
+      await until(() => !$('vprev').hidden, 'cam preview');
+      out.camPressed = $('cam').getAttribute('aria-pressed');
+      out.camLabel = $('vlabel').textContent;
+      if (__HAS_DISPLAY__) {
+        $('screen').click();
+        await until(() => $('screen').getAttribute('aria-pressed') === 'true', 'switch to screen');
+        out.camPressedAfterSwitch = $('cam').getAttribute('aria-pressed');
+        out.screenLabel = $('vlabel').textContent;
+        window.__fireScreenEnd();
+        await until(() => $('vprev').hidden, 'screen ended');
+        out.screenPressedAfterEnd = $('screen').getAttribute('aria-pressed');
+      }
+    }
+    $('main').click();
+    await until(() => $('mute').disabled, 'stopped');
+    out.log = window.__VLOG;
+  } catch (e) { out.error = e.message; }
+  const pre = document.createElement('pre'); pre.id = 'vresult'; pre.textContent = JSON.stringify(out);
+  document.body.appendChild(pre);
+})();
+</script>""".replace("__HAS_DISPLAY__", "true" if has_display else "false")
+
+        page = PAGE.decode().replace("<head>", "<head>" + mock, 1).replace("</body>", probe + "</body>", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "voice.html"
+            path.write_text(page, encoding="utf-8")
+            r = subprocess.run([chrome, "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox",
+                                f"--user-data-dir={tmp}/prof", f"--window-size={width},800",
+                                "--virtual-time-budget=30000", "--dump-dom", path.as_uri()],
+                               capture_output=True, text=True, timeout=60)
+        found = re.search(r'<pre id="vresult">(.*?)</pre>', r.stdout, re.S)
+        self.assertIsNotNone(found, r.stderr[-800:])
+        out = json.loads(_html.unescape(found.group(1)))
+        self.assertNotIn("error", out)
+        return out
+
+    def test_video_camera_and_screen_lifecycle_on_gpt_live_1_2(self):
+        out = self._run_browser(model="gpt-live-1.2", has_display=True, width=390)
+        self.assertFalse(out["screenHidden"])
+        self.assertFalse(out["initialBarOverflow"])
+        self.assertFalse(out["camDisabledAfterConnect"])
+        self.assertFalse(out["screenDisabledAfterConnect"])
+        self.assertEqual(out["camPressed"], "true")
+        self.assertEqual(out["camLabel"], "Камера видна Jarvis")
+        self.assertEqual(out["camPressedAfterSwitch"], "false")
+        self.assertEqual(out["screenLabel"], "Экран виден Jarvis")
+        self.assertEqual(out["screenPressedAfterEnd"], "false")
+        self.assertEqual(out["log"]["transceivers"], [["video", "sendonly"]])
+        self.assertEqual(out["log"]["replaced"], ["camera", "screen", None])
+        self.assertIn("camera", out["log"]["stopped"])
+        self.assertIn("screen", out["log"]["stopped"])
+        types = [e["type"] for e in out["log"]["events"]]
+        self.assertIn("session.thinking.append", types)
+        self.assertIn("session.instructions.append", types)
+
+    def test_screen_hidden_without_display_media_and_video_off_on_legacy_model(self):
+        mobile = self._run_browser(model="gpt-live-1.2", has_display=False, width=390)
+        self.assertTrue(mobile["screenHidden"])
+        self.assertFalse(mobile["camDisabledAfterConnect"])
+        legacy = self._run_browser(model="gpt-live-1.1", has_display=True, width=390)
+        self.assertTrue(legacy["camDisabledAfterConnect"])
+        self.assertTrue(legacy["screenDisabledAfterConnect"])
+        self.assertEqual(legacy["log"]["transceivers"], [])
 
 
 if __name__ == "__main__":

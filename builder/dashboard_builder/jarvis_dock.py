@@ -138,7 +138,7 @@ SCRIPT = (r"""(() => {
   function open(autostart) {
     if (!frame) {
       frame = document.createElement('iframe'); frame.id = 'jd-frame'; frame.title = 'Jarvis голосом';
-      frame.allow = 'microphone; autoplay';
+      frame.allow = 'microphone; camera; display-capture; autoplay';
       frame.src = '/voice?embed=1' + (autostart ? '&autostart=1' : '');
       panel.appendChild(frame); setState(autostart ? 'connecting' : 'idle');
     } else if (autostart) {

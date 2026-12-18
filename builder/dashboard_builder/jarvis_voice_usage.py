@@ -21,6 +21,7 @@ from pathlib import Path
 USAGE_FILE = Path(os.environ.get("JARVIS_VOICE_USAGE_FILE",
                                  Path.home() / ".agent-bridge/jarvis-voice/usage.jsonl"))
 VOICE_USD_PER_MIN = float(os.environ.get("JARVIS_VOICE_USD_PER_MIN", "0.05"))
+VIDEO_USD_PER_MIN = float(os.environ.get("JARVIS_VOICE_VIDEO_USD_PER_MIN", "0.07"))
 MAX_SESSION_S = 4 * 3600
 _SID = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
 _TALK = re.compile(r"^[A-Za-z0-9-]{1,64}$")
@@ -39,7 +40,7 @@ def device_of(user_agent: str) -> str:
 
 
 def record(session_id: str, seconds, *, device: str = "other", source: str = "page", now: float | None = None,
-           talk=None) -> dict:
+           talk=None, video_seconds=None) -> dict:
     """Сколько секунд идёт разговор `session_id` (повторные сообщения — нормально, берётся максимум).
 
     talk — метка, с которой Orange Audio открыл страницу (`/voice?talk=…`): по ней Mac находит в журнале свой
@@ -52,9 +53,20 @@ def record(session_id: str, seconds, *, device: str = "other", source: str = "pa
         raise ValueError("invalid_seconds") from None
     if not 0 <= sec <= MAX_SESSION_S:
         raise ValueError("invalid_seconds")
+    vsec = 0.0
+    if video_seconds is not None:
+        try:
+            vsec = float(video_seconds)
+        except (TypeError, ValueError):
+            raise ValueError("invalid_video_seconds") from None
+        if not 0 <= vsec <= MAX_SESSION_S:
+            raise ValueError("invalid_video_seconds")
+        vsec = min(vsec, sec)
     row = {"sid": session_id, "ts": round(now if now is not None else time.time(), 3), "seconds": round(sec, 1),
            "device": device if device in {"phone", "tablet", "mac", "other"} else "other",
            "source": source if source in {"page", "wake", "dock"} else "page"}
+    if vsec > 0:
+        row["video_seconds"] = round(vsec, 1)
     if isinstance(talk, str) and _TALK.fullmatch(talk):
         row["talk"] = talk
     with _lock:
@@ -74,21 +86,32 @@ def _sessions() -> dict:
         try:
             r = json.loads(line)
             sid, ts, sec = r["sid"], float(r["ts"]), float(r["seconds"])
+            vsec = max(0.0, float(r.get("video_seconds") or 0.0))
         except (ValueError, KeyError, TypeError):
             continue
-        s = out.setdefault(sid, {"end": ts, "seconds": 0.0, "device": r.get("device", "other"),
+        s = out.setdefault(sid, {"end": ts, "seconds": 0.0, "video_seconds": 0.0,
+                                 "device": r.get("device", "other"),
                                  "source": r.get("source", "page")})
         s["seconds"] = max(s["seconds"], min(sec, MAX_SESSION_S))
+        s["video_seconds"] = min(s["seconds"], max(s["video_seconds"], vsec))
         s["end"] = max(s["end"], ts)
         if r.get("source") == "wake":
             s["source"] = "wake"
     return out
 
 
+def _session_usd(session: dict) -> float:
+    total = session["seconds"]
+    video = min(total, session.get("video_seconds", 0.0))
+    audio_only = max(0.0, total - video)
+    return (audio_only / 60) * VOICE_USD_PER_MIN + (video / 60) * VIDEO_USD_PER_MIN
+
+
 def _bucket(sessions, since: float) -> dict:
     picked = [s for s in sessions.values() if s["end"] >= since]
     minutes = sum(s["seconds"] for s in picked) / 60
-    return {"talks": len(picked), "minutes": round(minutes, 1), "usd": round(minutes * VOICE_USD_PER_MIN, 2)}
+    usd = sum(_session_usd(s) for s in picked)
+    return {"talks": len(picked), "minutes": round(minutes, 1), "usd": round(usd, 2)}
 
 
 def _day_start(now: float) -> float:
@@ -106,10 +129,10 @@ def voice_summary(now: float | None = None) -> dict:
         end = start + 86400
         sec = sum(s["seconds"] for s in sessions.values() if start <= s["end"] < end)
         days.append({"day": time.strftime("%d.%m", time.localtime(start)), "minutes": round(sec / 60, 1),
-                     "usd": round(sec / 60 * VOICE_USD_PER_MIN, 2)})
+                     "usd": round(sum(_session_usd(s) for s in sessions.values() if start <= s["end"] < end), 2)})
     lt = time.localtime(now)
     month_start = time.mktime((lt.tm_year, lt.tm_mon, 1, 0, 0, 0, 0, 0, -1))
-    return {"price_per_min": VOICE_USD_PER_MIN,
+    return {"price_per_min": VOICE_USD_PER_MIN, "video_price_per_min": VIDEO_USD_PER_MIN,
             "today": _bucket(sessions, today), "week": _bucket(sessions, today - 6 * 86400),
             "month": _bucket(sessions, month_start), "days": days}
 
