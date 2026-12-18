@@ -3928,6 +3928,27 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 .mm-todo-done-list .mm-todo-body { color: var(--mm-muted); cursor: default; }
 .mm-todo-back { flex: none; min-height: 34px; padding: 4px 14px; color: var(--mm-accent); font: inherit; font-size: 13px; font-weight: 650; background: none; border: 1px solid var(--mm-accent); border-radius: 999px; cursor: pointer; }
 .mm-todo-back:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+#mini-queue { padding:20px 24px; color:var(--mm-ink); container-type:inline-size; }
+#mini-queue .mq-head, #mini-queue .mq-stats, #mini-queue .mq-detail { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; }
+#mini-queue .mq-head, #mini-queue .mq-detail { justify-content:space-between; }
+#mini-queue .mq-head strong { display:flex; align-items:center; gap:10px; font-size:17px; letter-spacing:-.02em; }
+#mini-queue .mq-head strong:before { content:""; width:9px; height:9px; border-radius:50%; background:var(--mq-tone,var(--mm-muted)); box-shadow:0 0 0 4px color-mix(in srgb,var(--mq-tone,var(--mm-muted)) 12%,transparent); }
+#mini-queue[data-state="active"] { --mq-tone:var(--mm-accent); }
+#mini-queue[data-state="paused"] { --mq-tone:#d98a28; }
+#mini-queue a { color:var(--mm-accent); font-weight:600; font-size:14px; padding:6px 0; }
+#mini-queue .mq-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:16px 0 18px; gap:0; }
+#mini-queue .mq-stats span { display:flex; align-items:baseline; gap:10px; color:var(--mm-muted); font-size:15px; }
+#mini-queue .mq-stats span+span { border-left:1px solid var(--mm-line); padding-left:clamp(12px,4cqw,38px); }
+#mini-queue .mq-stats b { color:var(--mm-ink); font-size:34px; font-weight:600; line-height:1.1; letter-spacing:-.04em; font-variant-numeric:tabular-nums; }
+#mini-queue .mq-stats .mq-live b { color:var(--mm-accent); }
+#mini-queue .mq-detail { border-top:1px solid var(--mm-line); padding-top:13px; color:var(--mm-muted); font-size:13px; line-height:1.5; }
+#mini-queue .mq-detail strong { color:var(--mm-ink); font-weight:600; }
+@container (max-width:560px) {
+  #mini-queue .mq-stats span { align-items:flex-start; flex-direction:column; font-size:13px; gap:5px; }
+  #mini-queue .mq-stats b { font-size:29px; }
+  #mini-queue .mq-detail { display:grid; gap:3px; }
+}
+@media (max-width:500px) { #mini-queue { padding:14px 16px; } }
 #mm-workspaces .mm-home-card { padding: 16px; color: var(--mm-ink); }
 #mm-workspaces .ws-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
 #mm-workspaces button { font:inherit; font-size:14px; min-height:40px; padding:6px 12px; color:inherit; border:1px solid var(--mm-line); border-radius:20px; background:transparent; cursor:pointer; }
@@ -9165,6 +9186,7 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
            big tiles, then a tile per project; «Личное» and the small folders are tiles too.
            The week tile opens «Сводка» in a window. -->
       <div class="mm-home" id="mm-home">
+        <section class="mm-home-card" id="mini-queue" aria-label="Очередь Mac mini" hidden></section>
         <!-- Max 2026-12-06 «тёплый» вид: уровни дня, главные дела, итерации плана (с 12-13), спорт и что сделал Jarvis.
              Карточки td-* заполняет /api/today и видит только владелец; без данных обёртки не меняют вёрстку. -->
         <div class="td" id="td">
@@ -27366,6 +27388,12 @@ function mmInit() {
   mmInitSummary();
   mmInitCalendar();
   tdInit();
+  // Keep the small owner projection current without reloading the project registry.
+  setInterval(() => {
+    if (!document.hidden && document.getElementById('section-work').classList.contains('active')) {
+      mmRefreshQueue();
+    }
+  }, 30000);
   // The board refreshes while MAIN MANAGER is on screen.
   setInterval(() => {
     if (document.hidden || !document.getElementById('section-work').classList.contains('active')) return;
@@ -28628,6 +28656,59 @@ function mmOwnerProjectCard(card) {
   return box;
 }
 
+let miniQueueGeneration = 0;
+async function mmRefreshQueue() {
+  const generation = ++miniQueueGeneration;
+  if (!OWNER_PROJECTS_API) return renderMiniQueue(null);
+  try {
+    const response = await fetch(OWNER_PROJECTS_API + '?view=workspaces',
+      { headers:mmHeaders(), cache:'no-store', signal:AbortSignal.timeout(10000) });
+    const data = response.ok ? await response.json() : null;
+    if (generation === miniQueueGeneration) renderMiniQueue(data?.queue);
+  } catch (_) {
+    if (generation === miniQueueGeneration) renderMiniQueue(null);
+  }
+}
+let miniQueueExpiry;
+function renderMiniQueue(q) {
+  const box = document.getElementById('mini-queue');
+  if (!box) return;
+  clearTimeout(miniQueueExpiry);
+  box.replaceChildren();
+  box.hidden = !q;
+  delete box.dataset.state;
+  if (!q) return;
+  const head = mmEl('div','mq-head');
+  const more = mmEl('a','','Техника ↗');
+  more.href = '?tab=machines#mini-env';
+  head.append(mmEl('strong','','Очередь Mac mini'),more);
+  box.append(head);
+  const ttl = q.at * 1000 + 300000 - Date.now();
+  if (q.state !== 'ready' || !(ttl > 0)) {
+    box.append(mmEl('div','mq-detail','Нет свежих данных о запуске команд.'));
+    return;
+  }
+  miniQueueExpiry = setTimeout(()=>renderMiniQueue({state:'unavailable'}),ttl);
+  const stats = mmEl('div','mq-stats');
+  for (const [value,name] of [[q.waiting,'ждут'],[q.working,'в работе'],[q.held ?? 0,'отложено']]) {
+    const stat = mmEl('span',name==='в работе' && value ? 'mq-live' : '');
+    stat.append(mmEl('b','',value),name);
+    stats.append(stat);
+  }
+  const clock = (v,day=false)=>new Date(v*1000).toLocaleString('ru-RU',{timeZone:'Europe/Paris',
+    ...(day?{day:'2-digit',month:'2-digit'}:{}),hour:'2-digit',minute:'2-digit'});
+  const reasons = {cpu:'Пауза до снижения нагрузки на процессор',resources:'Пауза до освобождения ресурсов',
+    limit:'Новые запуски на паузе',held:'Ожидание проверки'};
+  box.dataset.state = q.pause && !q.working ? 'paused' : 'active';
+  const foot = mmEl('div','mq-detail');
+  const model = q.engine==='codex' ? 'Codex' : q.engine==='claude' ? 'Claude' : '';
+  const message = q.working ? 'Выполняются команды' : reasons[q.pause] || (q.waiting ? 'Ожидают запуска' : 'Очередь свободна');
+  foot.append(mmEl('strong','',[model,message].filter(Boolean).join(' · ')));
+  if (q.reset) foot.append(mmEl('span','','Лимит Claude до '+clock(q.reset,true)));
+  foot.append(mmEl('span','','Париж · '+clock(q.at)));
+  box.append(stats,foot);
+}
+
 let mmWorkspaceIndex = 0;
 function mmRenderWorkspaces(data) {
   const host = document.getElementById('mm-workspaces');
@@ -28738,6 +28819,7 @@ function mmInitOwnerProjects() {
 
 async function mmLoadOwnerProjects() {
   const generation = ++mmOwnerProjectsGeneration;
+  const queueGeneration = ++miniQueueGeneration;
   async function load(url, render) {
     let payload = null;
     try {
@@ -28749,7 +28831,7 @@ async function mmLoadOwnerProjects() {
     if (generation === mmOwnerProjectsGeneration) render(payload);
   }
   await Promise.all([
-    load(OWNER_PROJECTS_API && OWNER_PROJECTS_API + '?view=workspaces', data => mmRenderWorkspaces(data?.workspaces)),
+    load(OWNER_PROJECTS_API && OWNER_PROJECTS_API + '?view=workspaces', data => { if (queueGeneration === miniQueueGeneration) renderMiniQueue(data?.queue); mmRenderWorkspaces(data?.workspaces); }),
     load(OWNER_PROJECTS_API, mmRenderOwnerProjects),
   ]);
 }

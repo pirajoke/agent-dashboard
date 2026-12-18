@@ -53,3 +53,43 @@ def workspace_counts(home):
                     pending=len(data['plans']), tasks=_number(data['tasks']), failures=errors)
     except (OSError, KeyError, TypeError, ValueError, RecursionError, RuntimeError, OverflowError):
         return {'state': 'unavailable'}
+
+
+def mini_queue(home):
+    """Count dispatcher decisions, never the unfiltered issue search."""
+    from datetime import datetime
+
+    def epoch(value):
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError
+        return int(stamp.timestamp())
+
+    try:
+        snapshot = _read(home / "mac-jobs/status.json")
+        at = epoch(snapshot["at"])
+        now = time.time()
+        jobs = snapshot["jobs"]
+        if not -60 <= now - at < 300 or not isinstance(jobs, list) or snapshot.get("dry_run"):
+            raise ValueError
+        states = [job["state"] for job in jobs]
+        if set(states) - {"working", "waiting", "elsewhere", "held"}:
+            raise ValueError
+        limit = home / ".local/state/hq/claude-limit.json"
+        value = _read(limit).get("paused_until") if limit.exists() else None
+        reset = epoch(value) if value else 0
+        engine = snapshot.get("engine")
+        if engine not in ("codex", "claude"):
+            engine = None
+        gate = snapshot["resource_gate"]
+        pause = None
+        if gate["paused"]:
+            pause = "cpu" if gate.get("reason") == "cpu" else "resources"
+        elif snapshot["result"] == "paused":
+            pause = "limit"
+        elif snapshot["result"] == "fallback-held":
+            pause = "held"
+        return dict(state="ready", at=at, waiting=states.count("waiting"), working=states.count("working"),
+                    held=states.count("held"), engine=engine, pause=pause, reset=reset if reset > now else None)
+    except (OSError, KeyError, TypeError, ValueError, RecursionError, RuntimeError, OverflowError, AttributeError):
+        return {"state": "unavailable"}

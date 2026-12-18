@@ -127,6 +127,23 @@ class EndpointTests(unittest.TestCase):
         out["body"] = handler.wfile.getvalue().decode("utf-8")
         return out
 
+    def test_queue_counts_only_local_states(self):
+        from datetime import datetime, timezone
+        path = self.home / "mac-jobs/status.json"
+        path.parent.mkdir()
+        data = dict(at=datetime.now(timezone.utc).isoformat(), result="paused", engine="codex",
+                    resource_gate={"paused": False}, queued=list(range(20)),
+                    jobs=[dict(state=s, title="never-return") for s in ("waiting", "working", "elsewhere")])
+        path.write_text(json.dumps(data))
+        def get():
+            return json.loads(self.call(cloud_owner=True, query="?view=workspaces")["body"])["queue"]
+        result = get()
+        self.assertEqual((result["waiting"], result["working"], result["pause"]), (1, 1, "limit"))
+        self.assertNotIn("never-return", str(result))
+        self.assertEqual(json.loads(self.call(query="?view=workspaces")["body"]), {})
+        path.write_text(json.dumps(dict(data, at="2020-01-01T00:00:00Z")))
+        self.assertEqual(get(), {"state": "unavailable"})
+
     def test_workspace_projection(self):
         import time
         keys = list("abcdefg")
