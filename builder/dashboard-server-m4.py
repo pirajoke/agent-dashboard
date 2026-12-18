@@ -2270,7 +2270,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Content-Security-Policy', JARVIS_VOICE_CSP)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Permissions-Policy', 'microphone=(self)')
+        self.send_header('Permissions-Policy', 'microphone=(self), camera=(self), display-capture=(self)')
         self.end_headers()
         self.wfile.write(JARVIS_VOICE_PAGE)
 
@@ -2417,7 +2417,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(200, jarvis_voice_usage.record(
                     body.get('session_id'), body.get('seconds'), source=str(body.get('source') or 'page'),
                     device=jarvis_voice_usage.device_of(self.headers.get('User-Agent', '')),
-                    talk=body.get('talk')))
+                    talk=body.get('talk'), video_seconds=body.get('video_seconds')))
             except ValueError as error:
                 self._json_response(400, {'error': str(error)})
             return

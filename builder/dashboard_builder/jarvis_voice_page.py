@@ -47,7 +47,7 @@ _HTML = r"""<!doctype html>
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
   button { font: inherit; color: inherit; }
   .shell { height:100%; display:flex; }
-  .app { height:100%; display:flex; flex-direction:column; flex:1; min-width:0; max-width:640px; margin:0 auto; }
+  .app { height:100%; width:100%; display:flex; flex-direction:column; flex:1; min-width:0; max-width:640px; margin:0 auto; overflow-x:hidden; }
   /* чаты слева (HQ#839): на широком экране; на узком и во встроенной панели — вид «История» */
   .side { display:none; }
   @media (min-width: 900px) {
@@ -114,7 +114,7 @@ _HTML = r"""<!doctype html>
   [aria-checked="true"] .switch::after { transform:translateX(14px); }
 
   /* виды */
-  .view { flex:1; min-height:0; overflow:auto; display:none; }
+  .view { flex:1; min-width:0; width:100%; min-height:0; overflow-y:auto; overflow-x:hidden; display:none; }
   body[data-view="talk"] #v-talk, body[data-view="history"] #v-history, body[data-view="costs"] #v-costs { display:flex; }
   #v-talk, #v-history, #v-costs { flex-direction:column; }
 
@@ -154,8 +154,17 @@ _HTML = r"""<!doctype html>
   .msg.live { opacity:.65; }
 
   /* нижняя панель */
-  .bar { flex:0 0 auto; display:flex; align-items:center; justify-content:center; gap:14px; padding:12px 16px max(14px, env(safe-area-inset-bottom));
+  .bar { flex:0 0 auto; display:flex; align-items:center; justify-content:center; gap:10px; padding:12px 12px max(14px, env(safe-area-inset-bottom));
     border-top:1px solid var(--line); background:var(--bg); }
+  /* видео-превью камеры или экрана */
+  .vprev { flex:0 0 auto; min-width:0; max-width:calc(100% - 32px); margin:4px 16px 6px; border:1px solid var(--line); border-radius:var(--radius); background:var(--card); overflow:hidden; }
+  .vprev[hidden] { display:none; }
+  .vprev video { display:block; width:100%; max-width:100%; height:auto; max-height:170px; object-fit:cover; background:#000; }
+  .vprev video.screen { object-fit:contain; }
+  .vmeta { display:flex; align-items:center; gap:8px; padding:7px 10px; font-size:12.5px; color:var(--mute); border-top:1px solid var(--line); }
+  .vdot { width:8px; height:8px; border-radius:50%; background:var(--ok); flex:0 0 auto; animation: breathe 1.6s ease-in-out infinite; }
+  .vstop { margin-left:auto; border:1px solid var(--line); background:var(--soft); color:var(--fg); border-radius:999px; padding:4px 10px; cursor:pointer; font-size:12px; font-weight:600; }
+  .vstop:hover, .vstop:focus-visible { background:var(--err); color:#fff; border-color:transparent; outline:none; }
   body:not([data-view="talk"]) .bar, body:not([data-view="talk"]) .compose { display:none; }
   /* написать Jarvis текстом (HQ#839): тот же чат, без голоса */
   #pending { flex:0 0 auto; max-height:24vh; overflow:auto; }
@@ -170,14 +179,21 @@ _HTML = r"""<!doctype html>
   .compose input:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
   .compose .round { width:42px; height:42px; }
   .compose + .bar { border-top:0; }
-  .round { width:46px; height:46px; border-radius:50%; border:1px solid var(--line); background:var(--card); display:grid; place-items:center; cursor:pointer; color:var(--fg); }
+  .round { width:46px; height:46px; flex:0 0 auto; border-radius:50%; border:1px solid var(--line); background:var(--card); display:grid; place-items:center; cursor:pointer; color:var(--fg); }
   .round svg { width:20px; height:20px; }
   .round:focus-visible, .main:focus-visible { outline:3px solid var(--acc); outline-offset:2px; }
   .round[disabled] { opacity:.35; cursor:default; }
   .round[aria-pressed="true"] { background:var(--err); color:#fff; border-color:transparent; }
-  .main { min-width:150px; height:50px; padding:0 22px; border-radius:999px; border:0; cursor:pointer; font-weight:650; font-size:15px;
+  .round.share[aria-pressed="true"] { background:var(--ok); color:#fff; border-color:transparent; }
+  .round[hidden] { display:none; }
+  .main { min-width:128px; height:50px; padding:0 18px; border-radius:999px; border:0; cursor:pointer; font-weight:650; font-size:15px; white-space:nowrap;
     background:var(--fg); color:var(--bg); display:flex; align-items:center; justify-content:center; gap:8px; }
   .main.stop { background:var(--err); color:#fff; }
+  @media (max-width: 420px) {
+    .bar { gap:8px; padding:10px 10px max(12px, env(safe-area-inset-bottom)); }
+    .round { width:42px; height:42px; }
+    .main { min-width:0; height:46px; padding:0 15px; font-size:14px; }
+  }
 
   /* история и расходы */
   .pad { padding:14px 16px 20px; display:flex; flex-direction:column; gap:10px; }
@@ -208,7 +224,7 @@ _HTML = r"""<!doctype html>
   .pill { border:1px solid var(--line); background:var(--card); border-radius:999px; padding:8px 14px; cursor:pointer; font-size:14px; font-weight:600; }
   .pill:hover, .pill:focus-visible { background:var(--soft); outline:none; }
   .pill.primary { background:var(--fg); color:var(--bg); border-color:transparent; }
-  @media (prefers-reduced-motion: reduce) { .dot, .switch, .switch::after { transition:none; animation:none !important; } .dot[data-state="speaking"] { transform:none; } }
+  @media (prefers-reduced-motion: reduce) { .dot, .vdot, .switch, .switch::after { transition:none; animation:none !important; } .dot[data-state="speaking"] { transform:none; } }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
 </style>
 </head>
@@ -257,6 +273,10 @@ _HTML = r"""<!doctype html>
         <span class="tip">Закончить: <b>«Джарвис, выключись»</b> или <b>«заверши сессию»</b></span>
       </div>
     </section>
+    <div class="vprev" id="vprev" hidden>
+      <video id="vvid" autoplay muted playsinline></video>
+      <div class="vmeta"><span class="vdot" aria-hidden="true"></span><span id="vlabel">Камера видна Jarvis</span><button type="button" class="vstop" id="vstop">Остановить</button></div>
+    </div>
     <div id="log" aria-live="polite"></div>
   </main>
 
@@ -273,7 +293,11 @@ _HTML = r"""<!doctype html>
   <footer class="bar" id="bar">
     <button class="round" id="mute" type="button" aria-pressed="false" aria-label="Выключить микрофон" title="Микрофон" disabled>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button class="round share" id="cam" type="button" aria-pressed="false" aria-label="Показать камеру" title="Камера" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></button>
     <button class="main" id="main" type="button">Начать разговор</button>
+    <button class="round share" id="screen" type="button" aria-pressed="false" aria-label="Показать экран" title="Экран" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
     <button class="round" id="fresh" type="button" aria-label="Новый чат" title="Новый чат">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button>
   </footer>
@@ -283,7 +307,11 @@ _HTML = r"""<!doctype html>
 (() => {
   const $ = id => document.getElementById(id);
   const dot = $('dot'), statusEl = $('status'), headline = $('headline'), sub = $('sub'), log = $('log');
-  const mainBtn = $('main'), muteBtn = $('mute'), freshBtn = $('fresh'), menu = $('menu'), moreBtn = $('more');
+  const mainBtn = $('main'), muteBtn = $('mute'), camBtn = $('cam'), screenBtn = $('screen'), freshBtn = $('fresh'), menu = $('menu'), moreBtn = $('more');
+  const vprev = $('vprev'), vvid = $('vvid'), vlabel = $('vlabel'), vstopBtn = $('vstop');
+  const supportsScreen = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
+  if (!supportsScreen) screenBtn.hidden = true;
+  const supportsVideoModel = m => /^gpt-live-(?:1\.(?:[2-9]|\d{2,})|[2-9]\d*)(?:$|[-.])/i.test(String(m || ''));
   const APPEND_LIMIT = 1400;
   // «Спасибо за работу, выключайся» и похожие (Макс 13.12). Короткие слова — только целой фразой, длинные — где угодно.
   const STOP_ONLY = /^\s*((джарвис|jarvis)[\s,]+)?(стоп|хватит|отбой|пока|stop|bye|goodbye|выключись|выключайся|отключись|отключайся|закончи(м)?( разговор)?|заверши(м)?( (сессию|разговор))?|завершай( (сессию|разговор))?|это (всё|все)|на сегодня (всё|все))[\s.!,]*(джарвис|jarvis)?[\s.!,]*(пожалуйста|please)?[\s.!]*$/i;
@@ -295,6 +323,7 @@ _HTML = r"""<!doctype html>
   const isStop = t => { t = (t || '').trim(); if (!t || NOT_STOP.test(t)) return false;
     return STOP_ONLY.test(t) || (STOP_END.test(t) && t.split(/\s+/).length <= 7); };
   let pc = null, dc = null, mic = null, audio = null, transcript = [], activeDelegation = null, muted = false, counter = 0;
+  let videoTx = null, videoReady = false, shareMode = null, shareStream = null, shareTrack = null, sharingBusy = false, videoMs = 0, videoStartedAt = 0;
   let userBuf = '', userBubble = null, voiceBuf = '', voiceBubble = null, settleTimer = null, voiceTimer = null, speaking = false, probe = null;
   let turns = [], convId = null, saveTimer = null, localWake = null, saving = null;
 
@@ -453,9 +482,100 @@ _HTML = r"""<!doctype html>
     dot.setAttribute('aria-label', live ? 'Закончить разговор' : 'Начать разговор');
     mainBtn.textContent = live ? 'Закончить' : 'Начать разговор'; mainBtn.classList.toggle('stop', live);
     muteBtn.disabled = !live;
+    syncVideoButtons();
     if (localWake) { if (live) localWake.pause(); else localWake.resume(); }
     toParent({ type: 'jarvis-voice-state', state: s });
   };
+  function syncVideoButtons() {
+    const can = !finished && !!videoTx && videoReady && !sharingBusy;
+    camBtn.disabled = !can;
+    screenBtn.disabled = !can || !supportsScreen;
+    camBtn.setAttribute('aria-pressed', String(shareMode === 'camera'));
+    camBtn.setAttribute('aria-label', shareMode === 'camera' ? 'Выключить камеру' : 'Показать камеру');
+    screenBtn.setAttribute('aria-pressed', String(shareMode === 'screen'));
+    screenBtn.setAttribute('aria-label', shareMode === 'screen' ? 'Остановить показ экрана' : 'Показать экран');
+  }
+  const activeVideoSeconds = () => Math.round((videoMs + (videoStartedAt ? Math.max(0, Date.now() - videoStartedAt) : 0)) / 1000);
+  function releaseVideoStream() {
+    if (videoStartedAt) { videoMs += Math.max(0, Date.now() - videoStartedAt); videoStartedAt = 0; }
+    if (shareStream) shareStream.getTracks().forEach(t => t.stop());
+    shareStream = null; shareTrack = null; shareMode = null;
+    vvid.srcObject = null; vvid.classList.remove('screen'); vprev.hidden = true;
+    syncVideoButtons();
+  }
+  function sendVideoSync(kind, active) {
+    if (active) {
+      send({ type: 'session.thinking.append', event_id: nextId('vid'), delegation_id: null,
+        content: kind === 'screen' ? 'Макс включил показ экрана.' : 'Макс включил камеру.' });
+      send({ type: 'session.instructions.append', event_id: nextId('vinst'), delegation_id: null,
+        content: (kind === 'screen'
+          ? 'The user is sharing their screen now. Use new frames to describe what is on screen.'
+          : 'The user is sharing their camera now. Use new frames to describe what is visible.') + " Don't announce this change." });
+    } else {
+      send({ type: 'session.thinking.append', event_id: nextId('vid'), delegation_id: null,
+        content: 'Макс выключил видео. Прошлые кадры устарели.' });
+      send({ type: 'session.instructions.append', event_id: nextId('vinst'), delegation_id: null,
+        content: "Video sharing is now off. Treat earlier images as history. If asked what is visible now, say you have no live view. Don't announce this change." });
+    }
+  }
+  async function stopVideo(silent = false) {
+    const currentTx = videoTx;
+    const had = !!shareMode;
+    releaseVideoStream();
+    if (currentTx && currentTx.sender) {
+      try { await currentTx.sender.replaceTrack(null); } catch (e) {}
+    }
+    if (had && !silent && !finished) {
+      sendVideoSync(null, false);
+      note('Видео выключено.');
+      statusEl.textContent = 'Видео выключено · говорю по голосу.';
+    }
+  }
+  async function toggleVideo(kind) {
+    const currentTx = videoTx;
+    if (finished || !currentTx || !videoReady || sharingBusy) return;
+    if (shareMode === kind) { await stopVideo(false); return; }
+    sharingBusy = true; syncVideoButtons();
+    let newStream = null;
+    try {
+      newStream = kind === 'screen'
+        ? await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+        : await navigator.mediaDevices.getUserMedia({ video: true });
+      const [track] = newStream.getVideoTracks();
+      if (!track || finished || currentTx !== videoTx) {
+        newStream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      const prevStream = shareStream;
+      await currentTx.sender.replaceTrack(track);
+      if (finished || currentTx !== videoTx) {
+        newStream.getTracks().forEach(t => t.stop());
+        try { await currentTx.sender.replaceTrack(null); } catch (e) {}
+        return;
+      }
+      shareStream = newStream; shareTrack = track; shareMode = kind;
+      if (prevStream) prevStream.getTracks().forEach(t => t.stop());
+      if (!videoStartedAt) videoStartedAt = Date.now();
+      vvid.srcObject = newStream;
+      vvid.classList.toggle('screen', kind === 'screen');
+      vlabel.textContent = kind === 'screen' ? 'Экран виден Jarvis' : 'Камера видна Jarvis';
+      vprev.hidden = false;
+      if (track.readyState === 'ended') { await stopVideo(false); return; }
+      track.addEventListener('ended', () => { if (shareTrack === track) stopVideo(false); });
+      sendVideoSync(kind, true);
+      note(kind === 'screen' ? '🖥️ Экран виден Jarvis' : '📷 Камера видна Jarvis');
+      statusEl.textContent = kind === 'screen' ? 'Показываю экран Jarvis.' : 'Показываю камеру Jarvis.';
+    } catch (e) {
+      if (newStream) newStream.getTracks().forEach(t => t.stop());
+      if (e && e.name === 'NotAllowedError') {
+        note(kind === 'screen' ? '⚠️ Доступ к экрану не выдан — продолжаем голосом.' : '⚠️ Нет доступа к камере — продолжаем голосом.');
+      } else if (e && e.name !== 'AbortError') {
+        note('⚠️ Не удалось включить ' + (kind === 'screen' ? 'экран' : 'камеру') + ': ' + (e.message || e));
+      }
+    } finally {
+      if (currentTx === videoTx) { sharingBusy = false; syncVideoButtons(); }
+    }
+  }
   const send = ev => { if (dc && dc.readyState === 'open') { dc.send(JSON.stringify(ev)); return true; } return false; };
   const nextId = p => p + '_' + (++counter);
   const chunks = text => { const clean = text.replace(/\s+/g, ' ').trim(); if (!clean) return [];
@@ -602,7 +722,7 @@ _HTML = r"""<!doctype html>
   function onEvent(raw) {
     let ev; try { ev = JSON.parse(raw); } catch (e) { return; }
     switch (ev.type) {
-      case 'session.started': setState('listening', 'Говори, я слушаю.'); break;
+      case 'session.started': videoReady = !!(videoTx && videoTx.currentDirection === 'sendonly'); syncVideoButtons(); if (shareMode) sendVideoSync(shareMode, true); setState('listening', 'Говори, я слушаю.'); break;
       case 'session.input_transcript.delta':
       case 'session.output_transcript.delta': {
         const who = ev.type === 'session.input_transcript.delta' ? 'user' : 'assistant';
@@ -646,6 +766,7 @@ _HTML = r"""<!doctype html>
     const call = voiceCall;
     const stale = () => finished || voiceCall !== call;
     transcript = [];
+    videoMs = 0; videoStartedAt = 0; videoTx = null; videoReady = false;
     setState('connecting', 'Подключаюсь к Jarvis…');
     try {
       const st = await api('GET', '/api/jarvis-voice/status');
@@ -659,6 +780,9 @@ _HTML = r"""<!doctype html>
       if (stale()) { stream.getTracks().forEach(t => t.stop()); return; }
       mic = stream;
       mic.getAudioTracks().forEach(t => pc.addTrack(t, mic));
+      if (supportsVideoModel(st.model) && typeof pc.addTransceiver === 'function') {
+        videoTx = pc.addTransceiver('video', { direction: 'sendonly' });
+      }
       dc = pc.createDataChannel('oai-events');
       const channel = dc;
       dc.onmessage = e => { if (dc === channel && !finished) onEvent(String(e.data)); };
@@ -671,6 +795,7 @@ _HTML = r"""<!doctype html>
       if (stale()) return;
       await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
       if (stale()) return;
+      videoReady = !!(videoTx && videoTx.currentDirection === 'sendonly');
       talk = { id: String(ans.session_id || ('t' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8))).slice(0, 80),
                started: Date.now() };
       clearInterval(beat); beat = setInterval(report, 30000); report();
@@ -687,8 +812,8 @@ _HTML = r"""<!doctype html>
   function report() {
     if (!talk) return;
     if (TALK && talkSid === null) talkSid = talk.id;  // the talk Orange Audio opened the page for
-    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000), source: SOURCE,
-      talk: TALK && talk.id === talkSid ? TALK : undefined });
+    const body = JSON.stringify({ session_id: talk.id, seconds: Math.round((Date.now() - talk.started) / 1000),
+      video_seconds: activeVideoSeconds(), source: SOURCE, talk: TALK && talk.id === talkSid ? TALK : undefined });
     fetch('/api/jarvis-voice/usage', { method: 'POST', credentials: 'same-origin', keepalive: true,
       headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
   }
@@ -698,11 +823,13 @@ _HTML = r"""<!doctype html>
   window.addEventListener('pagehide', () => { report(); flushUser(); flushVoice(); saveNow(true); });
   function cleanup() {
     report(); talk = null; clearInterval(beat); beat = null;
+    releaseVideoStream(); videoTx = null; videoReady = false; sharingBusy = false; videoMs = 0;
     clearInterval(probe); if (probe && probe.ctx) probe.ctx.close().catch(() => {}); probe = null; speaking = false;
     if (boostOut) boostOut.ctx.close().catch(() => {}); boostOut = null;
     if (mic) mic.getTracks().forEach(t => t.stop()); if (dc) try { dc.close(); } catch (e) {} if (pc) try { pc.close(); } catch (e) {}
     if (audio) { audio.srcObject = null; audio.pause(); }
     pc = dc = mic = audio = null; activeDelegation = null; muted = false; muteBtn.setAttribute('aria-pressed', 'false'); muteBtn.setAttribute('aria-label', 'Выключить микрофон');
+    syncVideoButtons();
   }
   function finish(reason) {
     if (finished) return; finished = true; flushUser(); flushVoice(); cleanup(); saveNow(true);
@@ -722,6 +849,9 @@ _HTML = r"""<!doctype html>
   const toggle = () => { if (finished) { finished = false; view('talk'); start(); } else stop(); };
   dot.addEventListener('click', toggle);
   mainBtn.addEventListener('click', toggle);
+  camBtn.addEventListener('click', () => toggleVideo('camera'));
+  screenBtn.addEventListener('click', () => toggleVideo('screen'));
+  vstopBtn.addEventListener('click', () => stopVideo(false));
   muteBtn.addEventListener('click', () => { muted = !muted; if (mic) mic.getAudioTracks().forEach(t => t.enabled = !muted);
     send({ type: muted ? 'session.input_audio.mute' : 'session.input_audio.unmute', event_id: nextId('mute') });
     muteBtn.setAttribute('aria-pressed', String(muted)); muteBtn.setAttribute('aria-label', muted ? 'Включить микрофон' : 'Выключить микрофон');
@@ -939,7 +1069,7 @@ _HTML = r"""<!doctype html>
   $('m-hist').addEventListener('click', () => view('history'));
   $('m-costs').addEventListener('click', () => view('costs'));
   $('m-new').addEventListener('click', () => { view('talk'); fresh(); });
-  $('m-help').addEventListener('click', () => { view('talk'); note('Начать: «Hey Jarvis» или точка. Закончить: «Джарвис, выключись», «заверши сессию», «спасибо за работу, выключайся» или «стоп» — микрофон выключится, а резюме появится здесь и придёт в Telegram. Вопрос «как тебя выключить?» разговор не заканчивает. Всё сказанное сохраняется в «Истории» и в CRM на Mac mini.'); });
+  $('m-help').addEventListener('click', () => { view('talk'); note('Начать: «Hey Jarvis» или точка. Во время разговора можно нажать кнопки камеры или экрана внизу, чтобы показать Jarvis происходящее. Закончить: «Джарвис, выключись», «заверши сессию», «спасибо за работу, выключайся» или «стоп» — микрофон и видео выключатся, а резюме появится здесь и придёт в Telegram. Вопрос «как тебя выключить?» разговор не заканчивает. Всё сказанное сохраняется в «Истории» и в CRM на Mac mini.'); });
   $('min').addEventListener('click', () => toParent({ type: 'jarvis-dock-minimize' }));
   // «Выключить» закрывает панель сразу: разговор сначала закрывается и сохраняется как законченный (с записью в CRM).
   // Во время разговора «Выключить» заканчивает его и показывает резюме (HQ#811); второе нажатие закрывает панель.
@@ -1047,7 +1177,7 @@ _HTML = r"""<!doctype html>
       if (br) { h += costRow('🧠 Jarvis сегодня', br.today) + costRow('🧠 Jarvis, месяц', br.month); }
       h += '</table><div class="bars">' + (v.days || []).map(d => '<div title="' + d.day + ': ' + usd(d.usd) + '" style="height:' + Math.round(d.usd / max * 100) + '%"></div>').join('') +
            '</div><div class="days">' + (v.days || []).map(d => '<span>' + d.day + '</span>').join('') + '</div></div>' +
-           '<p class="note">Голос: ' + usd(v.price_per_min) + ' за минуту разговора. ' + (br ? '' : 'Расход «мозга» Jarvis сейчас недоступен. ') + (c.note || '') + '</p>';
+           '<p class="note">Голос: ' + usd(v.price_per_min) + '/мин' + (v.video_price_per_min ? ', с видео: ' + usd(v.video_price_per_min) + '/мин' : '') + '. ' + (br ? '' : 'Расход «мозга» Jarvis сейчас недоступен. ') + (c.note || '') + '</p>';
       box.innerHTML = h;
     } catch (e) { box.innerHTML = '<p class="empty">Расходы недоступны.</p>'; }
   }
