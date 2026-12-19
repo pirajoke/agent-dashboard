@@ -197,9 +197,10 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(get(token="synthetic-owner-token")["crm"], result)
         self.assertEqual(result["state"], "ready")
         group = result["projects"][0]
-        self.assertEqual((group["key"], group["meetings"], [i["id"] for i in group["items"]]), ("alpha", 3, ["fixture-opp", "old"]))
+        self.assertEqual((group["key"], group["meetings"], [i["archived"] for i in group["items"]]), ("alpha", 3, [False, True]))
+        self.assertNotIn("id", group["items"][0])
         self.assertNotIn("/Users/never", json.dumps(result))
-        bad_items = [dict(item, updated="19.12"), dict(item, archived="no"), dict(item, title="x\u0007"), dict(item, id="../etc")]
+        bad_items = [dict(item, updated="19.12"), dict(item, archived="no"), dict(item, title="x\u0007"), dict(item, title="  "), dict(item, updated="\u0662\u0660\u0662\u0666-12-19")]
         for overrides in [dict(at=int(time.time()) - 1801), dict(version=2), dict(projects={}),
                           *[dict(projects=[dict(sample["projects"][0], items=[b])]) for b in bad_items],
                           dict(projects=[sample["projects"][0], sample["projects"][0]])]:

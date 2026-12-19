@@ -1,4 +1,4 @@
-"""Owner-only projection. Read a bounded aggregate, never CRM or issue bodies."""
+"""Owner-only projection. Only bounded aggregates and allowlisted CRM fields; never CRM or issue bodies."""
 import json
 import time
 import re
@@ -95,8 +95,8 @@ def mini_queue(home):
         return {"state": "unavailable"}
 
 
-def _text(value, limit):
-    if not isinstance(value, str) or len(value) > limit or not value.isprintable():
+def _text(value, limit, required=False):
+    if not isinstance(value, str) or len(value) > limit or not value.isprintable() or (required and not value.strip()):
         raise ValueError
     return value
 
@@ -125,14 +125,14 @@ def crm_view(home):
             rows = []
             for item in items:
                 updated = item['updated']
-                if updated is not None and not (isinstance(updated, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', updated)):
+                if updated is not None and not (isinstance(updated, str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', updated)):
                     raise ValueError
-                if type(item['archived']) is not bool or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', str(item['id'])):
+                if type(item['archived']) is not bool:
                     raise ValueError
-                rows.append(dict(id=item['id'], title=_text(item['title'], 240), stage=_text(item['stage'], 240),
+                rows.append(dict(title=_text(item['title'], 240, required=True), stage=_text(item['stage'], 240),
                                  updated=updated, next=_text(item['next'], 240), archived=item['archived'],
                                  reason=_text(item['reason'], 240)))
-            out.append(dict(key=key, label=_text(group['label'], 32), meetings=_number(group['meetings_30d']), items=rows))
+            out.append(dict(key=key, label=_text(group['label'], 32, required=True), meetings=_number(group['meetings_30d']), items=rows))
         return dict(state='ready', at=data['at'], projects=out)
     except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError, RuntimeError, OverflowError):
         return {'state': 'unavailable'}
