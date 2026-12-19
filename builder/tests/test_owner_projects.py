@@ -178,6 +178,40 @@ class EndpointTests(unittest.TestCase):
         path.symlink_to(target)
         self.assertEqual(read(), {"state": "unavailable"})
 
+    def test_crm_view_is_owner_only_and_allowlisted(self):
+        import time
+        def get(**kw):
+            return json.loads(self.call(query="?view=crm", **kw)["body"])
+        self.assertIsNone(get(cloud_owner=True)["crm"])
+        path = self.home / ".local/share/crm-view/crm-view.json"
+        path.parent.mkdir(parents=True)
+        item = dict(id="fixture-opp", title="Fixture deal", stage="talking", updated="2026-12-19",
+                    next="call back", archived=False, reason="", private_path="/Users/never")
+        sample = dict(version=1, at=int(time.time()), projects=[
+            dict(key="alpha", label="Alpha", meetings_30d=3, items=[item, dict(item, id="old", archived=True, next="", reason="silence")])])
+        path.write_text(json.dumps(sample))
+        with patch.object(SERVER, "crm_view", side_effect=AssertionError):
+            for token in (None, "wrong"):
+                self.assertEqual(get(token=token), {})
+        result = get(cloud_owner=True)["crm"]
+        self.assertEqual(get(token="synthetic-owner-token")["crm"], result)
+        self.assertEqual(result["state"], "ready")
+        group = result["projects"][0]
+        self.assertEqual((group["key"], group["meetings"], [i["id"] for i in group["items"]]), ("alpha", 3, ["fixture-opp", "old"]))
+        self.assertNotIn("/Users/never", json.dumps(result))
+        bad_items = [dict(item, updated="19.12"), dict(item, archived="no"), dict(item, title="x\u0007"), dict(item, id="../etc")]
+        for overrides in [dict(at=int(time.time()) - 1801), dict(version=2), dict(projects={}),
+                          *[dict(projects=[dict(sample["projects"][0], items=[b])]) for b in bad_items],
+                          dict(projects=[sample["projects"][0], sample["projects"][0]])]:
+            with self.subTest(overrides=list(overrides)):
+                path.write_text(json.dumps(dict(sample, **overrides)))
+                self.assertEqual(get(cloud_owner=True)["crm"], {"state": "unavailable"})
+        target = path.with_suffix(".backup")
+        target.write_text(json.dumps(sample))
+        path.unlink()
+        path.symlink_to(target)
+        self.assertEqual(get(cloud_owner=True)["crm"], {"state": "unavailable"})
+
     def test_every_host_needs_strict_owner(self):
         for host in ("localhost:7777", "127.0.0.1:7777", "command.meshly.fr", "spoofed.invalid"):
             for token in (None, "wrong"):

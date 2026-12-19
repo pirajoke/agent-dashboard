@@ -3,12 +3,12 @@ import json
 import time
 import re
 
-def _read(path):
+def _read(path, limit=65536):
     if path.is_symlink() or not path.is_file() or path.resolve() != path.absolute():
         raise ValueError
     with path.open('rb') as stream:
-        raw = stream.read(65537)
-    if len(raw) > 65536:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError
     return json.loads(raw)
 
@@ -93,3 +93,46 @@ def mini_queue(home):
                     held=states.count("held"), engine=engine, pause=pause, reset=reset if reset > now else None)
     except (OSError, KeyError, TypeError, ValueError, RecursionError, RuntimeError, OverflowError, AttributeError):
         return {"state": "unavailable"}
+
+
+def _text(value, limit):
+    if not isinstance(value, str) or len(value) > limit or not value.isprintable():
+        raise ValueError
+    return value
+
+
+def crm_view(home):
+    """Owner-only CRM opportunities by project, rebuilt from allowlisted fields of a local snapshot."""
+    try:
+        path = home / '.local/share/crm-view/crm-view.json'
+        if not path.exists():
+            return None
+        data = _read(path, limit=262144)
+        if data.get('version') != 1 or type(data.get('at')) is not int or not -60 <= time.time() - data['at'] < 1800:
+            raise ValueError
+        projects = data['projects']
+        if not isinstance(projects, list) or len(projects) > 12:
+            raise ValueError
+        out, seen = [], set()
+        for group in projects:
+            key = group['key']
+            if not isinstance(key, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,39}', key) or key in seen:
+                raise ValueError
+            seen.add(key)
+            items = group['items']
+            if not isinstance(items, list) or len(items) > 200:
+                raise ValueError
+            rows = []
+            for item in items:
+                updated = item['updated']
+                if updated is not None and not (isinstance(updated, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', updated)):
+                    raise ValueError
+                if type(item['archived']) is not bool or not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', str(item['id'])):
+                    raise ValueError
+                rows.append(dict(id=item['id'], title=_text(item['title'], 240), stage=_text(item['stage'], 240),
+                                 updated=updated, next=_text(item['next'], 240), archived=item['archived'],
+                                 reason=_text(item['reason'], 240)))
+            out.append(dict(key=key, label=_text(group['label'], 32), meetings=_number(group['meetings_30d']), items=rows))
+        return dict(state='ready', at=data['at'], projects=out)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError, RuntimeError, OverflowError):
+        return {'state': 'unavailable'}
