@@ -59,7 +59,7 @@ from dashboard_builder.ui_prefs import MAX_BODY_BYTES as UI_PREFS_MAX_BYTES, loa
 from dashboard_builder.platform_cards import MAX_BODY_BYTES as PLATFORM_CARDS_MAX_BYTES, change_cards, load_cards
 from dashboard_builder.live_sessions import projection as live_sessions_projection
 from dashboard_builder import work_board
-from dashboard_builder.workspace_counts import workspace_counts, mini_queue
+from dashboard_builder.workspace_counts import workspace_counts, mini_queue, crm_view
 from dashboard_builder.owner_todo import MAX_BODY_BYTES as OWNER_TODO_MAX_BYTES, change_items as change_owner_todo, load_items as load_owner_todo
 import sqlite3
 from dashboard_builder.personal_kanban import Board as PersonalBoard, Conflict as BoardConflict, warm as personal_kanban_warm
@@ -4333,6 +4333,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # Private project cards (status + document links) for MAIN MANAGER; owner only, same registry.
             owner = self._decision_owner_authorized()
             # The cloud registry can stall independently of the local aggregate.
+            if parse_qs(parsed.query).get("view") == ["crm"]:
+                # CRM opportunities by project; read only for the owner, nothing for anyone else.
+                self._json_response(200, {"crm": crm_view(HOME)} if owner else {})
+                return
             if parse_qs(parsed.query).get("view") == ["workspaces"]:
                 self._json_response(200, {"workspaces": workspace_counts(HOME), "queue": mini_queue(HOME)} if owner else {})
                 return

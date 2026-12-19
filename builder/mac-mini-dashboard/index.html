@@ -3955,7 +3955,22 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 #mm-workspaces button[aria-pressed=true] { background:var(--mm-ink); color:var(--mm-surface); }
 #mm-workspaces .ws-line { display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-top:1px solid var(--mm-line); font-variant-numeric:tabular-nums; }
 #mm-workspaces .ws-meta { color:var(--mm-muted); font-size:13px; margin-top:10px; }
-.mm-os[data-mm-view="project"] #mm-workspaces, .mm-os[data-mm-view="project"] #mm-owner-todo, .mm-os[data-mm-view="project"] #mm-owner-projects { display: none; }
+.mm-os[data-mm-view="project"] #mm-workspaces, .mm-os[data-mm-view="project"] #mm-owner-todo, .mm-os[data-mm-view="project"] #mm-owner-projects, .mm-os[data-mm-view="project"] #mm-crm { display: none; }
+/* Max 2026-12-19 «видеть CRM в дашборде по проектам»: возможности из CRM на Mac mini, только владелец. */
+#mm-crm .mm-home-card { padding: 16px; color: var(--mm-ink); }
+#mm-crm .ws-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+#mm-crm button { font:inherit; font-size:14px; min-height:40px; padding:6px 12px; color:inherit; border:1px solid var(--mm-line); border-radius:20px; background:transparent; cursor:pointer; }
+#mm-crm button[aria-pressed=true] { background:var(--mm-ink); color:var(--mm-surface); }
+#mm-crm button small { opacity:.7; margin-left:4px; font-variant-numeric:tabular-nums; }
+#mm-crm .crm-row { display:grid; grid-template-columns:1fr auto; gap:2px 12px; padding:10px 0; border-top:1px solid var(--mm-line); }
+#mm-crm .crm-title { font-weight:600; min-width:0; overflow-wrap:anywhere; }
+#mm-crm .crm-stage { justify-self:end; align-self:start; font-size:12px; padding:2px 9px; border-radius:999px; background:var(--mm-line); white-space:nowrap; }
+#mm-crm .crm-row[data-wait] .crm-stage { background:var(--mm-warning-soft); color:var(--mm-warning); }
+#mm-crm .crm-sub { grid-column:1 / -1; color:var(--mm-muted); font-size:13px; }
+#mm-crm .crm-proj { color:var(--mm-muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; margin:14px 0 2px; }
+#mm-crm .crm-row.archived .crm-title { font-weight:400; color:var(--mm-muted); }
+#mm-crm .crm-more { margin-top:12px; }
+#mm-crm .ws-meta { color:var(--mm-muted); font-size:13px; margin-top:10px; }
 @media (max-width: 600px) { .mm-head { flex-wrap: wrap; } .mm-health { max-width: 100%; } .mm-head-side { flex-wrap: wrap; max-width: 100%; } .mm-agents { flex: 1 0 100%; } }
 #owner-project-body .mm-owner-card { max-width: none; border: 0; padding: 0; }
 .mm-todo-empty { margin: 4px 0 0; color: var(--mm-muted); font-size: 13px; }
@@ -9223,6 +9238,7 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
             <div id="mm-map"><p class="mm-empty">Загружаю проекты…</p></div>
           </div>
           <section id="mm-workspaces" aria-label="Направления" hidden></section>
+          <section id="mm-crm" aria-label="CRM" hidden></section>
           <div id="mm-owner-projects" hidden></div>
         </div>
       </div>
@@ -28757,6 +28773,71 @@ function mmRenderWorkspaces(data) {
   if (data.failures.length) box.append(mmEl('p','','Проверить импорт — '+data.failures.map(i=>imports[i]).join(', ')));
 }
 
+let mmCrmIndex = 0;
+let mmCrmArchive = false;
+function mmRenderCrm(data) {
+  const host = document.getElementById('mm-crm');
+  if (!host) return;
+  const restore = host.contains(document.activeElement);
+  const onArchive = restore && document.activeElement.classList.contains('crm-more');
+  host.replaceChildren();
+  host.hidden = !data;
+  if (!data) return;
+  host.append(mmEl('h3', 'mm-home-label mm-home-head', 'CRM'));
+  const box = mmEl('div', 'mm-home-card');
+  host.append(box);
+  if (data.state !== 'ready' || !Array.isArray(data.projects) || Date.now()/1000 - data.at >= 1800) {
+    box.textContent = 'Нет свежей сводки CRM с Mac mini.';
+    return;
+  }
+  const projects = data.projects;
+  if (mmCrmIndex > projects.length) mmCrmIndex = 0;
+  const active = g => g.items.filter(i => !i.archived);
+  const tabs = mmEl('div', 'ws-tabs');
+  [{ label: 'Все', all: true }, ...projects].forEach((g, i) => {
+    const button = mmEl('button', '', g.label);
+    const n = g.all ? projects.reduce((a, p) => a + active(p).length, 0) : active(g).length;
+    button.append(mmEl('small', '', n));
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(i === mmCrmIndex));
+    button.onclick = () => { mmCrmIndex = i; mmRenderCrm(data); };
+    tabs.append(button);
+  });
+  box.append(tabs);
+  if (restore && !onArchive) tabs.children[mmCrmIndex]?.focus({ preventScroll: true });
+  const shown = mmCrmIndex ? [projects[mmCrmIndex - 1]] : projects;
+  const day = v => v ? v.slice(8, 10) + '.' + v.slice(5, 7) : '';
+  const row = (item, project) => {
+    const line = mmEl('div', 'crm-row' + (item.archived ? ' archived' : ''));
+    if (/жд[её]м|отправлен/i.test(item.stage)) line.dataset.wait = '';
+    line.append(mmEl('span', 'crm-title', item.title), mmEl('span', 'crm-stage', item.stage || '—'));
+    const sub = [project, day(item.updated), item.archived ? item.reason : item.next].filter(Boolean).join(' · ');
+    if (sub) line.append(mmEl('span', 'crm-sub', sub));
+    return line;
+  };
+  let count = 0;
+  shown.forEach(g => {
+    const items = active(g);
+    count += items.length;
+    if (!mmCrmIndex && items.length) box.append(mmEl('div', 'crm-proj', g.label));
+    items.forEach(item => box.append(row(item, '')));
+  });
+  if (!count) box.append(mmEl('p', 'ws-meta', 'Активных возможностей нет.'));
+  const archived = shown.flatMap(g => g.items.filter(i => i.archived).map(i => [i, g.label]));
+  if (archived.length) {
+    const toggle = mmEl('button', 'crm-more', (mmCrmArchive ? 'Скрыть архив' : 'Архив') + ' · ' + archived.length);
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', String(mmCrmArchive));
+    toggle.onclick = () => { mmCrmArchive = !mmCrmArchive; mmRenderCrm(data); };
+    box.append(toggle);
+    if (onArchive) toggle.focus({ preventScroll: true });
+    if (mmCrmArchive) archived.forEach(([item, label]) => box.append(row(item, mmCrmIndex ? '' : label)));
+  }
+  const meetings = shown.reduce((a, g) => a + g.meetings, 0);
+  const clock = new Date(data.at * 1000).toLocaleTimeString('ru-RU', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
+  box.append(mmEl('div', 'ws-meta', 'Встреч за 30 дней · ' + meetings + '   /   Париж · CRM ' + clock));
+}
+
 function mmRenderOwnerProjects(payload) {
   const host = document.getElementById('mm-owner-projects');
   if (!host) return;
@@ -28833,6 +28914,7 @@ async function mmLoadOwnerProjects() {
   await Promise.all([
     load(OWNER_PROJECTS_API && OWNER_PROJECTS_API + '?view=workspaces', data => { if (queueGeneration === miniQueueGeneration) renderMiniQueue(data?.queue); mmRenderWorkspaces(data?.workspaces); }),
     load(OWNER_PROJECTS_API, mmRenderOwnerProjects),
+    load(OWNER_PROJECTS_API && OWNER_PROJECTS_API + '?view=crm', data => mmRenderCrm(data?.crm)),
   ]);
 }
 
