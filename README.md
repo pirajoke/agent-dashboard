@@ -71,6 +71,21 @@ The production builder runs on an owner-controlled Mac mini and reads approved l
 
 Source changes belong in `builder/`. Runtime deployment and publication are separate operator actions and are intentionally not performed by CI.
 
+### Media studio
+
+In the owner dashboard, open Медиа → Студия and choose a template or a blank brief.
+Save three scenes, a target audience, an intended action and optionally an HTTPS reference and landing page.
+A review note opens a revision task. Edit the scenes to close it and compare revisions.
+You can also replace a single scene along with a note. Acceptance is local to the script.
+A 15-second silent animated text preview is rendered in the browser. Download requires MediaRecorder
+and an active tab. The browser chooses the recording format. No reference media is fetched.
+Versioned UTM links and manual measurements are available under Результаты. Missing counts remain unknown.
+
+Owner-only GET and POST /api/media/studio store drafts separately, alongside CONTENT_FACTORY_DB
+with the suffix .studio.sqlite. Writes must match the latest revision. On a conflict, copy unsaved edits
+before refreshing. There is no outbound publishing, paid generation, automatic rewriting or analytics sync.
+Rolling back the dashboard leaves studio data intact.
+
 ### Art Euphoria publishing queues
 
 On the Mac mini, the owner's `posting-schedule.json` beside the Content Factory database contains the Instagram `account`, an IANA `timezone`, and `week` (`mon` through `sun`, each with three or six distinct `time` and `source` entries). Keep this file private (`0600`). Accepted sources are `buffer`, `reference` and `telegram`. The owner can add a ready-to-publish carousel in Media → Instagram using its caption and ordered HTTPS JPEG links. The queue reserves the next free slot and shows the publisher's status.
