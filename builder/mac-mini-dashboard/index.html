@@ -29117,7 +29117,9 @@ function mmRenderHealth(data) {
     head = 'Mac mini не отвечает';
   } else {
     const services = visibleRuntimeServices(data.services_detailed || data.services || []).filter(service => !mmHealthArchived(service));
-    const down = services.filter(service => service.status !== 'running');
+    // Mark 2026-12-20 «не работает dashboard data»: a scheduled job between clean runs is waiting, not down —
+    // the same svcWaiting rule as Техника, where it reads «Ждёт запуска».
+    const down = services.filter(service => service.status !== 'running' && !svcWaiting(service) && !svcOffOnPurpose(service));
     if (!services.length) {
       // No services seen is not proof that they run.
       line.classList.add('is-unknown');
