@@ -7667,7 +7667,7 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 .td-cal-dow { padding-bottom: 2px; color: var(--td-night-muted); font-size: 11px; font-weight: 600; text-align: center; }
 .td-cal-day { display: grid; place-content: center; width: 100%; min-height: 34px; padding: 0; color: var(--td-night-ink); font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--td-night-cell); border: 0; border-radius: 12px; }
 button.td-cal-day { cursor: pointer; transition: transform .12s ease, background-color .12s ease; }
-button.td-cal-day:hover { background: #3a3b4a; }
+button.td-cal-day:hover { background: var(--mm-surface-hover); }
 button.td-cal-day:active { transform: scale(.94); }
 button.td-cal-day:focus-visible { outline: 2px solid var(--td-sun); outline-offset: 2px; }
 .td-cal-day.is-done, button.td-cal-day.is-done:hover { color: #1c1c1f; background: var(--td-sun); }
@@ -8111,6 +8111,116 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
   .mc-nets { gap: 0; padding: 3px; } .mc-nets button { padding-inline: 0; } .mc-nets b { font-size: 10.5px; letter-spacing: -.035em; } .mc-nets small { font-size: 10.5px; }
   .media-hours { gap: 4px; } .media-hours li { font-size: 11.5px; letter-spacing: -.02em; }
 }
+/* «Обзор» одним дизайном (Max 2026-12-20: «один общий нормальный дизайн этой странице … красивый, понятный»;
+   выбрал: сверху «что сделать сегодня», тёплый тёмный как сейчас, сетка и лишнее свёрнуто).
+   Один слой поверх прежних: каждый блок — одна и та же карточка (22px, стекло темы), один заголовок 16px,
+   одна сетка. Сверху «Ждёт тебя» и «Твой день», ниже план, спорт, Jarvis и очередь Mac mini;
+   под «Ещё» — неделя с календарём одной карточкой, проекты, «CRM» (сделки и направления) и «Личное». */
+#section-work { --ov-r: 22px; --ov-pad: 20px; --ov-gap: 16px; }
+#section-work .mm-home { gap: var(--ov-gap); }
+/* Одна карточка */
+#section-work :is(.td-card, .td-need, #mini-queue, #mm-done, #mm-week, #mm-cal, #mm-map, #mm-deals, #mm-owner-projects) {
+  color: var(--mm-ink); background: var(--mm-surface) !important; border: 1px solid var(--ui-glass-edge) !important;
+  border-radius: var(--ov-r) !important; box-shadow: var(--mm-shadow-soft) !important;
+  -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+#section-work :is(.td-card, .td-need, #mini-queue) { padding: 18px var(--ov-pad) !important; }
+#section-work :is(#mm-done, #mm-week, #mm-cal, #mm-map, #mm-deals, #mm-owner-projects) { min-width: 0; padding: 0; overflow: hidden; }
+#section-work :is(#mm-done, #mm-cal, #mm-map, #mm-workspaces, #mm-crm, #mm-owner-projects) .mm-home-card {
+  background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* Один заголовок: 16px, обычный регистр, счётчик и ссылка справа */
+#section-work :is(.td-card h3, .mm-todo-head h3, .mm-todo-card-head h3) { font-size: 16px !important; font-weight: 700 !important; letter-spacing: -.01em; }
+#section-work .mm-home-label { color: var(--mm-ink); font-size: 16px; font-weight: 700; letter-spacing: -.01em; text-transform: none; }
+#section-work :is(#mm-done, #mm-map, #mm-owner-projects) > .mm-home-label,
+#section-work :is(#mm-cal, #mm-deals) > .mm-home-head { min-height: 56px; margin: 0; padding: 16px var(--ov-pad) 8px; align-items: center; }
+#section-work #mini-queue .mq-head strong { font-size: 16px; letter-spacing: -.01em; }
+#section-work #mini-queue .mq-stats { margin: 14px 0 14px; }
+#section-work #mini-queue .mq-stats b { font-size: 28px; }
+#section-work #mini-queue .mq-stats span { font-size: 14px; }
+/* Строки внутри карточек: те же отступы, что у заголовка */
+#section-work :is(#mm-map, #mm-owner-projects, #mm-done) :is(a.mm-map-card, button.mm-row, .mm-done-row) { min-height: 64px; padding: 12px var(--ov-pad); }
+#section-work :is(#mm-map, #mm-owner-projects) :is(a.mm-map-card, button.mm-row) { background: none !important; border: 0 !important; border-top: 1px solid var(--mm-line) !important; border-radius: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+#section-work .mm-home .mm-project-art { width: 40px; height: 40px; border-radius: 12px; }
+#section-work .mm-home .mm-project-art svg { width: 36px; height: 36px; }
+#section-work .mm-cal-card { padding: 0 var(--ov-pad) var(--ov-pad) !important; }
+#section-work :is(#mm-workspaces, #mm-crm) .mm-home-card { padding: 0 var(--ov-pad) 18px !important; }
+/* Одни фильтры-чипы: в «Проектах и сделках» и в «Итерациях» */
+#section-work :is(#mm-workspaces, #mm-crm) .ws-tabs { gap: 6px; margin: 0 0 8px; }
+#section-work :is(#mm-workspaces, #mm-crm) .ws-tabs button { min-height: 32px; padding: 4px 12px; font-size: 13px; font-weight: 600; border-color: var(--mm-control-line); border-radius: 999px; }
+#section-work :is(#mm-workspaces, #mm-crm) .ws-tabs button[aria-pressed="true"] { color: var(--mm-background); background: var(--mm-ink); border-color: var(--mm-ink); }
+#section-work #mm-crm .crm-more { min-height: 32px; padding: 4px 12px; font-size: 13px; font-weight: 600; border-color: var(--mm-control-line); border-radius: 999px; }
+#section-work :is(#mm-workspaces, #mm-crm) .ws-meta { font-size: 12.5px; }
+/* «Твой день» и «Спорт» в той же карточке, что и остальные: цвет только у пузырей и дней тренировок */
+#section-work .td-hero { --td-hero-ink: var(--mm-ink); --td-hero-muted: var(--mm-muted); color: var(--mm-ink); }
+#section-work .td-hero .td-card-head { align-items: flex-start; }
+#section-work .td-day { font-size: 40px; }
+#section-work .td-bubble { box-shadow: 0 0 0 3px color-mix(in srgb, var(--mm-background) 70%, transparent), 0 14px 26px -14px rgb(0 0 0 / .45); }
+#section-work .td-sport { --td-night-ink: var(--mm-ink); --td-night-muted: var(--mm-muted); --td-night-cell: var(--mm-surface-hover); color: var(--mm-ink); }
+/* Техника: одна строка-предупреждение сверху, только когда что-то не так */
+#section-work #mm-tech > .mm-home-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#section-work #mm-tech .mm-health { min-height: 48px; padding: 10px var(--ov-pad); border-radius: var(--ov-r); }
+/* Неделя и календарь — одна карточка: сверху итог недели, ниже дни */
+#section-work #mm-week .mm-week-strip { min-height: 56px; padding: 12px var(--ov-pad) 4px; background: none !important; border: 0 !important; border-radius: 0; box-shadow: none !important; }
+#section-work #mm-week:not([hidden]):has(+ #mm-cal:not([hidden])) { border-bottom: 0 !important; border-radius: var(--ov-r) var(--ov-r) 0 0 !important; box-shadow: none !important; }
+#section-work #mm-week:not([hidden]) + #mm-cal { margin-top: calc(-1 * var(--ov-gap)); border-top: 0 !important; border-radius: 0 0 var(--ov-r) var(--ov-r) !important; }
+#section-work #mm-week:not([hidden]) + #mm-cal > .mm-home-head { min-height: 0; padding-top: 0; }
+#section-work #mm-week:not([hidden]) + #mm-cal > .mm-home-head .mm-home-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#section-work #mm-week:not([hidden]) + #mm-cal > .mm-home-head .mm-home-link { margin-left: auto; }
+/* «CRM»: сделки и направления в одной карточке, переключатель в заголовке */
+#section-work #mm-deals > section > .mm-home-label { display: none; }
+#section-work #mm-deals[data-view="crm"] #mm-workspaces, #section-work #mm-deals[data-view="ws"] #mm-crm { display: none; }
+#section-work #mm-deals .mm-seg { display: inline-flex; gap: 2px; border-radius: 999px !important; }
+#section-work #mm-deals .mm-seg button { min-height: 30px; padding: 4px 12px; color: var(--mm-muted); font-size: 13px; font-weight: 600; border-radius: 999px !important; }
+#section-work #mm-deals .mm-seg button[aria-pressed="true"] { color: var(--mm-ink); }
+#section-work #mm-deals .mm-seg button:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 1px; }
+/* Кнопка «Ещё» — тихая полоса на всю ширину сетки */
+#section-work #mm-home[data-td] .td-more { grid-column: 1 / -1; justify-self: center; margin: 4px 0; }
+/* Одна сетка. Обёртки дня растворяются, каждая карточка встаёт на своё место; порядок — «что сделать сегодня» сверху. */
+#section-work #mm-home[data-td] :is(.td, .td-row, .td-rest) { display: contents; }
+#section-work #mm-home[data-td]:not([data-more]) .td-rest { display: none; }
+#section-work #mm-home[data-td] > *, #section-work #mm-home[data-td] :is(.td, .td-row, .td-rest) > * { grid-column: 1 / -1; min-width: 0; }
+#section-work #mm-home[data-td] #mm-tech { order: 1; }
+#section-work #mm-home[data-td] .td-need { order: 2; }
+#section-work #mm-home[data-td] #td-hero { order: 3; }
+#section-work #mm-home[data-td] #td-main { order: 4; }
+#section-work #mm-home[data-td] #td-week { order: 5; }
+#section-work #mm-home[data-td] #td-sport { order: 6; }
+#section-work #mm-home[data-td] #td-jarvis { order: 7; }
+#section-work #mm-home[data-td] #mini-queue { order: 8; }
+#section-work #mm-home[data-td] #mm-done { order: 9; }
+#section-work #mm-home[data-td] .td-more { order: 10; }
+#section-work #mm-home[data-td] #mm-week { order: 11; }
+#section-work #mm-home[data-td] #mm-cal { order: 12; }
+#section-work #mm-home[data-td] .mm-view { order: 13; }
+#section-work #mm-home[data-td] #mm-deals { order: 14; }
+#section-work #mm-home[data-td] #mm-owner-projects { order: 15; }
+@media (min-width: 1000px) {
+  #section-work .mm-home { max-width: min(1080px, calc(100% - 64px)); }
+  #section-work #mm-home[data-td] { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+  /* «Ждёт тебя» слева, «Твой день» справа, одной высоты */
+  #section-work #mm-home[data-td] .td-need { grid-column: 1; align-self: stretch; }
+  #section-work #mm-home[data-td] #td-hero { grid-column: 2; align-self: stretch; }
+  /* «Итерации» слева, справа столбиком спорт, Jarvis и очередь */
+  #section-work #mm-home[data-td] #td-week:not([hidden]) { grid-column: 1; grid-row: span 3; }
+  #section-work #mm-home[data-td]:has(#td-week:not([hidden])) :is(#td-sport, #td-jarvis, #mini-queue) { grid-column: 2; }
+  #section-work #mm-home[data-td]:has(#td-week[hidden]) :is(#td-sport, #td-jarvis) { grid-column: auto; }
+}
+/* Плавающие Orange Audio, Jarvis и «Спросить» на «Обзоре»: три круглые кнопки одним столбиком, справа от карточек */
+body:has(#section-work.active) { --jd-right: 22px; --jd-bottom: 80px; }
+body:has(#section-work.active) :is(#jd-btn, #oa-btn) { justify-content: center; width: 48px; height: 48px; padding: 0; }
+body:has(#section-work.active) #oa-btn { bottom: calc(var(--jd-bottom) + 58px); }
+body:has(#section-work.active) #jd-dot { width: 16px; height: 16px; }
+body:has(#section-work.active) :is(#jd-label, #jd-ear, #oa-btn > span) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body:has(#section-work.active) .cc-ask-open { justify-content: center; width: 48px; padding: 0; }
+body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 760px) {
+  body:has(#section-work.active) { --jd-right: 14px; --jd-bottom: calc(var(--cc-tabbar) + env(safe-area-inset-bottom) + 68px); }
+  body:has(#section-work.active) :is(#jd-btn, #oa-btn) { width: 46px; height: 46px; }
+  body:has(#section-work.active) #oa-btn { bottom: calc(var(--jd-bottom) + 54px); }
+  body:has(#section-work.active) .cc-ask-open { width: 46px; }
+  #section-work { --ov-r: 20px; --ov-pad: 16px; --ov-gap: 14px; }
+  #section-work .mm-home { padding-bottom: 72px; }
+}
 </style>
 </head>
 <body>
@@ -8501,7 +8611,7 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
   </div>
   </aside>
   <!-- Max 2026-12-06: «ассистента, которого могу спросить по командному центру, как в Gen AI». Owner only, answers only. -->
-  <button type="button" class="cc-ask-open" id="cc-ask-open" aria-haspopup="dialog" aria-controls="cc-ask-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M9.5 10a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4"/><path d="M12 16.5h.01"/></svg><span>Спросить</span></button>
+  <button type="button" class="cc-ask-open" id="cc-ask-open" aria-label="Спросить" aria-haspopup="dialog" aria-controls="cc-ask-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M9.5 10a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4"/><path d="M12 16.5h.01"/></svg><span>Спросить</span></button>
   <dialog class="cc-ask-panel" id="cc-ask-panel" aria-labelledby="cc-ask-title">
     <div class="cc-ask-head">
       <div class="cc-ask-head-text"><h2 id="cc-ask-title">Спросить</h2><p>про Командный центр и эту страницу</p></div>
@@ -9201,15 +9311,20 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
            big tiles, then a tile per project; «Личное» and the small folders are tiles too.
            The week tile opens «Сводка» in a window. -->
       <div class="mm-home" id="mm-home">
-        <section class="mm-home-card" id="mini-queue" aria-label="Очередь Mac mini" hidden></section>
+        <!-- Mark 2026-11-06 «что важно сегодня»: whether the computers and services are well, from the same
+             checks as Техника and its Медик; one calm line when all is fine, the trouble by name when not. -->
+        <section class="mm-tech" id="mm-tech" aria-labelledby="mm-tech-title" hidden>
+          <h3 class="mm-home-label mm-home-head" id="mm-tech-title">Техника</h3>
+          <button type="button" class="mm-health" id="mm-health" hidden></button>
+        </section>
         <!-- Max 2026-12-06 «тёплый» вид: уровни дня, главные дела, итерации плана (с 12-13), спорт и что сделал Jarvis.
              Карточки td-* заполняет /api/today и видит только владелец; без данных обёртки не меняют вёрстку. -->
         <div class="td" id="td">
           <div class="td-row td-top">
-            <article class="td-card td-hero" id="td-hero" aria-labelledby="td-hero-title" hidden></article>
             <div class="td-need">
                 <div class="mm-todo-slot" id="mm-owner-todo" hidden></div>
             </div>
+            <article class="td-card td-hero" id="td-hero" aria-labelledby="td-hero-title" hidden></article>
           </div>
           <div class="td-row td-mid" id="td-mid" hidden>
             <article class="td-card" id="td-main" aria-labelledby="td-main-title"></article>
@@ -9218,16 +9333,12 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
           </div>
           <div class="td-row td-low">
             <article class="td-card" id="td-jarvis" aria-labelledby="td-jarvis-title" hidden></article>
+            <!-- Очередь Mac mini: после Jarvis, в том же порядке, что на экране и по Tab (Max 2026-12-20). -->
+            <section class="mm-home-card" id="mini-queue" aria-label="Очередь Mac mini" hidden></section>
             <!-- What came out today, from the same day feed as the calendar; a click opens the day. -->
             <section class="mm-done" id="mm-done" aria-labelledby="mm-done-title" hidden></section>
           </div>
         </div>
-        <!-- Mark 2026-11-06 «что важно сегодня»: whether the computers and services are well, from the same
-             checks as Техника and its Медик; one calm line when all is fine, the trouble by name when not. -->
-        <section class="mm-tech" id="mm-tech" aria-labelledby="mm-tech-title" hidden>
-          <h3 class="mm-home-label mm-home-head" id="mm-tech-title">Техника</h3>
-          <button type="button" class="mm-health" id="mm-health" hidden></button>
-        </section>
         <!-- Max 2026-12-06 «упрости как можно проще»: в тёплом виде календарь, проекты и «Личное» открываются
              одной кнопкой; гость и страница без данных владельца видят их как раньше. -->
         <button type="button" class="td-more" id="td-more" aria-expanded="false" aria-controls="td-rest" hidden>Ещё: календарь, проекты, личное</button>
@@ -9237,8 +9348,18 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
           <div class="mm-view" data-mm-panel="map">
             <div id="mm-map"><p class="mm-empty">Загружаю проекты…</p></div>
           </div>
-          <section id="mm-workspaces" aria-label="Направления" hidden></section>
-          <section id="mm-crm" aria-label="CRM" hidden></section>
+          <!-- Max 2026-12-20 «один общий дизайн»: сделки CRM и направления — одна карточка «CRM» с переключателем. -->
+          <section class="mm-deals" id="mm-deals" aria-labelledby="mm-deals-title" data-view="crm" hidden>
+            <div class="mm-home-head">
+              <h3 class="mm-home-label" id="mm-deals-title">CRM</h3>
+              <div class="mm-seg" role="group" aria-label="Что показать">
+                <button type="button" data-deals="crm" aria-pressed="true">Сделки</button>
+                <button type="button" data-deals="ws" aria-pressed="false">Направления</button>
+              </div>
+            </div>
+            <section id="mm-workspaces" aria-label="Направления" hidden></section>
+            <section id="mm-crm" aria-label="CRM" hidden></section>
+          </section>
           <div id="mm-owner-projects" hidden></div>
         </div>
       </div>
@@ -28732,6 +28853,7 @@ function mmRenderWorkspaces(data) {
   const restore = host.contains(document.activeElement);
   host.replaceChildren();
   host.hidden = !data;
+  mmSyncDeals();
   if (!data) { mmWorkspaceIndex = 0; return; }
   host.append(mmEl('h3', 'mm-home-label mm-home-head', 'Направления'));
   const box = mmEl('div', 'mm-home-card');
@@ -28773,6 +28895,28 @@ function mmRenderWorkspaces(data) {
   if (data.failures.length) box.append(mmEl('p','','Проверить импорт — '+data.failures.map(i=>imports[i]).join(', ')));
 }
 
+// One «CRM» card (Max 2026-12-20): CRM and the directions share one card; the switch shows one of them.
+let mmDealsView = 'crm';
+function mmSyncDeals() {
+  const box = document.getElementById('mm-deals');
+  if (!box) return;
+  const ready = { crm: !document.getElementById('mm-crm')?.hidden, ws: !document.getElementById('mm-workspaces')?.hidden };
+  box.hidden = !ready.crm && !ready.ws;
+  const view = ready[mmDealsView] ? mmDealsView : (ready.crm ? 'crm' : 'ws');
+  box.dataset.view = view;
+  const seg = box.querySelector('.mm-seg');
+  if (seg) seg.hidden = !(ready.crm && ready.ws);
+  box.querySelectorAll('[data-deals]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.deals === view)));
+  const title = document.getElementById('mm-deals-title');
+  if (title) title.textContent = ready.crm ? 'CRM' : 'Направления';
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('#mm-deals [data-deals]');
+  if (!button) return;
+  mmDealsView = button.dataset.deals;
+  mmSyncDeals();
+});
+
 let mmCrmIndex = 0;
 let mmCrmArchive = false;
 function mmRenderCrm(data) {
@@ -28782,6 +28926,7 @@ function mmRenderCrm(data) {
   const onArchive = restore && document.activeElement.classList.contains('crm-more');
   host.replaceChildren();
   host.hidden = !data;
+  mmSyncDeals();
   if (!data) return;
   host.append(mmEl('h3', 'mm-home-label mm-home-head', 'CRM'));
   const box = mmEl('div', 'mm-home-card');

@@ -287,7 +287,7 @@ class ServerAndPage(TodayCase):
         self.assertTrue(saved["payload"]["sport"]["today"])
 
     def test_page_has_no_owner_data_and_no_hours(self):
-        block = PAGE.split('<div class="td" id="td">', 1)[1].split('<section class="mm-tech"', 1)[0]
+        block = PAGE.split('<div class="td" id="td">', 1)[1].split('<button type="button" class="td-more"', 1)[0]
         for card in ("td-hero", "td-main", "td-week", "td-sport", "td-jarvis"):
             self.assertRegex(block, rf'id="{card}"[^>]*></article>')  # пусто до ответа /api/today
         strip = PAGE.split("function mmRenderWeek(data) {", 1)[1].split("\n}\n", 1)[0]
