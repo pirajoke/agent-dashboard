@@ -7667,7 +7667,7 @@ button.cc-refresh:hover { background: var(--mm-selection); }
 .td-cal-dow { padding-bottom: 2px; color: var(--td-night-muted); font-size: 11px; font-weight: 600; text-align: center; }
 .td-cal-day { display: grid; place-content: center; width: 100%; min-height: 34px; padding: 0; color: var(--td-night-ink); font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--td-night-cell); border: 0; border-radius: 12px; }
 button.td-cal-day { cursor: pointer; transition: transform .12s ease, background-color .12s ease; }
-button.td-cal-day:hover { background: #3a3b4a; }
+button.td-cal-day:hover { background: var(--mm-surface-hover); }
 button.td-cal-day:active { transform: scale(.94); }
 button.td-cal-day:focus-visible { outline: 2px solid var(--td-sun); outline-offset: 2px; }
 .td-cal-day.is-done, button.td-cal-day.is-done:hover { color: #1c1c1f; background: var(--td-sun); }
@@ -8161,7 +8161,7 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
 #section-work #mm-tech .mm-health { min-height: 48px; padding: 10px var(--ov-pad); border-radius: var(--ov-r); }
 /* Неделя и календарь — одна карточка: сверху итог недели, ниже дни */
 #section-work #mm-week .mm-week-strip { min-height: 56px; padding: 12px var(--ov-pad) 4px; background: none !important; border: 0 !important; border-radius: 0; box-shadow: none !important; }
-#section-work #mm-week:not([hidden]) { border-bottom: 0 !important; border-radius: var(--ov-r) var(--ov-r) 0 0 !important; box-shadow: none !important; }
+#section-work #mm-week:not([hidden]):has(+ #mm-cal:not([hidden])) { border-bottom: 0 !important; border-radius: var(--ov-r) var(--ov-r) 0 0 !important; box-shadow: none !important; }
 #section-work #mm-week:not([hidden]) + #mm-cal { margin-top: calc(-1 * var(--ov-gap)); border-top: 0 !important; border-radius: 0 0 var(--ov-r) var(--ov-r) !important; }
 #section-work #mm-week:not([hidden]) + #mm-cal > .mm-home-head { min-height: 0; padding-top: 0; }
 #section-work #mm-week:not([hidden]) + #mm-cal > .mm-home-head .mm-home-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -8169,12 +8169,10 @@ html:has(.cc-ask-panel[open]) #jd-btn, html:has(.cc-ask-panel[open]) #oa-btn { d
 /* «CRM»: сделки и направления в одной карточке, переключатель в заголовке */
 #section-work #mm-deals > section > .mm-home-label { display: none; }
 #section-work #mm-deals[data-view="crm"] #mm-workspaces, #section-work #mm-deals[data-view="ws"] #mm-crm { display: none; }
-.mm-os[data-mm-view="project"] #mm-deals { display: none; }
-#section-work .ov-seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--mm-surface-hover); border-radius: 999px; }
-#section-work .ov-seg button { min-height: 30px; padding: 4px 12px; color: var(--mm-muted); font-size: 13px; font-weight: 600; border-radius: 999px; }
-#section-work .ov-seg button:hover { color: var(--mm-ink); }
-#section-work .ov-seg button[aria-pressed="true"] { color: var(--mm-ink); background: var(--mm-surface); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
-#section-work .ov-seg button:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 1px; }
+#section-work #mm-deals .mm-seg { display: inline-flex; gap: 2px; border-radius: 999px !important; }
+#section-work #mm-deals .mm-seg button { min-height: 30px; padding: 4px 12px; color: var(--mm-muted); font-size: 13px; font-weight: 600; border-radius: 999px !important; }
+#section-work #mm-deals .mm-seg button[aria-pressed="true"] { color: var(--mm-ink); }
+#section-work #mm-deals .mm-seg button:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 1px; }
 /* Кнопка «Ещё» — тихая полоса на всю ширину сетки */
 #section-work #mm-home[data-td] .td-more { grid-column: 1 / -1; justify-self: center; margin: 4px 0; }
 /* Одна сетка. Обёртки дня растворяются, каждая карточка встаёт на своё место; порядок — «что сделать сегодня» сверху. */
@@ -8613,7 +8611,7 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
   </div>
   </aside>
   <!-- Max 2026-12-06: «ассистента, которого могу спросить по командному центру, как в Gen AI». Owner only, answers only. -->
-  <button type="button" class="cc-ask-open" id="cc-ask-open" aria-haspopup="dialog" aria-controls="cc-ask-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M9.5 10a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4"/><path d="M12 16.5h.01"/></svg><span>Спросить</span></button>
+  <button type="button" class="cc-ask-open" id="cc-ask-open" aria-label="Спросить" aria-haspopup="dialog" aria-controls="cc-ask-panel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M9.5 10a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4"/><path d="M12 16.5h.01"/></svg><span>Спросить</span></button>
   <dialog class="cc-ask-panel" id="cc-ask-panel" aria-labelledby="cc-ask-title">
     <div class="cc-ask-head">
       <div class="cc-ask-head-text"><h2 id="cc-ask-title">Спросить</h2><p>про Командный центр и эту страницу</p></div>
@@ -9313,15 +9311,20 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
            big tiles, then a tile per project; «Личное» and the small folders are tiles too.
            The week tile opens «Сводка» in a window. -->
       <div class="mm-home" id="mm-home">
-        <section class="mm-home-card" id="mini-queue" aria-label="Очередь Mac mini" hidden></section>
+        <!-- Mark 2026-11-06 «что важно сегодня»: whether the computers and services are well, from the same
+             checks as Техника and its Медик; one calm line when all is fine, the trouble by name when not. -->
+        <section class="mm-tech" id="mm-tech" aria-labelledby="mm-tech-title" hidden>
+          <h3 class="mm-home-label mm-home-head" id="mm-tech-title">Техника</h3>
+          <button type="button" class="mm-health" id="mm-health" hidden></button>
+        </section>
         <!-- Max 2026-12-06 «тёплый» вид: уровни дня, главные дела, итерации плана (с 12-13), спорт и что сделал Jarvis.
              Карточки td-* заполняет /api/today и видит только владелец; без данных обёртки не меняют вёрстку. -->
         <div class="td" id="td">
           <div class="td-row td-top">
-            <article class="td-card td-hero" id="td-hero" aria-labelledby="td-hero-title" hidden></article>
             <div class="td-need">
                 <div class="mm-todo-slot" id="mm-owner-todo" hidden></div>
             </div>
+            <article class="td-card td-hero" id="td-hero" aria-labelledby="td-hero-title" hidden></article>
           </div>
           <div class="td-row td-mid" id="td-mid" hidden>
             <article class="td-card" id="td-main" aria-labelledby="td-main-title"></article>
@@ -9330,16 +9333,12 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
           </div>
           <div class="td-row td-low">
             <article class="td-card" id="td-jarvis" aria-labelledby="td-jarvis-title" hidden></article>
+            <!-- Очередь Mac mini: после Jarvis, в том же порядке, что на экране и по Tab (Max 2026-12-20). -->
+            <section class="mm-home-card" id="mini-queue" aria-label="Очередь Mac mini" hidden></section>
             <!-- What came out today, from the same day feed as the calendar; a click opens the day. -->
             <section class="mm-done" id="mm-done" aria-labelledby="mm-done-title" hidden></section>
           </div>
         </div>
-        <!-- Mark 2026-11-06 «что важно сегодня»: whether the computers and services are well, from the same
-             checks as Техника and its Медик; one calm line when all is fine, the trouble by name when not. -->
-        <section class="mm-tech" id="mm-tech" aria-labelledby="mm-tech-title" hidden>
-          <h3 class="mm-home-label mm-home-head" id="mm-tech-title">Техника</h3>
-          <button type="button" class="mm-health" id="mm-health" hidden></button>
-        </section>
         <!-- Max 2026-12-06 «упрости как можно проще»: в тёплом виде календарь, проекты и «Личное» открываются
              одной кнопкой; гость и страница без данных владельца видят их как раньше. -->
         <button type="button" class="td-more" id="td-more" aria-expanded="false" aria-controls="td-rest" hidden>Ещё: календарь, проекты, личное</button>
@@ -9353,7 +9352,7 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
           <section class="mm-deals" id="mm-deals" aria-labelledby="mm-deals-title" data-view="crm" hidden>
             <div class="mm-home-head">
               <h3 class="mm-home-label" id="mm-deals-title">CRM</h3>
-              <div class="ov-seg" role="group" aria-label="Что показать">
+              <div class="mm-seg" role="group" aria-label="Что показать">
                 <button type="button" data-deals="crm" aria-pressed="true">Сделки</button>
                 <button type="button" data-deals="ws" aria-pressed="false">Направления</button>
               </div>
@@ -28905,10 +28904,11 @@ function mmSyncDeals() {
   box.hidden = !ready.crm && !ready.ws;
   const view = ready[mmDealsView] ? mmDealsView : (ready.crm ? 'crm' : 'ws');
   box.dataset.view = view;
-  box.querySelectorAll('[data-deals]').forEach(button => {
-    button.hidden = !(ready.crm && ready.ws);
-    button.setAttribute('aria-pressed', String(button.dataset.deals === view));
-  });
+  const seg = box.querySelector('.mm-seg');
+  if (seg) seg.hidden = !(ready.crm && ready.ws);
+  box.querySelectorAll('[data-deals]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.deals === view)));
+  const title = document.getElementById('mm-deals-title');
+  if (title) title.textContent = ready.crm ? 'CRM' : 'Направления';
 }
 document.addEventListener('click', event => {
   const button = event.target.closest?.('#mm-deals [data-deals]');
