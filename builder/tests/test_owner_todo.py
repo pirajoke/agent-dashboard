@@ -204,5 +204,40 @@ if($('mm-map').innerHTML.includes('data-project')) fail('project tiles shown to 
         self.assertIn("MM_HEALTH_TURNED_OFF.has(service.label)", PAGE)
 
 
+    def test_scheduled_jobs_between_runs_are_not_down_on_overview(self):
+        # Mark 2026-12-20 «не работает dashboard data»: Dashboard Data Sync between clean runs was red on «Обзор».
+        def source(marker):
+            start = PAGE.index(marker)
+            return PAGE[start:PAGE.index("\n}\n", start) + 3]
+        script = r"""
+class El { constructor(){ this.hidden=false; this.kids=[]; this.classList={ set:new Set(),
+  add:(...c)=>c.forEach(x=>this.classList.set.add(x)), remove:(...c)=>c.forEach(x=>this.classList.set.delete(x)) }; }
+  replaceChildren(){ this.kids=[]; } removeAttribute(){} setAttribute(){} appendChild(c){ this.kids.push(c); }
+  get text(){ return this.kids.map(k=>k.text ?? k.t ?? '').join(' '); } }
+const els={}; const document={ getElementById:id=>els[id]||(els[id]=new El()) };
+const mmEl=(tag,cls,t)=>{ const e=new El(); e.t=t||''; return e; };
+let mmConn=null, mmHealthTried=true;
+const mmMedicTrouble=()=>[], mmHealthArchived=()=>false, SVC_NOTES=[], svcSlug=s=>String(s||'').toLowerCase().replace(/\s+/g,'-');
+const SVC_OFF_ON_PURPOSE=['agent-supervisor'];
+""" + source("function visibleRuntimeServices(") + source("function svcWaiting(") + source("function svcOffOnPurpose(") \
+    + source("function mmRenderHealth(") + r"""
+const fail=m=>{ throw new Error(m); };
+const head=()=>els['mm-health'].kids[0].kids[0].t;
+const job={ name:'Dashboard Data Sync', label:'com.pirajoke.dashboard-data-sync', cat:'scheduled', status:'stopped', exit_code:0, interval:300 };
+const web={ name:'Site', label:'com.pirajoke.site', status:'running' };
+mmRenderHealth({ services_detailed:[web, job] });
+if(head()!=='Всё работает') fail('waiting job shown as down: '+head());
+mmRenderHealth({ services_detailed:[web, {...job, exit_code:1}] });
+if(!head().startsWith('Не работает: Dashboard Data Sync')) fail('failed job hidden: '+head());
+mmRenderHealth({ services_detailed:[web, {...web, name:'Bot', label:'bot', status:'stopped'}] });
+if(!head().startsWith('Не работает: Bot')) fail('stopped service hidden: '+head());
+"""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node runtime is required")
+        run = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
