@@ -525,26 +525,27 @@ async function check(browser, width) {
     assert.match(await page.locator('#money-period-dates').textContent(), /^1 янв.* — 8 янв/);
     assert.equal(await periodTotal.locator('.money-internal-note, .money-fx-note').count(), 0);
 
-    // Все операции месяца порциями: 122 строки → 50, кнопка «Показать ещё»
-    assert.equal(await rows.count(), 50);
+    // Все операции месяца порциями (Макс 21.12 «компактнее»: по 20): 122 строки → 20, кнопка «Показать ещё»
+    assert.equal(await rows.count(), 20);
     assert.equal(await note.isVisible(), false);  // список полный — подсказки нет, хотя recent обрезан
     assert.equal(await page.locator('[data-money-fold="money-spend-ops"]').count(), 0);
-    assert.equal(await more.textContent(), 'Показать ещё 50 из 72');
+    assert.equal(await more.textContent(), 'Показать ещё 20 из 102');
     await more.evaluate(button => { button.focus(); button.click(); });
-    assert.equal(await rows.count(), 100);
+    assert.equal(await rows.count(), 40);
     assert.equal(await more.evaluate(button => document.activeElement === button), true);
-    await more.evaluate(button => button.click());
+    for (let left = 5; left > 0; left--) await more.evaluate(button => button.click());
     assert.equal(await rows.count(), 122);
     assert.equal(await more.count(), 0);
     assert.equal(await ops.evaluate(list => document.activeElement === list), true);
-    // Неделя: только её дни; после смены периода порция снова 50
+    // Неделя: только её дни; после смены периода порция снова 20
     await selectPeriod('week');
-    assert.equal(await rows.count(), [own, ownIn, ...many].filter(o => o.date >= '2025-01-06').length);
-    assert.equal(await more.count(), 0);
+    const weekRows = [own, ownIn, ...many].filter(o => o.date >= '2025-01-06').length;
+    assert.equal(await rows.count(), Math.min(weekRows, 20));
+    assert.equal(await more.count(), weekRows > 20 ? 1 : 0);
     assert.equal(await internalNote.isVisible(), false);  // за неделю переводов нет в итогах
     await selectPeriod('month');
-    assert.equal(await rows.count(), 50);
-    assert.equal(await more.textContent(), 'Показать ещё 50 из 72');
+    assert.equal(await rows.count(), 20);
+    assert.equal(await more.textContent(), 'Показать ещё 20 из 102');
 
     // Нажатие на итог ведёт к списку
     await page.locator('#money-period-total [data-money-jump]').evaluate(button => button.click());
@@ -573,8 +574,11 @@ async function check(browser, width) {
 
     // Список обрезан, и период начинается раньше самой старой строки — подсказка есть
     const capped = sample({ period_ops: many.slice(0, 40), period_ops_capped: true });
-    await serve(1, capped, 'Fixture Shop 40');
-    assert.match(await note.textContent(), /Показаны 40 последних операций/);
+    await serve(1, capped, 'Fixture Shop');  // первая порция — 20 строк, «Fixture Shop 40» за «Показать ещё»
+    await until(async () => /Показаны 40 последних операций/.test(await note.textContent()), 'Capped list note missing');
+    // Пометка у самого старого дня — когда до него дошла лента
+    assert.equal(await ops.locator('.money-ops-day-note').count(), 0);
+    await more.evaluate(button => button.click());
     assert.equal(await ops.locator('.money-ops-day-note').count(), 1);
     // Обрезан, но выбранный период (день) целиком внутри списка — подсказки нет
     await selectPeriod('today');
@@ -713,15 +717,15 @@ async function midnightRerender(browser) {
     await until(async () => (await sources.textContent()) === 'SMS — 23:30', 'Fresh SMS time missing');
     const before = await dates.textContent();
     await more.evaluate(button => button.click());
-    assert.equal(await rows.count(), 100);
+    assert.equal(await rows.count(), 40);
     // Полночь в Париже, ответ тот же: «вчера», новый конец периода, открытая порция остаётся
     await page.clock.setSystemTime(new Date('2025-01-08T23:05:00Z'));
     await serve(1, json);
     await until(async () => (await sources.textContent()) === 'SMS — вчера', 'Freshness must turn into «вчера» after midnight');
     assert.notEqual(await dates.textContent(), before, 'Period end must move to the new Paris day');
     assert.match(await dates.textContent(), /9 янв/);
-    assert.equal(await rows.count(), 100, 'Expanded chunk must survive the midnight re-render');
-    assert.equal(await more.textContent(), 'Показать ещё 20 из 20');
+    assert.equal(await rows.count(), 40, 'Expanded chunk must survive the midnight re-render');
+    assert.equal(await more.textContent(), 'Показать ещё 20 из 80');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -1177,8 +1181,15 @@ async function check(browser, width) {
       'Скоро списание: Fixture Soon — 10 €, 10 янв.',
     ]);
     assert.deepEqual(await page.locator('#money-tips .money-tip-go').allTextContents(), ['К бюджету', 'К графику', 'К подпискам', 'К подпискам']);
+    // Макс 21.12: «Советы» — одна свёрнутая карточка внизу; в заголовке — сколько советов
+    const tipsCard = page.locator('#money-tips-card');
+    assert.equal(await tipsCard.evaluate(details => details.open), false, 'Tips collapsed by default');
+    assert.equal(clean(await page.locator('#money-tips-card > summary').textContent()), 'Советы 4');
+    await page.locator('#money-tips-card > summary').click();
+    assert.equal(await page.locator('#money-tips').isVisible(), true);
 
-    // Раскладка: одна колонка и плитки 2×2 на телефоне, четыре в ряд слева от «На что ушло» на широком
+    // Раскладка: под главной цифрой — график по дням, потом плитки (2×2 на телефоне, четыре в ряд на широком);
+    // «Советы» — внизу, после подписок, перед «Источниками данных»
     const layout = await page.evaluate(() => {
       const rect = node => node.getBoundingClientRect();
       const tiles = [...document.querySelectorAll('.money-kpis > .money-tile')].map(rect);
@@ -1186,13 +1197,23 @@ async function check(browser, width) {
       const tipsCard = rect(document.querySelector('.money-tips'));
       const split = rect(document.querySelector('.money-split'));
       const flow = rect(document.querySelector('.money-flow'));
+      const subs = rect(document.querySelector('.money-subs'));
+      const src = rect(document.querySelector('.money-src'));
+      // Ряд плиток высотой по самой высокой: у неё от последней строки до низа — только отступ, без пустого места
+      const rowGap = new Map();
+      for (const tile of document.querySelectorAll('.money-kpis > .money-tile')) {
+        const last = [...tile.children].filter(child => child.getClientRects().length).pop();
+        const top = Math.round(rect(tile).top);
+        rowGap.set(top, Math.min(rowGap.get(top) ?? Infinity, rect(tile).bottom - rect(last).bottom));
+      }
       return {
         rows: new Set(tiles.map(r => Math.round(r.top))).size,
         cols: new Set(tiles.map(r => Math.round(r.left))).size,
-        under: tiles.every(r => r.top >= hero.bottom - 0.5) && tipsCard.top >= Math.max(...tiles.map(r => r.bottom)) - 0.5,
+        under: flow.top >= hero.bottom - 0.5 && tiles.every(r => r.top >= flow.bottom - 0.5) && !document.querySelector('.money-hero .money-flow, .money-hero #money-chart'),
         side: split.left > hero.right && Math.abs(split.top - hero.top) < 1,
-        flowBelow: flow.top >= Math.max(tipsCard.bottom, split.bottom) - 0.5 && !document.querySelector('.money-hero .money-flow, .money-hero #money-chart'),
+        tipsLast: tipsCard.top >= subs.bottom - 0.5 && src.top >= tipsCard.bottom - 0.5,
         tall: tiles.every(r => r.height >= 44),
+        compact: [...rowGap.values()].every(gap => gap <= 20),
         scroll: document.documentElement.scrollWidth <= window.innerWidth,
         tipButtons: [...document.querySelectorAll('#money-tips .money-tip-go')].map(b => b.getBoundingClientRect().height),
       };
@@ -1204,9 +1225,10 @@ async function check(browser, width) {
       assert.deepEqual([layout.rows, layout.cols], [2, 2], 'Tiles 2×2 on a phone');
       assert.ok(layout.tipButtons.every(h => h >= 44), `Tip buttons ≥44px: ${layout.tipButtons}`);
     }
-    assert.equal(layout.under, true, 'Tiles under the hero, tips under the tiles');
-    assert.equal(layout.flowBelow, true, 'Chart is its own card below the first screen');
+    assert.equal(layout.under, true, 'Chart by day right under the hero, tiles under the chart');
+    assert.equal(layout.tipsLast, true, 'Tips at the bottom, before data sources');
     assert.equal(layout.tall, true);
+    assert.equal(layout.compact, true, 'No tall empty bottoms in the tiles');
     assert.equal(layout.scroll, true, `No horizontal scroll at ${width}px`);
 
     // Плитка «Подписки» и кнопка совета ведут к карточке
@@ -1357,6 +1379,63 @@ async function check(browser, width) {
       '«Fixture Trips» и ещё 2 категории — больше плана месяца',
       'Пробный период у 3 подписок: Fixture Trial 1, Fixture Trial 2 и ещё 1 — отмени лишние заранее',
     ]);
+
+    // Макс 21.12 «пропали расходы»: день только начался — у «Сегодня» вчерашние траты из графика по дням,
+    // в выбранной валюте по курсу дня (7-го: 1 € = 100 ₽): 300 ₽ + 2 € = 500 ₽
+    const hint = page.locator('#money-hero-hint');
+    const quietDay = () => {
+      const data = base();
+      Object.assign(data.spend, { today: {}, daily: { RUB: [['2025-01-06', 100], ['2025-01-07', 300], [day, 0]], EUR: [['2025-01-06', 0], ['2025-01-07', 2], [day, 0]] } });
+      data.spend.period_ops = data.spend.period_ops.filter(item => item.date !== day);
+      for (const cur of ['RUB', 'EUR', 'USD']) data.spend.totals_fx[cur].today = 0;
+      return data;
+    };
+    payload = quietDay();
+    await open();
+    assert.equal(await note('today'), 'вчера 500 ₽');
+    assert.equal(await note('week'), 'с понедельника', 'Mid-week with spending: no last-week hint');
+    assert.equal(await hint.isVisible(), false, 'Month total is not empty: no hint in the hero');
+    await period('today');
+    assert.equal(await hint.isVisible(), true);
+    assert.equal(clean(await hint.textContent()), 'Вчера 500 ₽');
+    await pick('EUR');
+    assert.equal(await note('today'), 'вчера 5 €');
+    assert.equal(clean(await hint.textContent()), 'Вчера 5 €');
+    await pick('RUB');
+    await period('month');
+    assert.equal(await hint.isVisible(), false);
+    // Без курсов — по валютам как есть; вчерашнего дня нет в данных — подсказки нет (неизвестно ≠ 0)
+    payload = quietDay();
+    delete payload.spend.fx;
+    delete payload.spend.totals_fx;
+    await open();
+    assert.equal(await note('today'), 'вчера 300 ₽ + 2 €');
+    payload = quietDay();
+    payload.spend.daily = { RUB: [[day, 0]] };
+    await open();
+    assert.equal(await note('today'), '');
+    // Вчера трат не было — так и сказано
+    payload = quietDay();
+    payload.spend.daily = { RUB: [['2025-01-07', 0], [day, 0]] };
+    await open();
+    assert.equal(await note('today'), 'вчера трат нет');
+
+    // Понедельник: у «Недели» — прошлая неделя (30 дек. — 5 янв.), с понедельника и в hero при «Неделя»
+    await page.clock.setSystemTime(new Date('2025-01-06T12:00:00Z'));
+    payload = base();
+    Object.assign(payload.spend, { as_of: '2025-01-06', today: {}, week: {},
+      daily: { RUB: [['2024-12-29', 999], ['2024-12-30', 100], ['2025-01-03', 250], ['2025-01-05', 50], ['2025-01-06', 0]] } });
+    payload.spend.period_ops = payload.spend.period_ops.filter(item => item.date < '2025-01-06');
+    for (const cur of ['RUB', 'EUR', 'USD']) Object.assign(payload.spend.totals_fx[cur], { today: 0, week: 0 });
+    await open();
+    assert.equal(await page.locator('#money-kpi-week-note').textContent(), 'прошлая неделя 400 ₽');
+    assert.equal(await note('today'), 'вчера 50 ₽');
+    await period('week');
+    assert.equal(clean(await hint.textContent()), 'Прошлая неделя 400 ₽');
+    assert.equal(await page.locator('#money-range [data-days="7"]').getAttribute('aria-pressed'), 'true', 'Chart follows the period');
+    await period('month');
+    assert.equal(await page.locator('#money-range [data-days="31"]').getAttribute('aria-pressed'), 'true');
+    await page.clock.setSystemTime(new Date('2025-01-08T12:00:00Z'));
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
