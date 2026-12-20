@@ -1424,7 +1424,9 @@ async function check(browser, width) {
     await page.clock.setSystemTime(new Date('2025-01-06T12:00:00Z'));
     payload = base();
     Object.assign(payload.spend, { as_of: '2025-01-06', today: {}, week: {},
-      daily: { RUB: [['2024-12-29', 999], ['2024-12-30', 100], ['2025-01-03', 250], ['2025-01-05', 50], ['2025-01-06', 0]] } });
+      // Сплошной ряд с нулями, как у Jarvis (sms_spend.py): 29 дек. — до прошлой недели, в сумму не входит
+      daily: { RUB: [['2024-12-29', 999], ['2024-12-30', 100], ['2024-12-31', 0], ['2025-01-01', 0], ['2025-01-02', 0],
+        ['2025-01-03', 250], ['2025-01-04', 0], ['2025-01-05', 50], ['2025-01-06', 0]] } });
     payload.spend.period_ops = payload.spend.period_ops.filter(item => item.date < '2025-01-06');
     for (const cur of ['RUB', 'EUR', 'USD']) Object.assign(payload.spend.totals_fx[cur], { today: 0, week: 0 });
     await open();

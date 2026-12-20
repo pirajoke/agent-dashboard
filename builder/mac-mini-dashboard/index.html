@@ -9643,7 +9643,7 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
             </div>
             <p class="money-delta" id="money-delta" hidden></p>
             <!-- Макс 21.12 «пропали расходы»: в начале дня или недели итог 0 — рядом вчерашний день или прошлая неделя -->
-            <p class="money-delta money-hint" id="money-hero-hint" hidden></p>
+            <p class="money-delta money-hint" id="money-hero-hint" aria-live="polite" hidden></p>
             <p class="money-access" id="money-access" role="status" hidden></p>
           </article>
           <!-- Макс 21.12 «первое — сколько потрачено за день»: график по дням сразу под главной цифрой -->
@@ -17714,12 +17714,14 @@ function moneyDailyTotal(spend, rates, fxCur, from, to) {
   const raw = Object.fromEntries(Object.entries(cents).map(([currency, value]) => [currency, value / 100]));
   return moneyCurrencies(raw).map(currency => moneyFmt(raw[currency], currency, 0)).join(' + ');
 }
-// «Советы» свёрнуты (Макс 21.12): в заголовке — сколько советов и самая большая экономия из советов агента
-let moneyRuleTips = 0, moneyAdviceTips = 0, moneyAdviceSaving = 0;
+// «Советы» свёрнуты (Макс 21.12): в заголовке — сколько советов и самый крупный совет агента по экономии.
+// Устаревшие советы агента (ревью #408) — без суммы: в заголовке «советы агента устарели», старое не выдаём за свежее.
+let moneyRuleTips = 0, moneyAdviceTips = 0, moneyAdviceSaving = 0, moneyAdviceStale = false;
 function moneyTipsSummary() {
   const count = moneyRuleTips + moneyAdviceTips;
-  const text = [count ? String(count) : 'всё спокойно',
-    moneyAdviceSaving > 0 ? `можно сэкономить до ≈ ${moneyRub(moneyAdviceSaving, 0)}` : ''].filter(Boolean).join(' · ');
+  const text = [count ? String(count) : moneyAdviceStale ? '' : 'всё спокойно',
+    moneyAdviceStale ? 'советы агента устарели'
+      : moneyAdviceSaving > 0 ? `самый крупный совет ≈ ${moneyRub(moneyAdviceSaving, 0)}` : ''].filter(Boolean).join(' · ');
   const box = document.getElementById('money-tips-sum');
   if (box.textContent !== text) box.textContent = text;
 }
@@ -18026,6 +18028,7 @@ function moneyRenderAdvice(advice, now) {
   box.hidden = !advice || typeof advice !== 'object' || (!items.length && !stale);
   moneyAdviceTips = box.hidden ? 0 : items.length;
   moneyAdviceSaving = box.hidden ? 0 : Math.max(0, ...items.map(a => (moneyIsCents(a.saving_cents) ? a.saving_cents : 0)));
+  moneyAdviceStale = !box.hidden && stale;
   moneyTipsSummary();
   if (box.hidden) { document.getElementById('money-advice').textContent = ''; return; }
   const when = at && Number.isFinite(at.getTime())

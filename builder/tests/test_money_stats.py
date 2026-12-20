@@ -158,7 +158,7 @@ async function check(browser, width, scheme) {
       'Fixture: без суммы Fixture text without saving.',
     ]);
     // В заголовке свёрнутой карточки: 2 совета агента + 2 по правилам, самая большая экономия
-    assert.equal(clean(await page.locator('#money-tips-card > summary').textContent()), 'Советы 4 · можно сэкономить до ≈ 1 500 ₽');
+    assert.equal(clean(await page.locator('#money-tips-card > summary').textContent()), 'Советы 4 · самый крупный совет ≈ 1 500 ₽');
     const order = await page.evaluate(() => document.getElementById('money-advice-box').getBoundingClientRect().bottom
       <= document.getElementById('money-tips').getBoundingClientRect().top + .5);
     assert.equal(order, true, 'Agent advice above rule tips');
@@ -257,10 +257,13 @@ async function check(browser, width, scheme) {
     assert.equal(await page.locator('#money-advice-stale').isVisible(), true);
     assert.equal(clean(await page.locator('#money-advice-stale').textContent()), 'советы агента устарели');
     assert.equal(await page.locator('#money-advice > li').count(), 2);
+    // Ревью #408: в заголовке свёрнутой карточки у устаревших советов нет суммы экономии — только пометка
+    assert.equal(clean(await page.locator('#money-tips-sum').textContent()), '4 · советы агента устарели');
     payload = base();
     payload.advice.updated_at = '2025-01-06T09:00:00+01:00';
     await open();
     assert.equal(await page.locator('#money-advice-stale').isVisible(), true);
+    assert.doesNotMatch(await page.locator('#money-tips-sum').textContent(), /₽/, 'No saving from advice older than 48 hours');
     payload = base();
     payload.advice.updated_at = '2025-01-06T14:00:00+01:00';  // 47 часов — ещё свежие
     await open();
