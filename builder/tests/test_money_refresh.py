@@ -1434,6 +1434,31 @@ async function check(browser, width) {
     assert.equal(await note('today'), 'вчера 50 ₽');
     await period('week');
     assert.equal(clean(await hint.textContent()), 'Прошлая неделя 400 ₽');
+    // Макс 22.12: неделя без операций — в ленте прошлая неделя с подписью, строки те же (описание и сумма)
+    const fallback = page.locator('#money-ops-fallback');
+    const opsText = async () => (await page.locator('#money-spend-ops .money-op-main b').allTextContents()).map(clean);
+    assert.equal(await fallback.isVisible(), true);
+    assert.equal(clean(await fallback.textContent()), 'На этой неделе операций нет · прошлая неделя, 30 дек. — 5 янв.');
+    assert.deepEqual((await opsText()).sort(), ['Fixture Rub Salary', 'Между своими', 'Между своими'].sort());
+    assert.equal(clean(await page.locator('#money-period-dates').textContent()), '30 дек. 2024 г. — 5 янв. 2025 г.');
+    assert.equal(await page.locator('#money-period-total [data-money-jump]').count(), 0, 'Zero total does not jump to last week');
+    // «День»: вчерашние операции, подсказка в hero ведёт к ним
+    await period('today');
+    assert.equal(clean(await fallback.textContent()), 'Сегодня операций нет · вчера, 5 янв.');
+    assert.deepEqual((await opsText()).sort(), ['Между своими', 'Между своими']);
+    assert.match(clean(await page.locator('#money-spend-ops time').first().textContent()), /^Вчера, 5 января/);
+    await hint.locator('[data-money-jump]').evaluate(button => button.click());
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'money-spend-ops');
+    // Месяц: свои операции, без подписи о прошлом периоде
+    await period('month');
+    assert.equal(await fallback.isVisible(), false);
+    // Сегодня операция есть — только сегодняшние строки, вчерашние не подмешиваются
+    payload.spend.period_ops.push(op('2025-01-06', 'purchase', 5, 'RUB', 'Fixture Monday Buy'));
+    await open();
+    await period('today');
+    assert.equal(await fallback.isVisible(), false);
+    assert.deepEqual(await opsText(), ['Fixture Monday Buy']);
+    await period('week');
     assert.equal(await page.locator('#money-range [data-days="7"]').getAttribute('aria-pressed'), 'true', 'Chart follows the period');
     await period('month');
     assert.equal(await page.locator('#money-range [data-days="31"]').getAttribute('aria-pressed'), 'true');

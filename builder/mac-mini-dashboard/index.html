@@ -5280,6 +5280,13 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-tips-sum:empty { display: none; }
 .money-muted { margin: 0; color: var(--g-muted); font-size: 13px; }
 .money-ops-note { margin-bottom: 10px; }
+/* Переход к карточке (итог, подсказка «вчера», плитки): верх карточки не уходит под липкую шапку телефона */
+.money-card { scroll-margin-top: 16px; }
+@media (max-width: 1180px) { .money-card { scroll-margin-top: 84px; } }
+.money-ops-fallback { margin: 0 0 10px; padding: 7px 10px; border-radius: 9px; border: 1px dashed var(--g-line); font-size: 13px; font-weight: 600; color: var(--g-ink); overflow-wrap: anywhere; }
+.money-hint-jump { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 0; border: 0; border-radius: 999px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.money-hint-jump:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 3px; }
 .money-archive-net { display: grid; gap: 4px; }
 .money-big b { font-size: clamp(20px, 2.4vw, 28px); font-weight: 650; line-height: 1.1; }
 .money-compare { margin: 6px 0 0; font-size: 12px; color: var(--g-muted); }
@@ -9706,6 +9713,8 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
             <header class="money-card-head"><h3 id="money-ops-title">Операции по дням</h3><span class="money-muted" id="money-period-dates"></span></header>
             <p class="money-internal-note money-ops-internal" id="money-internal-note" hidden></p>
             <p class="money-muted money-ops-note" id="money-ops-note"></p>
+            <!-- Макс 22.12 «пропали поступления с описанием, на что потратил»: день или неделя без операций — прошлые, с подписью -->
+            <p class="money-ops-fallback" id="money-ops-fallback" role="status" hidden></p>
             <ol class="money-ops" id="money-spend-ops" tabindex="-1" aria-label="Операции за период"></ol>
           </article>
           <div class="money-side">
@@ -17411,6 +17420,7 @@ function moneyNetSummary(totals, label, labelClass) {
 // Макс 21.12 «компактнее, без пустых мест»: первая порция — 20 операций, рядом с колонкой справа не тянется лента
 const MONEY_OPS_CHUNK = 20;
 let moneyOpsLimit = MONEY_OPS_CHUNK;
+let moneyOpsFallback = '';  // подпись ленты, когда в ней прошлый день или неделя (Макс 22.12)
 const MONEY_FRESH = [['sms', 'SMS'], ['applepay', 'Apple Pay'], ['bank', 'Банк'], ['mail', 'Почта']];
 const moneyParisDay = when => when.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
 let moneyRenderedDay = '';  // парижский день последней отрисовки: после полуночи тот же JSON рисуется заново (ревью #351)
@@ -17486,8 +17496,30 @@ function moneyRenderOperations(spend, now) {
     count++;
     if (op.internal !== true && op.kind !== 'income') spendOps++;
   }
+  // Макс 22.12: «День» после полуночи (или «Неделя» в понедельник) без единой операции — в ленте вчерашний день
+  // (прошлая неделя) с явной подписью над списком. Строки двух периодов не смешиваются: прошлые — только при пустом текущем.
+  let listStart = start, listEnd = end, fallback = '';
+  if (!count && asOf && (moneyPeriod === 'today' || moneyPeriod === 'week')) {
+    const [from, to] = moneyPeriod === 'today' ? [moneyShiftDay(start, -1), moneyShiftDay(start, -1)] : [moneyShiftDay(start, -7), moneyShiftDay(start, -1)];
+    for (const op of ops) {
+      const day = moneyValidDay(op.date);
+      if (!day || day < from || day > to) continue;
+      if (!groups.has(day)) groups.set(day, []);
+      groups.get(day).push(op);
+    }
+    if (groups.size) {
+      [listStart, listEnd] = [from, to];
+      fallback = moneyPeriod === 'today'
+        ? `${end === today ? 'Сегодня' : `За ${moneyDay(end)}`} операций нет · ${from === yesterday ? 'вчера, ' : ''}${moneyDay(from)}`
+        : `На этой неделе операций нет · прошлая неделя, ${moneyDay(from)} — ${moneyDay(to)}`;
+    }
+  }
+  moneyOpsFallback = fallback;
+  const fallbackBox = document.getElementById('money-ops-fallback');
+  if (fallbackBox.textContent !== fallback) fallbackBox.textContent = fallback;
+  fallbackBox.hidden = !fallback;
   const days = [...groups.keys()].sort().reverse();
-  const showYear = moneyPeriod === 'year' || start.slice(0, 4) !== today.slice(0, 4) || end.slice(0, 4) !== today.slice(0, 4);
+  const showYear = moneyPeriod === 'year' || listStart.slice(0, 4) !== today.slice(0, 4) || listEnd.slice(0, 4) !== today.slice(0, 4);
   const totals = asOf ? spend[moneyPeriod] : null;
   const netLabel = `${MONEY_PERIOD_LABEL[moneyPeriod]} с учётом возвратов`;
   const totalBox = document.getElementById('money-period-total');
@@ -17515,7 +17547,7 @@ function moneyRenderOperations(spend, now) {
     }
   }
   // Нажатие на итог ведёт к операциям, из которых он сложился
-  const totalText = days.length ? `<button type="button" class="money-total-jump" data-money-jump aria-controls="money-spend-ops">${summary}</button>` : summary;
+  const totalText = days.length && !fallback ? `<button type="button" class="money-total-jump" data-money-jump aria-controls="money-spend-ops">${summary}</button>` : summary;
   if (totalBox.innerHTML !== totalText) {
     const jumpFocused = document.activeElement?.matches?.('#money-period-total [data-money-jump]');
     totalBox.innerHTML = totalText;
@@ -17536,12 +17568,12 @@ function moneyRenderOperations(spend, now) {
   internalBox.toggleAttribute('data-multi', internalValues.length > 1);
   internalBox.hidden = !internalHtml;
   const dates = document.getElementById('money-period-dates');
-  const dateLabel = start === end ? moneyDay(end, showYear) : `${moneyDay(start, showYear)} — ${moneyDay(end, showYear)}`;
+  const dateLabel = listStart === listEnd ? moneyDay(listEnd, showYear) : `${moneyDay(listStart, showYear)} — ${moneyDay(listEnd, showYear)}`;
   if (dates.textContent !== dateLabel) dates.textContent = dateLabel;
   // Подсказка о неполном списке — только когда он правда неполный
   const periodStart = paged ? moneyValidDay(spend.period_start) : '';
-  const capped = (paged ? spend.period_ops_capped : spend.recent_capped) && (!oldest || start <= oldest);
-  const late = paged && periodStart > start;
+  const capped = (paged ? spend.period_ops_capped : spend.recent_capped) && (!oldest || listStart <= oldest);
+  const late = paged && periodStart > listStart;
   const note = document.getElementById('money-ops-note');
   note.textContent = [
     late ? `Список операций начинается с ${moneyDay(periodStart, showYear)}` : '',
@@ -17767,8 +17799,15 @@ function moneyRenderDept(data, now) {
   }
   const heroHint = document.getElementById('money-hero-hint');
   const heroPair = hints[moneyPeriod] && hints[moneyPeriod][1] ? hints[moneyPeriod] : null;
-  const heroHtml = heroPair ? `<span>${mediaEsc(heroPair[0][0].toUpperCase() + heroPair[0].slice(1))}</span> <b>${mediaEsc(heroPair[1])}</b>` : '';
-  if (heroHint.innerHTML !== heroHtml) heroHint.innerHTML = heroHtml;
+  const heroInner = heroPair ? `<span>${mediaEsc(heroPair[0][0].toUpperCase() + heroPair[0].slice(1))}</span> <b>${mediaEsc(heroPair[1])}</b>` : '';
+  // В ленте прошлый день или неделя — нажатие на подсказку ведёт к этим операциям
+  const heroHtml = heroInner && moneyOpsFallback
+    ? `<button type="button" class="money-hint-jump" data-money-jump aria-controls="money-spend-ops">${heroInner}</button>` : heroInner;
+  if (heroHint.innerHTML !== heroHtml) {
+    const hintFocused = heroHint.contains(document.activeElement);
+    heroHint.innerHTML = heroHtml;
+    if (hintFocused) heroHint.querySelector('[data-money-jump]')?.focus({ preventScroll: true });
+  }
   heroHint.hidden = !heroHtml;
 
   // «Доход» — поступления на карты за выбранный период, без переводов между своими
@@ -18108,11 +18147,12 @@ document.addEventListener('click', event => {
     }
     return;
   }
-  const jump = event.target.closest('#money-period-total [data-money-jump]');
+  const jump = event.target.closest('#money-period-total [data-money-jump], #money-hero-hint [data-money-jump]');
   if (jump && moneyData) {
     const list = document.getElementById('money-spend-ops');
     const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    list.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+    // К карточке целиком: заголовок, даты и подпись «вчера …» над лентой остаются на экране
+    (list.closest('.money-card') || list).scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
     list.focus({ preventScroll: true });
     return;
   }
@@ -18274,10 +18314,10 @@ function moneyClear(message) {
     'chart', 'due-note', 'due', 'planned', 'hidden-sum', 'hidden-list', 'budget-note', 'budget', 'period-total', 'period-dates', 'ops-note', 'spend-ops', 'split-cur',
     'donut', 'legend', 'subs-note', 'subs', 'sources', 'access-detail', 'fx-note', 'internal-note', 'delta', 'tips',
     'kpi-today', 'kpi-today-note', 'kpi-week', 'kpi-week-note', 'kpi-income', 'kpi-income-note', 'kpi-subs', 'kpi-subs-note',
-    'advice', 'advice-meta', 'stats-note', 'stats-sum', 'stats-cats', 'stats-fx', 'hero-hint', 'tips-sum']) {
+    'advice', 'advice-meta', 'stats-note', 'stats-sum', 'stats-cats', 'stats-fx', 'hero-hint', 'tips-sum', 'ops-fallback']) {
     document.getElementById(`money-${id}`).textContent = '';
   }
-  for (const id of ['sources', 'access', 'access-detail', 'fx-note', 'internal-note', 'delta', 'hero-hint', 'advice-box', 'stats', 'stats-fx']) document.getElementById(`money-${id}`).hidden = true;
+  for (const id of ['sources', 'access', 'access-detail', 'fx-note', 'internal-note', 'delta', 'hero-hint', 'ops-fallback', 'advice-box', 'stats', 'stats-fx']) document.getElementById(`money-${id}`).hidden = true;
   for (const id of ['today', 'week', 'income', 'subs']) document.getElementById(`money-kpi-${id}-tile`).removeAttribute('title');
   document.getElementById('money-period-total').removeAttribute('title');
   document.getElementById('money-spend-ops').removeAttribute('data-paged');
