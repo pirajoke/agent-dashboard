@@ -9713,7 +9713,7 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
             <header class="money-card-head"><h3 id="money-ops-title">Операции по дням</h3><span class="money-muted" id="money-period-dates"></span></header>
             <p class="money-internal-note money-ops-internal" id="money-internal-note" hidden></p>
             <p class="money-muted money-ops-note" id="money-ops-note"></p>
-            <!-- Макс 22.12 «пропали поступления с описанием, на что потратил»: день или неделя без операций — прошлые, с подписью -->
+            <!-- Макс 21.12 «пропали поступления с описанием, на что потратил»: день или неделя без операций — прошлые, с подписью -->
             <p class="money-ops-fallback" id="money-ops-fallback" role="status" hidden></p>
             <ol class="money-ops" id="money-spend-ops" tabindex="-1" aria-label="Операции за период"></ol>
           </article>
@@ -17420,7 +17420,7 @@ function moneyNetSummary(totals, label, labelClass) {
 // Макс 21.12 «компактнее, без пустых мест»: первая порция — 20 операций, рядом с колонкой справа не тянется лента
 const MONEY_OPS_CHUNK = 20;
 let moneyOpsLimit = MONEY_OPS_CHUNK;
-let moneyOpsFallback = '';  // подпись ленты, когда в ней прошлый день или неделя (Макс 22.12)
+let moneyOpsFallback = '';  // подпись ленты, когда в ней прошлый день или неделя (Макс 21.12)
 const MONEY_FRESH = [['sms', 'SMS'], ['applepay', 'Apple Pay'], ['bank', 'Банк'], ['mail', 'Почта']];
 const moneyParisDay = when => when.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
 let moneyRenderedDay = '';  // парижский день последней отрисовки: после полуночи тот же JSON рисуется заново (ревью #351)
@@ -17496,22 +17496,24 @@ function moneyRenderOperations(spend, now) {
     count++;
     if (op.internal !== true && op.kind !== 'income') spendOps++;
   }
-  // Макс 22.12: «День» после полуночи (или «Неделя» в понедельник) без единой операции — в ленте вчерашний день
+  // Макс 21.12: «День» после полуночи (или «Неделя» в понедельник) без единой операции — в ленте вчерашний день
   // (прошлая неделя) с явной подписью над списком. Строки двух периодов не смешиваются: прошлые — только при пустом текущем.
   let listStart = start, listEnd = end, fallback = '';
-  if (!count && asOf && (moneyPeriod === 'today' || moneyPeriod === 'week')) {
+  // Неделя — только когда она только началась: день данных (as_of) — понедельник (ревью #409)
+  if (!count && asOf && (moneyPeriod === 'today' || (moneyPeriod === 'week' && end === start))) {
     const [from, to] = moneyPeriod === 'today' ? [moneyShiftDay(start, -1), moneyShiftDay(start, -1)] : [moneyShiftDay(start, -7), moneyShiftDay(start, -1)];
     for (const op of ops) {
       const day = moneyValidDay(op.date);
       if (!day || day < from || day > to) continue;
       if (!groups.has(day)) groups.set(day, []);
       groups.get(day).push(op);
+      count++;  // «Показать ещё» листает и прошлую ленту (ревью #409)
     }
     if (groups.size) {
       [listStart, listEnd] = [from, to];
       fallback = moneyPeriod === 'today'
         ? `${end === today ? 'Сегодня' : `За ${moneyDay(end)}`} операций нет · ${from === yesterday ? 'вчера, ' : ''}${moneyDay(from)}`
-        : `На этой неделе операций нет · прошлая неделя, ${moneyDay(from)} — ${moneyDay(to)}`;
+        : `${end === today ? 'На этой неделе' : `За неделю с ${moneyDay(start)}`} операций нет · прошлая неделя, ${moneyDay(from)} — ${moneyDay(to)}`;
     }
   }
   moneyOpsFallback = fallback;
