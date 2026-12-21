@@ -5248,14 +5248,6 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-stats-sum > div { flex: 1 1 140px; min-width: 0; padding: 8px 12px; border-radius: 12px; background: var(--g-soft); border: 1px solid var(--g-line); }
 .money-stats-sum span { display: block; font-size: 12px; color: var(--g-muted); }
 .money-stats-sum b { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.money-stats-chart { min-height: 0; }
-.money-stats-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; font-size: 12px; color: var(--g-muted); }
-.money-stats-legend:empty { display: none; }
-.money-stats-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.money-stats-legend i { display: inline-block; width: 12px; height: 10px; border-radius: 3px; background: var(--g-line-chart); }
-.money-stats-legend i[data-kind="partial"] { background: transparent; border: 1.5px dashed var(--g-line-chart); }
-.money-stats-legend i[data-kind="avg"] { height: 0; border-radius: 0; background: none; border-top: 2px dashed var(--g-ink); }
-.money-stats-legend i[data-kind="nofx"] { width: 7px; height: 7px; border-radius: 50%; background: var(--g-ink); }
 .money-stats-sub { margin: 16px 0 4px; font-size: 13px; font-weight: 650; color: var(--g-muted); }
 .money-stats-cats { margin: 0; padding: 0; list-style: none; }
 .money-stats-cats > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 12px; padding: 8px 0; }
@@ -9697,14 +9689,13 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
             </article>
           </div>
         </div>
-        <!-- Макс 16.12 «статистику веди»: месяцы, среднее и категории из money-stats.json (Jarvis), всё в рублях -->
+        <!-- Макс 16.12 «статистику веди»: среднее, этот месяц и категории из money-stats.json (Jarvis), всё в рублях.
+             Макс 21.12 «два графика убери нижний он не нужен»: столбиков по месяцам нет. -->
         <article class="money-card money-stats" id="money-stats" aria-labelledby="money-stats-title" hidden>
           <header class="money-card-head"><h3 id="money-stats-title">Статистика</h3><span class="money-muted" id="money-stats-note"></span></header>
           <p class="money-muted money-stats-empty" id="money-stats-empty" hidden>Статистика копится: нужен хотя бы один полный месяц</p>
           <div class="money-stats-body" id="money-stats-body">
             <div class="money-stats-sum" id="money-stats-sum"></div>
-            <div class="money-chart money-stats-chart" id="money-stats-chart" role="img" aria-label="Расходы по месяцам"></div>
-            <p class="money-stats-legend" id="money-stats-legend"></p>
             <h4 class="money-stats-sub">По категориям</h4>
             <ol class="money-stats-cats" id="money-stats-cats" aria-label="Категории: в среднем за месяц и в этом месяце"></ol>
           </div>
@@ -17912,59 +17903,12 @@ function moneyMonth(ym, style = 'short') {
   return style === 'long' ? when.toLocaleDateString('ru-RU', { timeZone: 'UTC', month: 'long', year: 'numeric' }).replace(/\s*г\.$/, '')
     : when.toLocaleDateString('ru-RU', { timeZone: 'UTC', month: 'short' }).replace(/\.$/, '');
 }
-function moneyStatsChart(box, months, avg) {
-  // Над столбиком без курса — точка и подпись: сверху запас побольше, чтобы они не уходили за край
-  const W = Math.max(280, Math.round(box.clientWidth || 640)), H = 180, L = 56, R = 8, T = months.some(m => m.nofx) ? 26 : 16, B = 24;
-  // Шкала с обоими знаками (ревью #364): месяц с возвратами больше покупок уходит ниже нуля, а не пропадает.
-  const values = [...months.map(m => m.total_cents), ...(moneyIsCents(avg) ? [avg] : [])];
-  const niceUp = v => { const e = 10 ** Math.floor(Math.log10(v)); for (const k of [1, 2, 2.5, 5, 7.5, 10]) if (k * e >= v) return k * e; return 10 * e; };
-  const high = Math.max(...values, 0), low = Math.min(...values, 0);
-  const lo = low < 0 ? -niceUp(-low) : 0, hi = high > 0 ? niceUp(high) : lo < 0 ? 0 : 100;
-  const slot = (W - L - R) / months.length, bw = Math.max(4, Math.min(44, slot * .64));
-  const y = v => T + (H - T - B) * (hi - v) / (hi - lo);
-  // Деления не ближе 16px друг к другу: ноль всегда, крайние — только если не налезают на соседей
-  // Середина — только целые копейки: полкопейки на шкале не бывает
-  const ticks = [0, ...(lo < 0 ? [lo] : []), ...(hi > 0 ? [hi] : []), ...(lo === 0 && Number.isInteger(hi / 2) ? [hi / 2] : [])]
-    .reduce((kept, v) => kept.every(k => Math.abs(y(k) - y(v)) >= 16) ? [...kept, v] : kept, []);
-  // Точность подписей по шагу шкалы (ревью #364, круг 3): копейки, если деление не кратно рублю, и никогда «−0 ₽»
-  const tickDigits = ticks.every(v => v % 100 === 0) ? 0 : 2;
-  const tickLabel = v => moneyRub(v, tickDigits).replace(/^[-−](?=0 )/, '');
-  const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" stroke-opacity="${v === 0 ? '.3' : '.12'}" stroke-dasharray="3 4"/>`
-    + `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${mediaEsc(tickLabel(v))}</text>`).join('');
-  const step = Math.max(1, Math.ceil(months.length / Math.max(2, Math.floor((W - L - R) / 46))));
-  const markers = [];
-  const bars = months.map((m, i) => {
-    // Крошечный столбик (±1 коп.) всё равно виден и растёт от нуля в свою сторону, не заходя за ноль (ревью #364, круг 3).
-    // У неполного месяца запас на обводку: внутренний прямоугольник не меньше 1px.
-    // Месяц без курса с нулевой посчитанной частью — тоже рамка у нуля (ревью #389), иначе на узком графике его не видно.
-    const x = L + i * slot + (slot - bw) / 2, v = m.total_cents, least = v || m.nofx ? (m.complete ? 1.5 : 2.5) : 0;
-    let top = y(Math.max(v, 0)), bottom = y(Math.min(v, 0));
-    if (bottom - top < least) [top, bottom] = v > 0 ? [y(0) - least, y(0)] : [y(0), y(0) + least];
-    const h = bottom - top;
-    const days = Number.isInteger(m.days_with_data) && !m.complete ? `, данные за ${m.days_with_data} дн.` : '';
-    const title = `${moneyMonth(m.month, 'long')}: ${moneyRub(m.total_cents)}${m.nofx ? ' — посчитано без операций, для которых нет курса' : m.complete ? '' : ` — неполный${days}`}`;
-    const shape = m.complete
-      ? `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--g-line-chart)"/>`
-      : `<rect x="${(x + .75).toFixed(1)}" y="${(top + .75).toFixed(1)}" width="${Math.max(bw - 1.5, 1).toFixed(1)}" height="${Math.max(h - 1.5, 0).toFixed(1)}" rx="3" fill="var(--g-fill-chart)" stroke="var(--g-line-chart)" stroke-width="1.5" stroke-dasharray="4 3" data-partial="1"/>`
-        + (slot >= 52 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(top - (m.nofx ? 14 : 5)).toFixed(1)}" text-anchor="middle">${m.nofx ? 'нет курса' : 'неполный'}</text>` : '');
-    const label = i % step === 0 || i === months.length - 1
-      ? `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${mediaEsc(moneyMonth(m.month) + (i === 0 || m.month.endsWith('-01') ? ` ’${m.month.slice(2, 4)}` : ''))}</text>` : '';
-    // Месяц без курса — точка над столбиком при любой ширине (ревью #389, круг 2): на узком графике подписи нет,
-    // а пунктир у него такой же, как у неполного месяца. Точка рисуется после линии среднего и с обводкой цветом
-    // карточки (#390): линия, прошедшая через точку, её не перечёркивает.
-    if (m.nofx) markers.push(`<circle cx="${(x + bw / 2).toFixed(1)}" cy="${(top - 6).toFixed(1)}" r="3.5" fill="var(--g-ink)" stroke="var(--g-press-ink)" stroke-width="2" data-nofx="1"><title>${mediaEsc(title)}</title></circle>`);
-    return `<g><title>${mediaEsc(title)}</title>${shape}</g>${label}`;
-  }).join('');
-  const line = moneyIsCents(avg)
-    ? `<line x1="${L}" x2="${W - R}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}" stroke="var(--g-ink)" stroke-width="1.5" stroke-dasharray="6 4" data-avg="1"><title>В среднем за полный месяц: ${mediaEsc(moneyRub(avg))}</title></line>` : '';
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="color:var(--g-muted)">${grid}${bars}${line}${markers.join('')}</svg>`;
-}
 function moneyRenderStats(stats) {
   const card = document.getElementById('money-stats');
   if (!stats || typeof stats !== 'object' || !Array.isArray(stats.months)) { card.hidden = true; return; }
   card.hidden = false;
-  // Месяц, где у части операций нет курса (`total_cents: null`), не прячется (#380): столбик — посчитанная часть,
-  // пунктиром и с пометкой «нет курса»; полным такой месяц не бывает.
+  // Месяц, где у части операций нет курса (`total_cents: null`), не прячется (#380): сумма — посчитанная часть
+  // с пометкой «часть без курса»; полным такой месяц не бывает.
   const months = stats.months.filter(m => m && /^\d{4}-\d{2}$/.test(m.month)
     && (moneyIsCents(m.total_cents) || moneyIsCents(m.converted_cents)))
     .map(m => moneyIsCents(m.total_cents) ? m : { ...m, total_cents: m.converted_cents, complete: false, nofx: true });
@@ -17976,30 +17920,20 @@ function moneyRenderStats(stats) {
   const fxNote = document.getElementById('money-stats-fx');
   fxNote.textContent = unconverted.length ? `Нет курса — не вошло в суммы: ${unconverted.map(u => moneyFmt(u.cents / 100, u.currency)).join(', ')}` : '';
   fxNote.hidden = !unconverted.length;
-  // График и суммы — с первого месяца (ревью #389: даже если у всех месяцев нет курса); среднее и «раньше не было» —
+  // Суммы — с первого месяца (ревью #389: даже если у всех месяцев нет курса); среднее и «раньше не было» —
   // только после полного месяца, до него — пометка «статистика копится».
   const hasComplete = months.some(m => m.complete === true);
   if (!hasComplete) avg = null;  // среднее — только по полным месяцам (ревью #389, круг 2)
   document.getElementById('money-stats-empty').hidden = hasComplete;
   document.getElementById('money-stats-body').hidden = !months.length;
-  const chart = document.getElementById('money-stats-chart');
   if (!months.length) {
-    for (const id of ['sum', 'chart', 'legend', 'cats']) document.getElementById(`money-stats-${id}`).textContent = '';
-    chart.setAttribute('aria-label', 'Расходы по месяцам');
+    for (const id of ['sum', 'cats']) document.getElementById(`money-stats-${id}`).textContent = '';
     return;
   }
   const last = months[months.length - 1];
-  // Рубли без копеек, как в советах (#380): «30 728,6 ₽» читается как ошибка. Копейки остаются в подсказках графика.
+  // Рубли без копеек, как в советах (#380): «30 728,6 ₽» читается как ошибка.
   document.getElementById('money-stats-sum').innerHTML = (avg !== null ? `<div><span>В среднем за месяц</span> <b>${mediaEsc(moneyRubWhole(avg))}</b></div>` : '')
     + `<div><span>${mediaEsc(moneyMonth(last.month, 'long'))}${last.nofx ? ', часть без курса' : last.complete ? '' : ', неполный'}</span> <b>${mediaEsc(moneyRubWhole(last.total_cents))}</b></div>`;
-  moneyStatsChart(chart, months, avg);
-  const partial = months.filter(m => m.complete !== true);
-  chart.setAttribute('aria-label', `Расходы по месяцам в рублях: ${months.map(m => `${moneyMonth(m.month, 'long')} ${moneyRub(m.total_cents)}${m.nofx ? ' (посчитано без операций, для которых нет курса)' : m.complete ? '' : ' (неполный)'}`).join('; ')}`
-    + (avg !== null ? `. В среднем за полный месяц ${moneyRub(avg)}` : ''));
-  document.getElementById('money-stats-legend').innerHTML = [hasComplete ? '<span><i aria-hidden="true"></i>полный месяц</span>' : '',
-    partial.some(m => !m.nofx) ? '<span><i data-kind="partial" aria-hidden="true"></i>неполный</span>' : '',
-    partial.some(m => m.nofx) ? '<span><i data-kind="nofx" aria-hidden="true"></i>нет курса</span>' : '',
-    avg !== null ? `<span><i data-kind="avg" aria-hidden="true"></i>среднее ${mediaEsc(moneyRubWhole(avg))}</span>` : ''].filter(Boolean).join(' ');
   const cats = (Array.isArray(stats.categories) ? stats.categories : [])
     .filter(c => c && typeof c.label === 'string' && c.label && moneyIsCents(c.avg_cents) && moneyIsCents(c.last_cents));
   const change = pct => {
@@ -18340,10 +18274,10 @@ function moneyClear(message) {
     'chart', 'due-note', 'due', 'planned', 'hidden-sum', 'hidden-list', 'budget-note', 'budget', 'period-total', 'period-dates', 'ops-note', 'spend-ops', 'split-cur',
     'donut', 'legend', 'subs-note', 'subs', 'sources', 'access-detail', 'fx-note', 'internal-note', 'delta', 'tips',
     'kpi-today', 'kpi-today-note', 'kpi-week', 'kpi-week-note', 'kpi-income', 'kpi-income-note', 'kpi-subs', 'kpi-subs-note',
-    'advice', 'advice-meta', 'stats-note', 'stats-sum', 'stats-chart', 'stats-legend', 'stats-cats', 'stats-fx']) {
+    'advice', 'advice-meta', 'stats-note', 'stats-sum', 'stats-cats', 'stats-fx', 'hero-hint', 'tips-sum']) {
     document.getElementById(`money-${id}`).textContent = '';
   }
-  for (const id of ['sources', 'access', 'access-detail', 'fx-note', 'internal-note', 'delta', 'advice-box', 'stats', 'stats-fx']) document.getElementById(`money-${id}`).hidden = true;
+  for (const id of ['sources', 'access', 'access-detail', 'fx-note', 'internal-note', 'delta', 'hero-hint', 'advice-box', 'stats', 'stats-fx']) document.getElementById(`money-${id}`).hidden = true;
   for (const id of ['today', 'week', 'income', 'subs']) document.getElementById(`money-kpi-${id}-tile`).removeAttribute('title');
   document.getElementById('money-period-total').removeAttribute('title');
   document.getElementById('money-spend-ops').removeAttribute('data-paged');
