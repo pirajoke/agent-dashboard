@@ -5173,20 +5173,20 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-head { margin-bottom: 16px; }
 .cc-main .money-title { margin: 0; color: var(--g-page-ink); }
 .money-state { margin: 0; }
-.money-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.money-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .money-body[hidden] { display: none; }
 .money-body [hidden] { display: none !important; }
-.money-console { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; gap: 18px; min-width: 0; }
-.money-side, .money-main { display: grid; gap: 16px; min-width: 0; }
+.money-console { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; gap: 14px; min-width: 0; }
+.money-side, .money-main { display: grid; gap: 12px; min-width: 0; }
 .money-card { --mm-ink: #fff; --mm-muted: rgb(255 255 255 / .84); --mm-line: rgb(255 255 255 / .17); --mm-control-line: rgb(255 255 255 / .36);
   --mm-accent: #fff; --mm-surface-hover: rgb(255 255 255 / .12); --mm-success: #a9ecc0; --mm-danger: #ffd0c4; --mm-warning: #ffe08a;
-  min-width: 0; padding: 18px 20px; border-radius: 26px; background: var(--g-card); border: 1px solid var(--g-border); color: var(--g-ink);
+  min-width: 0; padding: 16px 18px; border-radius: 26px; background: var(--g-card); border: 1px solid var(--g-border); color: var(--g-ink);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3); }
 .money-card h3 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
-.money-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
+.money-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 8px; }
 /* hero: крупная сумма периода, как время в пульте «Медиа» */
-.money-hero { container-type: inline-size; padding: 22px 24px; }
-.money-hero .money-filters { justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+.money-hero { container-type: inline-size; padding: 18px 22px; }
+.money-hero .money-filters { justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .money-activity-header { display: grid; gap: 10px; min-width: 0; margin: 0; }
 /* Макс 15.12 «нужна просто цифра общая»: одна крупная цифра; подпись, курс и свежесть — в карточках ниже */
 .money-hero .money-activity-total b { font-size: clamp(20px, 4.4cqi, 30px); font-weight: 600; line-height: 1.1; letter-spacing: -.02em; }
@@ -5194,7 +5194,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-hero .money-activity-total .money-summary-line + .money-summary-line { margin-top: 8px; }
 .money-hero .money-access { margin: 12px 0 0; font-size: 13px; font-weight: 600; color: var(--mm-warning); overflow-wrap: anywhere; }
 /* Сравнение с теми же днями прошлого месяца — маленькая плашка под цифрой */
-.money-delta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 14px 0 0; font-size: 13px; color: var(--g-muted); }
+.money-delta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; font-size: 13px; color: var(--g-muted); }
+.money-delta + .money-hint { margin-top: 6px; }
 .money-delta b { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; background: var(--g-soft);
   border: 1px solid var(--g-line); color: var(--g-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .money-delta[data-dir="up"] b { color: var(--mm-danger); }
@@ -5203,8 +5204,8 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-kpis-wrap { container-type: inline-size; min-width: 0; }
 .money-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 @container (max-width: 620px) { .money-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.money-tile { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 112px; margin: 0;
-  padding: 14px 16px; border-radius: 22px; background: var(--g-card); border: 1px solid var(--g-border); color: var(--g-ink);
+.money-tile { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0;
+  padding: 12px 16px; border-radius: 22px; background: var(--g-card); border: 1px solid var(--g-border); color: var(--g-ink);
   box-shadow: var(--g-shadow); -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3);
   font: inherit; text-align: left; --mm-success: #a9ecc0; --mm-accent: #fff; }
 .money-tile-label { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 650; color: var(--g-muted); }
@@ -5232,6 +5233,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-tip-go:hover, .money-tip-go:focus-visible { color: var(--g-ink); border-color: currentColor; }
 .money-tip-go:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 .money-flow .money-card-head { align-items: center; margin-bottom: 4px; }
+.money-flow-note { margin-top: 4px; font-size: 12px; }
 /* Советы агента (16.12): своя группа над правилами, подпись «агент · обновлено …» */
 .money-advice { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--g-line); }
 .money-advice-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 2px; font-size: 12px; color: var(--g-muted); }
@@ -5266,7 +5268,6 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-stats-chg[data-dir="down"] { color: var(--mm-success); }
 .money-stats .money-fx-note { margin-top: 10px; }
 .money-flow-tools { display: flex; flex-wrap: wrap; gap: 8px; }
-.money-flow > .money-muted { margin-bottom: 8px; }
 .money-activity-total { display: grid; min-width: 0; gap: 4px; }
 .money-summary-line { display: inline-flex; min-width: 0; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
 /* Макс 15.12 «пишу не в строчку валюту»: каждая валюта — своя строка, две валюты рядом не стоят */
@@ -5281,6 +5282,10 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-archive[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
 .money-archive > summary:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 4px; border-radius: 10px; }
 .money-archive[open] > summary { margin-bottom: 6px; }
+/* «Советы» (21.12): свёрнутая карточка внизу; в заголовке — сколько советов и сколько можно сэкономить */
+.money-tips-head { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; margin-right: 12px; }
+.money-tips-sum { font-size: 13px; font-weight: 600; color: var(--g-muted); overflow-wrap: anywhere; }
+.money-tips-sum:empty { display: none; }
 .money-muted { margin: 0; color: var(--g-muted); font-size: 13px; }
 .money-ops-note { margin-bottom: 10px; }
 .money-archive-net { display: grid; gap: 4px; }
@@ -5298,7 +5303,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-seg button:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 1px; }
 .money-seg button[aria-pressed="true"] { background: var(--g-press); color: var(--g-press-ink); box-shadow: 0 1px 3px rgb(0 10 30 / .25); }
 .money-cur:empty { display: none; }
-.money-chart { width: 100%; min-height: 150px; }
+.money-chart { width: 100%; }
 .money-chart svg { display: block; max-width: 100%; height: auto; overflow: visible; }
 .money-chart text { fill: var(--g-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .money-alerts { margin: 0; padding: 0; list-style: none; }
@@ -5391,20 +5396,20 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 /* Узкий экран: одна колонка, сначала сумма, потом то, что требует внимания */
 @media (max-width: 1180px) {
   .money-console, .money-side, .money-main { display: contents; }
-  .money-hero { order: 1; } .money-kpis-wrap { order: 2; } .money-tips { order: 3; } #money-attention { order: 4; } .money-split { order: 5; }
-  .money-budget { order: 6; } .money-flow, .money-stats { order: 7; } .money-activity { order: 8; }
-  #money-scheduled { order: 9; } .money-subs { order: 10; } #money-archive { order: 11; } .money-src { order: 12; }
+  .money-hero { order: 1; } .money-flow { order: 2; } .money-kpis-wrap { order: 3; } #money-attention { order: 4; } .money-split { order: 5; }
+  .money-budget { order: 6; } .money-stats { order: 7; } .money-activity { order: 8; }
+  #money-scheduled { order: 9; } .money-subs { order: 10; } #money-archive { order: 11; } .money-tips { order: 12; } .money-src { order: 13; }
 }
 @media (max-width: 560px), (pointer: coarse) {
   .money-seg button, .money-due-acts button, #money-body .td-fold, .money-total-jump, .money-tip-go { min-height: 44px; }
   .money-hidden > summary { display: flex; align-items: center; min-height: 44px; }
 }
 @media (max-width: 560px) {
-  .money-body { gap: 14px; }
-  .money-card { padding: 16px; border-radius: 22px; }
-  .money-hero { padding: 18px 16px; }
+  .money-body { gap: 12px; }
+  .money-card { padding: 14px 16px; border-radius: 22px; }
+  .money-hero { padding: 16px; }
   .money-kpis { gap: 10px; }
-  .money-tile { min-height: 104px; padding: 12px 14px; border-radius: 20px; }
+  .money-tile { padding: 10px 14px; border-radius: 20px; }
   .money-tips-list > li { grid-template-columns: 30px minmax(0, 1fr); }
   .money-tips-list .money-tip-go { grid-column: 2; justify-self: start; }
   .money-hero .money-filters { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -9637,7 +9642,24 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
               <div class="money-activity-total" id="money-period-total"></div>
             </div>
             <p class="money-delta" id="money-delta" hidden></p>
+            <!-- Макс 21.12 «пропали расходы»: в начале дня или недели итог 0 — рядом вчерашний день или прошлая неделя -->
+            <p class="money-delta money-hint" id="money-hero-hint" aria-live="polite" hidden></p>
             <p class="money-access" id="money-access" role="status" hidden></p>
+          </article>
+          <!-- Макс 21.12 «первое — сколько потрачено за день»: график по дням сразу под главной цифрой -->
+          <article class="money-card money-flow" aria-labelledby="money-flow-title">
+            <header class="money-card-head">
+              <h3 id="money-flow-title">Расходы по дням</h3>
+              <div class="money-flow-tools">
+                <div class="money-seg" role="group" aria-label="Период графика" id="money-range">
+                  <button type="button" data-days="7" aria-pressed="false">7 дней</button>
+                  <button type="button" data-days="31" aria-pressed="true">31 день</button>
+                </div>
+                <div class="money-seg money-cur" role="group" aria-label="Валюта графика, кольца и бюджета" id="money-cur"></div>
+              </div>
+            </header>
+            <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
+            <p class="money-muted money-flow-note">Траты за каждый день, без вычета возвратов</p>
           </article>
           <section class="money-kpis-wrap" aria-label="Коротко о деньгах">
             <div class="money-kpis">
@@ -9663,15 +9685,6 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
               </button>
             </div>
           </section>
-          <article class="money-card money-tips" aria-labelledby="money-tips-title">
-            <header class="money-card-head"><h3 id="money-tips-title">Советы</h3></header>
-            <!-- Макс 16.12 «агент чтобы мог давать советы куда тратить лучше»: советы Jarvis (money-advice.json) — над правилами -->
-            <div class="money-advice" id="money-advice-box" hidden>
-              <p class="money-advice-meta"><span id="money-advice-meta"></span><span class="money-advice-stale" id="money-advice-stale" hidden>советы агента устарели</span></p>
-              <ul class="money-tips-list money-advice-list" id="money-advice" aria-label="Советы агента"></ul>
-            </div>
-            <ul class="money-tips-list" id="money-tips"></ul>
-          </article>
           </div>
           <div class="money-side">
             <article class="money-card money-split" aria-labelledby="money-split-title">
@@ -9684,20 +9697,6 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
             </article>
           </div>
         </div>
-        <article class="money-card money-flow" aria-labelledby="money-flow-title">
-          <header class="money-card-head">
-            <h3 id="money-flow-title">График расходов</h3>
-            <div class="money-flow-tools">
-              <div class="money-seg" role="group" aria-label="Период графика" id="money-range">
-                <button type="button" data-days="7" aria-pressed="false">7 дней</button>
-                <button type="button" data-days="31" aria-pressed="true">31 день</button>
-              </div>
-              <div class="money-seg money-cur" role="group" aria-label="Валюта графика, кольца и бюджета" id="money-cur"></div>
-            </div>
-          </header>
-          <p class="money-muted">По дням, без вычета возвратов</p>
-          <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
-        </article>
         <!-- Макс 16.12 «статистику веди»: месяцы, среднее и категории из money-stats.json (Jarvis), всё в рублях -->
         <article class="money-card money-stats" id="money-stats" aria-labelledby="money-stats-title" hidden>
           <header class="money-card-head"><h3 id="money-stats-title">Статистика</h3><span class="money-muted" id="money-stats-note"></span></header>
@@ -9742,6 +9741,16 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
                 <div class="money-chip"><span>Сегодня</span><div class="money-archive-net" id="money-today"></div></div>
                 <div class="money-chip"><span>С понедельника</span><div class="money-archive-net" id="money-week"></div></div>
               </div>
+            </details>
+            <!-- Макс 21.12 «советы перемести вниз и просто дай карточку, которая раскрывается»: одна свёрнутая карточка.
+                 Советы Jarvis (money-advice.json, Макс 16.12) — над советами-правилами. -->
+            <details class="money-card money-archive money-tips" id="money-tips-card">
+              <summary><span class="money-tips-head"><span id="money-tips-title">Советы</span> <span class="money-tips-sum" id="money-tips-sum"></span></span></summary>
+              <div class="money-advice" id="money-advice-box" hidden>
+                <p class="money-advice-meta"><span id="money-advice-meta"></span><span class="money-advice-stale" id="money-advice-stale" hidden>советы агента устарели</span></p>
+                <ul class="money-tips-list money-advice-list" id="money-advice" aria-label="Советы агента"></ul>
+              </div>
+              <ul class="money-tips-list" id="money-tips" aria-label="Советы по данным"></ul>
             </details>
             <article class="money-card money-src" aria-labelledby="money-sources-title">
               <header class="money-card-head"><h3 id="money-sources-title">Источники данных</h3></header>
@@ -17277,7 +17286,7 @@ function moneyChart() {
     return;
   }
   // Ширина — настоящая ширина блока: подписи не сжимаются на телефоне
-  const W = Math.max(280, Math.round(box.clientWidth || 640)), H = 170, L = 52, R = 8, T = 10, B = 24;
+  const W = Math.max(280, Math.round(box.clientWidth || 640)), H = 150, L = 52, R = 8, T = 10, B = 24;
   const max = Math.max(...series.map(p => p[1]), 1);
   const nice = (() => { const e = 10 ** Math.floor(Math.log10(max)); for (const k of [1, 2, 2.5, 5, 7.5, 10]) if (k * e >= max) return k * e; return 10 * e; })();
   const x = i => L + (series.length === 1 ? 0 : i * (W - L - R) / (series.length - 1));
@@ -17408,7 +17417,8 @@ function moneyNetSummary(totals, label, labelClass) {
 }
 // Макс 15.12: за итогом периода — все операции периода (period_ops от Jarvis), порциями по 50, чтобы страница не тяжелела.
 // Без period_ops — как раньше: последние 30 из recent.
-const MONEY_OPS_CHUNK = 50;
+// Макс 21.12 «компактнее, без пустых мест»: первая порция — 20 операций, рядом с колонкой справа не тянется лента
+const MONEY_OPS_CHUNK = 20;
 let moneyOpsLimit = MONEY_OPS_CHUNK;
 const MONEY_FRESH = [['sms', 'SMS'], ['applepay', 'Apple Pay'], ['bank', 'Банк'], ['mail', 'Почта']];
 const moneyParisDay = when => when.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -17678,6 +17688,43 @@ function moneyFxSum(rates, fxCur, items) {
   }
   return cents / 100;
 }
+// Макс 21.12 «пропали расходы»: в начале дня или недели итог 0 — подсказка «вчера …» или «прошлая неделя …».
+// Траты из графика по дням (spend.daily, без вычета возвратов) в выбранной валюте тем же moneyFxSum; нет курса —
+// по валютам как есть. Дня нет в данных или сумма не число — подсказки нет (неизвестно ≠ 0).
+const moneyShiftDay = (day, days) => { const when = new Date(`${day}T00:00:00Z`); when.setUTCDate(when.getUTCDate() + days); return when.toISOString().slice(0, 10); };
+function moneyDailyTotal(spend, rates, fxCur, from, to) {
+  const daily = spend.daily && typeof spend.daily === 'object' ? spend.daily : null;
+  if (!daily || !moneyValidDay(from) || !moneyValidDay(to)) return '';
+  const items = [], covered = new Set();
+  for (const [currency, series] of Object.entries(daily)) {
+    for (const point of Array.isArray(series) ? series : []) {
+      const day = Array.isArray(point) ? moneyValidDay(point[0]) : '';
+      if (!day || day < from || day > to) continue;
+      if (!Number.isFinite(point[1])) return '';
+      covered.add(day);
+      if (point[1]) items.push([currency, point[1], day]);
+    }
+  }
+  if (!covered.has(from) || !covered.has(to)) return '';
+  if (!items.length) return 'трат нет';
+  const fx = moneyFxSum(rates, fxCur, items);
+  if (typeof fx === 'number') return moneyFmt(fx, fxCur, 0);
+  const cents = {};
+  for (const [currency, amount] of items) cents[currency] = (cents[currency] || 0) + moneyCents(amount);
+  const raw = Object.fromEntries(Object.entries(cents).map(([currency, value]) => [currency, value / 100]));
+  return moneyCurrencies(raw).map(currency => moneyFmt(raw[currency], currency, 0)).join(' + ');
+}
+// «Советы» свёрнуты (Макс 21.12): в заголовке — сколько советов и самый крупный совет агента по экономии.
+// Устаревшие советы агента (ревью #408) — без суммы: в заголовке «советы агента устарели», старое не выдаём за свежее.
+let moneyRuleTips = 0, moneyAdviceTips = 0, moneyAdviceSaving = 0, moneyAdviceStale = false;
+function moneyTipsSummary() {
+  const count = moneyRuleTips + moneyAdviceTips;
+  const text = [count ? String(count) : moneyAdviceStale ? '' : 'всё спокойно',
+    moneyAdviceStale ? 'советы агента устарели'
+      : moneyAdviceSaving > 0 ? `самый крупный совет ≈ ${moneyRub(moneyAdviceSaving, 0)}` : ''].filter(Boolean).join(' · ');
+  const box = document.getElementById('money-tips-sum');
+  if (box.textContent !== text) box.textContent = text;
+}
 const MONEY_PERIOD_WORD = { today: 'за день', week: 'за неделю', month: 'за месяц', year: 'за год' };
 function moneyRenderDept(data, now) {
   const spend = data.spend || {}, subs = data.subscriptions || {}, fin = data.finance || {};
@@ -17705,12 +17752,33 @@ function moneyRenderDept(data, now) {
 
   // «Сегодня» и «Неделя» — итоги Jarvis за день данных и с понедельника
   const monday = moneyPeriodRange(spend, now, 'week').start;
+  // Итог периода — известный ноль: 0 в выбранной валюте или все суммы по валютам 0 и расходов в списке нет
+  const zero = (period, from) => {
+    if (!asOf) return false;
+    const fx = fxRow ? fxRow[period] : null;
+    if (typeof fx === 'number') return fx === 0;
+    const raw = spend[period];
+    return Boolean(raw) && typeof raw === 'object' && Object.values(raw).every(value => value === 0) && !spendIn(from, end);
+  };
+  // Подсказка в начале периода: вчерашний день; на неделе — прошлая неделя (и в понедельник, пока неделя пустая)
+  const hints = {
+    today: zero('today', end) ? [end === today ? 'вчера' : moneyDay(moneyShiftDay(end, -1)), moneyDailyTotal(spend, rates, fxCur, moneyShiftDay(end, -1), moneyShiftDay(end, -1))] : null,
+    week: zero('week', monday) || (asOf && end === monday) ? ['прошлая неделя', moneyDailyTotal(spend, rates, fxCur, moneyShiftDay(monday, -7), moneyShiftDay(monday, -1))] : null,
+  };
   for (const [id, period, from, note] of [['today', 'today', end, end === today ? '' : `за ${moneyDay(end)}`],
     ['week', 'week', monday, end === today ? 'с понедельника' : `${moneyDay(monday)} — ${moneyDay(end)}`]]) {
     const fx = fxRow ? fxRow[period] : null;
-    set(id, moneyTileHtml(fxCur, fx, asOf ? spend[period] : null, 'Трат нет', spendIn(from, end)), note,
+    const hint = hints[period] && hints[period][1] ? hints[period].join(' ') : '';
+    // В понедельник «с понедельника» — это сегодня: остаётся только прошлая неделя
+    const base = hint && period === 'week' && end === monday && end === today ? '' : note;
+    set(id, moneyTileHtml(fxCur, fx, asOf ? spend[period] : null, 'Трат нет', spendIn(from, end)), [base, hint].filter(Boolean).join('\n'),
       typeof fx === 'number' ? dayTitle : '');
   }
+  const heroHint = document.getElementById('money-hero-hint');
+  const heroPair = hints[moneyPeriod] && hints[moneyPeriod][1] ? hints[moneyPeriod] : null;
+  const heroHtml = heroPair ? `<span>${mediaEsc(heroPair[0][0].toUpperCase() + heroPair[0].slice(1))}</span> <b>${mediaEsc(heroPair[1])}</b>` : '';
+  if (heroHint.innerHTML !== heroHtml) heroHint.innerHTML = heroHtml;
+  heroHint.hidden = !heroHtml;
 
   // «Доход» — поступления на карты за выбранный период, без переводов между своими
   const incomes = ops.filter(op => op.kind === 'income' && op.internal !== true && Number.isFinite(op.amount) && inRange(op, start, end));
@@ -17828,6 +17896,8 @@ function moneyRenderDept(data, now) {
     tipsBox.innerHTML = tipsHtml;
     if (focused) tipsBox.querySelector(`[data-money-goto="${focused}"]`)?.focus({ preventScroll: true });
   }
+  moneyRuleTips = Math.min(tips.length, 4);
+  moneyTipsSummary();
 }
 // «Статистика» (Макс 16.12 «статистику веди»): money-stats.json от Jarvis — месяцы, среднее за полный месяц, категории.
 // Суммы — целые копейки и только в рублях: при «€»/«$» карточка честно подписана «в ₽», без пересчёта по сегодняшнему курсу.
@@ -17956,6 +18026,10 @@ function moneyRenderAdvice(advice, now) {
   const fresh = at && Number.isFinite(at.getTime()) && now - at <= MONEY_ADVICE_FRESH_MS;
   const stale = Boolean(advice) && (advice.status !== 'ok' || !fresh);
   box.hidden = !advice || typeof advice !== 'object' || (!items.length && !stale);
+  moneyAdviceTips = box.hidden ? 0 : items.length;
+  moneyAdviceSaving = box.hidden ? 0 : Math.max(0, ...items.map(a => (moneyIsCents(a.saving_cents) ? a.saving_cents : 0)));
+  moneyAdviceStale = !box.hidden && stale;
+  moneyTipsSummary();
   if (box.hidden) { document.getElementById('money-advice').textContent = ''; return; }
   const when = at && Number.isFinite(at.getTime())
     ? at.toLocaleString('ru-RU', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
@@ -18123,6 +18197,13 @@ document.addEventListener('click', event => {
     moneyPeriod = period.dataset.moneyPeriod;
     moneyOpsLimit = MONEY_OPS_CHUNK;
     document.querySelectorAll('#money-periods button').forEach(button => button.setAttribute('aria-pressed', String(button === period)));
+    // График по дням следует за периодом (Макс 21.12): день и неделя — 7 дней, месяц и год — 31 день
+    const days = moneyPeriod === 'today' || moneyPeriod === 'week' ? 7 : 31;
+    if (days !== moneyDays) {
+      moneyDays = days;
+      document.querySelectorAll('#money-range button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.days) === days)));
+      moneyChart();
+    }
     moneyRenderPeriod(moneyData.spend || {}, new Date());
     moneyFoldAll();
     return;

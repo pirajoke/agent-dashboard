@@ -98,6 +98,9 @@ async function check(browser, width, scheme) {
   const open = async () => {
     await page.goto('http://dashboard.test/?tab=money');
     await until(async () => (await page.locator('#money-body').isVisible()) && (await page.locator('#money-tips li').count()) > 0, 'Money did not render');
+    // «Советы» — свёрнутая карточка внизу (Макс 21.12): раскрываем, чтобы проверить содержимое
+    assert.equal(await page.locator('#money-tips-card').evaluate(details => details.open), false);
+    await page.locator('#money-tips-card').evaluate(details => { details.open = true; });
   };
 
   try {
@@ -111,7 +114,7 @@ async function check(browser, width, scheme) {
 
     // Статистика: карточка сразу после графика, в рублях, с датой начала
     assert.equal(await card.isVisible(), true);
-    assert.equal(await page.evaluate(() => document.querySelector('.money-flow').nextElementSibling.id), 'money-stats');
+    assert.equal(await page.evaluate(() => document.querySelector('.money-console').nextElementSibling.id), 'money-stats');
     assert.equal(clean(await page.locator('#money-stats-note').textContent()), 'в ₽ · с 1 окт. 2024 г.');
     assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean),
       ['В среднем за месяц 48 734 ₽', 'январь 2025, неполный 12 346 ₽']);
@@ -154,6 +157,8 @@ async function check(browser, width, scheme) {
       'Fixture: еда дороже обычного Fixture text about food spending this month. Fixture Food · можно сэкономить ≈ 1 500 ₽',
       'Fixture: без суммы Fixture text without saving.',
     ]);
+    // В заголовке свёрнутой карточки: 2 совета агента + 2 по правилам, самая большая экономия
+    assert.equal(clean(await page.locator('#money-tips-card > summary').textContent()), 'Советы 4 · самый крупный совет ≈ 1 500 ₽');
     const order = await page.evaluate(() => document.getElementById('money-advice-box').getBoundingClientRect().bottom
       <= document.getElementById('money-tips').getBoundingClientRect().top + .5);
     assert.equal(order, true, 'Agent advice above rule tips');
@@ -181,7 +186,7 @@ async function check(browser, width, scheme) {
     const ratios = await page.evaluate(contrast, { backdrop, selectors: [
       '#money-stats-note', '#money-stats-sum span', '#money-stats-legend', '#money-stats-cats > li > b', '#money-stats-cats > li > span:last-child',
       '.money-stats-chg[data-dir="up"]', '.money-stats-chg[data-dir="down"]', '.money-stats-chg[data-dir="none"]', '#money-stats-fx',
-      '#money-advice-meta', '#money-advice > li p', '.money-advice-foot', '.money-advice-foot b'] });
+      '#money-advice-meta', '#money-advice > li p', '.money-advice-foot', '.money-advice-foot b', '#money-tips-sum'] });
     for (const [selector, ratio] of ratios) assert.ok(ratio >= 4.5, `Contrast ${selector} ${ratio.toFixed(2)} in ${scheme}`);
 
     if (shots) {
@@ -252,10 +257,13 @@ async function check(browser, width, scheme) {
     assert.equal(await page.locator('#money-advice-stale').isVisible(), true);
     assert.equal(clean(await page.locator('#money-advice-stale').textContent()), 'советы агента устарели');
     assert.equal(await page.locator('#money-advice > li').count(), 2);
+    // Ревью #408: в заголовке свёрнутой карточки у устаревших советов нет суммы экономии — только пометка
+    assert.equal(clean(await page.locator('#money-tips-sum').textContent()), '4 · советы агента устарели');
     payload = base();
     payload.advice.updated_at = '2025-01-06T09:00:00+01:00';
     await open();
     assert.equal(await page.locator('#money-advice-stale').isVisible(), true);
+    assert.doesNotMatch(await page.locator('#money-tips-sum').textContent(), /₽/, 'No saving from advice older than 48 hours');
     payload = base();
     payload.advice.updated_at = '2025-01-06T14:00:00+01:00';  // 47 часов — ещё свежие
     await open();
@@ -270,6 +278,7 @@ async function check(browser, width, scheme) {
     await open();
     assert.equal(await adviceBox.isVisible(), false);
     assert.equal(await page.locator('#money-tips > li').count(), 2);
+    assert.equal(clean(await page.locator('#money-tips-sum').textContent()), '2');
 
     // Нет ни одного полного месяца — пометка «копится», но график и суммы уже видны; без среднего (ревью #389)
     payload = base();
