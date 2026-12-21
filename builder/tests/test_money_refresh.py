@@ -1434,10 +1434,53 @@ async function check(browser, width) {
     assert.equal(await note('today'), 'вчера 50 ₽');
     await period('week');
     assert.equal(clean(await hint.textContent()), 'Прошлая неделя 400 ₽');
+    // Макс 21.12: неделя без операций — в ленте прошлая неделя с подписью, строки те же (описание и сумма)
+    const fallback = page.locator('#money-ops-fallback');
+    const opsText = async () => (await page.locator('#money-spend-ops .money-op-main b').allTextContents()).map(clean);
+    assert.equal(await fallback.isVisible(), true);
+    assert.equal(clean(await fallback.textContent()), 'На этой неделе операций нет · прошлая неделя, 30 дек. — 5 янв.');
+    assert.deepEqual((await opsText()).sort(), ['Fixture Rub Salary', 'Между своими', 'Между своими'].sort());
+    assert.equal(clean(await page.locator('#money-period-dates').textContent()), '30 дек. 2024 г. — 5 янв. 2025 г.');
+    assert.equal(await page.locator('#money-period-total [data-money-jump]').count(), 0, 'Zero total does not jump to last week');
+    // «День»: вчерашние операции, подсказка в hero ведёт к ним
+    await period('today');
+    assert.equal(clean(await fallback.textContent()), 'Сегодня операций нет · вчера, 5 янв.');
+    assert.deepEqual((await opsText()).sort(), ['Между своими', 'Между своими']);
+    assert.match(clean(await page.locator('#money-spend-ops time').first().textContent()), /^Вчера, 5 января/);
+    await hint.locator('[data-money-jump]').click();
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'money-spend-ops');
+    // Месяц: свои операции, без подписи о прошлом периоде
+    await period('month');
+    assert.equal(await fallback.isVisible(), false);
+    // Сегодня операция есть — только сегодняшние строки, вчерашние не подмешиваются
+    payload.spend.period_ops.push(op('2025-01-06', 'purchase', 5, 'RUB', 'Fixture Monday Buy'));
+    await open();
+    await period('today');
+    assert.equal(await fallback.isVisible(), false);
+    assert.deepEqual(await opsText(), ['Fixture Monday Buy']);
+    await period('week');
     assert.equal(await page.locator('#money-range [data-days="7"]').getAttribute('aria-pressed'), 'true', 'Chart follows the period');
     await period('month');
     assert.equal(await page.locator('#money-range [data-days="31"]').getAttribute('aria-pressed'), 'true');
+    // Ревью #409: в прошлой неделе больше 20 операций — «Показать ещё» листает и её, итог дня сходится со строками
+    payload.spend.period_ops = payload.spend.period_ops.filter(item => item.date < '2025-01-06')
+      .concat(Array.from({ length: 25 }, (_, i) => op('2025-01-02', 'purchase', 1, 'RUB', `Fixture Last Week ${i + 1}`)));
+    await open();
+    await period('week');
+    const lastWeekMore = page.locator('#money-ops-more');
+    assert.equal(clean(await lastWeekMore.textContent()), 'Показать ещё 8 из 8');
+    assert.equal(await page.locator('#money-spend-ops .money-day-ops > li').count(), 20);
+    await lastWeekMore.click();
+    assert.equal(await page.locator('#money-spend-ops .money-day-ops > li').count(), 28);
+    assert.equal(await lastWeekMore.count(), 0);
+    // Среда, на неделе операций нет — прошлая неделя не подставляется: это не начало недели
     await page.clock.setSystemTime(new Date('2025-01-08T12:00:00Z'));
+    payload = base();
+    payload.spend.period_ops = payload.spend.period_ops.filter(item => item.date < '2025-01-06');
+    await open();
+    await period('week');
+    assert.equal(await page.locator('#money-ops-fallback').isVisible(), false);
+    assert.match(clean(await page.locator('#money-spend-ops').textContent()), /В ленте нет операций за этот период/);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
