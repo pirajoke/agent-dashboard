@@ -156,6 +156,20 @@ class NetworkCopyTest(unittest.TestCase):
         self.record.assert_not_called()
         self.assertEqual(len(self.buffer.created), 1)
 
+    def test_a_check_nobody_runs_gives_the_post_back_to_the_owner(self):
+        self.refuse()
+        planned = self.due + media_schedule.NETWORK_CHECKS[0]
+        # The lane lost Buffer: no look is made. A look that can still be repeated keeps the lock.
+        still = self.queue_row(self.row["id"], planned + media_schedule.CHECK_PATIENCE)
+        self.assertEqual((still["network_check"], still["actions"]), (True, []))
+        later = planned + media_schedule.NETWORK_CHECK_ABANDONED + timedelta(minutes=1)
+        row = self.queue_row(self.row["id"], later)
+        self.assertNotIn("network_check", row)
+        self.assertEqual((row["status"], row["actions"]), ("blocked", ["edit", "cancel"]))
+        media_schedule.cancel(self.schedule, row["id"], db_path=self.db, now=later)
+        self.assertEqual(self.queue_row(self.row["id"], later)["status"], "cancelled")
+        self.assertEqual(len(self.buffer.created), 1)
+
     def test_other_posts_with_similar_text_are_not_taken_for_ours(self):
         self.refuse()
         self.network_copy(timedelta(minutes=1), text="Example caption, again.")
@@ -343,9 +357,10 @@ class NetworkCopyReportTest(unittest.TestCase):
                "published_at": "2026-12-17T12:01:27Z"}
         report = media_day_report.summarize(now.date(), now=now, rows=[out], pauses={}, metrics={})
         self.assertEqual((report["totals"]["published_count"], report["totals"]["failed"]), (1, 0))
-        finished = {**row, "network_check_at": None}
-        report = media_day_report.summarize(now.date(), now=now, rows=[finished], pauses={}, metrics={})
-        self.assertEqual(report["totals"]["failed"], 1)
+        for ended in (None, "2026-12-15T12:00:00+00:00"):  # finished, or nobody has looked for two days
+            report = media_day_report.summarize(now.date(), now=now, rows=[{**row, "network_check_at": ended}],
+                                                pauses={}, metrics={})
+            self.assertEqual(report["totals"]["failed"], 1)
 
 
 if __name__ == "__main__":

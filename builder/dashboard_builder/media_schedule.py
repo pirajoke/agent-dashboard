@@ -36,13 +36,16 @@ RESTRICTION_PAUSE = timedelta(hours=24)
 # record of it some minutes later. A refused post is looked for at these ages of its attempt.
 NETWORK_CHECKS = (timedelta(minutes=2), timedelta(minutes=5), timedelta(minutes=15), timedelta(hours=1),
                   timedelta(hours=4), timedelta(hours=12), timedelta(hours=24))
+# A working lane gives a look up a day after it was due. When nobody looks at all (Buffer was
+# disconnected), the post goes back to the owner instead of being "checked" forever.
+NETWORK_CHECK_ABANDONED = 2 * CHECK_PATIENCE
 MAX_QUEUED = 90
 CAPACITY_STATUSES = ("queued", "sending", "published")
 # Finished posts shown with the queue. A post that waits or needs the owner is never left out.
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
                "owner_cancelled, format, delivery_retries, substr(payload, 1, 1) = '{' AS has_draft, "
-               "cover IS NOT NULL AS has_cover, network_check_at IS NOT NULL AS network_checking")
+               "cover IS NOT NULL AS has_cover, network_check_at")
 # The post reached the provider, or may have: it never goes back into the plan from here.
 SENT_REASONS = ("reconciliation_required", "delivery_failed", "provider_restricted")
 PROTECTED_REASONS = (*SENT_REASONS, "delivery_retry")
@@ -282,24 +285,29 @@ def _public_row(row, now: datetime) -> dict:
             result[key] = row[key]
     if row["owner_cancelled"]:
         result["reason"] = "owner_cancelled"
-    if _checking_network(row):
+    if _checking_network(row, now):
         result["network_check"] = True
     if row["format"] == "video":
         result["format"] = "video"
     if result["status"] == "sending" and max(row["claimed_at"], row["lease_until"] or "") <= _stamp(now - STALE_CLAIM):
         result.update(status="blocked", reason="reconciliation_required")
     return {**result, "text": row["text"] or "", "image_count": row["image_count"] or 0,
-            "has_cover": bool(row["has_cover"]), "has_draft": bool(row["has_draft"]), "actions": _actions(row)}
+            "has_cover": bool(row["has_cover"]), "has_draft": bool(row["has_draft"]), "actions": _actions(row, now)}
 
 
-def _checking_network(row) -> bool:
-    checking = row["network_checking"] if "network_checking" in row.keys() else row["network_check_at"] is not None
-    return bool(checking) and row["status"] == "blocked" and row["reason"] == "provider_restricted"
+def network_check_open(check_at: str | None, now: datetime) -> bool:
+    """Whether the next look at the network, planned for `check_at`, is still to be expected."""
+    return check_at is not None and now <= datetime.fromisoformat(check_at) + NETWORK_CHECK_ABANDONED
 
 
-def _actions(row) -> list[str]:
+def _checking_network(row, now: datetime) -> bool:
+    return (row["status"] == "blocked" and row["reason"] == "provider_restricted"
+            and network_check_open(row["network_check_at"], now))
+
+
+def _actions(row, now: datetime) -> list[str]:
     """What the owner can still do with this row; the page shows exactly these buttons."""
-    if _checking_network(row):
+    if _checking_network(row, now):
         return []  # The post may be out: nothing may send it, or a copy of it, again yet.
     if row["status"] == "queued":
         return ["cancel", "now", "move"] if row["delivery_retries"] else ["cancel", "now", "move", "edit"]
@@ -534,7 +542,7 @@ def _owned_row(config: dict, job_id: object, action: str, db_path, now: datetime
             raise ScheduleError("job_not_found", 404)
         # Repeating a stop or a return after a lost reply is harmless.
         done = {"cancel": "cancelled", "restore": "queued"}.get(action) == row["status"]
-        if not done and action not in _actions(row):
+        if not done and action not in _actions(row, now):
             raise ScheduleError("job_already_claimed", 409)
         yield conn, row
 

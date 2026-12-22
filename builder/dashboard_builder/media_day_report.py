@@ -195,7 +195,8 @@ def summarize(day, *, now, rows, pauses, metrics):
             if not arrived:
                 continue
             group, note = "failed", f"Опубликовано позже · {_stamp_local(arrived)}"
-        elif status == "blocked" and reason == "provider_restricted" and row.get("network_check_at"):
+        elif (status == "blocked" and reason == "provider_restricted"
+              and media_schedule.network_check_open(row.get("network_check_at"), now)):
             # Such posts often go out all the same; the outcome is unknown until the check ends.
             group, note = "pending", REASONS["network_check"]
         elif status in ("blocked", "missed", "cancelled"):
