@@ -361,6 +361,11 @@ class ReportTest(unittest.TestCase):
 
     def test_dispatch_counts_terminal_misses_before_the_slot_and_dedupes_the_reason(self):
         day = self.dispatch_restriction(per_day=0)
+        report_data, _ = self.get(now=day + timedelta(hours=15))
+        # Until the network check ends, the refused post is not counted as missed.
+        self.assertEqual((report_data["totals"]["failed"], report_data["totals"]["pending"]), (2, 1))
+        with media_schedule._db(self.db) as conn, conn:  # the check found no copy of the post
+            conn.execute("UPDATE media_schedule_queue SET network_check_at = NULL")
         report_data, lanes = self.get(now=day + timedelta(hours=15))
         totals = report_data["totals"]
         self.assertEqual((totals["plan"], totals["due"], totals["failed"], totals["ahead"]), (3, 3, 3, 0))

@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 import re
 import time
+import unicodedata
 from urllib import error, request
 from urllib.parse import urlsplit
 
@@ -56,6 +57,13 @@ _RECENT = ("query($input: PostsInput!) { posts(first: 50, input: $input) "
 _SENT = ("query($input: PostsInput!, $after: String) { posts(first: 50, input: $input, after: $after) "
          "{ edges { node { id status text channelId externalLink createdAt sentAt assets { id source } } } "
          "pageInfo { hasNextPage endCursor } } }")
+# Instagram can flag a post as spam and publish it anyway. Buffer then syncs the network's own record
+# of it into the channel (status sent, via network) a minute or more later.
+_NETWORK = ("query($input: PostsInput!, $after: String) { posts(first: 50, input: $input, after: $after) "
+            "{ edges { node { id status via text channelId externalLink createdAt sentAt } } "
+            "pageInfo { hasNextPage endCursor } } }")
+NETWORK_WINDOW = timedelta(hours=25)  # how long after the attempt the network's record may appear
+NETWORK_PAGES = 4
 _TRANSIENT = re.compile(
     r"\b(?:unknown error|please retry|try again|temporar(?:y|ily)|transient|"
     r"time[ -]?outs?|timed out|connection reset|internal server error|bad gateway|"
@@ -538,6 +546,98 @@ def _find_sent(manifest, settings, client, channel_id, since, assets) -> dict | 
             return None
         cursors.add(cursor)
         variables["after"] = cursor
+
+
+def _same_words(text: object) -> str:
+    return " ".join(unicodedata.normalize("NFC", str(text or "")).split())
+
+
+def _network_copies(manifest, settings, client, channel_id, since, own_ids) -> list[dict]:
+    """The network's records of a post with this text, created after the attempt and within a day of it."""
+    text = _same_words(manifest["text"] if manifest["platform"] == "x" else manifest["caption"])
+    variables = {"input": {"organizationId": settings["organization_id"],
+                           "filter": {"channelIds": [channel_id], "status": ["sent"]},
+                           "sort": [{"field": "createdAt", "direction": "desc"}]}}
+    found, cursors = {}, set()
+    for _ in range(NETWORK_PAGES):
+        page = _read(client, _NETWORK, variables).get("posts")
+        edges = page.get("edges") if isinstance(page, dict) else None
+        info = page.get("pageInfo") if isinstance(page, dict) else None
+        if not isinstance(edges, list) or not isinstance(info, dict):
+            raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+        older = False
+        for edge in edges:
+            node = edge.get("node") if isinstance(edge, dict) else None
+            if not isinstance(node, dict):
+                continue
+            try:
+                created = media_direct_publish.parse_timestamp(node.get("createdAt"))
+                if created.tzinfo is None:
+                    raise ValueError
+            except ValueError:
+                continue  # Without its creation time a record can't be placed after the attempt.
+            if created < since:
+                older = True
+                continue
+            if (created > since + NETWORK_WINDOW or node.get("channelId") != channel_id
+                    or node.get("status") != "sent" or str(node.get("via") or "").lower() != "network"
+                    or node.get("id") in own_ids or _same_words(node.get("text")) != text):
+                continue
+            published = _receipt_details(manifest, node)
+            if published is not None:
+                found[published["url"]] = published
+        cursor = info.get("endCursor")
+        if older or info.get("hasNextPage") is not True:
+            return list(found.values())
+        if not isinstance(cursor, str) or not cursor or cursor in cursors:
+            raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+        cursors.add(cursor)
+        variables["after"] = cursor
+    raise CheckLater("buffer_check_failed", RATE_LIMIT_WAIT)
+
+
+def find_network_copy(manifest: dict, journal_path: Path, settings: dict, client, record: Callable[[dict], dict], *,
+                      since: datetime, dry_run: bool = False) -> dict | None:
+    """After a restriction refusal, look whether the post went out after all. Never sends anything.
+
+    Returns the receipt when exactly one record of the network has this text, None when there is
+    none or more than one, and raises CheckLater when Buffer could not be read. With dry_run the
+    journal and «Медиа» stay untouched and the receipt only carries the link.
+    """
+    try:
+        with media_direct_publish._locked_journal(journal_path):
+            journal = media_direct_publish._Journal(journal_path, None)
+            if journal.state.get("receipt") is not None:
+                return journal.state["receipt"]
+            if journal.state.get("media_record") is None:
+                previous = journal.state.get("previous_buffer_post") or {}
+                own = [post_id for post_id in (journal.state.get("buffer_post"), previous.get("id"))
+                       if isinstance(post_id, str) and _ID.fullmatch(post_id)]
+                if journal.state.get("transport") != "buffer" or not own:
+                    return None
+                channel_id = settings["channels"][manifest["platform"]]
+                # Buffer may also have turned its own post into a sent one.
+                published = _receipt_details(manifest, _post(client, own[0], channel_id))
+                if published is None:
+                    copies = _network_copies(manifest, settings, client, channel_id, since, set(own))
+                    published = copies[0] if len(copies) == 1 else None
+                if published is None:
+                    return None
+                if dry_run:
+                    return {"status": "published", "url": published["url"], "dry_run": True}
+                journal.save(media_record={
+                    **published, "platform": manifest["platform"], "title": manifest["title"],
+                    "status": "published", "source_kind": "buffer",
+                })
+            elif dry_run:
+                return {"status": "published", "url": journal.state["media_record"]["url"], "dry_run": True}
+            return media_direct_publish.finish(manifest, journal, record)
+    except Rejected:
+        return None  # No journal: nothing of ours reached Buffer.
+    except CheckLater:
+        raise
+    except PublishError as exc:
+        raise CheckLater(str(exc), RATE_LIMIT_WAIT) from None
 
 
 def _recover_delivery(manifest, settings, journal, client, post, channel_id, compacted) -> dict | None:

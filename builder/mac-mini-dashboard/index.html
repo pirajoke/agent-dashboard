@@ -20503,7 +20503,9 @@ function mcCollect() {
         if (mcGone(row)) continue;
         item.state = 'stopped';
       } else {
-        const why = row.reason === 'provider_restricted'
+        const why = row.network_check
+          ? `Instagram ответил, что пост похож на спам, но такие посты часто всё равно выходят. Проверяем, вышел ли он; повторно пост не уйдёт.${mcPaused(platform) ? ' Канал на паузе 24 часа.' : ''}`
+          : row.reason === 'provider_restricted'
           ? `Instagram посчитал пост спамом. ${mcPaused(platform) ? 'Канал на паузе 24 часа' : 'Пауза канала закончилась'}${actions.includes('edit') ? '; пост можно поправить и вернуть.' : '.'}`
           : MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.';
         Object.assign(item, { state: 'decide', why });
