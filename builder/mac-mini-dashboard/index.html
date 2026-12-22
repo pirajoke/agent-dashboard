@@ -4592,6 +4592,24 @@ button.mc-gap:hover { border-color: var(--mm-ink); color: var(--mm-ink); }
 .mg-tags { max-width: 175px; color: var(--mm-muted); overflow-wrap: anywhere; }
 .mg-age { display: inline-block; padding: 2px 6px; border-radius: 8px; background: rgb(255 255 255 / .13); white-space: nowrap; }
 .mg-legend { margin-top: 10px; }
+/* «Вручную»: the same cards, table and dialog as autoposting and «Новый пост». */
+#mg-auto, #mg-manual { display: contents; }
+#mc-growth > .mg-modes { justify-self: start; margin: 0; }
+.mg-brands.is-manual { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mg-brands.is-manual .mc-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#mc-growth .mg-brand-head > .mc-net { width: 38px; height: 38px; border-radius: 11px; }
+#mgm-results, #mgm-controls { display: grid; gap: 12px; min-width: 0; }
+.mg-brand-head small a { color: inherit; text-underline-offset: 3px; }
+.mg-list-head .mc-btn { min-height: 40px; }
+.mg-table .mg-update { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.mg-empty { margin: 4px 0 0; font-size: 14px; }
+.mg-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mc-to.mg-manual-to { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mc-form .mg-manual-to label { flex-direction: column; justify-content: center; gap: 6px; min-height: 78px; text-align: center; }
+.mg-manual-to label > span:last-child { max-width: 100%; }
+.mg-fix summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; font-weight: 700; cursor: pointer; }
+.mg-fix:not([open]) { padding-block: 6px; }
+.mg-fix .mc-btns { margin-top: 2px; }
 @media (max-width: 820px) {
   #mc-growth { gap: 12px; }
   .mg-mobile { display: block !important; }
@@ -4618,6 +4636,10 @@ button.mc-gap:hover { border-color: var(--mm-ink); color: var(--mm-ink); }
   .mg-card-metrics dt { color: var(--mm-muted); font-size: 11.5px; }
   .mg-card-metrics dd { margin: 0; overflow-wrap: anywhere; font-weight: 650; }
   .mg-post-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .mg-brands.is-manual { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .mg-brands.is-manual .mg-brand { gap: 10px; padding: 12px 13px; }
+  .mg-brands.is-manual .mc-stats > div { padding: 7px 8px; }
+  .mg-post-foot .mc-btn { margin-left: auto; min-height: 40px; }
 }
 @media (max-width: 1180px) { #mc-console { grid-template-columns: minmax(0, 1fr); } .mc-side { display: contents; } [data-mc-col="plan"] { order: 1; } [data-mc-col="decide"] { order: 2; } [data-mc-col="out"] { order: 3; } [data-mc-col="drafts"] { order: 4; } #mc-jump { display: block; } }
 @media (prefers-reduced-transparency: reduce) { .mc-glass, .mc-film { background: #22344d; -webkit-backdrop-filter: none; backdrop-filter: none; } }
@@ -5016,16 +5038,16 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 }
 @media (prefers-reduced-motion: reduce) { .media-hours li { transition: none; } }
 /* «Новый пост» looks like «Сколько постов в день» (Max 2026-12-14: «как в восьмом … одна плашка, логичная, похожая») */
-.platform-archive-dialog.media-post-dialog.mc-dialog:has([data-mc-compose]) { width: min(480px, calc(100vw - 32px)); max-height: min(94vh, 960px); border-radius: 26px; background: var(--mc-card); }
-.media-post-dialog:has([data-mc-compose]) .platform-archive-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 22px 20px 18px 24px; border: 0; background: none; }
-.media-post-dialog:has([data-mc-compose]) .platform-archive-head > svg { display: none; }
-.media-post-dialog:has([data-mc-compose]) .platform-archive-head h3 { font-size: 22px; line-height: 1.2; letter-spacing: -.015em; }
-.media-post-dialog:has([data-mc-compose]) .platform-archive-head p:not([hidden]) { display: block; margin: 0; font-size: 14px; }
-.media-post-dialog:has([data-mc-compose]) .platform-archive-close { grid-area: 1 / 2 / 3; width: 44px; height: 44px; border-radius: 12px; }
-#media-post-dialog-list:has([data-mc-compose]) { padding: 0 20px; }
-.mc-form[data-mc-compose] .media-limits-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); position: sticky; bottom: 0; margin-top: 0; padding: 4px 0 20px; background: var(--mc-card); }
-.mc-form[data-mc-compose] .media-limits-actions .mc-btn { min-width: 0; padding: 4px 10px; line-height: 1.2; white-space: normal; text-wrap: balance; }
-.mc-form[data-mc-compose] { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.platform-archive-dialog.media-post-dialog.mc-dialog:has(:is([data-mc-compose], [data-mg-manual-form])) { width: min(480px, calc(100vw - 32px)); max-height: min(94vh, 960px); border-radius: 26px; background: var(--mc-card); }
+.media-post-dialog:has(:is([data-mc-compose], [data-mg-manual-form])) .platform-archive-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 22px 20px 18px 24px; border: 0; background: none; }
+.media-post-dialog:has(:is([data-mc-compose], [data-mg-manual-form])) .platform-archive-head > svg { display: none; }
+.media-post-dialog:has(:is([data-mc-compose], [data-mg-manual-form])) .platform-archive-head h3 { font-size: 22px; line-height: 1.2; letter-spacing: -.015em; }
+.media-post-dialog:has(:is([data-mc-compose], [data-mg-manual-form])) .platform-archive-head p:not([hidden]) { display: block; margin: 0; font-size: 14px; }
+.media-post-dialog:has(:is([data-mc-compose], [data-mg-manual-form])) .platform-archive-close { grid-area: 1 / 2 / 3; width: 44px; height: 44px; border-radius: 12px; }
+#media-post-dialog-list:has(:is([data-mc-compose], [data-mg-manual-form])) { padding: 0 20px; }
+.mc-form:is([data-mc-compose], [data-mg-manual-form]) .media-limits-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); position: sticky; bottom: 0; margin-top: 0; padding: 4px 0 20px; background: var(--mc-card); }
+.mc-form:is([data-mc-compose], [data-mg-manual-form]) .media-limits-actions .mc-btn { min-width: 0; padding: 4px 10px; line-height: 1.2; white-space: normal; text-wrap: balance; }
+.mc-form:is([data-mc-compose], [data-mg-manual-form]) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .mc-form .media-limit h4, .mc-form .media-limit > label, .mc-form-text > label { font-size: 15px; font-weight: 700; }
 .mc-form .media-limit label { gap: 8px; }
 .mc-form .media-limit :is(input, textarea) { border-color: transparent; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--mm-control-line); }
@@ -5050,9 +5072,9 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .mc-thumbs li::after { content: counter(picture); position: absolute; top: 5px; left: 5px; display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 7px; background: rgb(20 18 14 / .78); color: #fff; font-size: 12px; font-weight: 700; }
 .mc-form .media-limit-note.is-bad { color: var(--mm-danger); }
 @media (max-width: 600px) {
-  .platform-archive-dialog.media-post-dialog.mc-dialog:has([data-mc-compose]) { width: 100vw; border-radius: 26px 26px 0 0; }
-  #media-post-dialog-list:has([data-mc-compose]) { padding: 0 14px; }
-  .mc-form[data-mc-compose] .media-limits-actions { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .platform-archive-dialog.media-post-dialog.mc-dialog:has(:is([data-mc-compose], [data-mg-manual-form])) { width: 100vw; border-radius: 26px 26px 0 0; }
+  #media-post-dialog-list:has(:is([data-mc-compose], [data-mg-manual-form])) { padding: 0 14px; }
+  .mc-form:is([data-mc-compose], [data-mg-manual-form]) .media-limits-actions { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
   .mc-form .mc-to label { gap: 8px; padding: 8px; }
   .mc-to .mc-net { width: 30px; height: 30px; border-radius: 9px; }
 }
@@ -9825,9 +9847,21 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
       <div id="mc-calendar" hidden></div>
     </div>
     <div id="mc-growth" hidden>
-      <div id="mg-controls"></div>
-      <p class="mg-toolbar" id="mg-status" role="status" hidden></p>
-      <div id="mg-results"></div>
+      <!-- Max 2026-12-22: «отдельно по ручному постингу тоже статистика». The two are never added together. -->
+      <div class="mc-views mg-modes" role="group" aria-label="Какие посты">
+        <button type="button" data-mg-mode="auto" aria-pressed="true" aria-controls="mg-auto">Автопостинг</button>
+        <button type="button" data-mg-mode="manual" aria-pressed="false" aria-controls="mg-manual">Вручную</button>
+      </div>
+      <div id="mg-auto">
+        <div id="mg-controls"></div>
+        <p class="mg-toolbar" id="mg-status" role="status" hidden></p>
+        <div id="mg-results"></div>
+      </div>
+      <div id="mg-manual" hidden>
+        <div id="mgm-controls"></div>
+        <p class="mg-toolbar" id="mgm-status" role="status" hidden></p>
+        <div id="mgm-results"></div>
+      </div>
     </div>
     <div id="mc-toast" role="status" aria-live="polite"></div>
     <div class="media-studio" id="media-body" hidden>
@@ -18523,7 +18557,7 @@ function mediaDenyOwner(guard) {
 }
 
 async function mediaLoad() {
-  if (document.getElementById('section-media')?.dataset?.mediaView === 'growth') return mediaGrowthLoad();
+  if (document.getElementById('section-media')?.dataset?.mediaView === 'growth') return mgMode === 'manual' ? mgmLoad() : mediaGrowthLoad();
   if (!MEDIA_API || mediaLoading) return;
   mediaLoading = true;
   const guard = { denied: false };
@@ -21782,8 +21816,10 @@ function mediaGrowthInit() {
   mgWhere().addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
-    const { mgField, mgValue, mgSort: sortKey } = button.dataset;
-    if (mgField) {
+    const { mgField, mgValue, mgSort: sortKey, mgMode: mode } = button.dataset;
+    if (mode) {
+      if (mode !== mgMode) mgmModeSet(mode);
+    } else if (mgField) {
       if (mgField === 'phoneBrand') mgPhoneBrand = mgValue;
       else mgFilters[mgField] = mgValue;
       mediaGrowthLoad();
@@ -21806,13 +21842,318 @@ function mediaGrowthInit() {
     }
   });
   mgPhone.addEventListener('change', () => {
-    if (mediaView === 'growth' && document.getElementById('section-media').classList.contains('active')) mediaGrowthLoad();
+    if (mediaView === 'growth' && mgMode === 'auto' && document.getElementById('section-media').classList.contains('active')) mediaGrowthLoad();
+  });
+}
+
+// «Рост» → «Вручную» (Max 2026-12-22): numbers for the posts Max publishes himself, typed by him or by an agent.
+// They live in their own file and are never added to the autoposting numbers above.
+const MGM_NETS = ['linkedin', 'instagram', 'telegram'];
+const MGM_PERIODS = { ...MG_PERIODS, all: 'Всё' };
+const MGM_METRICS = {
+  views: ['Просмотры', 'Просм.'], reach: ['Охват', 'Охват'], reactions: ['Реакции', 'Реакц.'], comments: ['Комментарии', 'Комм.'],
+  shares: ['Репосты', 'Репосты'], saves: ['Сохранения', 'Сохр.'], follows: ['Новые подписчики', 'Подп.'],
+};
+const MGM_ERRORS = {
+  invalid_url: 'Ссылка не подходит: нужна ссылка https:// на пост в выбранной сети.',
+  title_or_url_required: 'Нужна ссылка или пара слов о посте.',
+  invalid_title: 'Описание слишком длинное: не больше 200 знаков.',
+  invalid_number: 'Цифры — только целые числа от 0.',
+  invalid_published: 'Дата публикации не может быть в будущем.',
+  numbers_required: 'Впиши хотя бы одну цифру.',
+  duplicate_post: 'Пост с такой ссылкой уже есть в списке.',
+  post_not_found: 'Этого поста уже нет. Список обновлён.',
+  too_many_measurements: 'У этого поста слишком много замеров.',
+  too_many_posts: 'Постов слишком много: место кончилось.',
+  manual_unavailable: 'Файл с цифрами сейчас недоступен. Ничего не сохранено.',
+  manual_too_large: 'Файл с цифрами переполнен. Ничего не сохранено.',
+};
+let mgMode = 'auto';
+let mgmPeriod = 'current';
+let mgmData = null;
+let mgmRequest = null;
+let mgmBusy = false;
+
+const mgmNumber = value => typeof value === 'number' ? value.toLocaleString('ru-RU') : '<span class="mg-na" title="Цифры нет" aria-label="Цифры нет">—</span>';
+const mgmTotal = ({ value, count, eligible }) => count > 0 && count < eligible
+  ? `<span title="Цифры есть у ${count} из ${eligible} постов">${mgmNumber(value)}<sup>*</sup></span>` : mgmNumber(value);
+const mgmDate = day => mgDay(`${day}T12:00:00Z`);
+const mgmName = net => MC_NETS[net][0];
+const mgmTitle = post => mediaEsc(post.title || `Пост в ${mgmName(post.network)}`);
+const mgmToday = () => mediaParis(new Date(), { year: 'numeric', month: '2-digit', day: '2-digit' }).split('.').reverse().join('-');
+
+function mgmSet(id, html) {
+  const root = document.getElementById(id);
+  if (root.mgHtml === html) return;
+  const focused = root.contains(document.activeElement) ? document.activeElement : null;
+  root.mgHtml = html;
+  root.innerHTML = html;
+  if (!focused) return;
+  const key = ['mgManualPeriod', 'mgMeasure'].find(name => focused.dataset[name]);
+  if (key) [...root.querySelectorAll('button')].find(node => node.dataset[key] === focused.dataset[key])?.focus({ preventScroll: true });
+  else if (focused.matches('[data-mg-add]')) root.querySelector('[data-mg-add]')?.focus({ preventScroll: true });
+}
+
+function mgmStatus(text) {
+  const status = document.getElementById('mgm-status');
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+function mgmControls(data) {
+  mgmSet('mgm-controls', `<div class="mg-toolbar"><div class="mg-filter" role="group" aria-label="Период"><span>Период</span>${Object.entries(MGM_PERIODS).map(([value, label]) =>
+    `<button class="mg-chip" type="button" data-mg-manual-period="${value}" aria-pressed="${value === mgmPeriod}">${label}</button>`).join('')}</div>
+    <small>${data?.updated_at ? `Последний замер ${mgTime(data.updated_at)} · Париж` : data ? 'Цифр пока нет' : ''}</small></div>`);
+}
+
+function mgmRange(data) {
+  if (mgmPeriod === 'four') return '4 недели';
+  if (mgmPeriod === 'all') return 'Все посты';
+  return mgRange(data.weeks[mgmPeriod === 'previous' ? 1 : 0]);
+}
+
+function mgmCard(net, data) {
+  const label = mgmName(net.network);
+  const own = net.name && net.name !== label ? mediaEsc(net.name) : 'Личный аккаунт';
+  const link = mediaSafeUrl(net.url);
+  const stats = [['views', 'просмотры'], ['reactions', 'реакции'], ['comments', 'комментарии']];
+  return `<section class="mc-glass mg-brand is-shown" aria-label="${label}, вручную">
+    <div class="mg-brand-head">${mcNet(net.network)}<div><h3>${label}</h3><small><span>${link ? `<a href="${mediaEsc(link)}" target="_blank" rel="noopener noreferrer">${own}</a>` : own}</span></small></div>
+      <small class="mg-period">${mgmRange(data)}<br>${mgCount(net.posts)}</small></div>
+    <dl class="mc-stats">${stats.map(([key, name]) => `<div><dt>${name}</dt><dd>${mgmTotal(net.stats[key])}</dd></div>`).join('')}</dl></section>`;
+}
+
+function mgmHeading(post, phone = false) {
+  const link = mediaSafeUrl(post.url);
+  const title = mgmTitle(post);
+  const meta = [mgmName(post.network), phone ? mgmDate(post.published) : '', link ? '' : 'без ссылки'].filter(Boolean).join(' · ');
+  return `<div class="mg-post"><span class="mg-pic"><span class="mc-pic" aria-hidden="true"><svg class="mc-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/></svg></span>${mcNet(post.network)}</span>
+    <div><strong>${link ? `<a href="${mediaEsc(link)}" target="_blank" rel="noopener noreferrer" title="${title}">${title}</a>` : title}</strong>
+      <small class="mg-note">${meta}</small></div></div>`;
+}
+
+const mgmMeasured = post => post.measured_at
+  ? `<span class="mg-age" title="Замер ${mgTime(post.measured_at)}">${mgDay(post.measured_at)} · ${post.source === 'screenshot' ? 'скрин' : 'вручную'}</span>` : '';
+
+function mgmRender(data) {
+  const columns = Object.entries(MGM_METRICS);
+  const posts = data.posts;
+  const update = (post, extra = '') => `<button type="button" class="mc-btn ${extra}" data-mg-measure="${mediaEsc(post.id)}" aria-label="Обновить цифры: ${mgmTitle(post)}">Обновить цифры</button>`;
+  const rows = posts.map(post => `<tr class="mg-row"><td class="mg-date"><b>${mgmDate(post.published)}</b></td><td>${mgmHeading(post)}</td>
+    ${post.measured_at ? columns.map(([key]) => `<td class="mg-num">${mgmNumber(post.metrics[key])}</td>`).join('')
+      : `<td colspan="${columns.length}"><span class="mg-missing">Пока нет цифр</span></td>`}
+    <td>${mgmMeasured(post) || '<span class="mg-na">—</span>'}</td><td>${update(post, 'mg-update')}</td></tr>`).join('');
+  const cards = posts.map(post => {
+    const shown = columns.filter(([key]) => ['views', 'reactions', 'comments'].includes(key) || post.metrics[key] !== null);
+    return `<article class="mg-post-card">${mgmHeading(post, true)}
+      ${post.measured_at ? `<dl class="mg-card-metrics">${shown.map(([key, [, short]]) => `<div><dt>${short}</dt><dd>${mgmNumber(post.metrics[key])}</dd></div>`).join('')}</dl>`
+        : '<p class="mg-note"><span class="mg-missing">Пока нет цифр</span></p>'}
+      <div class="mg-post-foot">${mgmMeasured(post)}${update(post)}</div></article>`;
+  }).join('');
+  const empty = data.total ? 'За этот период постов нет. Выбери другой период или добавь пост.'
+    : 'Пока нет цифр. Добавь пост, который ты выложил сам, — здесь появятся просмотры, реакции и комментарии.';
+  mgmSet('mgm-results', `<div class="mg-brands is-manual">${data.networks.map(net => mgmCard(net, data)).join('')}</div>
+    <section class="mc-glass mg-list" aria-label="Посты вручную">
+      <div class="mg-list-head"><h3>Посты <span class="mc-n">${posts.length}</span></h3>
+        <button type="button" class="mc-btn is-pri" data-mg-add>+ Добавить пост</button></div>
+      ${posts.length ? `<div class="mg-table-wrap mg-desktop"><table class="mg-table"><thead><tr><th scope="col">Дата</th><th scope="col">Пост</th>
+        ${columns.map(([, [name, short]]) => `<th scope="col" class="mg-num" title="${name}">${short}</th>`).join('')}<th scope="col">Замер</th><th scope="col"><span class="cc-visually-hidden">Действие</span></th></tr></thead>
+        <tbody>${rows}</tbody></table></div><div class="mg-mobile">${cards}</div>` : `<p class="mg-note mg-empty">${empty}</p>`}
+      <p class="mg-note mg-legend">Только посты, которые ты выложил сам. С автопостингом не складываются. — · цифры нет, 0 · настоящий ноль, * · сумма по постам с цифрами</p>
+    </section>`);
+}
+
+async function mgmLoad() {
+  mgmRequest?.abort();
+  if (IS_FILE_DASHBOARD) { mgmStatus('Для цифр нужен сервер Command Center.'); return; }
+  const request = new AbortController();
+  mgmRequest = request;
+  mgmControls(mgmData);
+  mgmStatus(mgmData ? 'Обновляю…' : 'Загружаю цифры…');
+  const results = document.getElementById('mgm-results');
+  results.setAttribute('aria-busy', 'true');
+  try {
+    const response = await fetch(`${DASHBOARD_API}/api/media/manual?${new URLSearchParams({ period: mgmPeriod })}`, { headers: mmHeaders(), cache: 'no-store', signal: request.signal });
+    if (request.signal.aborted) return;
+    if (response.status === 401 || response.status === 403) {
+      mgmData = null;
+      mgmSet('mgm-results', '');
+      mgmSet('mgm-controls', '');
+      mgmStatus('Эта вкладка доступна владельцу.');
+      return;
+    }
+    if (!response.ok) throw new Error('manual_unavailable');
+    const data = await response.json();
+    if (request.signal.aborted) return;
+    mgmData = data;
+    mgmControls(data);
+    mgmRender(data);
+    mgmStatus(data.state === 'unavailable' ? 'Файл с цифрами недоступен: новые цифры не сохранятся, пока его не починят.' : '');
+  } catch (_) {
+    if (!request.signal.aborted) {
+      mgmData = null;
+      mgmSet('mgm-results', '');
+      mgmControls(null);
+      mgmStatus('Не удалось загрузить цифры. Нажми «Обновить», чтобы попробовать ещё раз.');
+    }
+  } finally {
+    if (mgmRequest === request) {
+      mgmRequest = null;
+      results.removeAttribute('aria-busy');
+    }
+  }
+}
+
+function mgmModeSet(mode) {
+  mgMode = mode;
+  for (const button of document.querySelectorAll('[data-mg-mode]')) button.setAttribute('aria-pressed', String(button.dataset.mgMode === mode));
+  document.getElementById('mg-auto').hidden = mode !== 'auto';
+  document.getElementById('mg-manual').hidden = mode !== 'manual';
+  if (mode === 'manual') { mgRequest?.abort(); mgmLoad(); } else { mgmRequest?.abort(); mediaGrowthLoad(); }
+}
+
+const mgmNumberFields = (values = {}) => `<div class="mg-numbers">${Object.entries(MGM_METRICS).map(([key, [name]]) =>
+  `<label>${name}<input name="${key}" inputmode="numeric" autocomplete="off" pattern="[0-9 ]*" value="${typeof values[key] === 'number' ? values[key] : ''}"></label>`).join('')}</div>
+  <p class="media-limit-note">Пустое поле — цифры нет. 0 — настоящий ноль.</p>`;
+const mgmActions = label => `<div class="media-limits-actions"><p class="mc-note" id="mc-result" role="status"></p><button type="button" class="mc-btn" data-mc-cancel>Отмена</button><button class="mc-btn is-pri">${label}</button></div>`;
+
+function mgmAddOpen(opener) {
+  const names = Object.fromEntries((mgmData?.networks || []).map(net => [net.network, net.name]));
+  const today = mgmToday();
+  mediaDialogShow('Добавить пост', `<li class="mc-view"><form class="mc-form" data-mg-manual-form="add" novalidate>
+    <section class="media-limit"><h4 id="mgm-where">Где вышел</h4>
+      <div class="mc-to mg-manual-to" role="radiogroup" aria-labelledby="mgm-where">${MGM_NETS.map((net, index) =>
+        `<label><input type="radio" name="network" value="${net}"${index ? '' : ' checked'}>${mcNet(net)}<span>${mgmName(net)}${names[net] && names[net] !== mgmName(net) ? `<small>${mediaEsc(names[net])}</small>` : ''}</span></label>`).join('')}</div></section>
+    <section class="media-limit">
+      <label>Ссылка на пост<input name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://… (можно без ссылки)"></label>
+      <label>О чём пост<input name="title" maxlength="200" autocomplete="off" placeholder="Пара слов для себя"></label>
+      <label>Дата публикации<input name="published" type="date" required value="${today}" max="${today}"></label></section>
+    <section class="media-limit"><h4>Цифры<small>Видны в статистике поста</small></h4>${mgmNumberFields()}</section>
+    ${mgmActions('Сохранить')}</form></li>`, opener, 'Посты, которые ты выложил сам');
+}
+
+function mgmMeasureOpen(post, opener) {
+  mediaDialogShow('Обновить цифры', `<li class="mc-view"><form class="mc-form" data-mg-manual-form="measure" data-id="${mediaEsc(post.id)}" novalidate>
+    <section class="media-limit"><h4>Цифры сейчас<small>${post.measured_at ? `Прошлый замер ${mgDay(post.measured_at)} останется в истории` : 'Цифр ещё не было'}</small></h4>${mgmNumberFields(post.measured_at ? post.metrics : {})}</section>
+    <details class="media-limit mg-fix"><summary>Исправить или убрать пост</summary>
+      <label>Ссылка на пост<input name="fix_url" type="url" inputmode="url" autocomplete="off" value="${mediaEsc(post.url || '')}" placeholder="https://… (можно без ссылки)"></label>
+      <label>О чём пост<input name="fix_title" maxlength="200" autocomplete="off" value="${mediaEsc(post.title)}"></label>
+      <label>Дата публикации<input name="fix_published" type="date" value="${mediaEsc(post.published)}" max="${mgmToday()}"></label>
+      <div class="mc-btns"><button type="button" class="mc-btn" data-mg-edit>Сохранить исправление</button><button type="button" class="mc-btn is-stop" data-mg-remove>Убрать пост</button></div>
+    </details>
+    ${mgmActions('Сохранить цифры')}</form></li>`, opener, `${mgmName(post.network)} · ${post.title || mgmDate(post.published)}`);
+}
+
+// The typed numbers: only what was filled in, as whole numbers; null for an empty field.
+function mgmValues(form) {
+  const values = {};
+  for (const key of Object.keys(MGM_METRICS)) {
+    const raw = form.elements[key].value.replace(/[\s\u00a0]/g, '');
+    if (!raw) continue;
+    if (!/^\d{1,13}$/.test(raw)) throw new Error(`${MGM_METRICS[key][0]}: ${MGM_ERRORS.invalid_number.toLowerCase()}`);
+    values[key] = Number(raw);
+  }
+  return values;
+}
+
+async function mgmSend(form, body, done) {
+  const note = form.querySelector('#mc-result');
+  if (mgmBusy) return;
+  mgmBusy = true;
+  const buttons = [...form.querySelectorAll('button:not([data-mc-cancel])')];
+  buttons.forEach(button => button.setAttribute('aria-disabled', 'true'));
+  note.textContent = 'Сохраняю…';
+  note.classList.remove('is-bad');
+  try {
+    const response = await fetch(`${DASHBOARD_API}/api/media/manual`, {
+      method: 'POST', headers: { ...mmHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store',
+    });
+    if (response.status === 401 || response.status === 403) throw new Error('Нужен вход владельца.');
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (result.error === 'post_not_found') mgmLoad();
+      throw new Error(MGM_ERRORS[result.error] || 'Не получилось сохранить. Попробуй ещё раз.');
+    }
+    if (mcOnScreen(form)) mediaDialogClose();
+    mcToast(done(result));
+    mgmLoad();
+  } catch (error) {
+    note.textContent = error.message === 'Failed to fetch' ? 'Ответ потерялся. Обнови список и проверь, сохранилось ли.' : error.message;
+    note.classList.add('is-bad');
+  } finally {
+    mgmBusy = false;
+    buttons.forEach(button => button.removeAttribute('aria-disabled'));
+  }
+}
+
+function mgmSubmit(form, kind = form.dataset.mgManualForm) {
+  const note = form.querySelector('#mc-result');
+  const post = mgmData?.posts.find(row => row.id === form.dataset.id);
+  try {
+    if (kind === 'add') {
+      const network = form.elements.network.value;
+      const body = { action: 'add', network, url: form.elements.url.value.trim() || null, title: form.elements.title.value.trim(),
+        published: form.elements.published.value, values: mgmValues(form) };
+      if (!body.url && !body.title) throw new Error(MGM_ERRORS.title_or_url_required);
+      if (!body.published) throw new Error('Укажи дату публикации.');
+      return mgmSend(form, body, result => result.reused ? `Такой пост уже был в ${mgmName(network)}: цифры добавлены к нему.` : `Пост в ${mgmName(network)} добавлен.`);
+    }
+    if (!post) throw new Error(MGM_ERRORS.post_not_found);
+    if (kind === 'measure') {
+      const values = mgmValues(form);
+      if (!Object.keys(values).length) throw new Error(MGM_ERRORS.numbers_required);
+      if (post.measured_at && Object.keys(MGM_METRICS).every(key => (values[key] ?? null) === post.metrics[key])) throw new Error('Цифры те же, что в прошлый раз. Поменяй хотя бы одну.');
+      return mgmSend(form, { action: 'measure', id: post.id, values }, () => 'Цифры обновлены. Прошлый замер остался в истории.');
+    }
+    if (kind === 'edit') {
+      const changes = { url: form.elements.fix_url.value.trim() || null, title: form.elements.fix_title.value.trim(), published: form.elements.fix_published.value };
+      if (!changes.url && !changes.title) throw new Error(MGM_ERRORS.title_or_url_required);
+      return mgmSend(form, { action: 'edit', id: post.id, changes }, () => 'Пост исправлен, цифры на месте.');
+    }
+    const button = form.querySelector('[data-mg-remove]');
+    if (!button.dataset.sure) {
+      button.dataset.sure = '1';
+      button.textContent = 'Точно убрать? Нажми ещё раз';
+      return null;
+    }
+    return mgmSend(form, { action: 'remove', id: post.id }, () => 'Пост убран из статистики.');
+  } catch (error) {
+    note.textContent = error.message;
+    note.classList.add('is-bad');
+    return null;
+  }
+}
+
+function mgmInit() {
+  const dialog = document.getElementById('media-post-dialog-list');
+  dialog.addEventListener('submit', event => {
+    const form = event.target.closest('[data-mg-manual-form]');
+    if (!form) return;
+    event.preventDefault();
+    mgmSubmit(form);
+  });
+  dialog.addEventListener('click', event => {
+    const form = event.target.closest('[data-mg-manual-form]');
+    if (!form || event.target.closest('[aria-disabled]')) return;
+    if (event.target.closest('[data-mg-edit]')) mgmSubmit(form, 'edit');
+    else if (event.target.closest('[data-mg-remove]')) mgmSubmit(form, 'remove');
+  });
+  document.getElementById('mg-manual').addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.mgManualPeriod) { mgmPeriod = button.dataset.mgManualPeriod; mgmLoad(); }
+    else if (button.matches('[data-mg-add]')) mgmAddOpen(button);
+    else if (button.dataset.mgMeasure) {
+      const post = mgmData?.posts.find(row => row.id === button.dataset.mgMeasure);
+      if (post) mgmMeasureOpen(post, button);
+    }
   });
 }
 
 function mediaConsoleInit() {
   if (!document.getElementById('section-media')) return;
   mediaGrowthInit();
+  mgmInit();
   document.getElementById('mc-views').addEventListener('click', event => {
     const view = event.target.closest('[data-mc-view]')?.dataset.mcView;
     if (!view) return;
@@ -21820,7 +22161,7 @@ function mediaConsoleInit() {
     mediaView = view;
     try { localStorage.setItem('media-view', view); } catch (_) { /* private mode */ }
     mediaConsoleRender();
-    if (leavingGrowth) mgRequest?.abort();
+    if (leavingGrowth) { mgRequest?.abort(); mgmRequest?.abort(); }
     if (view === 'growth' || (leavingGrowth && !mcLoadedAt)) mediaLoad();
     else if (view === 'console') mediaDayReportLoad();
   });
