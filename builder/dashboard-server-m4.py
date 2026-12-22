@@ -27,7 +27,7 @@ from dashboard_builder import media_channel_directory
 from dashboard_builder import media_factory
 from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
-from dashboard_builder import media_day_report, media_growth, media_schedule, media_schedule_runtime, media_video
+from dashboard_builder import media_day_report, media_growth, media_manual, media_schedule, media_schedule_runtime, media_video
 from dashboard_builder import money as money_view
 from dashboard_builder import today as today_view
 from dashboard_builder import iterations as iterations_view
@@ -2596,6 +2596,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == "/api/media/factory/channel-directory":
             self._handle_media_channel_directory(write=True)
             return
+        if parsed.path == "/api/media/manual":
+            self._handle_media_manual(write=True)
+            return
         if parsed.path in MEDIA_SCHEDULE_ROUTES:
             self._handle_media_schedule(write=True, platform=MEDIA_SCHEDULE_ROUTES[parsed.path])
             return
@@ -3403,6 +3406,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except media_channel_directory.DirectoryError as error:
             self._json_response(error.status, {'error': str(error)})
 
+    def _handle_media_manual(self, *, write: bool = False, period: str = "current"):
+        # Max 2026-12-22: numbers for the posts he publishes himself, apart from autoposting. Owner only.
+        if write:
+            body = self._platform_owner_body(media_manual.BODY_LIMIT)
+            if body is None:
+                return
+        elif not self._decision_owner_authorized():
+            self._json_response(401, {'error': 'owner_token_required'})
+            return
+        try:
+            self._json_response(200, media_manual.apply(body) if write else media_manual.overview(period=period))
+        except media_manual.ManualError as error:
+            self._json_response(error.status, {'error': error.code})
+
     def _handle_media_schedule(self, *, write=False, platform="instagram"):
         if write:
             # X takes up to four 1 MiB images as base64, Instagram up to ten 2 MiB slides.
@@ -4194,6 +4211,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             query = parse_qs(parsed.query)
             filters = {name: query[name][0] for name in ('snapshot', 'period', 'brand', 'network', 'form', 'experiment') if name in query}
             self._json_response(200, media_growth.overview(**filters))
+            return
+        if parsed.path == '/api/media/manual':
+            self._handle_media_manual(period=parse_qs(parsed.query).get('period', ['current'])[0])
             return
         if parsed.path == '/api/media/factory':
             if not self._decision_owner_authorized():
