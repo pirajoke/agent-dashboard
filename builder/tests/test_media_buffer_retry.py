@@ -556,7 +556,7 @@ class MediaBufferRetryTest(unittest.TestCase):
         self.assertEqual(len(self.buffer.created), 1)
         self.assertEqual(len(self.buffer.uploads), 2)
 
-    def test_restriction_past_planning_window_marks_the_original_slot_missed(self):
+    def test_restriction_past_planning_window_moves_the_post_after_the_pause(self):
         saturday = NOW + timedelta(days=5, hours=5)
         row = media_schedule.enqueue(self.schedule, {
             "idempotency_key": "last-in-week", "title": "Example", "caption": "Last draft this week.",
@@ -566,7 +566,14 @@ class MediaBufferRetryTest(unittest.TestCase):
             media_schedule._pause_lane(conn, self.schedule["account"], saturday)
         self.assertEqual(self.tick(saturday), [])
         rows = {row["id"]: row for row in media_schedule.overview(self.schedule, db_path=self.db, now=saturday)["queue"]}
-        self.assertEqual((rows[row["id"]]["status"], rows[row["id"]]["reason"]), ("missed", "no_free_slot"))
+        moved = rows[row["id"]]
+        self.assertEqual((moved["status"], moved["reason"]), ("queued", "paused_restriction"))
+        self.assertGreater(datetime.fromisoformat(moved["due_at"]), saturday + media_schedule.RESTRICTION_PAUSE)
+        self.buffer.failures.clear()
+        self.assertEqual(self.tick(datetime.fromisoformat(moved["due_at"]) - timedelta(seconds=1)), [])
+        [published] = self.tick(datetime.fromisoformat(moved["due_at"]))
+        self.assertEqual((published["id"], published["status"]), (row["id"], "published"))
+        self.assertEqual(len(self.buffer.created), 1)
 
     def test_edited_restriction_uses_a_new_draft_and_keeps_original_text_protected(self):
         self.buffer.failures[FIRST] = {"message": SPAM}

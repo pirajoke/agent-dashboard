@@ -274,6 +274,21 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(today["instagram"]["plan"], 0)
         self.assertEqual(today["instagram"]["cancelled"][0]["title"], "Цветовые пятна")
 
+    def test_long_pause_at_one_post_a_day_reports_the_move_not_a_failure(self):
+        # Thursday's post, one post a day, and a pause that runs past Saturday's planning week.
+        due = NOW - timedelta(hours=4)
+        self.put("instagram", "long", "Длинная пауза", due)
+        account = self.config["instagram"]["account"]
+        until = datetime(2026, 12, 20, 10, tzinfo=report.PARIS).astimezone(timezone.utc)
+        with media_schedule._db(self.db) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            media_schedule._pause_lane(conn, account, until - media_schedule.RESTRICTION_PAUSE)
+            media_schedule._defer_paused(conn, self.config["instagram"], account, NOW, until, 1)
+        _, today = self.get()
+        self.assertEqual(today["instagram"]["failed"], [])
+        self.assertEqual(today["instagram"]["moved"][0]["note"],
+                         "Перенесено на 20.12: Instagram ограничил публикации")
+
     def test_scheduled_2000_move_is_already_visible_at_1500_during_pause(self):
         day = NOW.astimezone(report.PARIS).replace(hour=0, minute=0)
         planned_at = day + timedelta(hours=20)
