@@ -124,13 +124,18 @@ def clean_url(network: str, value) -> str | None:
 
 
 def post_key(network: str, url: str | None) -> str | None:
-    """One key for every spelling of the same post's link."""
+    """One key for every spelling of the same post's link; None when the link names no single post.
+
+    A profile, channel or short link must never join different posts together.
+    """
     if not url:
         return None
     parts = urlsplit(url)
     host = parts.netloc.lower()
     bare = host[4:] if host.startswith("www.") else host[2:] if host.startswith("m.") else host
     path = unquote(parts.path).rstrip("/")
+    if network == "instagram":
+        path = re.sub(r"^((?:/[A-Za-z0-9._]+)?)/reels/(?=[^/]+$)", r"\1/reel/", path)
     if network in ("linkedin", "instagram"):
         found = media_factory._social_post_key(network, f"https://{bare}{path}")
         if found:
@@ -139,8 +144,7 @@ def post_key(network: str, url: str | None) -> str | None:
         match = re.fullmatch(r"/(?:s/)?(c/[0-9]+|[A-Za-z0-9_]+)/([0-9]+)", path)
         if match:
             return f"telegram:{match[1].lower()}/{match[2]}"
-        bare = "t.me"
-    return f"{network}:{bare}{path.lower() if network == 'telegram' else path}"
+    return None
 
 
 def _title(value) -> str:
@@ -315,10 +319,11 @@ def add(*, network, url=None, title=None, published=None, values=None, source="h
     day = _published(published or now.astimezone(PARIS).date().isoformat(), now.astimezone(PARIS).date())
     numbers = _values(values)
     kind = _source(source)
-    at = _measured_at(measured_at, now, day)
 
     def change(posts):
         same = _same_link(posts, network, link)
+        # A known post keeps its own date, so an older measurement is checked against that one.
+        at = _measured_at(measured_at, now, same["published"] if same else day)
         if same:
             if numbers:
                 _append(same, _measurement(numbers, kind, at))
@@ -420,7 +425,10 @@ def apply(body, *, base: Path | None = None, now: datetime | None = None) -> dic
 # ---- report ------------------------------------------------------------------------------
 
 def project(post: dict) -> dict | None:
-    """The shown form of a stored post, with its newest measurement; None for a damaged record."""
+    """The shown form of a stored post; None for a damaged record.
+
+    Each number comes from the newest measurement that has it: one with views only keeps the known reactions.
+    """
     if not isinstance(post, dict) or not ID_RE.fullmatch(str(post.get("id", ""))):
         return None
     network = post.get("network")
@@ -443,11 +451,15 @@ def project(post: dict) -> dict | None:
         if at and values and raw.get("source") in SOURCES:
             history.append((at, order, raw["source"], values))
     # The newest by time; of two in the same second, the one typed later.
-    latest = max(history, key=lambda item: item[:2]) if history else None
+    history.sort(key=lambda item: item[:2])
+    latest = history[-1] if history else None
+    metrics = dict.fromkeys(METRICS)
+    for *_, values in history:
+        metrics.update(values)
     return {"id": post["id"], "network": network, "url": url, "title": title, "published": post["published"],
             "measured_at": _iso(latest[0]) if latest else None, "source": latest[2] if latest else None,
             "measurements": len(history),
-            "metrics": {key: latest[3].get(key) if latest else None for key in METRICS}}
+            "metrics": metrics}
 
 
 def _summary(posts: list, key: str) -> dict:

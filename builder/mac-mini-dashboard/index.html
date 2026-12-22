@@ -22102,7 +22102,7 @@ function mgmSubmit(form, kind = form.dataset.mgManualForm) {
     if (kind === 'measure') {
       const values = mgmValues(form);
       if (!Object.keys(values).length) throw new Error(MGM_ERRORS.numbers_required);
-      if (post.measured_at && Object.keys(MGM_METRICS).every(key => (values[key] ?? null) === post.metrics[key])) throw new Error('Цифры те же, что в прошлый раз. Поменяй хотя бы одну.');
+      if (post.measured_at && Object.keys(values).every(key => values[key] === post.metrics[key])) throw new Error('Цифры те же, что в прошлый раз. Поменяй хотя бы одну.');
       return mgmSend(form, { action: 'measure', id: post.id, values }, () => 'Цифры обновлены. Прошлый замер остался в истории.');
     }
     if (kind === 'edit') {

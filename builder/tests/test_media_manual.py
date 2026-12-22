@@ -81,6 +81,45 @@ class MediaManualStoreTest(unittest.TestCase):
         self.assertEqual(media_manual.clean_url("instagram", "https://www.instagram.com/p/TestCode1/?utm_source=x"),
                          "https://www.instagram.com/p/TestCode1")
 
+    def test_reels_and_reel_are_the_same_post(self):
+        keys = {media_manual.post_key("instagram", f"https://www.instagram.com{path}/TestCode1")
+                for path in ("/reel", "/reels", "/p", "/test.author/reel", "/test.author/reels")}
+        self.assertEqual(keys, {"instagram:TestCode1"})
+
+    def test_link_without_a_post_number_never_joins_posts(self):
+        for network, url in (("linkedin", "https://www.linkedin.com/in/test-author"), ("telegram", "https://t.me/test_channel"),
+                             ("instagram", "https://www.instagram.com/test.author"), ("instagram", "https://www.instagram.com/reels")):
+            with self.subTest(url=url):
+                first = self.add(network=network, url=url, title="Test one", values={"views": 1})
+                second = self.add(network=network, url=url, title="Test two", values={"views": 2})
+                self.assertFalse(second["reused"])
+                self.assertNotEqual(first["post"]["id"], second["post"]["id"])
+                self.assertEqual((second["post"]["title"], second["post"]["metrics"]["views"]), ("Test two", 2))
+
+    def test_partial_measurement_keeps_the_other_numbers(self):
+        post_id = self.add(url=LINK, title="Test post", values={"views": 1000, "reactions": 40, "comments": 6},
+                           measured_at="2026-12-17T10:00:00Z")["post"]["id"]
+        media_manual.measure(post_id=post_id, values={"views": 1500, "comments": 0}, base=self.base, now=NOW)
+        # Typed last but measured earlier: it only fills what later measurements do not know.
+        media_manual.measure(post_id=post_id, values={"views": 1200, "saves": 3}, measured_at="2026-12-18T10:00:00Z",
+                             base=self.base, now=NOW)
+        report = self.report()
+        metrics = report["posts"][0]["metrics"]
+        self.assertEqual({key: metrics[key] for key in ("views", "reactions", "comments", "saves", "reach")},
+                         {"views": 1500, "reactions": 40, "comments": 0, "saves": 3, "reach": None})
+        self.assertEqual(report["posts"][0]["measured_at"], "2026-12-19T16:00:00Z")
+        self.assertEqual(report["networks"][0]["stats"]["reactions"]["value"], 40)
+
+    def test_older_measurement_of_a_known_link_uses_the_date_of_that_post(self):
+        self.add(url=LINK, title="Test post", published="2026-12-10")
+        again = media_manual.add(network="linkedin", url=LINK, values={"views": 7}, measured_at="2026-12-15T10:00:00Z",
+                                 base=self.base, now=NOW)
+        self.assertTrue(again["reused"])
+        self.assertEqual(again["post"]["published"], "2026-12-10")
+        with self.assertRaisesRegex(Err, "invalid_measured_at"):
+            media_manual.add(network="linkedin", url=LINK, values={"views": 7}, measured_at="2026-12-05T10:00:00Z",
+                             base=self.base, now=NOW)
+
     def test_link_hosts_are_checked(self):
         for network, url in (("linkedin", "https://evil.example/posts/x"), ("linkedin", "http://www.linkedin.com/posts/x"),
                              ("instagram", "https://www.linkedin.com/posts/x"), ("telegram", "https://user@t.me/x/1"),
