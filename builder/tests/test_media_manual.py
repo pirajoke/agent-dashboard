@@ -159,6 +159,20 @@ class MediaManualStoreTest(unittest.TestCase):
             thread.join()
         self.assertEqual(len(self.stored()[0]["measurements"]), 13)
 
+    def test_a_damaged_record_is_reported_and_left_as_it_is(self):
+        link = "https://t.me/example/12"
+        post_id = self.add(network="telegram", url=link)["post"]["id"]
+        path = self.base / media_manual.FILENAME
+        data = json.loads(path.read_text())
+        del data["posts"][0]["published"]
+        path.write_text(json.dumps(data))
+        before = path.read_text()
+        with self.assertRaisesRegex(Err, "manual_unavailable"):
+            self.add(network="telegram", url=link, values={"views": 5})
+        with self.assertRaisesRegex(Err, "manual_unavailable"):
+            media_manual.measure(post_id=post_id, values={"views": 5}, base=self.base, now=NOW)
+        self.assertEqual(path.read_text(), before)
+
     def test_damaged_or_linked_storage_is_never_overwritten(self):
         self.base.mkdir()
         path = self.base / media_manual.FILENAME

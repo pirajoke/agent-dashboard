@@ -293,6 +293,12 @@ def _same_link(posts: list, network: str, url: str | None, skip: str = "") -> di
                  and post.get("network") == network and post_key(network, post.get("url")) == key), None)
 
 
+def _undamaged(post: dict) -> dict:
+    if project(post) is None:
+        raise ManualError(503, "manual_unavailable")
+    return post
+
+
 def _measurement(values: dict, source: str, at: datetime) -> dict:
     return {"at": _iso(at), "source": source, "values": values}
 
@@ -322,6 +328,8 @@ def add(*, network, url=None, title=None, published=None, values=None, source="h
 
     def change(posts):
         same = _same_link(posts, network, link)
+        if same:
+            _undamaged(same)
         # A known post keeps its own date, so an older measurement is checked against that one.
         at = _measured_at(measured_at, now, same["published"] if same else day)
         if same:
@@ -351,7 +359,7 @@ def measure(*, post_id, values, source="hand", measured_at=None, base: Path | No
     kind = _source(source)
 
     def change(posts):
-        post = _find(posts, post_id)
+        post = _undamaged(_find(posts, post_id))
         _append(post, _measurement(numbers, kind, _measured_at(measured_at, now, post["published"])))
         post["updated_at"] = _iso(now)
         return {"post": project(post)}
