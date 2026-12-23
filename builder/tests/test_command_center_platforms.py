@@ -41,7 +41,7 @@ EXPECTED_PLATFORMS = {
     ),
     "jarvis": ("JARVIS", ("https://t.me/max_jarvis_hoian_bot",)),
     "property-os": ("Property OS", ("https://properties.meshly.fr/",)),
-    "pixel-agents": ("Pixel Agents", ("https://pixel-agents.meshly.fr/",)),
+    "pixel-agents": ("Pixel Agents", ("http://127.0.0.1:3100",)),
     "closeness-mirror": ("Зеркало Контакта", ("http://127.0.0.1:3051",)),
     "sushi-parisien": ("Sushi Parisien", ("https://sushi-parisien.meshly.fr/",)),
     "n8n": ("n8n", ("http://127.0.0.1:5678",)),
@@ -181,7 +181,7 @@ class CommandCenterPlatformsTests(unittest.TestCase):
                         self.assertEqual(parsed.scheme, "https")
                         self.assertIn(
                             parsed.hostname,
-                            {"t.me", "command.meshly.fr", "health.meshly.fr", "properties.meshly.fr", "pixel-agents.meshly.fr", "mydictionary.meshly.fr", "singularity.meshly.fr", "accountable.meshly.fr", "sushi-parisien.meshly.fr", "jobradar.meshly.fr", "calls.meshly.fr"},
+                            {"t.me", "command.meshly.fr", "health.meshly.fr", "properties.meshly.fr", "mydictionary.meshly.fr", "singularity.meshly.fr", "accountable.meshly.fr", "sushi-parisien.meshly.fr", "jobradar.meshly.fr", "calls.meshly.fr"},
                         )
 
     def test_ac_1_accountable_copy_describes_french_micro_bnc(self):

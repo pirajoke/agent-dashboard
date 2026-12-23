@@ -99,9 +99,9 @@ PLATFORM_REGISTRY = (
         "name": "Pixel Agents",
         "description": "The agents' pixel office: who is working on what right now.",
         "tier": "active",
-        "status": "Public HTTPS destination",
+        "status": "Private Mac mini",
         "actions": (
-            {"label": "Open Pixel Agents", "url": "https://pixel-agents.meshly.fr/", "access": "public"},
+            {"label": "Open Pixel Agents", "url": "http://127.0.0.1:3100", "access": "private"},
         ),
     },
     {
@@ -149,7 +149,7 @@ PLATFORM_REGISTRY = (
 
 _PLATFORM_FIELDS = ("id", "name", "description", "tier", "status", "actions")
 _ACTION_FIELDS = ("label", "url", "access")
-_APPROVED_HTTPS_HOSTS = {"t.me", "command.meshly.fr", "health.meshly.fr", "properties.meshly.fr", "pixel-agents.meshly.fr",
+_APPROVED_HTTPS_HOSTS = {"t.me", "command.meshly.fr", "health.meshly.fr", "properties.meshly.fr",
                          "mydictionary.meshly.fr", "singularity.meshly.fr", "accountable.meshly.fr",
                          "sushi-parisien.meshly.fr", "jobradar.meshly.fr", "calls.meshly.fr"}
 _APPROVED_ACCESS = {"private", "public", "telegram"}

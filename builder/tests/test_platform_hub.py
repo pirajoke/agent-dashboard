@@ -59,13 +59,13 @@ EXPECTED_LINKS = {
     "accountable-os": ("https://accountable.meshly.fr/",),
     "jarvis": ("https://t.me/max_jarvis_hoian_bot",),
     "property-os": ("https://properties.meshly.fr/",),
-    "pixel-agents": ("https://pixel-agents.meshly.fr/",),
+    "pixel-agents": ("http://127.0.0.1:3100",),
     "closeness-mirror": ("http://127.0.0.1:3051",),
     "sushi-parisien": ("https://sushi-parisien.meshly.fr/",),
     "n8n": ("http://127.0.0.1:5678",),
     "anna-crm": ("https://calls.meshly.fr/",),
 }
-EXPECTED_LOOPBACK_PORTS = (7777, 3051, 5678)
+EXPECTED_LOOPBACK_PORTS = (7777, 3100, 3051, 5678)
 REQUIRED_PLATFORM_FIELDS = ("id", "name", "description", "tier", "status", "actions")
 REQUIRED_ACTION_FIELDS = ("label", "url", "access")
 
