@@ -32,13 +32,20 @@ CHECKS = (timedelta(minutes=5), STALE_CLAIM)
 CHECK_PATIENCE = timedelta(days=1)
 DELIVERY_SWEEP_MAX_AGE = timedelta(days=14)
 RESTRICTION_PAUSE = timedelta(hours=24)
+# Instagram can call a post potential spam and publish it all the same; Buffer lists the network's
+# record of it some minutes later. A refused post is looked for at these ages of its attempt.
+NETWORK_CHECKS = (timedelta(minutes=2), timedelta(minutes=5), timedelta(minutes=15), timedelta(hours=1),
+                  timedelta(hours=4), timedelta(hours=12), timedelta(hours=24))
+# A working lane gives a look up a day after it was due. When nobody looks at all (Buffer was
+# disconnected), the post goes back to the owner instead of being "checked" forever.
+NETWORK_CHECK_ABANDONED = 2 * CHECK_PATIENCE
 MAX_QUEUED = 90
 CAPACITY_STATUSES = ("queued", "sending", "published")
 # Finished posts shown with the queue. A post that waits or needs the owner is never left out.
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
                "owner_cancelled, format, delivery_retries, substr(payload, 1, 1) = '{' AS has_draft, "
-               "cover IS NOT NULL AS has_cover")
+               "cover IS NOT NULL AS has_cover, network_check_at")
 # The post reached the provider, or may have: it never goes back into the plan from here.
 SENT_REASONS = ("reconciliation_required", "delivery_failed", "provider_restricted")
 PROTECTED_REASONS = (*SENT_REASONS, "delivery_retry")
@@ -160,6 +167,11 @@ COLUMNS = {
     "missed_reason": "TEXT",  # cause that displaced a post when no free slot remained
     "cover": "BLOB",  # a small first picture that outlives the draft
     "experiments": "TEXT",  # growth tags, separate from the provider payload
+    # A restriction refusal is not final while the network's own record of the post may appear.
+    "network_check_since": "TEXT",  # the attempt; records created before it are not this post
+    "network_check_at": "TEXT",  # the next look, NULL when none is left
+    "network_checks": "INTEGER NOT NULL DEFAULT 0",
+    "network_retry_at": "TEXT",  # a look in progress or one that failed: not before this time
 }
 
 
@@ -273,16 +285,30 @@ def _public_row(row, now: datetime) -> dict:
             result[key] = row[key]
     if row["owner_cancelled"]:
         result["reason"] = "owner_cancelled"
+    if _checking_network(row, now):
+        result["network_check"] = True
     if row["format"] == "video":
         result["format"] = "video"
     if result["status"] == "sending" and max(row["claimed_at"], row["lease_until"] or "") <= _stamp(now - STALE_CLAIM):
         result.update(status="blocked", reason="reconciliation_required")
     return {**result, "text": row["text"] or "", "image_count": row["image_count"] or 0,
-            "has_cover": bool(row["has_cover"]), "has_draft": bool(row["has_draft"]), "actions": _actions(row)}
+            "has_cover": bool(row["has_cover"]), "has_draft": bool(row["has_draft"]), "actions": _actions(row, now)}
 
 
-def _actions(row) -> list[str]:
+def network_check_open(check_at: str | None, now: datetime) -> bool:
+    """Whether the next look at the network, planned for `check_at`, is still to be expected."""
+    return check_at is not None and now <= datetime.fromisoformat(check_at) + NETWORK_CHECK_ABANDONED
+
+
+def _checking_network(row, now: datetime) -> bool:
+    return (row["status"] == "blocked" and row["reason"] == "provider_restricted"
+            and network_check_open(row["network_check_at"], now))
+
+
+def _actions(row, now: datetime) -> list[str]:
     """What the owner can still do with this row; the page shows exactly these buttons."""
+    if _checking_network(row, now):
+        return []  # The post may be out: nothing may send it, or a copy of it, again yet.
     if row["status"] == "queued":
         return ["cancel", "now", "move"] if row["delivery_retries"] else ["cancel", "now", "move", "edit"]
     if row["status"] not in ("missed", "blocked", "cancelled"):
@@ -516,7 +542,7 @@ def _owned_row(config: dict, job_id: object, action: str, db_path, now: datetime
             raise ScheduleError("job_not_found", 404)
         # Repeating a stop or a return after a lost reply is harmless.
         done = {"cancel": "cancelled", "restore": "queued"}.get(action) == row["status"]
-        if not done and action not in _actions(row):
+        if not done and action not in _actions(row, now):
             raise ScheduleError("job_already_claimed", 409)
         yield conn, row
 
@@ -862,6 +888,128 @@ def _claim(conn, account: str, now: datetime, resumable: bool, recover_delivery:
     return row, lease
 
 
+def _start_network_check(conn, job_id: str, since: datetime, now: datetime, *, last_only=False) -> None:
+    """Plan the looks for the network's record of a refused post, once per row."""
+    ages = NETWORK_CHECKS[-1:] if last_only else NETWORK_CHECKS
+    done = len(NETWORK_CHECKS) - len(ages)
+    conn.execute("""
+        UPDATE media_schedule_queue SET network_check_since = ?, network_check_at = ?, network_checks = ?,
+            network_retry_at = NULL
+        WHERE id = ? AND network_check_since IS NULL
+    """, (_stamp(since), _stamp(now if last_only else max(since + ages[0], now)), done, job_id))
+
+
+def _network_manifest(config: dict, row) -> dict:
+    """What the post said. A compacted row keeps its text and title, which is all the look needs."""
+    draft = json.loads(row["payload"]) if row["payload"].startswith("{") else None
+    manifest = {**(draft or {}), "id": row["id"], "platform": config.get("platform", "instagram"),
+                "account": config["account"], "publish_at": row["due_at"]}
+    manifest.pop("cover", None)
+    if draft is None:
+        manifest.update(title=row["title"], **{"text" if manifest["platform"] == "x" else "caption": row["text"]})
+        if row["format"] == "video":
+            manifest["video"] = None
+    return manifest
+
+
+def _next_network_check(row, now: datetime) -> str | None:
+    since = datetime.fromisoformat(row["network_check_since"])
+    later = [since + age for age in NETWORK_CHECKS[row["network_checks"] + 1:] if since + age > now]
+    return _stamp(later[0]) if later else None
+
+
+def _check_network(config: dict, confirm, db_path, now: datetime, *, job_id: str | None = None) -> list[dict]:
+    """One due look for a refused post. Found once: published. Otherwise it stays refused."""
+    account = _queue_account(config)
+    lease = _stamp(now + CHECK_LEASE)
+    with _db(db_path) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("""
+            SELECT * FROM media_schedule_queue WHERE account = ? AND status = 'blocked'
+                AND reason = 'provider_restricted' AND network_check_at <= ?
+                AND (network_retry_at IS NULL OR network_retry_at <= ?) AND (? IS NULL OR id = ?)
+            ORDER BY network_check_at LIMIT 1
+        """, (account, _stamp(now), _stamp(now), job_id, job_id)).fetchone()
+        if row is None:
+            return []
+        conn.execute("UPDATE media_schedule_queue SET network_retry_at = ? WHERE id = ?", (lease, row["id"]))
+    receipt, retry_at = None, None
+    manifest = _network_manifest(config, row)
+    try:
+        receipt = confirm(manifest, datetime.fromisoformat(row["network_check_since"]))
+    except media_direct_publish.CheckLater as error:
+        # Nothing was learned, so the look is not used up; it is repeated, for a day at most.
+        retry_at = now + timedelta(seconds=max(error.seconds, 60))
+        if retry_at - datetime.fromisoformat(row["network_check_at"]) > CHECK_PATIENCE:
+            retry_at = None
+    except Exception:
+        retry_at = None
+    with _db(db_path) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        owned = conn.execute("""
+            SELECT 1 FROM media_schedule_queue WHERE id = ? AND status = 'blocked'
+                AND reason = 'provider_restricted' AND network_retry_at = ?
+        """, (row["id"], lease)).fetchone()
+        if not owned:
+            return []
+        if _verified_receipt(receipt, manifest):
+            # The pause stays: the warning may still be real for the next post.
+            conn.execute("""
+                UPDATE media_schedule_queue SET status = 'published', reason = NULL, url = ?, publication_id = ?,
+                    network_check_at = NULL, network_retry_at = NULL, network_checks = network_checks + 1
+                WHERE id = ?
+            """, (receipt["url"], receipt["publication_id"], row["id"]))
+        elif retry_at is not None:
+            conn.execute("UPDATE media_schedule_queue SET network_retry_at = ? WHERE id = ?",
+                         (_stamp(retry_at), row["id"]))
+        else:
+            conn.execute("""
+                UPDATE media_schedule_queue SET network_check_at = ?, network_retry_at = NULL,
+                    network_checks = network_checks + 1 WHERE id = ?
+            """, (_next_network_check(row, now), row["id"]))
+        return [_public_row(_row(conn, row["id"]), now)]
+
+
+def check_old_refusals(config: dict, confirm, *, db_path=None, now: datetime | None = None,
+                       dry_run: bool = False) -> list[dict]:
+    """Look once for the network's record of each refusal made before these checks existed.
+
+    With dry_run, `confirm` gets dry_run=True and the queue is not written. A failed look stays
+    planned for the ordinary worker pass.
+    """
+    now = _utc(now)
+    account = _queue_account(config)
+    with _db(db_path) as conn:
+        rows = conn.execute("""
+            SELECT * FROM media_schedule_queue WHERE account = ? AND status = 'blocked'
+                AND reason = 'provider_restricted' AND network_check_since IS NULL ORDER BY due_at, id
+        """, (account,)).fetchall()
+    report = []
+    for row in rows:
+        since = datetime.fromisoformat(row["claimed_at"] or row["due_at"])
+        if dry_run:
+            try:
+                receipt = confirm(_network_manifest(config, row), since, dry_run=True)
+            except media_direct_publish.CheckLater:
+                report.append({"id": row["id"], "result": "check_failed"})
+                continue
+            found = isinstance(receipt, dict) and media_direct_publish._https_url(receipt.get("url"))
+            report.append({"id": row["id"], "result": "published", "url": receipt["url"]} if found
+                          else {"id": row["id"], "result": "blocked"})
+            continue
+        with _db(db_path) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            _start_network_check(conn, row["id"], since, now, last_only=True)
+        [checked] = _check_network(config, confirm, db_path, now, job_id=row["id"]) or [None]
+        if checked is None:
+            report.append({"id": row["id"], "result": "busy"})
+        elif checked["status"] == "published":
+            report.append({"id": row["id"], "result": "published", "url": checked["url"]})
+        else:
+            report.append({"id": row["id"], "result": "check_failed" if checked.get("network_check") else "blocked"})
+    return report
+
+
 def _backfill_restrictions(account: str, now: datetime, db_path, check_restriction) -> bool:
     """Check recent legacy failures before the first new claim, including spent retries."""
     with _db(db_path) as conn:
@@ -886,14 +1034,19 @@ def _backfill_restrictions(account: str, now: datetime, db_path, check_restricti
             if updated.rowcount and restricted:
                 # The older worker kept the time of the actual claim, but no failure timestamp.
                 _pause_lane(conn, account, datetime.fromisoformat(row["failed_at"]))
+                _start_network_check(conn, row["id"], datetime.fromisoformat(row["failed_at"]), now)
     return False
 
 
 def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = None,
                  provider_configured=False, unavailable_reason: str = "waiting_provider",
                  resumable=False, per_day: int | None = None, on_provider_outcome=None,
-                 recover_delivery=False, check_restriction=None) -> list[dict]:
-    """Send or check one post. `resumable` means that publish() never sends the same row twice."""
+                 recover_delivery=False, check_restriction=None, confirm_network=None) -> list[dict]:
+    """Send or check one post. `resumable` means that publish() never sends the same row twice.
+
+    `confirm_network(manifest, since)` looks for the network's own record of a refused post; it
+    never sends. One due look runs per call, before the ordinary claim.
+    """
     if unavailable_reason not in UNAVAILABLE_REASONS:
         raise ScheduleError("invalid_unavailable_reason")
     fixed_now, now = now, _utc(now)
@@ -902,6 +1055,8 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
     per_day = _daily_limit(config, per_day)
     checking_legacy = (provider_configured and check_restriction is not None
                        and _backfill_restrictions(account, now, db_path, check_restriction))
+    confirmed = (_check_network(config, confirm_network, db_path, now)
+                 if provider_configured and confirm_network is not None else [])
     with _db(db_path) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         until = _pause_deadline(conn, account)
@@ -923,7 +1078,7 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         check_only = paused or checking_legacy
         row, lease = _claim(conn, account, now, resumable, recover_delivery, check_only=check_only)
         if row is None:
-            return []
+            return confirmed
 
     # Commit the claim before the network call. Ambiguous delivery must be reconciled by an operator.
     draft = json.loads(row["payload"]) if row["payload"].startswith("{") else None
@@ -1062,10 +1217,12 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
                   int(recover_delivery and reason == "delivery_failed" and lease_until is None),
                   int(check_restriction is not None and reason == "delivery_failed" and lease_until is None),
                   row["id"]))
+        if owned and reason == "provider_restricted" and status == "blocked":
+            _start_network_check(conn, row["id"], datetime.fromisoformat(row["claimed_at"] or row["due_at"]), now)
         if new_pause:
             _defer_paused(conn, config, account, now, until, per_day)
         _compact_finished(conn, account, now)
         saved = conn.execute(f"SELECT {ROW_COLUMNS} FROM media_schedule_queue WHERE id = ?", (row["id"],)).fetchone()
     if outcome is not None and on_provider_outcome is not None:
         on_provider_outcome(outcome)
-    return [_public_row(saved, now)]
+    return [*confirmed, _public_row(saved, now)]

@@ -96,6 +96,11 @@ class MediaBufferRetryTest(unittest.TestCase):
     def attempt(self):
         return json.loads(self.journal.read_text())
 
+    def end_network_check(self):
+        """As if every look for the network's own record of the refused post found none."""
+        with media_schedule._db(self.db) as conn, conn:
+            conn.execute("UPDATE media_schedule_queue SET network_check_at = NULL")
+
     def sent(self, **fields):
         return {
             "id": "differentpost001", "status": "sent", "channelId": self.buffer.channel["id"],
@@ -479,8 +484,9 @@ class MediaBufferRetryTest(unittest.TestCase):
         queued = [self.enqueue(f"draft-{i}", f"Example caption {i}.") for i in range(3)]
         self.buffer.failures[FIRST] = {"message": SPAM, "rawError": RESTRICTED}
         [failed] = self.tick()
-        self.assertEqual((failed["status"], failed["reason"], failed["actions"]),
-                         ("blocked", "provider_restricted", ["edit", "cancel"]))
+        # Instagram may have published it anyway: nothing can send it again until that is checked.
+        self.assertEqual((failed["status"], failed["reason"], failed["actions"], failed["network_check"]),
+                         ("blocked", "provider_restricted", [], True))
         until = self.due + timedelta(hours=24)
         overview = media_schedule.overview(self.schedule, db_path=self.db, now=self.due)
         self.assertEqual(datetime.fromisoformat(overview["paused_until"]), until)
@@ -578,6 +584,7 @@ class MediaBufferRetryTest(unittest.TestCase):
     def test_edited_restriction_uses_a_new_draft_and_keeps_original_text_protected(self):
         self.buffer.failures[FIRST] = {"message": SPAM}
         [blocked] = self.tick()
+        self.end_network_check()
         self.assertEqual(self.enqueue("same-edition")["id"], blocked["id"])
         with self.assertRaisesRegex(media_schedule.ScheduleError, "job_already_claimed"):
             media_schedule.restore(self.schedule, blocked["id"], db_path=self.db, now=self.due)

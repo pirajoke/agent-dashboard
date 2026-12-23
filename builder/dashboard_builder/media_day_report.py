@@ -28,6 +28,7 @@ REASONS = {
     "delivery_failed": "Площадка не подтвердила публикацию",
     "delivery_retry": "Назначена повторная попытка",
     "provider_restricted": "Instagram ограничил публикации",
+    "network_check": "Instagram ответил «спам» · проверяем, вышел ли пост",
     "paused_restriction": "Пауза из-за ограничения Instagram",
     "provider_refused": "Площадка отклонила пост",
     "provider_rejected": "Площадка отклонила пост",
@@ -194,6 +195,10 @@ def summarize(day, *, now, rows, pauses, metrics):
             if not arrived:
                 continue
             group, note = "failed", f"Опубликовано позже · {_stamp_local(arrived)}"
+        elif (status == "blocked" and reason == "provider_restricted"
+              and media_schedule.network_check_open(row.get("network_check_at"), now)):
+            # Such posts often go out all the same; the outcome is unknown until the check ends.
+            group, note = "pending", REASONS["network_check"]
         elif status in ("blocked", "missed", "cancelled"):
             group = "failed"
             note = REASONS.get(reason, "Пропущено время публикации" if status == "missed" else "Отправка остановлена")
@@ -280,7 +285,7 @@ def _read_queue(db, day):
             return [], {}
         columns = {row[1] for row in conn.execute("PRAGMA table_info(media_schedule_queue)")}
         optional = ", ".join(f"q.{name}" if name in columns else f"NULL AS {name}"
-                             for name in ("owner_cancelled", "lease_until", "missed_reason"))
+                             for name in ("owner_cancelled", "lease_until", "missed_reason", "network_check_at"))
         published = "publications" in tables
         join = "LEFT JOIN publications p ON q.status = 'published' AND p.id = q.publication_id" if published else ""
         sent = "p.published_at" if published else "NULL AS published_at"

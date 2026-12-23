@@ -22,6 +22,8 @@ from media_direct_publish import TOKEN_NAMES, api_request
 
 
 ART_X_TOKEN_NAME = "MEDIA_ART_X_ACCESS_TOKEN"
+# --check-old-refusals [--dry-run]: one look for posts refused as spam before the network check existed.
+OLD_REFUSALS = {"enabled": False, "dry_run": False}
 _TOPIC_GUARD_LOAD_LOCK = Lock()
 
 
@@ -71,6 +73,27 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     db = media_factory.default_db_path()
     per_day = media_schedule_runtime.per_day(platform, media_schedule_runtime._slots_a_day(schedule))
     buffer = media_schedule_runtime.buffer_settings(platform)
+
+    def record(row: dict) -> dict:
+        return media_factory.create_publication({**row, "platform": lane.publication}, db_path=db)
+
+    def journal_path(job_id: str) -> Path:
+        return db.parent / "direct-publisher" / f"{job_id}.json"
+
+    def confirm_network(manifest: dict, since: datetime, *, dry_run: bool = False) -> dict | None:
+        # Only reads Buffer; a found post is recorded in «Медиа» like any confirmed one.
+        return media_buffer.find_network_copy(manifest, journal_path(manifest["id"]), buffer,
+                                              media_buffer.Client(buffer["api_key"]), record,
+                                              since=since, dry_run=dry_run)
+
+    if OLD_REFUSALS["enabled"]:
+        # A separate run: no sends, no queue moves, no health records.
+        if buffer is None or is_x:
+            return 0
+        for row in media_schedule.check_old_refusals(schedule, confirm_network, db_path=db,
+                                                     dry_run=OLD_REFUSALS["dry_run"]):
+            print(f"{platform} {row['id']} {row['result']} {row.get('url', '')}".rstrip())
+        return 0
     if buffer is None and not token:
         media_schedule_runtime.record_health(platform=platform, provider_configured=False,
                                              editorial_filter=filter_path.is_file())
@@ -84,12 +107,6 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                                     unavailable_reason="editorial_filter_unavailable", per_day=per_day)
         return 1
     media_schedule_runtime.record_health(platform=platform, provider_configured=True, editorial_filter=True)
-
-    def record(row: dict) -> dict:
-        return media_factory.create_publication({**row, "platform": lane.publication}, db_path=db)
-
-    def journal_path(job_id: str) -> Path:
-        return db.parent / "direct-publisher" / f"{job_id}.json"
 
     def check_restriction(job_id: str) -> bool:
         return media_buffer.check_restriction(journal_path(job_id), lane.network, buffer,
@@ -162,7 +179,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     media_schedule.dispatch_due(schedule, publish, db_path=db, provider_configured=True,
                                 resumable=buffer is not None, recover_delivery=buffer is not None,
                                 per_day=per_day, on_provider_outcome=record_outcome,
-                                check_restriction=check_restriction if buffer is not None and not is_x else None)
+                                check_restriction=check_restriction if buffer is not None and not is_x else None,
+                                confirm_network=confirm_network if buffer is not None and not is_x else None)
     return 0
 
 
@@ -177,8 +195,13 @@ def _run_schedule(platform: str) -> int:
         return 1
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     os.umask(0o077)
+    args = argv or []
+    if args and args not in (["--check-old-refusals"], ["--check-old-refusals", "--dry-run"]):
+        print("usage: media_schedule_worker.py [--check-old-refusals [--dry-run]]", file=sys.stderr)
+        return 2
+    OLD_REFUSALS.update(enabled=bool(args), dry_run="--dry-run" in args)
     if not release_has_worker():
         return 0
     lanes = tuple(media_schedule_runtime.LANES)
@@ -188,6 +211,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
+        raise SystemExit(main(sys.argv[1:]))
     except (OSError, ValueError):
         raise SystemExit("media_schedule_unavailable") from None
