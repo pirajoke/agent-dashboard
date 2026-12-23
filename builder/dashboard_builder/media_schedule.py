@@ -765,6 +765,10 @@ def _move_to_free_slot(conn, config: dict, account: str, now: datetime, row, rea
     end = original_day + timedelta(days=7 - (original_day.weekday() + 1) % 7)
     retry_until = None
     retry = reason == "delivery_retry" or (reason == "paused_restriction" and row["delivery_retries"])
+    if reason == "paused_restriction" and not retry:
+        # A pause can cover the rest of the week. Its posts were not late, so they take the
+        # next free days after it, like a new post would (see _free_slots).
+        end = today + timedelta(days=35)
     if retry:
         end = today + timedelta(days=35)  # A provider failure can be discovered after its planning week.
         # Moves that don't spend the retry are bounded: two weeks after the failure, the owner decides.
