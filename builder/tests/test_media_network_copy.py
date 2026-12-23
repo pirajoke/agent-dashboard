@@ -152,6 +152,7 @@ class NetworkCopyTest(unittest.TestCase):
         row = self.queue_row(self.row["id"], self.due + timedelta(hours=30))
         self.assertEqual((row["status"], row["reason"]), ("blocked", "provider_restricted"))
         self.assertNotIn("network_check", row)
+        self.assertNotIn("network_unchecked", row)
         self.assertEqual(row["actions"], ["edit", "cancel"])
         self.record.assert_not_called()
         self.assertEqual(len(self.buffer.created), 1)
@@ -165,10 +166,40 @@ class NetworkCopyTest(unittest.TestCase):
         later = planned + media_schedule.NETWORK_CHECK_ABANDONED + timedelta(minutes=1)
         row = self.queue_row(self.row["id"], later)
         self.assertNotIn("network_check", row)
+        self.assertTrue(row["network_unchecked"])
         self.assertEqual((row["status"], row["actions"]), ("blocked", ["edit", "cancel"]))
         media_schedule.cancel(self.schedule, row["id"], db_path=self.db, now=later)
         self.assertEqual(self.queue_row(self.row["id"], later)["status"], "cancelled")
         self.assertEqual(len(self.buffer.created), 1)
+
+    def test_a_late_look_holds_the_post_until_it_answers(self):
+        self.refuse()
+        self.network_copy(timedelta(minutes=1))
+        later = self.due + media_schedule.NETWORK_CHECKS[0] + media_schedule.NETWORK_CHECK_ABANDONED + timedelta(hours=1)
+        confirm, seen = self.confirm, []
+
+        def owner_acts_meanwhile(manifest, since, **options):
+            seen.append(self.queue_row(self.row["id"], later))
+            with self.assertRaises(media_schedule.ScheduleError):
+                media_schedule.cancel(self.schedule, self.row["id"], db_path=self.db, now=later)
+            return confirm(manifest, since, **options)
+
+        self.confirm = owner_acts_meanwhile
+        self.tick(later)
+        self.assertEqual([(row["network_check"], row["actions"]) for row in seen], [(True, [])])
+        row = self.queue_row(self.row["id"], later)
+        self.assertEqual((row["status"], row["url"]), ("published", LINK))
+        self.assertEqual(len(self.buffer.created), 1)
+
+    def test_dry_run_goes_on_after_a_post_it_cannot_look_up(self):
+        later = self.mark_legacy(timedelta(days=3))
+
+        def broken(manifest, since, **options):
+            raise ValueError("unreadable journal")
+
+        self.assertEqual(media_schedule.check_old_refusals(self.schedule, broken, db_path=self.db, now=later,
+                                                           dry_run=True),
+                         [{"id": self.row["id"], "result": "check_failed"}])
 
     def test_other_posts_with_similar_text_are_not_taken_for_ours(self):
         self.refuse()

@@ -45,7 +45,7 @@ CAPACITY_STATUSES = ("queued", "sending", "published")
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
                "owner_cancelled, format, delivery_retries, substr(payload, 1, 1) = '{' AS has_draft, "
-               "cover IS NOT NULL AS has_cover, network_check_at")
+               "cover IS NOT NULL AS has_cover, network_check_at, network_retry_at")
 # The post reached the provider, or may have: it never goes back into the plan from here.
 SENT_REASONS = ("reconciliation_required", "delivery_failed", "provider_restricted")
 PROTECTED_REASONS = (*SENT_REASONS, "delivery_retry")
@@ -287,6 +287,8 @@ def _public_row(row, now: datetime) -> dict:
         result["reason"] = "owner_cancelled"
     if _checking_network(row, now):
         result["network_check"] = True
+    elif row["status"] == "blocked" and row["reason"] == "provider_restricted" and row["network_check_at"]:
+        result["network_unchecked"] = True  # Given up on: nobody knows whether the post is out.
     if row["format"] == "video":
         result["format"] = "video"
     if result["status"] == "sending" and max(row["claimed_at"], row["lease_until"] or "") <= _stamp(now - STALE_CLAIM):
@@ -301,8 +303,11 @@ def network_check_open(check_at: str | None, now: datetime) -> bool:
 
 
 def _checking_network(row, now: datetime) -> bool:
-    return (row["status"] == "blocked" and row["reason"] == "provider_restricted"
-            and network_check_open(row["network_check_at"], now))
+    if row["status"] != "blocked" or row["reason"] != "provider_restricted":
+        return False
+    # A worker back after the check was given up may be looking right now; it holds the row till then.
+    held = row["network_retry_at"] is not None and datetime.fromisoformat(row["network_retry_at"]) > now
+    return held or network_check_open(row["network_check_at"], now)
 
 
 def _actions(row, now: datetime) -> list[str]:
@@ -990,7 +995,7 @@ def check_old_refusals(config: dict, confirm, *, db_path=None, now: datetime | N
         if dry_run:
             try:
                 receipt = confirm(_network_manifest(config, row), since, dry_run=True)
-            except media_direct_publish.CheckLater:
+            except Exception:  # One post that cannot be looked up must not hide the others.
                 report.append({"id": row["id"], "result": "check_failed"})
                 continue
             found = isinstance(receipt, dict) and media_direct_publish._https_url(receipt.get("url"))

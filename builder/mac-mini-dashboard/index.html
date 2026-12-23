@@ -20539,6 +20539,8 @@ function mcCollect() {
       } else {
         const why = row.network_check
           ? `Instagram ответил, что пост похож на спам, но такие посты часто всё равно выходят. Проверяем, вышел ли он; повторно пост не уйдёт.${mcPaused(platform) ? ' Канал на паузе 24 часа.' : ''}`
+          : row.network_unchecked
+          ? `Instagram ответил, что пост похож на спам. Проверить, вышел ли он, не удалось.${actions.includes('edit') ? ' Сначала посмотри профиль: если поста там нет, его можно поправить и вернуть.' : ''}`
           : row.reason === 'provider_restricted'
           ? `Instagram посчитал пост спамом. ${mcPaused(platform) ? 'Канал на паузе 24 часа' : 'Пауза канала закончилась'}${actions.includes('edit') ? '; пост можно поправить и вернуть.' : '.'}`
           : MC_WHY[row.reason] || 'Пост пропустил своё время и не вышел.';
@@ -22014,9 +22016,9 @@ function mgmModeSet(mode) {
   if (mode === 'manual') { mgRequest?.abort(); mgmLoad(); } else { mgmRequest?.abort(); mediaGrowthLoad(); }
 }
 
-const mgmNumberFields = (values = {}) => `<div class="mg-numbers">${Object.entries(MGM_METRICS).map(([key, [name]]) =>
+const mgmNumberFields = (values = {}, empty = 'цифры нет') => `<div class="mg-numbers">${Object.entries(MGM_METRICS).map(([key, [name]]) =>
   `<label>${name}<input name="${key}" inputmode="numeric" autocomplete="off" pattern="[0-9 ]*" value="${typeof values[key] === 'number' ? values[key] : ''}"></label>`).join('')}</div>
-  <p class="media-limit-note">Пустое поле — цифры нет. 0 — настоящий ноль.</p>`;
+  <p class="media-limit-note">Пустое поле — ${empty}. 0 — настоящий ноль.</p>`;
 const mgmActions = label => `<div class="media-limits-actions"><p class="mc-note" id="mc-result" role="status"></p><button type="button" class="mc-btn" data-mc-cancel>Отмена</button><button class="mc-btn is-pri">${label}</button></div>`;
 
 function mgmAddOpen(opener) {
@@ -22036,7 +22038,7 @@ function mgmAddOpen(opener) {
 
 function mgmMeasureOpen(post, opener) {
   mediaDialogShow('Обновить цифры', `<li class="mc-view"><form class="mc-form" data-mg-manual-form="measure" data-id="${mediaEsc(post.id)}" novalidate>
-    <section class="media-limit"><h4>Цифры сейчас<small>${post.measured_at ? `Прошлый замер ${mgDay(post.measured_at)} останется в истории` : 'Цифр ещё не было'}</small></h4>${mgmNumberFields(post.measured_at ? post.metrics : {})}</section>
+    <section class="media-limit"><h4>Цифры сейчас<small>${post.measured_at ? `Прошлый замер ${mgDay(post.measured_at)} останется в истории` : 'Цифр ещё не было'}</small></h4>${mgmNumberFields(post.measured_at ? post.metrics : {}, post.measured_at ? 'останется прошлая цифра' : undefined)}</section>
     <details class="media-limit mg-fix"><summary>Исправить или убрать пост</summary>
       <label>Ссылка на пост<input name="fix_url" type="url" inputmode="url" autocomplete="off" value="${mediaEsc(post.url || '')}" placeholder="https://… (можно без ссылки)"></label>
       <label>О чём пост<input name="fix_title" maxlength="200" autocomplete="off" value="${mediaEsc(post.title)}"></label>
