@@ -6,8 +6,8 @@ never loaded, so JARVIS, the Context News worker and other services stayed down 
 
 Runs at login and every 5 minutes from launchd (com.pirajoke.launchd-watchdog). Each run:
 
-- remembers every com.pirajoke.* / homebrew.mxcl.* job that launchd has loaded and whose plist
-  is in ~/Library/LaunchAgents ("wanted");
+- remembers every com.pirajoke.* / homebrew.mxcl.* job, and agent-autoloop, that launchd has
+  loaded and whose plist is in ~/Library/LaunchAgents ("wanted");
 - forgets a job once it is switched off with ``launchctl disable`` or its plist is removed;
 - loads (``launchctl bootstrap``) every wanted job that launchd does not have, after checking
   again 30 seconds later so a deploy that reloads a job is not raced.
@@ -42,6 +42,9 @@ DEPLOY_STATE_FILE = Path(
 REPO_DIR = Path(os.environ.get("LAUNCHD_WATCHDOG_REPO_DIR", HOME / "agent-dashboard"))
 SELF_LABEL = "com.pirajoke.launchd-watchdog"
 PREFIXES = ("com.pirajoke.", "homebrew.mxcl.")
+# Our jobs whose names have no prefix. The agent-autoloop scheduler stayed down after the
+# reboots of 2026-12-07 and 2026-12-17 because the prefixes alone did not match it.
+EXTRA_LABELS = frozenset({"agent-autoloop"})
 RECHECK_SECONDS = 30
 LOG_KEEP = 500
 
@@ -67,7 +70,9 @@ def agent_plists(agents_dir: Path = LAUNCH_AGENTS_DIR) -> dict[str, Path]:
                 label = plistlib.load(handle).get("Label")
         except (OSError, plistlib.InvalidFileException, ValueError, AttributeError):
             continue
-        if isinstance(label, str) and label.startswith(PREFIXES) and label != SELF_LABEL:
+        if not isinstance(label, str) or label == SELF_LABEL:
+            continue
+        if label.startswith(PREFIXES) or label in EXTRA_LABELS:
             found[label] = path
     return found
 

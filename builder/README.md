@@ -44,7 +44,8 @@ Current JARVIS card source:
 On 2026-10-12 the Mac mini lost power, and after the login launchd left many LaunchAgents
 unloaded. `launchd_watchdog.py` (launchd `com.pirajoke.launchd-watchdog`, at login and every
 5 minutes, installed by `deploy_to_scripts.sh`) remembers every `com.pirajoke.*` and
-`homebrew.mxcl.*` job it has seen loaded and loads back the ones launchd does not have.
+`homebrew.mxcl.*` job, and `agent-autoloop`, it has seen loaded and loads back the ones launchd
+does not have.
 It never loads a job it has not seen running, so services that are off stay off.
 
 To stop a service for good, use `launchctl disable gui/$(id -u)/<label>`; the watchdog then

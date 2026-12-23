@@ -19,6 +19,7 @@ JARVIS = "com.pirajoke.jarvis-bot"
 NEWS = "com.pirajoke.context-news-worker"
 OLLAMA = "homebrew.mxcl.ollama"
 OBSIDIAN = "com.pirajoke.obsidian-tg-bot"
+AUTOLOOP = "agent-autoloop"
 
 
 class WatchdogRunTest(unittest.TestCase):
@@ -78,6 +79,17 @@ class WatchdogRunTest(unittest.TestCase):
         self.assertEqual(self.sleeps, [WATCHDOG.RECHECK_SECONDS])
         events = (self.state / "events.jsonl").read_text().splitlines()
         self.assertEqual(json.loads(events[-1])["label"], NEWS)
+
+    def test_the_scheduler_without_a_prefix_is_loaded_back_too(self):
+        for label in (AUTOLOOP, "agent-autoloop-copy"):
+            (self.agents / f"{label}.plist").write_bytes(plistlib.dumps({"Label": label}))
+        self._run(({JARVIS, AUTOLOOP, "agent-autoloop-copy"}, set()))
+        self.assertEqual(self._state()["wanted"], [AUTOLOOP, JARVIS])
+        result = self._run(({JARVIS}, set()), ({JARVIS}, set()))
+        self.assertEqual(result["loaded"], {AUTOLOOP: "loaded"})
+        self.assertEqual(self.loads, [AUTOLOOP])
+        self._run(({JARVIS}, {AUTOLOOP}))
+        self.assertEqual(self._state()["wanted"], [JARVIS])
 
     def test_services_that_are_off_stay_off(self):
         # Ollama and the Obsidian bot were never seen running, so they are never loaded.
