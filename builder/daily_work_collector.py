@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import math
 import os
 import re
 import socket
@@ -55,6 +56,8 @@ SUMMARIZER_DIRNAME = "summarizer"
 GITHUB_API = "https://api.github.com"
 GITHUB_ATTEMPTS = 3
 GITHUB_RETRY_SECONDS = 3
+# No new page is asked for once a run has spent this long on GitHub.
+GITHUB_BUDGET_SECONDS = 5 * 60
 # Two events of one session closer than this count as continuous work.
 IDLE_GAP_SECONDS = 30 * 60
 # A lone event (one prompt, one reply) still costs about a minute.
@@ -1007,9 +1010,12 @@ def github_get(path: str, token: str, params: dict[str, str] | None = None) -> A
             time.sleep(GITHUB_RETRY_SECONDS * attempt)
 
 
-def github_search(query: str, token: str, *, kind: str = "issues", pages: int = 3) -> list[dict[str, Any]]:
+def github_search(query: str, token: str, *, kind: str = "issues", pages: int = 3,
+                  deadline: float = math.inf) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for page in range(1, pages + 1):
+        if time.monotonic() >= deadline:
+            raise urllib.error.URLError("GitHub time budget spent")
         data = github_get(f"/search/{kind}", token, {"q": query, "per_page": "100", "page": str(page)})
         batch = data.get("items") if isinstance(data, dict) else None
         if not isinstance(batch, list):
@@ -1020,10 +1026,12 @@ def github_search(query: str, token: str, *, kind: str = "issues", pages: int = 
     return items
 
 
-def repo_pull_heads(repo: str, token: str) -> list[dict[str, Any]] | None:
-    """Every PR head branch of a repository, or None when the list could not be read in full."""
+def repo_pull_heads(repo: str, token: str, deadline: float = math.inf) -> list[dict[str, Any]] | None:
+    """Every PR head branch of a repository, or None when the list could not be read in full before the deadline."""
     heads: list[dict[str, Any]] = []
     for page in range(1, PULL_HEAD_PAGES + 1):
+        if time.monotonic() >= deadline:
+            return None
         try:
             pulls = github_get(f"/repos/{repo}/pulls", token, {
                 "state": "all", "sort": "created", "direction": "desc", "per_page": "100", "page": str(page)})
@@ -1065,7 +1073,9 @@ def _pr_item(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def collect_github(login: str, since: datetime, repos: set[str]) -> dict[str, Any]:
+def collect_github(login: str, since: datetime, repos: set[str],
+                   previous_heads: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    deadline = time.monotonic() + GITHUB_BUDGET_SECONDS
     token = github_token()
     start = since.date().isoformat()
     snapshot: dict[str, Any] = {"schema": SCHEMA, "login": login, "since": start, "collected_at": iso_z(datetime.now(timezone.utc))}
@@ -1076,7 +1086,7 @@ def collect_github(login: str, since: datetime, repos: set[str]) -> dict[str, An
             f"author:{login} is:pr closed:>={start}",
             f"author:{login} is:pr is:open",
         ):
-            for item in github_search(query, token):
+            for item in github_search(query, token, deadline=deadline):
                 record = _pr_item(item)
                 prs[f"{record['repo']}#{record['number']}"] = record
         issues = [
@@ -1084,18 +1094,23 @@ def collect_github(login: str, since: datetime, repos: set[str]) -> dict[str, An
                 "repo": _issue_repo(item), "number": item.get("number"), "title": item.get("title"),
                 "url": item.get("html_url"), "updated_at": item.get("updated_at"), "created_at": item.get("created_at"),
             }
-            for item in github_search(f"author:{login} is:issue is:open", token, pages=1)
+            for item in github_search(f"author:{login} is:issue is:open", token, pages=1, deadline=deadline)
         ]
         commits = []
-        for item in github_search(f"author:{login} committer-date:>={start}", token, kind="commits"):
+        for item in github_search(f"author:{login} committer-date:>={start}", token, kind="commits", deadline=deadline):
             commit = item.get("commit") if isinstance(item.get("commit"), dict) else {}
             committer = commit.get("committer") if isinstance(commit.get("committer"), dict) else {}
             repository = item.get("repository") if isinstance(item.get("repository"), dict) else {}
             commits.append({"repo": repository.get("full_name"), "date": committer.get("date")})
         # Head branches let the server tell "branch with a PR" from "branch without one".
+        # A list that could not be read keeps its last known value, and the repository is named as unread.
         heads: dict[str, list[dict[str, Any]]] = {}
+        unread: list[str] = []
         for repo in sorted(repos):
-            pulls = repo_pull_heads(repo, token)
+            pulls = repo_pull_heads(repo, token, deadline)
+            if pulls is None:
+                unread.append(repo)
+                pulls = previous_heads.get(repo)
             if pulls is not None:
                 heads[repo] = pulls
     except (urllib.error.URLError, OSError, ValueError) as error:
@@ -1107,6 +1122,7 @@ def collect_github(login: str, since: datetime, repos: set[str]) -> dict[str, An
         "open_issues": issues,
         "commits": commits,
         "pr_heads": heads,
+        "pr_heads_unread": unread,
     })
     return snapshot
 
@@ -1217,14 +1233,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.github:
         since_day = (today - timedelta(days=args.backfill_days)).isoformat()
+        previous_heads = _read_day_file(args.out / "github.json").get("pr_heads")
         snapshot = collect_github(args.github_login, datetime.combine(today - timedelta(days=args.backfill_days), datetime.min.time()),
-                                  known_repos(args.out, since_day))
+                                  known_repos(args.out, since_day), previous_heads if isinstance(previous_heads, dict) else {})
         if snapshot.get("ok") or not (args.out / "github.json").exists():
             write_json(args.out / "github.json", snapshot)
         else:
             # Keep the last good snapshot; record the failure next to it.
             write_json(args.out / "github-error.json", snapshot)
-        result["github"] = {"ok": snapshot.get("ok"), "reason": snapshot.get("reason")}
+        result["github"] = {"ok": snapshot.get("ok"), "reason": snapshot.get("reason"),
+                            "pr_heads_unread": snapshot.get("pr_heads_unread", [])}
 
     if args.push_to:
         remote_dir = f"{args.remote_out.rstrip('/')}/sessions/{machine}"

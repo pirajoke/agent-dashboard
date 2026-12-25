@@ -472,6 +472,82 @@ class CollectorParsingTest(unittest.TestCase):
                 COLLECTOR.github_get("/x", "t")
         self.assertEqual(urlopen.call_count, 1)
 
+    def _collect_over_known_repos(self, github_get, clock=None):
+        """Run the collector over a/one and b/two, known from the last snapshot, and c/new."""
+        known = {"a/one": [{"number": 1, "head": "old-one", "state": "open"}],
+                 "b/two": [{"number": 2, "head": "old-two", "state": "open"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "github.json").write_text(json.dumps({"ok": True, "pr_heads": known}), encoding="utf-8")
+            with patch.object(COLLECTOR, "CLAUDE_DIRS", []), patch.object(COLLECTOR, "CODEX_DIRS", []), \
+                    patch.object(COLLECTOR, "github_token", return_value="t"), \
+                    patch.object(COLLECTOR, "known_repos", return_value={"a/one", "b/two", "c/new"}), \
+                    patch.object(COLLECTOR.time, "monotonic", side_effect=clock or time.monotonic), \
+                    patch.object(COLLECTOR, "github_get", side_effect=github_get):
+                code = COLLECTOR.main(["--out", str(out), "--machine", "m", "--github", "--no-chatgpt-export"])
+            snapshot = json.loads((out / "github.json").read_text())
+        self.assertEqual(code, 0)
+        self.assertTrue(snapshot["ok"])
+        return snapshot
+
+    def test_unread_pull_list_keeps_the_last_known_branches_and_is_named(self):
+        def github_get(path, token, params=None):
+            if path.startswith("/search/"):
+                return {"items": []}
+            if path == "/repos/a/one/pulls":
+                return [{"number": 3, "head": {"ref": "new-one"}, "state": "open"}]
+            raise urllib.error.URLError("cut off")
+
+        snapshot = self._collect_over_known_repos(github_get)
+        self.assertEqual({repo: [pull["head"] for pull in pulls] for repo, pulls in snapshot["pr_heads"].items()},
+                         {"a/one": ["new-one"], "b/two": ["old-two"]})
+        self.assertEqual(snapshot["pr_heads_unread"], ["b/two", "c/new"])
+
+    def test_slow_github_stops_at_the_time_budget(self):
+        now = [0.0]
+        asked = []
+
+        def slow_get(path, token, params=None):
+            if path.startswith("/search/"):
+                return {"items": []}
+            asked.append(path)
+            now[0] += COLLECTOR.GITHUB_BUDGET_SECONDS
+            return []
+
+        snapshot = self._collect_over_known_repos(slow_get, clock=lambda: now[0])
+        self.assertEqual(asked, ["/repos/a/one/pulls"])
+        self.assertEqual(snapshot["pr_heads"]["b/two"][0]["head"], "old-two")
+        self.assertEqual(snapshot["pr_heads_unread"], ["b/two", "c/new"])
+
+    def test_slow_search_gives_up_at_the_time_budget(self):
+        now = [0.0]
+        asked = []
+
+        def slow_get(path, token, params=None):
+            asked.append(path)
+            now[0] += COLLECTOR.GITHUB_BUDGET_SECONDS
+            return {"items": []}
+
+        with patch.object(COLLECTOR, "github_token", return_value="t"), \
+                patch.object(COLLECTOR.time, "monotonic", side_effect=lambda: now[0]), \
+                patch.object(COLLECTOR, "github_get", side_effect=slow_get):
+            snapshot = COLLECTOR.collect_github("m", datetime(2026, 12, 1), {"a/one"}, {})
+        self.assertEqual((snapshot["ok"], snapshot["reason"]), (False, "github_unavailable"))
+        self.assertEqual(asked, ["/search/issues"])
+
+    def test_broken_last_snapshot_does_not_stop_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "github.json").write_text('{"ok": true, "pr_heads": []}', encoding="utf-8")
+            with patch.object(COLLECTOR, "CLAUDE_DIRS", []), patch.object(COLLECTOR, "CODEX_DIRS", []), \
+                    patch.object(COLLECTOR, "github_token", return_value="t"), \
+                    patch.object(COLLECTOR, "known_repos", return_value={"a/one"}), \
+                    patch.object(COLLECTOR, "github_search", return_value=[]), \
+                    patch.object(COLLECTOR, "repo_pull_heads", return_value=None):
+                COLLECTOR.main(["--out", str(out), "--machine", "m", "--github", "--no-chatgpt-export"])
+            snapshot = json.loads((out / "github.json").read_text())
+        self.assertEqual((snapshot["pr_heads"], snapshot["pr_heads_unread"]), ({}, ["a/one"]))
+
 
 class ProjectionTest(unittest.TestCase):
     def setUp(self):
