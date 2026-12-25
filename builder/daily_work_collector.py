@@ -56,7 +56,7 @@ SUMMARIZER_DIRNAME = "summarizer"
 GITHUB_API = "https://api.github.com"
 GITHUB_ATTEMPTS = 3
 GITHUB_RETRY_SECONDS = 3
-# No new PR list page is asked for once a run has spent this long on GitHub.
+# No new page is asked for once a run has spent this long on GitHub.
 GITHUB_BUDGET_SECONDS = 5 * 60
 # Two events of one session closer than this count as continuous work.
 IDLE_GAP_SECONDS = 30 * 60
@@ -1010,9 +1010,12 @@ def github_get(path: str, token: str, params: dict[str, str] | None = None) -> A
             time.sleep(GITHUB_RETRY_SECONDS * attempt)
 
 
-def github_search(query: str, token: str, *, kind: str = "issues", pages: int = 3) -> list[dict[str, Any]]:
+def github_search(query: str, token: str, *, kind: str = "issues", pages: int = 3,
+                  deadline: float = math.inf) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for page in range(1, pages + 1):
+        if time.monotonic() >= deadline:
+            raise urllib.error.URLError("GitHub time budget spent")
         data = github_get(f"/search/{kind}", token, {"q": query, "per_page": "100", "page": str(page)})
         batch = data.get("items") if isinstance(data, dict) else None
         if not isinstance(batch, list):
@@ -1083,7 +1086,7 @@ def collect_github(login: str, since: datetime, repos: set[str],
             f"author:{login} is:pr closed:>={start}",
             f"author:{login} is:pr is:open",
         ):
-            for item in github_search(query, token):
+            for item in github_search(query, token, deadline=deadline):
                 record = _pr_item(item)
                 prs[f"{record['repo']}#{record['number']}"] = record
         issues = [
@@ -1091,10 +1094,10 @@ def collect_github(login: str, since: datetime, repos: set[str],
                 "repo": _issue_repo(item), "number": item.get("number"), "title": item.get("title"),
                 "url": item.get("html_url"), "updated_at": item.get("updated_at"), "created_at": item.get("created_at"),
             }
-            for item in github_search(f"author:{login} is:issue is:open", token, pages=1)
+            for item in github_search(f"author:{login} is:issue is:open", token, pages=1, deadline=deadline)
         ]
         commits = []
-        for item in github_search(f"author:{login} committer-date:>={start}", token, kind="commits"):
+        for item in github_search(f"author:{login} committer-date:>={start}", token, kind="commits", deadline=deadline):
             commit = item.get("commit") if isinstance(item.get("commit"), dict) else {}
             committer = commit.get("committer") if isinstance(commit.get("committer"), dict) else {}
             repository = item.get("repository") if isinstance(item.get("repository"), dict) else {}

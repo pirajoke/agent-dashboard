@@ -519,6 +519,35 @@ class CollectorParsingTest(unittest.TestCase):
         self.assertEqual(snapshot["pr_heads"]["b/two"][0]["head"], "old-two")
         self.assertEqual(snapshot["pr_heads_unread"], ["b/two", "c/new"])
 
+    def test_slow_search_gives_up_at_the_time_budget(self):
+        now = [0.0]
+        asked = []
+
+        def slow_get(path, token, params=None):
+            asked.append(path)
+            now[0] += COLLECTOR.GITHUB_BUDGET_SECONDS
+            return {"items": []}
+
+        with patch.object(COLLECTOR, "github_token", return_value="t"), \
+                patch.object(COLLECTOR.time, "monotonic", side_effect=lambda: now[0]), \
+                patch.object(COLLECTOR, "github_get", side_effect=slow_get):
+            snapshot = COLLECTOR.collect_github("m", datetime(2026, 12, 1), {"a/one"}, {})
+        self.assertEqual((snapshot["ok"], snapshot["reason"]), (False, "github_unavailable"))
+        self.assertEqual(asked, ["/search/issues"])
+
+    def test_broken_last_snapshot_does_not_stop_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "github.json").write_text('{"ok": true, "pr_heads": []}', encoding="utf-8")
+            with patch.object(COLLECTOR, "CLAUDE_DIRS", []), patch.object(COLLECTOR, "CODEX_DIRS", []), \
+                    patch.object(COLLECTOR, "github_token", return_value="t"), \
+                    patch.object(COLLECTOR, "known_repos", return_value={"a/one"}), \
+                    patch.object(COLLECTOR, "github_search", return_value=[]), \
+                    patch.object(COLLECTOR, "repo_pull_heads", return_value=None):
+                COLLECTOR.main(["--out", str(out), "--machine", "m", "--github", "--no-chatgpt-export"])
+            snapshot = json.loads((out / "github.json").read_text())
+        self.assertEqual((snapshot["pr_heads"], snapshot["pr_heads_unread"]), ({}, ["a/one"]))
+
 
 class ProjectionTest(unittest.TestCase):
     def setUp(self):
