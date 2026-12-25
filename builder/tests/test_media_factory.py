@@ -25,6 +25,13 @@ spec.loader.exec_module(SERVER)
 PAGE = (BUILDER / "mac-mini-dashboard" / "index.html").read_text(encoding="utf-8")
 
 
+def setUpModule():
+    # collect() falls back to the live Jarvis metrics when this machine has news-control.json.
+    offline = patch("dashboard_builder.media_linkedin.post_metrics", return_value={"state": "not_configured"})
+    offline.start()
+    unittest.addModuleCleanup(offline.stop)
+
+
 class MathAndRepoTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
