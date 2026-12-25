@@ -13,6 +13,7 @@ Run every few minutes from launchd; see
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import subprocess
@@ -221,7 +222,7 @@ def post_snapshot(snapshot: dict[str, Any], *, bridge_url: str, token: str, time
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             result = json.load(response)
-    except (OSError, urllib.error.URLError, json.JSONDecodeError) as error:
+    except (OSError, urllib.error.URLError, http.client.HTTPException, json.JSONDecodeError) as error:
         raise PublisherError("bridge_post_failed") from error
     if not isinstance(result, dict) or result.get("status") != "done" or not result.get("id"):
         raise PublisherError("bridge_response_invalid")

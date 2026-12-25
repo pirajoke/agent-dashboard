@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import base64
 from datetime import datetime, timedelta, timezone
+import http.client
 import json
 import os
 from pathlib import Path
@@ -152,7 +153,7 @@ def fetch(url: str, timeout: float = 20) -> tuple[int, str]:
             return response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         return error.code, ""
-    except (urllib.error.URLError, OSError) as error:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         return 0, str(error)
 
 

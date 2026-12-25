@@ -9,6 +9,7 @@ the Mac mini simply shows its links.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import http.client
 import json
 import os
 from pathlib import Path
@@ -134,7 +135,7 @@ FETCHERS = {"github": fetch_github, "linear": fetch_linear, "notion": fetch_noti
 def _safe(fetcher) -> dict:
     try:
         items = fetcher()
-    except (urllib.error.URLError, OSError, ValueError, TimeoutError, AttributeError, TypeError):
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError, TimeoutError, AttributeError, TypeError):
         return {"state": "unavailable", "items": []}
     if items is None:
         return {"state": "not_configured", "items": []}

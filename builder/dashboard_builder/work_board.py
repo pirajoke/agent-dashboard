@@ -11,6 +11,7 @@ finished sessions, newest first, the whole history the snapshot holds). Owner on
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import threading
@@ -88,7 +89,7 @@ def live_pr_check(login: str, keys: list[str]) -> dict[str, dict] | None:
                         break
                 _live_open.update(login=login, at=time.monotonic(), open=found)
             still_open = _live_open["open"]
-        except (urllib.error.URLError, OSError, ValueError):
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError):
             return None
         closed: dict[str, dict] = {}
         lookups = 0
@@ -100,7 +101,7 @@ def live_pr_check(login: str, keys: list[str]) -> dict[str, dict] | None:
                 repo, _, number = key.rpartition("#")
                 try:
                     pr = _github_get(f"/repos/{repo}/pulls/{int(number)}")
-                except (urllib.error.URLError, OSError, ValueError):
+                except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError):
                     pr = None
                 if isinstance(pr, dict) and pr.get("state") == "closed":
                     _live_closed[key] = {"merged_at": pr.get("merged_at"), "closed_at": pr.get("closed_at")}

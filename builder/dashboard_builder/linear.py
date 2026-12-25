@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import os
 import shlex
@@ -45,7 +46,7 @@ def _linear_gql(query: str, variables: dict | None = None) -> dict:
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             body = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, http.client.HTTPException):
         return {}
     if body.get("errors"):
         return {}
