@@ -133,8 +133,11 @@ def _platform_view(meta: dict, snaps: list[dict], now: datetime) -> dict:
         if key >= start:
             series.append({"day": key, "views": max(0, by_day[key] - (previous or 0))})
         previous = by_day[key]
-    seen = [snap["at"] for snap in snaps if pid in snap]
-    return {**meta, "latest": latest, "day": day, "series": series, "seen_at": _iso(seen[-1]) if seen else None}
+    # «Проверено» = the last snapshot that actually carried a number for this site, not an empty check.
+    seen = [snap["at"] for snap in snaps if any(v is not None for v in (snap.get(pid) or {}).values())]
+    seen_at = seen[-1] if seen else None
+    return {**meta, "latest": latest, "day": day, "series": series, "seen_at": _iso(seen_at),
+            "stale": seen_at is not None and now - seen_at > timedelta(hours=STALE_HOURS)}
 
 
 def _platforms(raw: Any) -> list[dict]:
@@ -168,6 +171,11 @@ def _sum(platforms: list[dict], field: str, metric: str) -> int | None:
     return sum(values) if values else None
 
 
+def _covered(platforms: list[dict], field: str, metric: str) -> list[str]:
+    """Which sites a total is made of, so a partial sum never reads as the total of all three."""
+    return [p["id"] for p in platforms if p[field][metric] is not None]
+
+
 def overview(path: Path | None = None, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     path = path or store_path()
@@ -182,7 +190,9 @@ def overview(path: Path | None = None, now: datetime | None = None) -> dict:
     snaps = _snapshots(data.get("snapshots"))
     platforms = [_platform_view(meta, snaps, now) for meta in _platforms(data.get("platforms"))]
     inbox = _inbox(data.get("inbox"))
-    updated = snaps[-1]["at"] if snaps else None
+    # Fresh only if some site gave real numbers recently; an empty check does not refresh old figures.
+    observed = [_when(p["seen_at"]) for p in platforms if p["seen_at"]]
+    updated = max(observed) if observed else None
     price = _count(data.get("price_rub"))
     return {
         "state": "ready",
@@ -193,7 +203,9 @@ def overview(path: Path | None = None, now: datetime | None = None) -> dict:
         "snapshots": len(snaps),
         "platforms": platforms,
         "totals": {"latest": {m: _sum(platforms, "latest", m) for m in METRICS},
-                   "day": {m: _sum(platforms, "day", m) for m in METRICS}},
+                   "day": {m: _sum(platforms, "day", m) for m in METRICS},
+                   "covered": {m: _covered(platforms, "latest", m) for m in METRICS},
+                   "day_covered": {m: _covered(platforms, "day", m) for m in METRICS}},
         "to_reply": [item for item in inbox if not item["answered"]],
         "answered": sum(1 for item in inbox if item["answered"]),
     }

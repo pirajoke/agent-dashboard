@@ -17381,7 +17381,15 @@ function rentRender(data) {
     const tile = rentEl('div', 'rent-kpi');
     tile.append(rentEl('span', 'rent-kpi-label', label), rentEl('span', 'rent-kpi-value', rentNum(totals.latest[key])));
     const day = totals.day[key];
-    tile.append(rentEl('span', `rent-kpi-day${day > 0 ? ' up' : ''}`, rentDay(day) || 'всего на трёх площадках'));
+    const covered = totals.covered?.[key] || [];
+    const dayCovered = totals.day_covered?.[key] || [];
+    const allSites = (data.platforms || []).length;
+    // A sum over fewer sites says which ones, so it never reads as the total of all three.
+    const partial = list => list.length && list.length < allSites ? ` · ${list.map(id => names[id] || id).join(', ')}` : '';
+    const sub = day == null
+      ? (covered.length ? (covered.length < allSites ? `только ${covered.map(id => names[id] || id).join(', ')}` : 'всего на всех площадках') : 'нет данных')
+      : `${rentDay(day)}${partial(dayCovered)}`;
+    tile.append(rentEl('span', `rent-kpi-day${day > 0 ? ' up' : ''}`, sub));
     kpis.append(tile);
   }
   kpis.hidden = !data.snapshots;
@@ -17439,7 +17447,7 @@ function rentRender(data) {
       card.append(bars, cap);
     }
     const foot = rentEl('div', 'rent-card-foot');
-    foot.append(rentEl('span', '', p.seen_at ? `Проверено ${rentWhen(p.seen_at)}` : 'Ещё не проверялось'));
+    foot.append(rentEl('span', '', p.seen_at ? `${p.stale ? 'Устарело: цифры от' : 'Проверено'} ${rentWhen(p.seen_at)}` : 'Ещё не проверялось'));
     if (p.url) {
       const link = rentEl('a', 'rent-card-link', 'Объявление ↗');
       link.href = p.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
@@ -17486,6 +17494,10 @@ async function rentLoad() {
   }
 }
 document.getElementById('rent-refresh')?.addEventListener('click', () => rentLoad());
+// A refresh skipped while the browser tab was hidden runs when it is back, and the timer starts again.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && document.getElementById('section-rent')?.classList.contains('active')) rentLoad();
+});
 
 // Max 2026-12-03: «Деньги» — подписки из почты, траты из SMS банков, Apple Pay и чеков. Только чтение, только владелец.
 // Дизайн («сделай хороший дизайн», 03.12): тёплое матовое стекло по образцу №5 из pirajoke/design-snippets.

@@ -86,6 +86,23 @@ class RentOverviewTest(unittest.TestCase):
         path.write_text("{", encoding="utf-8")
         self.assertEqual(rent_listings.overview(path)["state"], "unreadable")
 
+    def test_empty_check_does_not_refresh_old_numbers(self):
+        sample = self.sample()
+        sample["snapshots"] = [{"at": "2026-12-25T09:13:00Z", "cian": {"views": 50}},
+                               {"at": "2026-12-27T18:13:00Z", "cian": {}}]
+        data = rent_listings.overview(write(sample), now=NOW)
+        cian = data["platforms"][0]
+        self.assertEqual(cian["latest"]["views"], 50)
+        self.assertEqual(cian["seen_at"], "2026-12-25T09:13:00Z")
+        self.assertTrue(cian["stale"])
+        self.assertTrue(data["stale"])
+
+    def test_partial_totals_name_their_sites(self):
+        data = rent_listings.overview(write(self.sample()), now=NOW)
+        self.assertEqual(data["totals"]["covered"]["views"], ["cian", "domclick"])
+        self.assertEqual(data["totals"]["covered"]["favorites"], ["cian"])
+        self.assertEqual(data["totals"]["covered"]["calls"], [])
+
     def test_bad_numbers_are_unknown(self):
         sample = self.sample()
         sample["snapshots"].append({"at": "2026-12-27T19:00:00Z", "cian": {"views": -3, "favorites": True}})
