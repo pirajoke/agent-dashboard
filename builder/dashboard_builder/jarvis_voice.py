@@ -16,6 +16,7 @@ Command Center становится тем же клиентом Jarvis, что 
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import secrets
@@ -76,7 +77,7 @@ def _http(method: str, path: str, body, timeout: float = 45) -> dict:
             return json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as exc:
         raise Unavailable(f"http_{exc.code}") from None
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as exc:
         raise Unavailable(type(exc).__name__) from None
 
 
