@@ -235,7 +235,7 @@ class DepartmentCampusVisualIntegrationTests(unittest.TestCase):
         allowed = re.findall(r"['\"]([^'\"]+)['\"]", initial_guard.group(1))
         self.assertEqual(
             allowed,
-            ["mac-mini", "air", "pro", "machines", "agents", "architecture", "platforms", "media", "documents", "context", "work", "tasks", "growth", "weekly", "rules", "money", "telephony", "decisions", "watchers"],
+            ["mac-mini", "air", "pro", "machines", "agents", "architecture", "platforms", "media", "documents", "context", "work", "tasks", "growth", "weekly", "rules", "money", "telephony", "rent", "decisions", "watchers"],
         )
         # Агенты opens on «День» since 2026-12-14; the campus is one tap away.
         self.assertIn(

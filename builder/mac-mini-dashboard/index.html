@@ -5449,6 +5449,42 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
   .money-budget-row span:last-child { text-align: left; }
 }
 /* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
+/* «Аренда» (Max 2026-12-25): KPI tiles, «Кому ответить», one card per listing site with views per day. */
+.rent-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; margin: 0 0 22px; }
+.rent-kpi { display: grid; gap: 4px; padding: 14px 16px; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 14px; box-shadow: var(--mm-shadow-soft); }
+.rent-kpi-label { color: var(--mm-muted); font-size: 12.5px; font-weight: 650; }
+.rent-kpi-value { color: var(--mm-ink); font-size: 30px; font-weight: 750; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.rent-kpi-day { color: var(--mm-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.rent-kpi-day.up { color: var(--mm-success); font-weight: 650; }
+.rent-block { margin: 0 0 22px; }
+.rent-h { margin: 0 0 10px; color: var(--mm-muted); font-size: 12px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+.rent-inbox { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rent-msg { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 14px; padding: 12px 14px; background: var(--mm-warning-soft); border: 1px solid var(--mm-line); border-radius: 12px; }
+.rent-msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.rent-msg-who { color: var(--mm-ink); font-weight: 700; }
+.rent-msg-meta { color: var(--mm-muted); font-size: 12.5px; }
+.rent-msg-text { grid-column: 1; margin: 0; color: var(--mm-ink); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.rent-msg-open { grid-column: 2; grid-row: 1 / span 2; padding: 7px 12px; color: var(--mm-ink); font-size: 13px; font-weight: 650; text-decoration: none; white-space: nowrap; background: var(--mm-surface); border: 1px solid var(--mm-control-line); border-radius: 999px; }
+.rent-msg-open:focus-visible, .rent-card-link:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.rent-empty { margin: 0; padding: 12px 14px; color: var(--mm-muted); font-size: 14px; background: var(--mm-surface); border: 1px dashed var(--mm-line); border-radius: 12px; }
+.rent-platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.rent-card { display: grid; align-content: start; gap: 12px; padding: 16px 18px; background: var(--mm-surface); border: 1px solid var(--mm-line); border-radius: 14px; box-shadow: var(--mm-shadow-soft); }
+.rent-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rent-card-name { margin: 0; color: var(--mm-ink); font-size: 17px; font-weight: 750; }
+.rent-badge { padding: 3px 10px; font-size: 12px; font-weight: 650; white-space: nowrap; color: var(--mm-muted); background: var(--mm-surface-hover); border-radius: 999px; }
+.rent-badge.ok { color: var(--mm-success); background: var(--mm-success-soft); }
+.rent-badge.wait { color: var(--mm-warning); background: var(--mm-warning-soft); }
+.rent-rows { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 12px; margin: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.rent-rows dt { color: var(--mm-muted); }
+.rent-rows dd { margin: 0; color: var(--mm-ink); font-weight: 650; text-align: right; }
+.rent-rows dd.rent-row-day { min-width: 44px; color: var(--mm-muted); font-weight: 500; }
+.rent-rows dd.rent-row-day.up { color: var(--mm-success); font-weight: 650; }
+.rent-bars { display: flex; align-items: flex-end; gap: 2px; height: 48px; margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--mm-line); }
+.rent-bar { flex: 1 1 0; min-width: 6px; max-width: 22px; min-height: 2px; background: var(--mm-accent); border-radius: 4px 4px 0 0; }
+.rent-bars-cap { display: flex; justify-content: space-between; color: var(--mm-muted); font-size: 12px; }
+.rent-card-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; color: var(--mm-muted); font-size: 12.5px; }
+.rent-card-link { color: var(--mm-accent); font-weight: 650; text-decoration: none; }
+@media (max-width: 560px) { .rent-msg { grid-template-columns: 1fr; } .rent-msg-open { grid-column: 1; grid-row: auto; justify-self: start; } }
 .tel-groups { display: grid; gap: 26px; }
 .tel-group h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; color: var(--mm-ink); font-size: 17px; font-weight: 750; }
 .tel-group h3 span { color: var(--mm-muted); font-size: 14px; font-weight: 600; }
@@ -8613,7 +8649,7 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
   <nav class="nav-pills cc-main-nav" aria-label="Command Center sections">
     <button class="nav-pill active" type="button" aria-controls="section-work" aria-pressed="true" data-group-sections="work weekly growth money" data-group="overview" onclick="showGroup('overview')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-work"/></svg></span><span class="cc-tab-label" data-tab-label="overview">Обзор</span></button>
     <button class="nav-pill" type="button" aria-controls="section-tasks" aria-pressed="false" data-group-sections="tasks context" data-group="tasks" onclick="showGroup('tasks')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-tasks"/></svg></span><span class="cc-tab-label" data-tab-label="tasks">Задачи и встречи</span></button>
-    <button class="nav-pill" type="button" aria-controls="section-platforms" aria-pressed="false" data-group-sections="platforms documents media" data-group="projects" onclick="showGroup('projects')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-platforms"/></svg></span><span class="cc-tab-label" data-tab-label="projects">Проекты</span></button>
+    <button class="nav-pill" type="button" aria-controls="section-platforms" aria-pressed="false" data-group-sections="platforms documents media rent" data-group="projects" onclick="showGroup('projects')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-platforms"/></svg></span><span class="cc-tab-label" data-tab-label="projects">Проекты</span></button>
     <button class="nav-pill" type="button" aria-controls="section-agents" aria-pressed="false" data-group-sections="agents machines rules decisions telephony architecture watchers" data-group="system" onclick="showGroup('system')"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#cc-icon-agents"/></svg></span><span class="cc-tab-label" data-tab-label="system">Система</span></button>
   </nav>
   <!-- Mark 2026-11-06 «лучше на телефоне»: the phone bar shows four tabs and «Ещё», like a native app. -->
@@ -10161,6 +10197,31 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
         </div>
       </form>
     </dialog>
+  </section>
+
+  <!-- Max 2026-12-25 «дашбордик, который обновляется, как медиа отдел»: статистика объявлений о сдаче квартиры
+       (Циан, Домклик, Яндекс) и кому ответить. Owner only; цифры пишет проверка объявлений 10:13/19:13
+       в приватный HQ (hq/rent/kharitonyevsky-stats.json), страница только показывает. -->
+  <section id="section-rent" class="section" aria-labelledby="rent-title">
+    <header class="cc-page-head">
+      <div>
+        <h2 class="cc-page-title" id="rent-title">Аренда</h2>
+        <p class="cc-page-lede" id="rent-lede">Объявления о сдаче квартиры: просмотры, избранное и кто написал. Цифры обновляются после проверки в 10:13 и 19:13.</p>
+      </div>
+      <div class="weekly-actions">
+        <button class="platform-archive-open" id="rent-refresh" type="button"><svg viewBox="0 0 24 24" style="fill: none; stroke: currentColor; stroke-width: 1.8" aria-hidden="true" focusable="false"><path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/></svg><span>Обновить</span></button>
+      </div>
+    </header>
+    <p class="mm-notice" id="rent-state" role="status" aria-live="polite">Загружаю статистику…</p>
+    <div class="rent-kpis" id="rent-kpis" hidden></div>
+    <section class="rent-block" id="rent-reply" aria-labelledby="rent-reply-title" hidden>
+      <h3 class="rent-h" id="rent-reply-title">Кому ответить</h3>
+      <ul class="rent-inbox" id="rent-inbox"></ul>
+    </section>
+    <section class="rent-block" aria-labelledby="rent-platforms-title">
+      <h3 class="rent-h" id="rent-platforms-title" hidden>По площадкам</h3>
+      <ul class="rent-platforms" id="rent-platforms"></ul>
+    </section>
   </section>
 
   <!-- Mark 2026-10-26: «Архитектура» — where agents run, who manages them, how work arrives, where results go
@@ -14220,7 +14281,7 @@ const ccCallTasks = (() => {
 const CC_GROUPS = Object.freeze([
   { id: 'overview', tabs: [['work', 'Сегодня'], ['weekly', 'Итоги недели'], ['growth', 'Точки роста'], ['money', 'Деньги']] },
   { id: 'tasks', tabs: [['tasks', 'Задачи'], ['context', 'Встречи и контекст']] },
-  { id: 'projects', tabs: [['platforms', 'Платформы'], ['documents', 'Документы'], ['media', 'Медиа']] },
+  { id: 'projects', tabs: [['platforms', 'Платформы'], ['documents', 'Документы'], ['media', 'Медиа'], ['rent', 'Аренда']] },
   // Max 2026-12-15 «остальное три вкладки»: who works, the hardware, how it is set up. The pages under `inside`
   // keep their links and open from a page of their tab, with a way back to it.
   { id: 'system', tabs: [['agents', 'Агенты'], ['machines', 'Техника'], ['rules', 'Настройки']], inside: { decisions: 'agents', telephony: 'machines', architecture: 'rules', watchers: 'rules' } },
@@ -14309,6 +14370,7 @@ function showSection(name) {
   if (name === 'weekly') setTimeout(weeklyLoad, 0);
   window.dispatchEvent(new Event('cc-money-section-change'));
   if (name === 'telephony') setTimeout(telLoad, 0);
+  if (name === 'rent') setTimeout(rentLoad, 0);
   if (name === 'rules') { setTimeout(rulesLoad, 0); setTimeout(claudeModeLoad, 0); setTimeout(ruVpnLoad, 0); }
   if (name === 'architecture') setTimeout(archLoad, 0);
   if (name === 'agents') setTimeout(liveSessionsLoad, 0);
@@ -14326,7 +14388,7 @@ function showSection(name) {
 // «По дням» links (?tab=today) open MAIN MANAGER.
 const INITIAL_TAB = new URLSearchParams(window.location.search).get('tab');
 const INITIAL_SECTION = INITIAL_TAB === 'today' ? 'work' : INITIAL_TAB;
-if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules', 'money', 'telephony', 'decisions', 'watchers'].includes(INITIAL_SECTION)) {
+if (['mac-mini', 'air', 'pro', 'machines', 'agents', 'architecture', 'platforms', 'media', 'documents', 'context', 'work', 'tasks', 'growth', 'weekly', 'rules', 'money', 'telephony', 'rent', 'decisions', 'watchers'].includes(INITIAL_SECTION)) {
   showSection(INITIAL_SECTION);
   const agentsView = new URLSearchParams(window.location.search).get('view');
   if (INITIAL_SECTION === 'agents' && ['sessions', 'watchers', 'campus', 'decisions'].includes(agentsView)) showAgentsView(agentsView);
@@ -17265,6 +17327,177 @@ async function telLoad() {
     telBusy = false;
   }
 }
+
+// Max 2026-12-25 «Аренда»: статистика объявлений (Циан, Домклик, Яндекс) и кому ответить. Только чтение, только владелец.
+// Цифры — накопленные итоги из кабинетов; неизвестное показываем прочерком, не нулём.
+const RENT_API = IS_FILE_DASHBOARD ? null : `${DASHBOARD_API}/api/rent`;
+const RENT_METRICS = [['views', 'Просмотры'], ['impressions', 'Показы в поиске'], ['favorites', 'В избранном'], ['chats', 'Сообщения'], ['calls', 'Звонки']];
+const RENT_STATUS = { active: ['опубликовано', 'ok'], moderation: ['на модерации', 'wait'], publishing: ['публикуется', 'wait'], draft: ['черновик', 'wait'], off: ['снято', ''] };
+const RENT_REFRESH_MS = 5 * 60 * 1000;
+let rentBusy = false;
+let rentTimer = null;
+
+function rentNum(value) { return value == null ? '—' : Number(value).toLocaleString('ru-RU'); }
+function rentDay(value) { return value == null ? '' : value > 0 ? `+${rentNum(value)} за сутки` : 'за сутки без изменений'; }
+function rentWhen(iso) {
+  if (!iso) return '';
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  const opts = { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' };
+  const day = at.toLocaleDateString('ru-RU', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' });
+  const today = new Date().toLocaleDateString('ru-RU', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' });
+  return `${day === today ? 'сегодня' : day}, ${at.toLocaleTimeString('ru-RU', opts)}`;
+}
+function rentEl(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text != null) el.textContent = text;
+  return el;
+}
+
+function rentRender(data) {
+  const state = document.getElementById('rent-state');
+  const kpis = document.getElementById('rent-kpis');
+  const reply = document.getElementById('rent-reply');
+  const inbox = document.getElementById('rent-inbox');
+  const list = document.getElementById('rent-platforms');
+  const lede = document.getElementById('rent-lede');
+  const names = Object.fromEntries((data.platforms || []).map(p => [p.id, p.name]));
+  if (data.listing) lede.textContent = `${data.listing}${data.price_rub ? ` · ${rentNum(data.price_rub)} ₽` : ''}. Цифры обновляются после проверки объявлений в 10:13 и 19:13.`;
+
+  state.className = 'mm-notice';
+  if (!data.snapshots) {
+    state.hidden = false;
+    state.textContent = 'Цифр пока нет: первая проверка объявлений запишет их сюда.';
+  } else {
+    state.hidden = false;
+    state.className = data.stale ? 'mm-notice stale' : 'mm-notice live';
+    state.textContent = `${data.stale ? 'Цифры устарели: последняя проверка' : 'Обновлено'} ${rentWhen(data.updated_at)}.`;
+  }
+
+  kpis.replaceChildren();
+  const totals = data.totals || { latest: {}, day: {} };
+  for (const [key, label] of [['views', 'Просмотры'], ['impressions', 'Показы в поиске'], ['favorites', 'В избранном'], ['chats', 'Сообщения']]) {
+    const tile = rentEl('div', 'rent-kpi');
+    tile.append(rentEl('span', 'rent-kpi-label', label), rentEl('span', 'rent-kpi-value', rentNum(totals.latest[key])));
+    const day = totals.day[key];
+    const covered = totals.covered?.[key] || [];
+    const dayCovered = totals.day_covered?.[key] || [];
+    const allSites = (data.platforms || []).length;
+    // A sum over fewer sites says which ones, so it never reads as the total of all three.
+    const partial = list => list.length && list.length < allSites ? ` · ${list.map(id => names[id] || id).join(', ')}` : '';
+    const sub = day == null
+      ? (covered.length ? (covered.length < allSites ? `только ${covered.map(id => names[id] || id).join(', ')}` : 'всего на всех площадках') : 'нет данных')
+      : `${rentDay(day)}${partial(dayCovered)}`;
+    tile.append(rentEl('span', `rent-kpi-day${day > 0 ? ' up' : ''}`, sub));
+    kpis.append(tile);
+  }
+  kpis.hidden = !data.snapshots;
+
+  inbox.replaceChildren();
+  const toReply = data.to_reply || [];
+  if (toReply.length) {
+    for (const msg of toReply) {
+      const item = rentEl('li', 'rent-msg');
+      const head = rentEl('div', 'rent-msg-head');
+      head.append(rentEl('span', 'rent-msg-who', msg.who), rentEl('span', 'rent-msg-meta', [names[msg.platform] || msg.platform, rentWhen(msg.at)].filter(Boolean).join(' · ')));
+      item.append(head);
+      if (msg.url) {
+        const open = rentEl('a', 'rent-msg-open', 'Открыть чат');
+        open.href = msg.url; open.target = '_blank'; open.rel = 'noopener noreferrer';
+        item.append(open);
+      }
+      item.append(rentEl('p', 'rent-msg-text', msg.text || 'Текст не записан, откройте чат.'));
+      inbox.append(item);
+    }
+  } else {
+    inbox.append(rentEl('li', 'rent-empty', data.answered ? `Все ответы даны (${data.answered}).` : 'Пока никто не написал.'));
+  }
+  document.getElementById('rent-reply-title').textContent = toReply.length ? `Кому ответить · ${toReply.length}` : 'Кому ответить';
+  reply.hidden = false;
+
+  list.replaceChildren();
+  for (const p of data.platforms || []) {
+    const card = rentEl('li', 'rent-card');
+    const top = rentEl('div', 'rent-card-top');
+    const [statusText, statusCls] = RENT_STATUS[p.status] || ['нет данных', ''];
+    top.append(rentEl('h4', 'rent-card-name', p.name), rentEl('span', `rent-badge ${statusCls}`.trim(), statusText));
+    card.append(top);
+    const rows = rentEl('dl', 'rent-rows');
+    for (const [key, label] of RENT_METRICS) {
+      if (p.latest?.[key] == null && key === 'calls') continue;
+      const day = p.day?.[key];
+      rows.append(rentEl('dt', '', label), rentEl('dd', '', rentNum(p.latest?.[key])),
+        rentEl('dd', `rent-row-day${day > 0 ? ' up' : ''}`, day == null ? '' : day > 0 ? `+${rentNum(day)}` : '0'));
+    }
+    card.append(rows);
+    const series = p.series || [];
+    if (series.length) {
+      const top = Math.max(1, ...series.map(d => d.views));
+      const bars = rentEl('ul', 'rent-bars');
+      bars.setAttribute('aria-label', `Просмотры по дням: ${series.map(d => `${d.day.slice(8)}.${d.day.slice(5, 7)} — ${d.views}`).join(', ')}`);
+      for (const d of series) {
+        const bar = rentEl('li', 'rent-bar');
+        bar.style.height = `${Math.max(4, Math.round(d.views / top * 100))}%`;
+        bar.title = `${Number(d.day.slice(8))}.${d.day.slice(5, 7)}: ${rentNum(d.views)} просмотров`;
+        bars.append(bar);
+      }
+      const cap = rentEl('div', 'rent-bars-cap');
+      cap.append(rentEl('span', '', 'Просмотры по дням'), rentEl('span', '', `${series.length} дн.`));
+      card.append(bars, cap);
+    }
+    const foot = rentEl('div', 'rent-card-foot');
+    foot.append(rentEl('span', '', p.seen_at ? `${p.stale ? 'Устарело: цифры от' : 'Проверено'} ${rentWhen(p.seen_at)}` : 'Ещё не проверялось'));
+    if (p.url) {
+      const link = rentEl('a', 'rent-card-link', 'Объявление ↗');
+      link.href = p.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      foot.append(link);
+    }
+    card.append(foot);
+    list.append(card);
+  }
+  document.getElementById('rent-platforms-title').hidden = !list.children.length;
+}
+
+async function rentLoad() {
+  const state = document.getElementById('rent-state');
+  if (!RENT_API || !state || rentBusy) return;
+  rentBusy = true;
+  try {
+    const response = await fetch(RENT_API, { headers: mmHeaders(), cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      state.hidden = false;
+      state.className = 'mm-notice';
+      state.textContent = 'Эта вкладка только для владельца: сообщения арендаторов видны после входа.';
+      return;
+    }
+    if (data.state === 'missing') {
+      state.hidden = false;
+      state.className = 'mm-notice empty';
+      state.textContent = 'Файла со статистикой на Mac mini пока нет: он придёт с первой проверкой объявлений.';
+      return;
+    }
+    if (!response.ok || data.state !== 'ready') throw new Error(`HTTP ${response.status}`);
+    rentRender(data);
+  } catch (_) {
+    state.hidden = false;
+    state.className = 'mm-notice error';
+    state.textContent = 'Статистика сейчас не загрузилась. Ничего не показываю, чтобы не гадать.';
+  } finally {
+    rentBusy = false;
+    clearTimeout(rentTimer);
+    // Like «Медиа»: an open tab refreshes itself, a hidden one does not poll.
+    rentTimer = setTimeout(() => {
+      if (document.getElementById('section-rent')?.classList.contains('active') && !document.hidden) rentLoad();
+    }, RENT_REFRESH_MS);
+  }
+}
+document.getElementById('rent-refresh')?.addEventListener('click', () => rentLoad());
+// A refresh skipped while the browser tab was hidden runs when it is back, and the timer starts again.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && document.getElementById('section-rent')?.classList.contains('active')) rentLoad();
+});
 
 // Max 2026-12-03: «Деньги» — подписки из почты, траты из SMS банков, Apple Pay и чеков. Только чтение, только владелец.
 // Дизайн («сделай хороший дизайн», 03.12): тёплое матовое стекло по образцу №5 из pirajoke/design-snippets.

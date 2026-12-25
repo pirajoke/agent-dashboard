@@ -234,7 +234,7 @@ class PreviewHandler(SERVER.Handler):
             SERVER.AUTO_DEPLOY_STATE_FILE.write_text(json.dumps({"deployed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}))
             self._json_response(200, {"deployed": True})
             return
-        if parsed.path in {"/api/site-version", "/api/assistant", "/api/telephony"}:
+        if parsed.path in {"/api/site-version", "/api/assistant", "/api/telephony", "/api/rent"}:
             super().do_GET()
             return
         if parsed.path == "/api/iterations":
@@ -693,6 +693,21 @@ if __name__ == "__main__":
             {"id": "beeline", "operator": "beeline", "number": "+79990000002", "label": "для банков", "kind": "sim", "status": "active", "balance": 240, "currency": "RUB", "balance_on": "2026-12-01"},
             {"id": "mts", "operator": "mts", "number": "+79990000003", "label": "запасной", "kind": "sim", "status": "unknown"},
             {"id": "t2", "operator": "t2", "number": "+79990000004", "label": "старый", "kind": "sim", "status": "archived"}]}), encoding="utf-8")
+        # Synthetic listing stats for «Аренда» (made-up numbers, names and messages).
+        os.environ["DASHBOARD_RENT_FILE"] = str(FIXTURE_STATE / "rent.json")
+        day = lambda n, h: (STARTED - timedelta(days=n)).replace(hour=h, minute=13, second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (FIXTURE_STATE / "rent.json").write_text(json.dumps({
+            "schema": 1, "listing": "Пример: 3-комн., 120 м²", "price_rub": 250000,
+            "platforms": [{"id": "cian", "name": "Циан", "url": "https://example.com/cian", "status": "active"},
+                          {"id": "domclick", "name": "Домклик", "url": "https://example.com/domclick", "status": "active"},
+                          {"id": "yandex", "name": "Яндекс Недвижимость", "status": "moderation"}],
+            "snapshots": [{"at": day(n, h), "cian": {"impressions": 400 * (8 - n) + h * 10, "views": 30 * (8 - n) + h, "favorites": 8 - n, "calls": 1, "chats": 4 - n // 2},
+                           "domclick": {"impressions": 150 * (8 - n), "views": 9 * (8 - n), "favorites": (8 - n) // 2, "chats": 1}}
+                          for n in range(6, -1, -1) for h in (9, 18) if not (n == 0 and h == 18)],
+            "inbox": [{"id": "c1", "platform": "cian", "who": "Пример Анна", "text": "Здравствуйте! Можно посмотреть квартиру в субботу днём?", "at": day(0, 8), "answered": False, "url": "https://example.com/chat/1"},
+                      {"id": "d1", "platform": "domclick", "who": "Пример Олег", "text": "Рассматриваете семью с собакой?", "at": day(1, 17), "answered": False, "url": "https://example.com/chat/2"},
+                      {"id": "c2", "platform": "cian", "who": "Пример Ирина", "text": "Спасибо, понятно.", "at": day(2, 12), "answered": True}]},
+            ensure_ascii=False), encoding="utf-8")
         SERVER.GROWTH_NOTE_FILE.write_text(GROWTH_FIXTURE_NOTE, encoding="utf-8")
         (FIXTURE_STATE / "ТРЕКШН.md").write_text(GROWTH_FIXTURE_TRACTION, encoding="utf-8")
         SERVER.AUTO_DEPLOY_STATE_FILE = FIXTURE_STATE / "auto-deploy-state.json"
