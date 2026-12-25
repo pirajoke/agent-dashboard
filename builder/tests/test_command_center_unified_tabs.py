@@ -660,7 +660,7 @@ process.stdout.write(JSON.stringify({keyboard,dragged,restored:readPlatformOrder
         sections = {
             "overview": ("work", "weekly", "growth", "money"),
             "tasks": ("tasks", "context"),
-            "projects": ("platforms", "documents", "media"),
+            "projects": ("platforms", "documents", "media", "rent"),
             # Max 2026-12-15 «остальное три вкладки»: the last four open from a page of their tab.
             "system": ("agents", "machines", "rules", "decisions", "telephony", "architecture", "watchers"),
         }

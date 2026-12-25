@@ -34,6 +34,7 @@ from dashboard_builder import iterations as iterations_view
 from dashboard_builder import assistant as cc_assistant
 from dashboard_builder import assistant_digest as cc_digest
 from dashboard_builder import telephony as telephony_view
+from dashboard_builder import rent_listings as rent_view
 from dashboard_builder.manager_events import project_manager_event
 from dashboard_builder.owner_decisions import (
     DecisionConflict, DecisionJournal, decision_projection, reviewed_response,
@@ -4115,6 +4116,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required'})
                 return
             self._handle_media_linkedin_image(parse_qs(parsed.query).get('id', [''])[0])
+            return
+        if parsed.path == '/api/rent':
+            # Max 2026-12-25: «Аренда», статистика объявлений и кто написал. Owner only: tenants' names and messages.
+            if not self._decision_owner_authorized():
+                self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
+                return
+            self._json_response(200, rent_view.overview())
             return
         if parsed.path == '/api/telephony':
             # Mark 2026-12-03: «Телефония», all his SIM cards. Owner only: numbers and balances.
