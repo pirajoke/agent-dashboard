@@ -36,12 +36,16 @@ _HTML = r"""<!doctype html>
   button { cursor:pointer; }
   a { color:inherit; }
   .wrap { max-width:760px; margin:0 auto; padding:18px 22px 220px; }
-  .top { display:flex; align-items:center; gap:8px; margin-bottom:14px; color:var(--mute); font-size:13px; }
-  .top a { text-decoration:none; padding:4px 8px; margin-left:-8px; border-radius:8px; }
+  /* Полоса с «← Назад» прилипает к верху (Макс 26.12): в окне веб-приложения Командного центра нет кнопок
+     браузера, и при прокрутке длинного итога встречи выйти было нельзя. */
+  .top { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:8px; margin:-18px -22px 14px; padding:12px 22px 10px;
+    background:var(--bg); border-bottom:1px solid transparent; color:var(--mute); font-size:13px; }
+  .top.stuck { border-bottom-color:var(--line); }
+  .top a { text-decoration:none; padding:4px 8px; margin-left:-8px; border-radius:8px; white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .top a:hover { background:var(--panel); color:var(--fg); }
   .top .sp { flex:1; }
   /* «← Назад» на главную Командного центра (Макс 17.12, HQ#809): заметная кнопка, в этой же вкладке. */
-  .top a.home { display:inline-flex; align-items:center; gap:6px; margin:0 4px 0 0; padding:6px 14px 6px 10px; border-radius:999px;
+  .top a.home { flex:none; display:inline-flex; align-items:center; gap:6px; margin:0 4px 0 0; padding:6px 14px 6px 10px; border-radius:999px;
     border:1px solid var(--line2); background:var(--raised); color:var(--fg); font-weight:600; font-size:14px; }
   .top a.home:hover { border-color:var(--acc); background:var(--raised); }
   h1 { font-family:var(--serif); font-weight:500; font-size:30px; line-height:1.2; letter-spacing:-.01em; margin:4px 0 12px; }
@@ -390,6 +394,7 @@ _HTML = r"""<!doctype html>
   $('composer').addEventListener('submit', e => { e.preventDefault(); const q = $('q').value.trim(); if (!q || S.busy || !S.ready) return;
     $('q').value = ''; $('q').dispatchEvent(new Event('input')); ask(q); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('model-menu').hidden = true; } });
+  document.addEventListener('scroll', () => { const t = document.querySelector('.top'); if (t) t.classList.toggle('stuck', window.scrollY > 4); }, { passive: true });
   window.__orangeAsk = { md, firstLine, S, pollLive };  // for the Node tests of this page
   load();
 })();
