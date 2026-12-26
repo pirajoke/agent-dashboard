@@ -16,7 +16,13 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
-const html = fs.readFileSync(process.argv[2], 'utf8');
+const html = fs.readFileSync(process.argv[2], 'utf8')
+  // Макс 25.12: вкладка открывается на «День»; эти проверки написаны для периода «Месяц» — как после нажатия «Месяц»
+  .replace("moneyDays = 7, moneyCur = null, moneyPeriod = 'today'", "moneyDays = 31, moneyCur = null, moneyPeriod = 'month'")
+  .replace('data-money-period="today" aria-pressed="true"', 'data-money-period="today" aria-pressed="false"')
+  .replace('data-money-period="month" aria-pressed="false"', 'data-money-period="month" aria-pressed="true"')
+  .replace('data-days="7" aria-pressed="true"', 'data-days="7" aria-pressed="false"')
+  .replace('data-days="31" aria-pressed="false"', 'data-days="31" aria-pressed="true"');
 const shots = process.argv[3] || '';
 const day = '2025-01-08';
 const month = (m, total, complete = true, days = 31) => ({ month: m, total_cents: total, complete, days_with_data: days, categories: [], top: [] });
@@ -114,7 +120,7 @@ async function check(browser, width, scheme) {
 
     // Статистика: карточка сразу после графика, в рублях, с датой начала
     assert.equal(await card.isVisible(), true);
-    assert.equal(await page.evaluate(() => document.querySelector('.money-console').nextElementSibling.id), 'money-stats');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.money-console')].pop().nextElementSibling.id), 'money-stats');
     assert.equal(clean(await page.locator('#money-stats-note').textContent()), 'в ₽ · с 1 окт. 2024 г.');
     assert.deepEqual((await page.locator('#money-stats-sum > div').allInnerTexts()).map(clean),
       ['В среднем за месяц 48 734 ₽', 'январь 2025, неполный 12 346 ₽']);
@@ -134,13 +140,13 @@ async function check(browser, width, scheme) {
       return { up: color('.money-stats-chg[data-dir="up"]'), down: color('.money-stats-chg[data-dir="down"]') };
     });
     assert.notEqual(tone.up, tone.down);
-    assert.equal(tone.up, 'rgb(255, 224, 138)', 'Growth in the attention colour (--mm-warning)');
-    assert.equal(tone.down, 'rgb(169, 236, 192)', 'Drop in the calm colour (--mm-success)');
+    assert.equal(tone.up, scheme === 'dark' ? 'rgb(255, 195, 138)' : 'rgb(178, 58, 0)', 'Growth in the attention colour (--mm-warning)');
+    assert.equal(tone.down, scheme === 'dark' ? 'rgb(126, 226, 174)' : 'rgb(11, 122, 75)', 'Drop in the calm colour (--mm-success)');
     // Длинный список сворачивается: видно 6, кнопка «Ещё 2»
     assert.equal(await rows.nth(6).isVisible(), false);
     const fold = page.locator('#money-stats button[data-money-fold="money-stats-cats"]');
     assert.equal(clean(await fold.textContent()), 'Ещё 2');
-    assert.equal(clean(await page.locator('#money-stats-fx').textContent()), 'Нет курса — не вошло в суммы: 12,5 €');
+    assert.equal(clean(await page.locator('#money-stats-fx').textContent()), 'Нет курса — не вошло в суммы: 12,50 €');
 
     // Советы агента — своей группой над правилами, с подписью и суммой экономии
     assert.equal(await adviceBox.isVisible(), true);
@@ -173,7 +179,7 @@ async function check(browser, width, scheme) {
     assert.equal(layout.inside, true, 'Stats card inside the page');
     assert.ok(layout.fold >= 44, `Fold button ≥44px at ${width}px: ${layout.fold}`);
 
-    // Контраст ≥ 4.5 в светлой и тёмной теме: стекло поверх самого светлого места фона
+    // Контраст ≥ 4.5 в светлой и тёмной теме
     const backdrop = scheme === 'dark' ? 'rgb(11, 29, 54)' : 'rgb(255, 255, 255)';
     const ratios = await page.evaluate(contrast, { backdrop, selectors: [
       '#money-stats-note', '#money-stats-sum span', '#money-stats-cats > li > b', '#money-stats-cats > li > span:last-child',

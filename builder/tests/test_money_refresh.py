@@ -14,7 +14,13 @@ const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
-const html = fs.readFileSync(process.argv[2], 'utf8');
+const html = fs.readFileSync(process.argv[2], 'utf8')
+  // Макс 25.12: вкладка открывается на «День»; эти проверки написаны для периода «Месяц» — как после нажатия «Месяц»
+  .replace("moneyDays = 7, moneyCur = null, moneyPeriod = 'today'", "moneyDays = 31, moneyCur = null, moneyPeriod = 'month'")
+  .replace('data-money-period="today" aria-pressed="true"', 'data-money-period="today" aria-pressed="false"')
+  .replace('data-money-period="month" aria-pressed="false"', 'data-money-period="month" aria-pressed="true"')
+  .replace('data-days="7" aria-pressed="true"', 'data-days="7" aria-pressed="false"')
+  .replace('data-days="31" aria-pressed="false"', 'data-days="31" aria-pressed="true"');
 const day = '2025-01-08';
 const sample = merchant => ({
   state: 'ready',
@@ -134,11 +140,12 @@ async function check(browser, width) {
       const cards = [...document.querySelectorAll('#money-body .money-card')].filter(card => card.getClientRects().length)
         .map(card => card.getBoundingClientRect());
       const hero = document.querySelector('.money-hero').getBoundingClientRect();
-      const split = document.querySelector('.money-split').getBoundingClientRect();
+      const flow = document.querySelector('.money-flow').getBoundingClientRect();
       return {
         inside: cards.every(r => r.left >= box.left - 0.5 && r.right <= box.right + 0.5),
         full: cards.every(r => Math.abs(r.width - box.width) < 1),
-        beside: hero.right < split.left && Math.abs(hero.top - split.top) < 1,
+        // Макс 25.12: на широком экране график стоит рядом с цифрой периода, на одной высоте
+        beside: hero.right < flow.left && Math.abs(hero.top - flow.top) < 1 && Math.abs(hero.height - flow.height) < 1,
         heroFirst: cards.every(r => r.top >= hero.top - 0.5),
       };
     });
@@ -151,7 +158,7 @@ async function check(browser, width) {
       return [...actions.querySelectorAll('button')].map(button => {
         const rect = button.getBoundingClientRect();
         return rect.left >= bounds.left && rect.right <= bounds.right + 0.5
-          && (rect.top >= amount.bottom || rect.right <= amount.left);
+          && (rect.top >= amount.bottom || rect.right <= amount.left || rect.left >= amount.right);  // ✓ и ✕ — под суммой или справа от неё
       });
     });
     assert.deepEqual(buttonsFit, [true, true], `Payment buttons at ${width}px`);
@@ -329,7 +336,7 @@ async function check(browser, width) {
     assert.deepEqual(await dayGroups.first().locator('.money-op-main b').allTextContents(),
       ['Fixture Cash', 'Fixture Income', 'Fixture Shop', 'Fixture Coffee', 'Fixture Refund']);
     assert.deepEqual(await dayGroups.first().locator('.money-ops-day-totals .money-muted').allTextContents(), ['Расходы', 'Возвраты', 'Поступления']);
-    assert.deepEqual(await dayGroups.first().locator('.money-ops-day-totals b').allTextContents(), ['9 $', '0,3 €', '+0,05 €', '+15 €']);
+    assert.deepEqual(await dayGroups.first().locator('.money-ops-day-totals b').allTextContents(), ['9 $', '0,30 €', '+0,05 €', '+15 €']);
     assert.equal(await dayGroups.nth(1).locator('.money-ops-day-totals b').textContent(), '7 €');
     assert.deepEqual(await dayGroups.nth(2).locator('.money-ops-day-totals .money-muted').allTextContents(), ['Возвраты']);
     assert.match(await dayGroups.nth(2).locator('.money-ops-day-totals b').textContent(), /^\+2\s450 ₽$/);
@@ -340,7 +347,7 @@ async function check(browser, width) {
     assert.deepEqual((await totals()).map(text => text.replace(/\s+/g, ' ')), ['150,25 €', '6 $', '+2 450 ₽']);
     assert.match(await archive.locator('#money-hero-amount [data-credit] b').textContent(), /^\+2\s450 ₽$/);
     await selectPeriod('year');
-    assert.deepEqual(await totals(), ['310,5 €', '20 $']);
+    assert.deepEqual(await totals(), ['310,50 €', '20 $']);
     assert.equal(pending.length, 14);
 
     await rotate();
@@ -425,7 +432,13 @@ const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
-const html = fs.readFileSync(process.argv[2], 'utf8');
+const html = fs.readFileSync(process.argv[2], 'utf8')
+  // Макс 25.12: вкладка открывается на «День»; эти проверки написаны для периода «Месяц» — как после нажатия «Месяц»
+  .replace("moneyDays = 7, moneyCur = null, moneyPeriod = 'today'", "moneyDays = 31, moneyCur = null, moneyPeriod = 'month'")
+  .replace('data-money-period="today" aria-pressed="true"', 'data-money-period="today" aria-pressed="false"')
+  .replace('data-money-period="month" aria-pressed="false"', 'data-money-period="month" aria-pressed="true"')
+  .replace('data-days="7" aria-pressed="true"', 'data-days="7" aria-pressed="false"')
+  .replace('data-days="31" aria-pressed="false"', 'data-days="31" aria-pressed="true"');
 const day = '2025-01-08';
 const op = (date, time, kind, amount, currency, merchant, extra = {}) => ({ date, time, kind, amount, currency, merchant, ...extra });
 const many = Array.from({ length: 120 }, (_, i) => {
@@ -646,7 +659,13 @@ const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
-const html = fs.readFileSync(process.argv[2], 'utf8');
+const html = fs.readFileSync(process.argv[2], 'utf8')
+  // Макс 25.12: вкладка открывается на «День»; эти проверки написаны для периода «Месяц» — как после нажатия «Месяц»
+  .replace("moneyDays = 7, moneyCur = null, moneyPeriod = 'today'", "moneyDays = 31, moneyCur = null, moneyPeriod = 'month'")
+  .replace('data-money-period="today" aria-pressed="true"', 'data-money-period="today" aria-pressed="false"')
+  .replace('data-money-period="month" aria-pressed="false"', 'data-money-period="month" aria-pressed="true"')
+  .replace('data-days="7" aria-pressed="true"', 'data-days="7" aria-pressed="false"')
+  .replace('data-days="31" aria-pressed="false"', 'data-days="31" aria-pressed="true"');
 const op = (date, time, merchant) => ({ date, time, kind: 'purchase', amount: 1, currency: 'RUB', merchant });
 
 async function until(check, message) {
@@ -754,7 +773,13 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
-const html = fs.readFileSync(process.argv[2], 'utf8');
+const html = fs.readFileSync(process.argv[2], 'utf8')
+  // Макс 25.12: вкладка открывается на «День»; эти проверки написаны для периода «Месяц» — как после нажатия «Месяц»
+  .replace("moneyDays = 7, moneyCur = null, moneyPeriod = 'today'", "moneyDays = 31, moneyCur = null, moneyPeriod = 'month'")
+  .replace('data-money-period="today" aria-pressed="true"', 'data-money-period="today" aria-pressed="false"')
+  .replace('data-money-period="month" aria-pressed="false"', 'data-money-period="month" aria-pressed="true"')
+  .replace('data-days="7" aria-pressed="true"', 'data-days="7" aria-pressed="false"')
+  .replace('data-days="31" aria-pressed="false"', 'data-days="31" aria-pressed="true"');
 const shots = process.env.MONEY_FX_SHOTS || '';
 const day = '2025-01-08';
 const op = (date, time, kind, amount, currency, merchant) => ({ date, time, kind, amount, currency, merchant });
@@ -812,10 +837,10 @@ async function check(browser, width) {
   const note = page.locator('#money-internal-note');
   const fxNote = page.locator('#money-fx-note');
   const switcher = page.locator('#money-fx');
-  // Что видно в hero глазами, без переключателей и графика
+  // Что видно в hero глазами, кроме подписи периода («Январь»)
   const heroText = () => page.evaluate(() => {
     const hero = document.querySelector('.money-hero').cloneNode(true);
-    hero.querySelectorAll('.money-filters, .cc-visually-hidden, [hidden]').forEach(node => node.remove());
+    hero.querySelectorAll('.money-hero-caption, .cc-visually-hidden, [hidden]').forEach(node => node.remove());
     return hero.textContent.replace(/\s+/g, ' ').trim();
   });
   const pick = label => switcher.locator(`button[data-money-fx="${label}"]`).evaluate(button => { button.focus(); button.click(); });
@@ -857,8 +882,8 @@ async function check(browser, width) {
     assert.deepEqual(await switcher.locator('button').allTextContents(), ['₽', '€', '$']);
     assert.deepEqual(await switcher.locator('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-pressed'))),
       ['true', 'false', 'false']);
-    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,5 ₽']);
-    assert.equal(await heroText(), '11 750,5 ₽');
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,50 ₽']);
+    assert.equal(await heroText(), '11 750,50 ₽');
     assert.match(await total.locator('.cc-visually-hidden').first().textContent(), /^Расходы за месяц с учётом возвратов, примерно, по курсу ЦБ РФ/);
     assert.equal(await total.getAttribute('title'), '≈ по курсу ЦБ РФ на день операции');
     assert.equal(await page.evaluate(() => localStorage.getItem('money-fx-currency')), null);
@@ -881,7 +906,7 @@ async function check(browser, width) {
     assert.deepEqual(clean(await total.locator('b').allTextContents()), ['128,37 €']);
     assert.equal(await heroText(), '128,37 €');
     assert.equal(await fxNote.textContent(), 'Итог в € — по курсу ЦБ РФ на день операции');
-    assert.equal(await text(note), 'Не в расходах: переводы между своими ≈ 126,5 €');
+    assert.equal(await text(note), 'Не в расходах: переводы между своими ≈ 126,50 €');
     assert.deepEqual(await headAmounts(day), ['≈ 110 €', '≈ +4,69 €']);  // 9800 / 98 + 10; 5 × 92 / 98
     assert.deepEqual(await headAmounts('2025-01-07'), ['≈ 20 €']);  // 2000 / 100
     assert.deepEqual(await headAmounts('2025-01-06'), ['300 ₽', '4 €']);
@@ -898,7 +923,7 @@ async function check(browser, width) {
     await shot('eur');
 
     await pick('RUB');
-    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,5 ₽']);
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,50 ₽']);
     assert.equal(await page.evaluate(() => localStorage.getItem('money-fx-currency')), 'RUB');
 
     // Год: у части операций нет курса — суммы по валютам, каждая своей строкой; цифру не выдумываем
@@ -918,7 +943,7 @@ async function check(browser, width) {
     await page.evaluate(() => localStorage.setItem('money-fx-currency', ''));
     await open();
     assert.equal(await pressed.textContent(), '₽');
-    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,5 ₽']);
+    assert.deepEqual(clean(await total.locator('b').allTextContents()), ['11 750,50 ₽']);
     await page.evaluate(() => localStorage.removeItem('money-fx-currency'));
     await open();
     assert.equal(await pressed.textContent(), '₽');
@@ -1077,7 +1102,13 @@ const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
-const html = fs.readFileSync(process.argv[2], 'utf8');
+const html = fs.readFileSync(process.argv[2], 'utf8')
+  // Макс 25.12: вкладка открывается на «День»; эти проверки написаны для периода «Месяц» — как после нажатия «Месяц»
+  .replace("moneyDays = 7, moneyCur = null, moneyPeriod = 'today'", "moneyDays = 31, moneyCur = null, moneyPeriod = 'month'")
+  .replace('data-money-period="today" aria-pressed="true"', 'data-money-period="today" aria-pressed="false"')
+  .replace('data-money-period="month" aria-pressed="false"', 'data-money-period="month" aria-pressed="true"')
+  .replace('data-days="7" aria-pressed="true"', 'data-days="7" aria-pressed="false"')
+  .replace('data-days="31" aria-pressed="false"', 'data-days="31" aria-pressed="true"');
 const day = '2025-01-08';  // среда; понедельник — 6 января
 const op = (date, kind, amount, currency, merchant, extra = {}) => ({ date, time: '12:00', kind, amount, currency, merchant, ...extra });
 const base = () => ({
@@ -1188,14 +1219,13 @@ async function check(browser, width) {
     await page.locator('#money-tips-card > summary').click();
     assert.equal(await page.locator('#money-tips').isVisible(), true);
 
-    // Раскладка: под главной цифрой — график по дням, потом плитки (2×2 на телефоне, четыре в ряд на широком);
+    // Раскладка (Макс 26.12, макет Ц4): карта дня и кубики по дням, под ними плитки (2×2 на телефоне, четыре в ряд на широком);
     // «Советы» — внизу, после подписок, перед «Источниками данных»
     const layout = await page.evaluate(() => {
       const rect = node => node.getBoundingClientRect();
       const tiles = [...document.querySelectorAll('.money-kpis > .money-tile')].map(rect);
       const hero = rect(document.querySelector('.money-hero'));
       const tipsCard = rect(document.querySelector('.money-tips'));
-      const split = rect(document.querySelector('.money-split'));
       const flow = rect(document.querySelector('.money-flow'));
       const subs = rect(document.querySelector('.money-subs'));
       const src = rect(document.querySelector('.money-src'));
@@ -1209,9 +1239,10 @@ async function check(browser, width) {
       return {
         rows: new Set(tiles.map(r => Math.round(r.top))).size,
         cols: new Set(tiles.map(r => Math.round(r.left))).size,
-        under: flow.top >= hero.bottom - 0.5 && tiles.every(r => r.top >= flow.bottom - 0.5) && !document.querySelector('.money-hero .money-flow, .money-hero #money-chart'),
-        side: split.left > hero.right && Math.abs(split.top - hero.top) < 1,
-        tipsLast: tipsCard.top >= subs.bottom - 0.5 && src.top >= tipsCard.bottom - 0.5,
+        under: tiles.every(r => r.top >= Math.max(hero.bottom, flow.bottom) - 0.5) && !document.querySelector('.money-hero .money-flow, .money-hero #money-chart'),
+        side: flow.left > hero.right && Math.abs(flow.top - hero.top) < 1,
+        below: flow.top >= hero.bottom - 0.5,
+        tipsLast: (subs.right < tipsCard.left || tipsCard.top >= subs.bottom - 0.5) && src.top >= tipsCard.bottom - 0.5,
         tall: tiles.every(r => r.height >= 44),
         compact: [...rowGap.values()].every(gap => gap <= 20),
         scroll: document.documentElement.scrollWidth <= window.innerWidth,
@@ -1220,12 +1251,13 @@ async function check(browser, width) {
     });
     if (width > 1180) {
       assert.deepEqual([layout.rows, layout.cols], [1, 4], 'Four tiles in a row');
-      assert.equal(layout.side, true, 'Right column beside the hero');
+      assert.equal(layout.side, true, 'Cubes beside the hero');
     } else {
+      assert.equal(layout.below, true, 'Cubes right under the hero');
       assert.deepEqual([layout.rows, layout.cols], [2, 2], 'Tiles 2×2 on a phone');
       assert.ok(layout.tipButtons.every(h => h >= 44), `Tip buttons ≥44px: ${layout.tipButtons}`);
     }
-    assert.equal(layout.under, true, 'Chart by day right under the hero, tiles under the chart');
+    assert.equal(layout.under, true, 'Tiles under the hero and the cubes');
     assert.equal(layout.tipsLast, true, 'Tips at the bottom, before data sources');
     assert.equal(layout.tall, true);
     assert.equal(layout.compact, true, 'No tall empty bottoms in the tiles');
@@ -1239,10 +1271,10 @@ async function check(browser, width) {
 
     // «€»: плитки пересчитываются; доход без курса на 3-е — по валютам как есть
     await pick('EUR');
-    assert.deepEqual(await value('today'), ['20,2 €']);
-    assert.deepEqual(await value('week'), ['30,4 €']);
+    assert.deepEqual(await value('today'), ['20,20 €']);
+    assert.deepEqual(await value('week'), ['30,40 €']);
     assert.deepEqual(await value('income'), ['+50 000 ₽', '+100 €']);
-    assert.deepEqual(await value('subs'), ['35,1 €']);  // 30 € + 500 ₽ / 98 = 5,10 €
+    assert.deepEqual(await value('subs'), ['35,10 €']);  // 30 € + 500 ₽ / 98 = 5,10 €
     assert.equal(clean(await delta.textContent()), '▲40% больше к тем же дням прошлого месяца');
     // Неделя: в доходе только 100 €; сравнение с прошлым месяцем — только при «Месяц»
     await pick('RUB');
