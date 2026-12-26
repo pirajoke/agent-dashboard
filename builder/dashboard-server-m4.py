@@ -330,6 +330,10 @@ PUBLIC_FILE_PATHS = {
     "/dashboard-assets/favicon-32.png",
     # Dot-matrix font for the «Трекшн» story (Mark 2026-11-05, «как Nothing OS»).
     "/dashboard-assets/doto-latin.woff2",
+    # Onest, the font of the «Деньги» tab (Max 2026-12-26).
+    "/dashboard-assets/onest-cyrillic.woff2",
+    "/dashboard-assets/onest-latin.woff2",
+    "/dashboard-assets/onest-latin-ext.woff2",
     # The paintings behind «Пульт» and «Агенты» (Hokusai, public domain).
     "/dashboard-assets/hokusai-great-wave.webp",
     "/dashboard-assets/hokusai-red-fuji.webp",
