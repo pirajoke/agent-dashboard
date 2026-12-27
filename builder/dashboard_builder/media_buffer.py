@@ -246,7 +246,7 @@ def _created_id(result: object) -> str | None:
 
 
 def _create(manifest: dict, files: list[bytes], settings: dict, journal, client, guard, *,
-            replay_assets: list | None = None, retrying: bool = False) -> None:
+            replay_assets: list | None = None, retrying: bool = False, ai_generated: bool = False) -> None:
     platform = manifest["platform"]
     video = "video" in manifest
     channel_id = settings["channels"][platform]
@@ -284,6 +284,9 @@ def _create(manifest: dict, files: list[bytes], settings: dict, journal, client,
     }
     if platform == "instagram":
         body["metadata"] = {"instagram": {"type": "reel" if video else "post", "shouldShareToFeed": True}}
+        if ai_generated:
+            # Instagram's own label for AI-generated content, such as a synthetic voice.
+            body["metadata"]["instagram"]["isAiGenerated"] = True
     journal.save(pending="buffer_post", pending_at=datetime.now(timezone.utc).isoformat())
     refused = False
     try:
@@ -668,15 +671,17 @@ def publish(manifest: dict, journal_path: Path, settings: dict, client, record: 
             guard: Callable[[], None] = lambda: None, sleep: Callable[[float], None] = time.sleep,
             delivery_retry: str | None = None, compacted: bool = False, check_only: bool = False) -> dict:
     """Send once, then return a verified receipt; safe to call again for the same queue row."""
-    # The slot may move after a NotSent, so it is not part of the post identity.
-    manifest = {key: value for key, value in manifest.items() if key != "publish_at"}
+    # The slot may move after a NotSent, so it is not part of the post identity. Neither is the AI
+    # label: it is only set before any send, and journals written without it stay valid.
+    ai_generated = manifest.get("ai_generated") is True and manifest.get("platform") == "instagram"
+    manifest = {key: value for key, value in manifest.items() if key not in ("publish_at", "ai_generated")}
     digest, files = (None, []) if compacted else media_direct_publish._digest(manifest, allow_video=True)
     if "posts" in manifest:
         raise Rejected("buffer_threads_unsupported")
     try:
         with media_direct_publish._locked_journal(journal_path):
             return _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep,
-                                   delivery_retry, compacted, check_only)
+                                   delivery_retry, compacted, check_only, ai_generated)
     except PublishError as exc:
         if str(exc) == "publication_in_progress":
             # Another run holds this post; its journal will answer the next check.
@@ -685,7 +690,7 @@ def publish(manifest: dict, journal_path: Path, settings: dict, client, record: 
 
 
 def _publish_locked(manifest, digest, files, journal_path, settings, client, record, guard, sleep,
-                    delivery_retry, compacted, check_only) -> dict:
+                    delivery_retry, compacted, check_only, ai_generated=False) -> dict:
     journal = media_direct_publish._Journal(journal_path, digest)
     transport = journal.state.get("transport")
     if delivery_retry == "sweep" and transport != "buffer":
@@ -733,7 +738,7 @@ def _publish_locked(manifest, digest, files, journal_path, settings, client, rec
                 if check_only:
                     raise NotSent("paused_restriction")
                 _create(manifest, files, settings, journal, client, guard, replay_assets=replay_assets,
-                        retrying=previous is not None)
+                        retrying=previous is not None, ai_generated=ai_generated)
                 sleep(FIRST_CHECK)
         if published is None:
             post = _post(client, journal.state["buffer_post"], channel_id)

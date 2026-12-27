@@ -144,7 +144,8 @@ def _process_schedule(platform: str, schedule: dict) -> int:
                     print(f"{platform}_buffer_{error}", file=sys.stderr)
                 raise
 
-        if "video" in manifest:
+        if "video" in manifest or manifest.get("ai_generated"):
+            # The direct way has no AI label: a labelled post waits for Buffer rather than go out without it.
             raise media_direct_publish.NotSent("waiting_provider")
 
         # The direct path is called once for a planned post and never repeats a send.
