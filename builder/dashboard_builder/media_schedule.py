@@ -45,7 +45,7 @@ CAPACITY_STATUSES = ("queued", "sending", "published")
 DISPLAY_LIMIT = 100
 ROW_COLUMNS = ("id, title, due_at, status, claimed_at, lease_until, reason, url, publication_id, text, image_count, "
                "owner_cancelled, format, delivery_retries, substr(payload, 1, 1) = '{' AS has_draft, "
-               "cover IS NOT NULL AS has_cover, network_check_at, network_retry_at")
+               "cover IS NOT NULL AS has_cover, network_check_at, network_retry_at, ai_generated")
 # The post reached the provider, or may have: it never goes back into the plan from here.
 SENT_REASONS = ("reconciliation_required", "delivery_failed", "provider_restricted")
 PROTECTED_REASONS = (*SENT_REASONS, "delivery_retry")
@@ -167,6 +167,9 @@ COLUMNS = {
     "missed_reason": "TEXT",  # cause that displaced a post when no free slot remained
     "cover": "BLOB",  # a small first picture that outlives the draft
     "experiments": "TEXT",  # growth tags, separate from the provider payload
+    # Instagram's own "made with AI" label. Kept beside the payload, so a text's edition digest,
+    # its idempotency and its delivery journal stay what they were before the label existed.
+    "ai_generated": "INTEGER NOT NULL DEFAULT 0",
     # A restriction refusal is not final while the network's own record of the post may appear.
     "network_check_since": "TEXT",  # the attempt; records created before it are not this post
     "network_check_at": "TEXT",  # the next look, NULL when none is left
@@ -291,6 +294,8 @@ def _public_row(row, now: datetime) -> dict:
         result["network_unchecked"] = True  # Given up on: nobody knows whether the post is out.
     if row["format"] == "video":
         result["format"] = "video"
+    if row["ai_generated"]:
+        result["ai_generated"] = True
     if result["status"] == "sending" and max(row["claimed_at"], row["lease_until"] or "") <= _stamp(now - STALE_CLAIM):
         result.update(status="blocked", reason="reconciliation_required")
     return {**result, "text": row["text"] or "", "image_count": row["image_count"] or 0,
@@ -408,6 +413,15 @@ def experiment_tags(raw: object) -> dict:
     return raw
 
 
+def _ai_label(config: dict, value: object) -> bool:
+    """The owner's request for Instagram's AI disclosure; X has no such label."""
+    if type(value) is not bool:
+        raise ScheduleError("invalid_ai_generated")
+    if value and config.get("platform", "instagram") != "instagram":
+        raise ScheduleError("ai_generated_instagram_only")
+    return value
+
+
 def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = None, per_day=None) -> dict:
     """Plan a new post in the owner's slot, or in the next free one when `due_at` is absent."""
     platform = config.get("platform", "instagram")
@@ -416,8 +430,9 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
     wanted = body.get("due_at")
     tags = experiment_tags(body["experiments"]) if "experiments" in body else None
     experiments = json.dumps(tags, sort_keys=True) if tags is not None else None
+    ai_generated = _ai_label(config, body["ai_generated"]) if "ai_generated" in body else False
     key, title, payload, cover = _draft({name: value for name, value in body.items()
-                                        if name not in ("due_at", "experiments")}, platform)
+                                        if name not in ("due_at", "experiments", "ai_generated")}, platform)
     edition = _edition(payload)
     now = _utc(now)
     account = _queue_account(config)
@@ -431,8 +446,10 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
             (account, key),
         ).fetchone()
         if row is not None:
+            # A repeat that asks for the label is not answered with a post that would go out without it.
             if (row["payload"] not in (payload, _payload_digest(payload))
-                    or (tags is not None and tags != json.loads(row["experiments"] or "{}"))):
+                    or (tags is not None and tags != json.loads(row["experiments"] or "{}"))
+                    or (ai_generated and not row["ai_generated"])):
                 raise ScheduleError("idempotency_conflict", 409)
             return _public_row(row, now)
         # A reloaded form has a new key. The same text is never queued beside an edition that is
@@ -440,11 +457,13 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         row = _same_post(conn, config, edition, payload)
         if (row is not None and row["status"] == "queued" and row["account"] != account
                 and not row["delivery_retries"] and row["reason"] != "delivery_retry"):
-            # Nobody sends for the old handle any more, so the draft moves to the new one.
+            # Nobody sends for the old handle any more, so the draft moves to the new one, label included.
             conn.execute("UPDATE media_schedule_queue SET status = 'cancelled', reason = 'replaced' WHERE id = ?",
                          (row["id"],))
+            ai_generated = ai_generated or bool(row["ai_generated"])
         elif row is not None:
-            if tags is not None and tags != json.loads(row["experiments"] or "{}"):
+            if ((tags is not None and tags != json.loads(row["experiments"] or "{}"))
+                    or (ai_generated and not row["ai_generated"])):
                 raise ScheduleError("idempotency_conflict", 409)
             return {**_public_row(_row(conn, row["id"]), now), "reused": True}
         # This text is planned again, so its earlier refused copy no longer waits for a decision.
@@ -470,10 +489,11 @@ def enqueue(config: dict, body: dict, *, db_path=None, now: datetime | None = No
         job_id = f"media-scheduled-{uuid4().hex}"
         conn.execute("""
             INSERT INTO media_schedule_queue
-                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover, format, experiments)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)
-        """, (job_id, account, key, payload, edition, title, due_at,
-              body["caption"].strip(), len(body.get("images", [])), cover, "video" if video else "images", experiments))
+                (id, account, request_key, payload, edition, title, due_at, status, text, image_count, cover, format,
+                 experiments, ai_generated)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)
+        """, (job_id, account, key, payload, edition, title, due_at, body["caption"].strip(),
+              len(body.get("images", [])), cover, "video" if video else "images", experiments, int(ai_generated)))
         return _public_row(_row(conn, job_id), now)
 
 
@@ -547,7 +567,13 @@ def _owned_row(config: dict, job_id: object, action: str, db_path, now: datetime
             raise ScheduleError("job_not_found", 404)
         # Repeating a stop or a return after a lost reply is harmless.
         done = {"cancel": "cancelled", "restore": "queued"}.get(action) == row["status"]
-        if not done and action not in _actions(row, now):
+        if action == "label":
+            # The label changes what is sent, so it is set while the wording may still change: before
+            # any send. A refused post may be out already; only its edited copy is a new post.
+            allowed = "edit" in _actions(row, now) and row["reason"] != "provider_restricted"
+        else:
+            allowed = action in _actions(row, now)
+        if not done and not allowed:
             raise ScheduleError("job_already_claimed", 409)
         yield conn, row
 
@@ -645,9 +671,9 @@ def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None
             conn.execute("UPDATE media_schedule_queue SET status = 'cancelled' WHERE id = ?", (row["id"],))
             conn.execute("""
                 INSERT INTO media_schedule_queue (id, account, request_key, payload, edition, title, due_at,
-                    status, reason, text, image_count, cover, format, experiments)
+                    status, reason, text, image_count, cover, format, experiments, ai_generated)
                 SELECT ?, account, ?, ?, ?, ?, due_at, 'blocked', 'restriction_edited', ?,
-                    image_count, cover, format, experiments FROM media_schedule_queue WHERE id = ?
+                    image_count, cover, format, experiments, ai_generated FROM media_schedule_queue WHERE id = ?
             """, (job_id, job_id, payload, edition, title, text, row["id"]))
             return _public_row(_row(conn, job_id), now)
         # The delivery journal belongs to one exact text. Nothing was sent under the old id, so
@@ -657,6 +683,15 @@ def edit(config: dict, job_id: str, title: object, text: object, *, db_path=None
             WHERE id = ?
         """, (job_id, title, text, payload, edition, row["id"]))
         return _public_row(_row(conn, job_id), now)
+
+
+def label(config: dict, job_id: str, ai_generated: object, *, db_path=None, now: datetime | None = None) -> dict:
+    """Set or clear Instagram's AI disclosure on a post that nothing has sent yet."""
+    now = _utc(now)
+    value = _ai_label(config, ai_generated)
+    with _owned_row(config, job_id, "label", db_path, now) as (conn, row):
+        conn.execute("UPDATE media_schedule_queue SET ai_generated = ? WHERE id = ?", (int(value), row["id"]))
+        return _public_row(_row(conn, row["id"]), now)
 
 
 def act(config: dict, body: dict, *, db_path=None, now: datetime | None = None, per_day=None) -> dict:
@@ -672,6 +707,8 @@ def act(config: dict, body: dict, *, db_path=None, now: datetime | None = None, 
         return move(config, body["move_id"], body["due_at"], per_day=per_day, **options)
     if keys == {"edit_id", "title", "text"}:
         return edit(config, body["edit_id"], body["title"], body["text"], **options)
+    if keys == {"label_id", "ai_generated"}:
+        return label(config, body["label_id"], body["ai_generated"], **options)
     return enqueue(config, body, per_day=per_day, **options)
 
 
@@ -1091,6 +1128,9 @@ def dispatch_due(config: dict, publish, *, db_path=None, now: datetime | None = 
         draft.pop("cover", None)  # The JPEG is only for the owner preview.
     manifest = {**(draft or {}), "id": row["id"], "platform": config.get("platform", "instagram"),
                 "account": config["account"], "publish_at": row["due_at"]}
+    if row["ai_generated"] and not is_x:
+        # Every send of the row carries it: the first, a retry, a replay of a compacted draft.
+        manifest["ai_generated"] = True
     sweep = row["status"] == "blocked"
     sweep_deadline = None
     if sweep:
