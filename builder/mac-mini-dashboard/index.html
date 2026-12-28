@@ -5196,6 +5196,14 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-top { display: grid; gap: 16px; min-width: 0; }
 .money-hero { container-type: inline-size; display: flex; flex-direction: column; justify-content: flex-end; min-height: 260px; }
 .money-hero-caption { margin: 0 0 auto; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+/* Стрелки «раньше / позже» рядом с датой */
+.money-hero-day { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.money-steps { display: flex; gap: 6px; }
+.money-steps button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--mm-line); border-radius: 999px; background: var(--g-soft); color: var(--g-ink); cursor: pointer; }
+.money-steps svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.money-steps button:hover { border-color: var(--mm-accent); color: var(--mm-accent); }
+.money-steps button:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.money-steps button[aria-disabled="true"] { opacity: .4; cursor: default; }
 .money-activity-header { display: grid; gap: 10px; min-width: 0; margin: 4px 0 10px; }
 /* Макс 15.12 «нужна просто цифра общая»: одна крупная цифра; курс и свежесть — в карточках ниже */
 .money-hero .money-activity-total b { font-size: clamp(20px, 6cqi, 34px); font-weight: 700; line-height: 1.12; letter-spacing: -.03em; }
@@ -5249,6 +5257,12 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-flow .money-filters { justify-content: space-between; gap: 10px; }
 .money-flow-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
 .money-flow-note { margin-left: auto; text-align: right; }
+.money-chart { position: relative; }
+.money-chart svg { display: block; }
+/* Каждый день — кнопка во всю высоту столбика */
+.money-chart-day { position: absolute; top: 0; padding: 0; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+.money-chart-day:hover { background: color-mix(in srgb, var(--g-ink) 6%, transparent); }
+.money-chart-day:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: -1px; }
 .money-chart rect { fill: color-mix(in srgb, var(--g-ink) 20%, transparent); }
 .money-chart [data-on] rect { fill: var(--g-bar); }
 .money-chart rect.money-cube-none { fill: color-mix(in srgb, var(--g-ink) 12%, transparent); }
@@ -5446,6 +5460,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 }
 @media (max-width: 560px), (pointer: coarse) {
   .money-seg button, .money-due-acts button:not(.money-act), #money-body .td-fold, .money-total-jump, .money-tip-go { min-height: 44px; }
+  .money-steps button { width: 44px; height: 44px; }
   .money-hidden > summary { display: flex; align-items: center; min-height: 44px; }
 }
 @media (max-width: 560px) {
@@ -8893,6 +8908,7 @@ window.CC_I18N_EN = {
 "\u0412\u0447\u0435\u0440\u0430": "Yesterday",
 "\u0412\u0447\u0435\u0440\u0430 \u0438 \u0440\u0430\u043d\u044c\u0448\u0435": "Yesterday and earlier",
 "\u0412\u044b\u0431\u0435\u0440\u0438 \u043e\u0442 1 \u0434\u043e 4 \u043a\u0430\u0440\u0442\u0438\u043d\u043e\u043a JPEG \u0438\u043b\u0438 PNG \u0434\u043e 1 \u041c\u0411.": "Pick 1 to 4 JPEG or PNG images up to 1 MB.",
+"\u0412\u044b\u0431\u043e\u0440 \u0434\u043d\u044f \u0438\u043b\u0438 \u043d\u0435\u0434\u0435\u043b\u0438": "Choose a day or week",
 "\u0412\u044b\u0431\u0440\u0430\u043d\u043e": "Selected",
 "\u0412\u044b\u0431\u0440\u0430\u0442\u044c": "Select",
 "\u0412\u044b\u0431\u0440\u0430\u0442\u044c \u0432\u0441\u0435": "Select all",
@@ -10147,6 +10163,8 @@ window.CC_I18N_EN = {
 "\u041f\u0440\u0430\u043a\u0442\u0438\u043a": "Practitioner",
 "\u041f\u0440\u0435\u0434\u043b\u043e\u0436\u0438\u0442\u044c \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0438": "Suggest comments",
 "\u041f\u0440\u0435\u0434\u043b\u043e\u0436\u0438\u0442\u044c \u0441\u0432\u043e\u0451 \u0440\u0435\u0448\u0435\u043d\u0438\u0435": "Suggest your own decision",
+"\u041f\u0440\u0435\u0434\u044b\u0434\u0443\u0449\u0430\u044f \u043d\u0435\u0434\u0435\u043b\u044f": "Previous week",
+"\u041f\u0440\u0435\u0434\u044b\u0434\u0443\u0449\u0438\u0439 \u0434\u0435\u043d\u044c": "Previous day",
 "\u041f\u0440\u0435\u0434\u044b\u0434\u0443\u0449\u0438\u0439 \u0434\u0435\u043d\u044c \u0441 \u0440\u0430\u0431\u043e\u0442\u043e\u0439": "Previous day with work",
 "\u041f\u0440\u0435\u0434\u044b\u0434\u0443\u0449\u0438\u0439 \u0441\u043b\u0430\u0439\u0434": "Previous slide",
 "\u041f\u0440\u0438 \u043a\u0430\u0436\u0434\u043e\u043c \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0438 PR": "On every PR change",
@@ -10452,10 +10470,12 @@ window.CC_I18N_EN = {
 "\u0421\u043b\u0435\u0434\u0438\u0442 \u0437\u0430": "Watches",
 "\u0421\u043b\u0435\u0434\u0438\u0442 \u0437\u0430 Mac mini \u0438 \u043d\u043e\u0443\u0442\u0431\u0443\u043a\u0430\u043c\u0438: \u0441\u043b\u0443\u0436\u0431\u044b, \u0440\u0435\u0437\u0435\u0440\u0432\u043d\u044b\u0435 \u043a\u043e\u043f\u0438\u0438, \u0434\u043e\u0441\u0442\u0443\u043f\u044b, \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u0438\u044f. \u0424\u0430\u043a\u0442\u044b \u043e \u043c\u0430\u0448\u0438\u043d\u0430\u0445 \u0436\u0438\u0432\u0443\u0442 \u0437\u0434\u0435\u0441\u044c, \u0430 \u043d\u0435 \u0432 \u043f\u0430\u043c\u044f\u0442\u0438 \u0447\u0430\u0442\u043e\u0432.": "Watches the Mac mini and laptops: services, backups, access, updates. Facts about the machines live here, not in chat memory.",
 "\u0421\u043b\u0435\u0434\u0438\u0442 \u0437\u0430 \u0437\u0434\u043e\u0440\u043e\u0432\u044c\u0435\u043c Mac mini": "Watches the Mac mini's health",
+"\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0430\u044f \u043d\u0435\u0434\u0435\u043b\u044f": "Next week",
 "\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0430\u044f \u043f\u0443\u0431\u043b\u0438\u043a\u0430\u0446\u0438\u044f": "Next publication",
 "\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0435\u0433\u043e \u043f\u043e\u0441\u0442\u0430 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442. \u0411\u043e\u0442 \u043f\u043e\u0434\u0431\u0435\u0440\u0451\u0442 \u0441\u0432\u0435\u0436\u0443\u044e \u043d\u043e\u0432\u043e\u0441\u0442\u044c \u043a \u0431\u043b\u0438\u0436\u0430\u0439\u0448\u0435\u043c\u0443 \u0441\u043b\u043e\u0442\u0443.": "No next post yet. The bot will pick a fresh story for the nearest slot.",
 "\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439": "Next",
 "\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u0432\u044b\u0445\u043e\u0434": "Next release",
+"\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u0434\u0435\u043d\u044c": "Next day",
 "\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u0434\u0435\u043d\u044c \u0441 \u0440\u0430\u0431\u043e\u0442\u043e\u0439": "Next day with work",
 "\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u043c\u0435\u0441\u044f\u0446": "Next month",
 "\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u0440\u0430\u0437\u0440\u0435\u0448\u0451\u043d\u043d\u044b\u0439 \u0448\u0430\u0433": "Next allowed step",
@@ -11246,6 +11266,7 @@ window.CC_I18N_EN = {
 "\u043d\u0430\u0433\u0440\u0435\u0432": "heat",
 "\u043d\u0430\u0433\u0440\u0443\u0436\u0435\u043d": "busy",
 "\u043d\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u0432\u0435\u0440\u043d\u0443\u043b\u0430\u0441\u044c \u0432 \u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c\u044b\u0435 \u043f\u0440\u0435\u0434\u0435\u043b\u044b": "load is back within limits",
+"\u043d\u0430\u0436\u043c\u0438 \u043d\u0430 \u043d\u0443\u0436\u043d\u044b\u0439 \u0434\u0435\u043d\u044c": "tap a day",
 "\u043d\u0430\u0437\u0430\u0434": "ago",
 "\u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u043f\u043e \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u043c\u0443": "name by content",
 "\u043d\u0430\u0447\u043d\u0451\u0442\u0441\u044f": "will start",
@@ -11278,6 +11299,7 @@ window.CC_I18N_EN = {
 "\u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u043e\u0442\u0432\u0435\u0442 \u0430\u0433\u0435\u043d\u0442\u0430": "invalid agent answer",
 "\u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u0441\u0442\u0430\u0442\u0443\u0441 \u0430\u0433\u0435\u043d\u0442\u0430": "invalid agent status",
 "\u043d\u0435\u0434\u0430\u0432\u043d\u043e": "recently",
+"\u043d\u0435\u0434\u0435\u043b\u0435\u0439 \u0440\u0430\u043d\u044c\u0448\u0435": "a week earlier",
 "\u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u043e": "unavailable",
 "\u043d\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u0435\u043d": "unknown",
 "\u043d\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043d\u043e": "unknown",
@@ -11444,6 +11466,7 @@ window.CC_I18N_EN = {
 "\u043f\u043e\u043d\u0435\u0434\u0435\u043b\u044c\u043d\u0438\u043a": "Monday",
 "\u043f\u043e\u043f\u0440\u043e\u0441\u0438 \u0432 \u0447\u0430\u0442\u0435 \u0440\u0430\u0437\u043e\u0431\u0440\u0430\u0442\u044c \u043f\u0438\u0441\u044c\u043c\u043e \u0438\u043b\u0438 \u0432\u043b\u043e\u0436\u0435\u043d\u0438\u044f. \u0421\u043e\u0434\u0435\u0440\u0436\u0438\u043c\u043e\u0435 \u043f\u0440\u043e\u0432\u0435\u0440\u044f\u0435\u0442\u0441\u044f \u043f\u0435\u0440\u0435\u0434 \u0432\u044b\u0431\u043e\u0440\u043e\u043c \u0438\u043c\u0435\u043d\u0438 \u0438 \u043f\u0430\u043f\u043a\u0438. \u0424\u043e\u043d\u043e\u0432\u0430\u044f \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 \u043f\u043e\u0447\u0442\u044b \u043f\u043e\u043a\u0430\u0437\u0430\u043d\u0430 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u043e \u0432 \u0443\u0437\u043b\u0435 Gmail; \u043f\u043e\u0434\u043a\u043b\u044e\u0447\u0435\u043d\u0438\u0435 \u0447\u0430\u0442\u0430 \u0441\u0430\u043c\u043e \u043f\u043e \u0441\u0435\u0431\u0435 \u0435\u0451 \u043d\u0435 \u0432\u043a\u043b\u044e\u0447\u0430\u0435\u0442.": "ask in the chat to sort an email or its attachments. The content is checked before choosing a name and folder. The background mail check is shown separately in the Gmail node; connecting the chat does not turn it on by itself.",
 "\u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0435\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 \u0440\u0430\u0431\u043e\u0447\u0438\u0445 Codex": "last event of Codex workers",
+"\u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0435 7 \u0434\u043d\u0435\u0439": "last 7 days",
 "\u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0439 \u0434\u0435\u043d\u044c": "last day",
 "\u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0439 \u0437\u0430\u043f\u0443\u0441\u043a": "last run",
 "\u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0439 \u0437\u0430\u043f\u0443\u0441\u043a \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043b\u0441\u044f \u043e\u0448\u0438\u0431\u043a\u043e\u0439": "the last run ended with an error",
@@ -13100,7 +13123,14 @@ window.CC_I18N_EN = {
           <article class="money-card money-hero" aria-labelledby="money-hero-title">
             <h3 class="cc-visually-hidden" id="money-hero-title">Расходы за период</h3>
             <!-- Макс 15.12 «много инфы нужна просто цифра общая»: на карте одна цифра, над ней день, под ней — много это или мало -->
-            <p class="money-hero-caption" id="money-hero-caption" >Расходы за день</p>
+            <!-- Макс 28.12 «видеть за неделю и выбирать дни»: стрелки листают дни или недели, день выбирается и на графике -->
+            <div class="money-hero-day">
+              <p class="money-hero-caption" id="money-hero-caption" >Расходы за день</p>
+              <div class="money-steps" role="group" aria-label="Выбор дня или недели" id="money-steps" hidden>
+                <button type="button" data-money-step="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+                <button type="button" data-money-step="1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+              </div>
+            </div>
             <div class="money-activity-header" aria-live="polite">
               <div class="money-activity-total" id="money-period-total"></div>
             </div>
@@ -13122,7 +13152,7 @@ window.CC_I18N_EN = {
               </div>
               <div class="money-seg" role="group" aria-label="Валюта итогов" id="money-fx" hidden></div>
             </div>
-            <div class="money-chart" id="money-chart" role="img" aria-label="График трат по дням"></div>
+            <div class="money-chart" id="money-chart" role="group" aria-label="График трат по дням"></div>
             <div class="money-flow-foot">
               <div class="money-flow-tools">
                 <div class="money-seg" role="group" aria-label="Дней на графике" id="money-range">
@@ -21221,6 +21251,9 @@ function moneyCurrencies(totals) {
 const MONEY_PERIOD_LABEL = { today: 'Расходы за день', week: 'Расходы за неделю', month: 'Расходы за месяц', year: 'Расходы за год' };
 // Макс 25.12 «по дефолту показывай траты за день, а не за неделю»: открываемся на «День», график — 7 дней
 let moneyData = null, moneyDays = 7, moneyCur = null, moneyPeriod = 'today';
+// Макс 28.12 «видеть за неделю и выбирать дни»: выбранный день (у «Недели» — её последний день); '' — самые свежие данные.
+// moneyPickOf — день данных, при котором выбирали: пришли данные нового дня — снова открыт он.
+let moneyPick = '', moneyPickOf = '';
 // Макс 26.12, макет Ц4: столбики из кубиков. Один кубик — круглая сумма, чтобы в самом высоком столбике было не больше восьми;
 // голубые столбики — дни выбранного периода, то есть те, из которых сложилась крупная сумма рядом.
 function moneyCubeStep(max) {
@@ -21251,7 +21284,12 @@ function moneyChart() {
   const fxCur = moneyFxActive(moneyFxTargets(spend));
   const inFx = fxCur ? moneyDailyIn(spend, fxCur) : null;
   const currency = inFx ? fxCur : moneyCur;
-  const series = (inFx || (spend.daily || {})[moneyCur] || []).slice(-moneyDays);
+  const range = moneyPeriodRange(spend, new Date()), { start, end } = range;
+  // Выбран день или неделя раньше последних семи дней — график листается туда же целыми неделями
+  const all = inFx || (spend.daily || {})[moneyCur] || [], lastDay = all.length ? all[all.length - 1][0] : '';
+  const back = end < lastDay ? Math.floor((Date.parse(lastDay) - Date.parse(end)) / 864e5 / moneyDays) * moneyDays : 0;
+  const series = (back ? all.filter(([day]) => day <= moneyShiftDay(lastDay, -back)) : all).slice(-moneyDays);
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.moneyDay : '';
   if (!series.length) {
     box.innerHTML = '<p class="money-muted">Трат за этот период нет.</p>';
     box.setAttribute('aria-label', 'График трат по дням');
@@ -21264,7 +21302,6 @@ function moneyChart() {
   const gap = week ? (small ? 6 : 12) : small ? 3 : 5, col = (W - gap * (series.length - 1)) / series.length;
   const max = Math.max(...series.map(p => p[1]), 0), step = moneyCubeStep(max);
   const cell = area / Math.max(5, Math.round(max / step)) - space;  // самый высокий столбик занимает всю высоту
-  const { start, end } = moneyPeriodRange(spend, new Date());
   // Сумма над столбиком: не помещается со знаком валюты — без знака (он есть в подписи), совсем длинная — в тысячах
   const fits = text => text.length * font * .6 <= col + gap - 2;
   const amount = [value => moneyFmt(value, currency, 0), value => moneyFmt(value, '', 0), value => `${moneyFmt(value / 1000, '', 0)} т.`]
@@ -21282,9 +21319,16 @@ function moneyChart() {
       + (week ? `<text x="${mid}" y="${T - 12}" text-anchor="middle">${mediaEsc(amount(value))}</text>` : '')
       + (label ? `<text x="${week || !last ? mid : W}" y="${H - 5}" text-anchor="${week || !last ? 'middle' : 'end'}">${mediaEsc(label)}</text>` : '') + '</g>';
   }).join('');
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${cols}</svg>`;
+  // День выбирается нажатием; с клавиатуры — Tab к графику и стрелки. День без списка операций не нажимается
+  const open = series.map(([day]) => day).filter(day => range.asOf && day <= range.asOf && moneyOpsCover(spend, day));
+  const stop = open.includes(focused) ? focused : open.includes(end) ? end : open[open.length - 1];
+  const days = series.map(([day, value], i) => !open.includes(day) ? '' : `<button type="button" class="money-chart-day" data-money-day="${day}"`
+    + ` aria-pressed="${moneyPeriod === 'today' && day === end}" tabindex="${day === stop ? 0 : -1}" title="${mediaEsc(`${moneyDay(day)}: ${moneyFmt(value, currency)}`)}"`
+    + ` aria-label="${mediaEsc(`${moneyDay(day)}: ${moneyFmt(value, currency)}`)}" style="left:${Math.max(0, i * (col + gap) - gap / 2).toFixed(1)}px;width:${(col + gap / (i && i < series.length - 1 ? 1 : 2)).toFixed(1)}px;height:${H}px"></button>`).join('');
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${cols}</svg>${days}`;
+  if (focused) box.querySelector(`[data-money-day="${stop}"]`)?.focus({ preventScroll: true });
   box.toggleAttribute('data-small', small);
-  note.textContent = `Один кубик: ${moneyFmt(step, currency)} · без вычета возвратов`;
+  note.textContent = `Один кубик: ${moneyFmt(step, currency)} · без вычета возвратов${open.length ? ' · нажми на нужный день' : ''}`;
   box.setAttribute('aria-label', `Траты по дням без вычета возвратов, ${currency}: всего ${moneyFmt(series.reduce((a, p) => a + p[1], 0), currency)}`);
 }
 // «На что ушло» идёт за периодом (Макс 25.12: по умолчанию день): за день и неделю — категории операций периода в валюте итога.
@@ -21292,8 +21336,7 @@ function moneyChart() {
 function moneyPeriodSplit(spend) {
   if (moneyPeriod !== 'today' && moneyPeriod !== 'week') return null;
   const { asOf, start, end } = moneyPeriodRange(spend, new Date());
-  if (!asOf || !Array.isArray(spend.period_ops) || moneyValidDay(spend.period_start) > start || spend.period_ops.some(op => !moneyValidDay(op.date))) return null;
-  if (spend.period_ops_capped === true && !spend.period_ops.some(op => op.date < start)) return null;
+  if (!asOf || !moneyOpsCover(spend, start)) return null;
   const ops = spend.period_ops.filter(op => op.date >= start && op.date <= end && op.internal !== true && op.kind !== 'income' && op.kind !== 'refund');
   if (!ops.length || !ops.every(op => Number.isFinite(op.amount) && op.currency)) return null;
   const rates = spend.fx?.rates;
@@ -21314,27 +21357,30 @@ function moneySplit() {
   const split = own ? own.rows : (spend.month_categories || {})[moneyCur] || (spend.month_split || {})[moneyCur] || [];
   const currency = own ? own.currency : moneyCur;
   const total = split.reduce((a, p) => a + p.amount, 0), max = Math.max(...split.map(p => p.amount), 0);
-  document.getElementById('money-split-cur').textContent = total ? `${MONEY_PERIOD_WORD[own ? moneyPeriod : 'month']} · ${moneyFmt(total, currency, 0)}` : '';
+  document.getElementById('money-split-cur').textContent = total ? `${own ? moneyPeriodWord(moneyPeriodRange(spend, new Date())) : MONEY_PERIOD_WORD.month} · ${moneyFmt(total, currency, 0)}` : '';
   document.getElementById('money-legend').innerHTML = split.length ? split.map(p => `<li><span>${mediaEsc(p.label)}</span><b>${mediaEsc(moneyFmt(p.amount, currency, own ? 2 : 0))}</b>`
     + `<div class="money-bar" aria-hidden="true"><i style="width:${max > 0 ? Math.max(1, Math.round(p.amount / max * 100)) : 0}%"></i></div></li>`).join('') : '<li><span class="money-muted">В этом месяце трат нет.</span></li>';
 }
-// Подпись на карте дня: «Сегодня, 25 декабря», «Неделя с 21 декабря», «Декабрь», «2026 год»
+// Подпись на карте дня: «Сегодня, 25 декабря», «Среда, 23 декабря» (выбран на графике), «Неделя, 19–25 декабря», «Декабрь», «2026 год»
 function moneyCaption(range) {
-  const { today, asOf, start, end } = range;
+  const { today, asOf, start, end, picked, rolling } = range;
   if (!asOf) return MONEY_PERIOD_LABEL[moneyPeriod];
   const long = (day, options) => new Date(`${day}T00:00:00Z`).toLocaleDateString('ru-RU', { timeZone: 'UTC', ...options });
   const other = end.slice(0, 4) !== today.slice(0, 4) ? ` ${end.slice(0, 4)}` : '';
   const date = day => long(day, { day: 'numeric', month: 'long' });
-  if (moneyPeriod === 'today') return `${end === today ? 'Сегодня, ' : end === moneyShiftDay(today, -1) ? 'Вчера, ' : ''}${date(end)}${other}`;
+  const first = text => `${text[0].toUpperCase()}${text.slice(1)}`;
+  if (moneyPeriod === 'today') return `${end === today ? 'Сегодня, ' : end === moneyShiftDay(today, -1) ? 'Вчера, '
+    : picked ? `${first(long(end, { weekday: 'long' }))}, ` : ''}${date(end)}${other}`;
+  if (moneyPeriod === 'week' && rolling) return `Неделя, ${start.slice(0, 7) === end.slice(0, 7) ? `${Number(start.slice(8))}–` : `${date(start)} – `}${date(end)}${other}`;
   if (moneyPeriod === 'week') return `Неделя с ${date(start)}${other}`;
   const month = long(end, { month: 'long' });
-  return moneyPeriod === 'month' ? `${month[0].toUpperCase()}${month.slice(1)}${other}` : `${end.slice(0, 4)} год`;
+  return moneyPeriod === 'month' ? `${first(month)}${other}` : `${end.slice(0, 4)} год`;
 }
 // «Вдвое больше обычного дня»: обычный день — медиана до 30 прошлых дней (разовая крупная покупка её не двигает).
 // Обе стороны — из графика по дням, без вычета возвратов. Мало дней, нет курса или трат — подсказки нет.
 function moneyRenderUsual(spend, now) {
   const box = document.getElementById('money-usual');
-  const { asOf, end } = moneyPeriodRange(spend, now);
+  const range = moneyPeriodRange(spend, now), { asOf, end } = range;
   const fxCur = moneyFxActive(moneyFxTargets(spend));
   const daily = spend.daily && typeof spend.daily === 'object' ? spend.daily : {};
   const active = Object.keys(daily).filter(c => Array.isArray(daily[c]) && daily[c].some(p => p[1] > 0));
@@ -21343,7 +21389,8 @@ function moneyRenderUsual(spend, now) {
   let html = '';
   if (series) {
     const own = series.find(([day]) => day === end)?.[1];
-    const past = series.filter(([day]) => day < end && day >= moneyShiftDay(end, -30)).map(point => point[1]).sort((a, b) => a - b);
+    // Для выбранного дня обычный день — по тем же 30 прошлым дням, без него самого
+    const past = series.filter(([day]) => day !== end && day < asOf && day >= moneyShiftDay(asOf, -30)).map(point => point[1]).sort((a, b) => a - b);
     const usual = past.length >= 7 ? (past[Math.floor((past.length - 1) / 2)] + past[Math.ceil((past.length - 1) / 2)]) / 2 : 0;
     if (usual > 0) {
       const ratio = (own || 0) / usual, times = Math.round(ratio);
@@ -21351,6 +21398,11 @@ function moneyRenderUsual(spend, now) {
         : ratio >= 1.75 ? 'Вдвое больше обычного дня' : ratio >= 1.2 ? 'Больше обычного дня' : ratio >= .8 ? 'Как в обычный день' : 'Меньше обычного дня';
       html = `${say ? `<b>${say}</b>` : ''}<span>Обычно ${mediaEsc(moneyFmt(usual, currency, usual < 1000 ? 2 : 0))} в день</span>`;
     }
+  }
+  if (range.rolling && moneyPeriod === 'week') {
+    const { fx, totals } = moneyRangeTotals(spend, range, fxCur), own = Object.entries(totals || {});
+    const [cur, sum] = typeof fx === 'number' ? [fxCur, fx] : own.length === 1 ? own[0] : ['', 0];
+    if (sum > 0) html = `<span>В среднем ${mediaEsc(moneyFmt(sum / 7, cur, sum < 7000 ? 2 : 0))} в день</span>`;
   }
   if (box.innerHTML !== html) box.innerHTML = html;
   box.hidden = !html;
@@ -21497,21 +21549,78 @@ function moneyRenderSources(sources, now) {
   }
   return bad;
 }
-// Границы периода: конец — день данных (as_of), без него — сегодняшний парижский день
-function moneyPeriodRange(spend, now, period = moneyPeriod) {
+// Список операций полон с этого дня: по нему можно считать день и неделю самим
+function moneyOpsCover(spend, from) {
+  const ops = spend.period_ops;
+  return Array.isArray(ops) && !(moneyValidDay(spend.period_start) > from) && ops.every(op => moneyValidDay(op.date))
+    && !(spend.period_ops_capped === true && !ops.some(op => op.date < from));
+}
+// Границы периода: конец — день данных (as_of), без него — сегодняшний парижский день, или выбранный на графике день.
+// Неделя — семь дней подряд (Макс 28.12: в понедельник неделя «с понедельника» была одним днём);
+// списка операций на семь дней нет — неделя с понедельника, как считает Jarvis.
+function moneyPeriodRange(spend, now, period = moneyPeriod, pick = moneyPick) {
   const today = moneyParisDay(now);
   const asOf = moneyDataDay(spend);
-  const end = asOf || today;
-  const monday = new Date(`${end}T00:00:00Z`);
-  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
-  const start = { today: end, week: monday.toISOString().slice(0, 10),
+  const picked = Boolean(pick && asOf && pick < asOf && (period === 'today' || period === 'week')
+    && moneyOpsCover(spend, period === 'week' ? moneyShiftDay(pick, -6) : pick));
+  const end = picked ? pick : asOf || today;
+  const rolling = period === 'week' && Boolean(asOf) && moneyOpsCover(spend, moneyShiftDay(end, -6));
+  const monday = moneyShiftDay(end, -((new Date(`${end}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const start = { today: end, week: rolling ? moneyShiftDay(end, -6) : monday,
     month: `${end.slice(0, 7)}-01`, year: `${end.slice(0, 4)}-01-01` }[period];
-  return { today, asOf, end, start };
+  return { today, asOf, end, start, period, picked, rolling, own: picked || (rolling && start !== monday) };
+}
+function moneyPeriodWord({ period, picked, end }) {
+  return picked && period === 'today' ? `за ${moneyDay(end)}` : MONEY_PERIOD_WORD[period];
+}
+// Итоги периода: сегодня, месяц и год считает Jarvis; выбранный день и семь дней (own) — те же правила по списку операций:
+// покупки, наличные и переводы минус возвраты, переводы между своими — отдельно. fx — в выбранной валюте или null (нет курса).
+function moneyRangeTotals(spend, { asOf, start, end, period, own }, fxCur) {
+  if (!asOf) return { totals: null, fx: null, internal: {}, internalFx: null };
+  if (!own) return { totals: spend[period], fx: fxCur ? spend.totals_fx[fxCur][period] : null,
+    internal: (spend.internal_totals || {})[period] || {}, internalFx: fxCur ? ((spend.internal_totals_fx || {})[fxCur] || {})[period] : null };
+  const spent = [], moved = [];
+  for (const op of spend.period_ops) {
+    if (op.date < start || op.date > end || op.kind === 'income' || !Number.isFinite(op.amount)) continue;
+    (op.internal === true ? moved : spent).push([op.currency, (op.kind === 'refund' ? -1 : 1) * Math.abs(op.amount), op.date]);
+  }
+  const raw = items => {
+    const cents = {};
+    for (const [currency, amount] of items) cents[currency] = (cents[currency] || 0) + moneyCents(amount);
+    return Object.fromEntries(Object.entries(cents).filter(([, value]) => value).map(([currency, value]) => [currency, value / 100]));
+  };
+  const rates = fxCur ? spend.fx.rates : null;
+  return { totals: raw(spent), fx: moneyFxSum(rates, fxCur, spent), internal: raw(moved), internalFx: moneyFxSum(rates, fxCur, moved) };
+}
+// Стрелки у даты: день или неделя раньше и позже, в пределах графика (31 день)
+function moneyStepTo(spend, step) {
+  const { asOf, end } = moneyPeriodRange(spend, new Date());
+  if (!asOf || (moneyPeriod !== 'today' && moneyPeriod !== 'week')) return '';
+  const week = moneyPeriod === 'week', to = moneyShiftDay(end, step * (week ? 7 : 1)), from = week ? moneyShiftDay(to, -6) : to;
+  const first = Object.values(spend.daily || {}).map(points => Array.isArray(points) && points[0] ? moneyValidDay(points[0][0]) : '').filter(Boolean).sort()[0];
+  return first && from >= first && to <= asOf && moneyOpsCover(spend, from) ? to : '';
+}
+function moneyRenderSteps(spend) {
+  const box = document.getElementById('money-steps'), week = moneyPeriod === 'week';
+  const targets = [-1, 1].map(step => moneyStepTo(spend, step));
+  box.hidden = !targets.some(Boolean);
+  [...box.children].forEach((button, i) => {
+    button.setAttribute('aria-disabled', String(!targets[i]));  // не disabled: фокус остаётся на стрелке у края
+    button.setAttribute('aria-label', week ? ['Предыдущая неделя', 'Следующая неделя'][i] : ['Предыдущий день', 'Следующий день'][i]);
+  });
+}
+function moneySelect(period, pick = '') {
+  const spend = moneyData.spend || {};
+  moneyPeriod = period;
+  moneyPickOf = moneyDataDay(spend);
+  moneyPick = pick < moneyPickOf ? pick : '';
+  moneyOpsLimit = MONEY_OPS_CHUNK;
+  document.querySelectorAll('#money-periods button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.moneyPeriod === period)));
 }
 function moneyRenderOperations(spend, now) {
   const paged = Array.isArray(spend.period_ops);
   const ops = paged ? spend.period_ops : Array.isArray(spend.recent) ? spend.recent : [];
-  const { today, asOf, end, start } = moneyPeriodRange(spend, now);
+  const range = moneyPeriodRange(spend, now), { today, asOf, end, start } = range;
   const prior = new Date(`${today}T00:00:00Z`);
   prior.setUTCDate(prior.getUTCDate() - 1);
   const yesterday = prior.toISOString().slice(0, 10);
@@ -21531,7 +21640,7 @@ function moneyRenderOperations(spend, now) {
   // (прошлая неделя) с явной подписью над списком. Строки двух периодов не смешиваются: прошлые — только при пустом текущем.
   let listStart = start, listEnd = end, fallback = '';
   // Неделя — только когда она только началась: день данных (as_of) — понедельник (ревью #409)
-  if (!count && asOf && (moneyPeriod === 'today' || (moneyPeriod === 'week' && end === start))) {
+  if (!count && asOf && !range.picked && (moneyPeriod === 'today' || (moneyPeriod === 'week' && end === start))) {
     const [from, to] = moneyPeriod === 'today' ? [moneyShiftDay(start, -1), moneyShiftDay(start, -1)] : [moneyShiftDay(start, -7), moneyShiftDay(start, -1)];
     for (const op of ops) {
       const day = moneyValidDay(op.date);
@@ -21553,17 +21662,16 @@ function moneyRenderOperations(spend, now) {
   fallbackBox.hidden = !fallback;
   const days = [...groups.keys()].sort().reverse();
   const showYear = moneyPeriod === 'year' || listStart.slice(0, 4) !== today.slice(0, 4) || listEnd.slice(0, 4) !== today.slice(0, 4);
-  const totals = asOf ? spend[moneyPeriod] : null;
   const netLabel = `${MONEY_PERIOD_LABEL[moneyPeriod]} с учётом возвратов`;
   // Макс 25.12: подпись над главной цифрой и плитка того же периода не повторяют hero
   const caption = document.getElementById('money-hero-caption');
-  const captionText = moneyCaption({ today, asOf, start, end });
+  const captionText = moneyCaption(range);
   if (caption.textContent !== captionText) caption.textContent = captionText;
   document.getElementById('money-body').dataset.period = moneyPeriod;
   const totalBox = document.getElementById('money-period-total');
   const fxCur = moneyRenderFx(moneyFxTargets(spend));
   const rates = fxCur ? spend.fx.rates : null;
-  const fxTotal = fxCur && asOf ? spend.totals_fx[fxCur][moneyPeriod] : null;
+  const { totals, fx: fxTotal, internal, internalFx } = moneyRangeTotals(spend, range, fxCur);
   // В hero — одна цифра без «≈» и без подписей: подпись и «по курсу» — для экранных читалок и в title,
   // курс — в «Источниках данных». Пересчитать нельзя (итог null) — суммы по валютам, как есть.
   const quiet = 'cc-visually-hidden';
@@ -21597,8 +21705,6 @@ function moneyRenderOperations(spend, now) {
   if (fxBox.textContent !== fxNote) fxBox.textContent = fxNote;
   fxBox.hidden = !fxNote;
   // «Не в расходах: переводы между своими» — в карточке «Операции по дням»
-  const internal = asOf ? (spend.internal_totals || {})[moneyPeriod] || {} : {};
-  const internalFx = fxCur && asOf ? ((spend.internal_totals_fx || {})[fxCur] || {})[moneyPeriod] : null;
   const internalValues = typeof internalFx === 'number' ? (internalFx > 0 ? [`≈\u00a0${moneyFmt(internalFx, fxCur)}`] : [])
     : moneyCurrencies(internal).filter(c => internal[c] > 0).map(c => moneyFmt(internal[c], c));
   const internalBox = document.getElementById('money-internal-note');
@@ -21791,10 +21897,10 @@ function moneyTipsSummary() {
 const MONEY_PERIOD_WORD = { today: 'за день', week: 'за неделю', month: 'за месяц', year: 'за год' };
 function moneyRenderDept(data, now) {
   const spend = data.spend || {}, subs = data.subscriptions || {}, fin = data.finance || {};
-  const { today, asOf, end, start } = moneyPeriodRange(spend, now);
+  const range = moneyPeriodRange(spend, now), { today, asOf, start } = range;
+  const end = moneyPeriodRange(spend, now, 'today', '').end;  // плитки «Сегодня» и «Неделя» — всегда свежие, что бы ни было выбрано
   const fxCur = moneyFxActive(moneyFxTargets(spend));
   const rates = fxCur ? spend.fx.rates : null;
-  const fxRow = fxCur && asOf ? spend.totals_fx[fxCur] : null;
   const source = rates && typeof spend.fx.source === 'string' && spend.fx.source ? `${spend.fx.source} ` : '';
   const rateDay = rates ? Object.keys(rates).filter(moneyValidDay).sort().pop() || '' : '';
   const paged = Array.isArray(spend.period_ops);
@@ -21813,30 +21919,32 @@ function moneyRenderDept(data, now) {
   };
   const dayTitle = source ? `≈ по курсу ${source}на день операции` : '';
 
-  // «Сегодня» и «Неделя» — итоги Jarvis за день данных и с понедельника
-  const monday = moneyPeriodRange(spend, now, 'week').start;
+  // «Сегодня» — итог Jarvis за день данных, «Неделя» — семь дней
+  const week = moneyPeriodRange(spend, now, 'week', ''), monday = week.start;
+  const sums = { today: moneyRangeTotals(spend, moneyPeriodRange(spend, now, 'today', ''), fxCur), week: moneyRangeTotals(spend, week, fxCur) };
   // Итог периода — известный ноль: 0 в выбранной валюте или все суммы по валютам 0 и расходов в списке нет
   const zero = (period, from) => {
     if (!asOf) return false;
-    const fx = fxRow ? fxRow[period] : null;
+    const { fx, totals: raw } = sums[period];
     if (typeof fx === 'number') return fx === 0;
-    const raw = spend[period];
     return Boolean(raw) && typeof raw === 'object' && Object.values(raw).every(value => value === 0) && !spendIn(from, end);
   };
-  // Подсказка в начале периода: вчерашний день; на неделе — прошлая неделя (и в понедельник, пока неделя пустая)
+  // Подсказка: в начале дня — вчерашний день; у недели — семь дней до неё; неделя с понедельника — прошлая, пока эта пустая
+  const before = from => moneyDailyTotal(spend, rates, fxCur, moneyShiftDay(from, -7), moneyShiftDay(from, -1));
   const hints = {
     today: zero('today', end) ? [end === today ? 'вчера' : moneyDay(moneyShiftDay(end, -1)), moneyDailyTotal(spend, rates, fxCur, moneyShiftDay(end, -1), moneyShiftDay(end, -1))] : null,
-    week: zero('week', monday) || (asOf && end === monday) ? ['прошлая неделя', moneyDailyTotal(spend, rates, fxCur, moneyShiftDay(monday, -7), moneyShiftDay(monday, -1))] : null,
+    week: week.rolling ? ['неделей раньше', before(monday)] : zero('week', monday) || (asOf && end === monday) ? ['прошлая неделя', before(monday)] : null,
   };
   for (const [id, period, from, note] of [['today', 'today', end, end === today ? '' : `за ${moneyDay(end)}`],
-    ['week', 'week', monday, end === today ? 'с понедельника' : `${moneyDay(monday)} — ${moneyDay(end)}`]]) {
-    const fx = fxRow ? fxRow[period] : null;
+    ['week', 'week', monday, end !== today ? `${moneyDay(monday)} — ${moneyDay(end)}` : week.rolling ? 'последние 7 дней' : 'с понедельника']]) {
+    const { fx, totals: raw } = sums[period];
     const hint = hints[period] && hints[period][1] ? hints[period].join(' ') : '';
     // В понедельник «с понедельника» — это сегодня: остаётся только прошлая неделя
     const base = hint && period === 'week' && end === monday && end === today ? '' : note;
-    set(id, moneyTileHtml(fxCur, fx, asOf ? spend[period] : null, 'Трат нет', spendIn(from, end)), [base, hint].filter(Boolean).join('\n'),
+    set(id, moneyTileHtml(fxCur, fx, asOf ? raw : null, 'Трат нет', spendIn(from, end)), [base, hint].filter(Boolean).join('\n'),
       typeof fx === 'number' ? dayTitle : '');
   }
+  if (range.picked) hints[moneyPeriod] = moneyPeriod === 'week' ? ['неделей раньше', before(start)] : null;
   const heroHint = document.getElementById('money-hero-hint');
   const heroPair = hints[moneyPeriod] && hints[moneyPeriod][1] ? hints[moneyPeriod] : null;
   const heroInner = heroPair ? `<span>${mediaEsc(heroPair[0][0].toUpperCase() + heroPair[0].slice(1))}</span> <b>${mediaEsc(heroPair[1])}</b>` : '';
@@ -21851,14 +21959,15 @@ function moneyRenderDept(data, now) {
   heroHint.hidden = !heroHtml;
 
   // «Доход» — поступления на карты за выбранный период, без переводов между своими
-  const incomes = ops.filter(op => op.kind === 'income' && op.internal !== true && Number.isFinite(op.amount) && inRange(op, start, end));
+  const incomes = ops.filter(op => op.kind === 'income' && op.internal !== true && Number.isFinite(op.amount) && inRange(op, start, range.end));
   const oldest = ops.map(op => moneyValidDay(op.date)).filter(Boolean).sort()[0] || '';
   const undated = ops.some(op => op && !moneyValidDay(op.date));
   const partial = (spend.period_ops_capped === true && (!oldest || start <= oldest)) || moneyValidDay(spend.period_start) > start || undated;
-  const incomeNote = `поступления на карты ${MONEY_PERIOD_WORD[moneyPeriod]}${partial ? ' · список неполный' : ''}`;
+  const word = moneyPeriodWord(range);
+  const incomeNote = `поступления на карты ${word}${partial ? ' · список неполный' : ''}`;
   if (!paged || !asOf) set('income', '<b>—</b>', 'нет данных о поступлениях', '');
   else if (!incomes.length) set('income', partial ? '<b>—</b>' : '<span class="money-tile-empty">Нет поступлений</span>',
-    partial ? `данных недостаточно ${MONEY_PERIOD_WORD[moneyPeriod]}` : incomeNote, '');
+    partial ? `данных недостаточно ${word}` : incomeNote, '');
   else {
     const cents = {};
     for (const op of incomes) {
@@ -22061,6 +22170,7 @@ function moneyRenderAdvice(advice, now) {
 }
 function moneyRenderPeriod(spend, now) {
   moneyRenderOperations(spend, now);
+  moneyRenderSteps(spend);
   moneyChart();
   moneyRenderUsual(spend, now);
   moneySplit();
@@ -22072,6 +22182,7 @@ function moneyRender(data) {
   const spend = data.spend || {};
   const now = new Date();
   moneyRenderedDay = moneyParisDay(now);
+  if (moneyPick && moneyDataDay(spend) !== moneyPickOf) moneyPick = '';
   const curs = moneyCurrencies(spend.month);
   const archiveCurrencies = [...new Set([...curs, ...Object.keys(spend.daily || {}), ...Object.keys(data.finance?.budget || {})])];
   if (!archiveCurrencies.includes(moneyCur)) moneyCur = archiveCurrencies[0] || 'RUB';
@@ -22207,11 +22318,19 @@ document.addEventListener('click', event => {
     moneyFoldAll();
     return;
   }
+  // Столбик графика открывает траты этого дня, стрелки у даты листают дни или недели
+  const day = event.target.closest('#money-chart button[data-money-day]'), step = event.target.closest('#money-steps button[data-money-step]');
+  if ((day || step) && moneyData) {
+    const to = day ? day.dataset.moneyDay : moneyStepTo(moneyData.spend || {}, Number(step.dataset.moneyStep));
+    if (!to) return;
+    moneySelect(day ? 'today' : moneyPeriod, to);
+    moneyRenderPeriod(moneyData.spend || {}, new Date());
+    moneyFoldAll();
+    return;
+  }
   const period = event.target.closest('#money-periods button[data-money-period]');
   if (period && moneyData) {
-    moneyPeriod = period.dataset.moneyPeriod;
-    moneyOpsLimit = MONEY_OPS_CHUNK;
-    document.querySelectorAll('#money-periods button').forEach(button => button.setAttribute('aria-pressed', String(button === period)));
+    moneySelect(period.dataset.moneyPeriod);
     // График по дням следует за периодом (Макс 21.12): день и неделя — 7 дней, месяц и год — 31 день
     const days = moneyPeriod === 'today' || moneyPeriod === 'week' ? 7 : 31;
     if (days !== moneyDays) {
@@ -22231,6 +22350,16 @@ document.addEventListener('click', event => {
   }
   if (cur && moneyData) { moneyCur = cur.dataset.cur; moneyRender(moneyData); return; }
   moneyChart();
+});
+document.getElementById('money-chart').addEventListener('keydown', event => {
+  const days = [...event.currentTarget.querySelectorAll('button[data-money-day]')], at = days.indexOf(event.target);
+  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: days.length - 1 }[event.key];
+  if (at < 0 || to === undefined) return;
+  event.preventDefault();
+  if (!days[to]) return;
+  days[at].tabIndex = -1;
+  days[to].tabIndex = 0;
+  days[to].focus();
 });
 // Финансовый агент (Макс 05.12, HQ #475): «К оплате», «Бюджет месяца» и состояние источников
 const MONEY_DUE_STATUS = { overdue: 'просрочено', due: 'оплатить', check: 'проверить', plan: 'по графику', auto: 'спишется само' };

@@ -585,10 +585,10 @@ class PageTests(unittest.TestCase):
     def test_no_money_actions_on_page(self):
         section = PAGE.split('id="section-money"', 1)[1].split("</section>", 1)[0]
         self.assertNotIn("<form", section)
-        # Статические кнопки только переключают период или ведут к карточке на этой же странице.
+        # Статические кнопки только переключают период и день или ведут к карточке на этой же странице.
         buttons = re.findall(r"<button[^>]*>", section)
         self.assertTrue(buttons)
-        self.assertTrue(all("data-days=" in b or "data-money-period=" in b or "data-money-goto=" in b for b in buttons), buttons)
+        self.assertTrue(all("data-days=" in b or "data-money-period=" in b or "data-money-step=" in b or "data-money-goto=" in b for b in buttons), buttons)
 
 
 if __name__ == "__main__":

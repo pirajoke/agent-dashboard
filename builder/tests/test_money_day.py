@@ -70,9 +70,12 @@ async function check(browser, width) {
   assert.deepEqual(await page.locator('#money-spend-ops .money-ico').allTextContents(), ['F', 'F', 'F']);
 
   await pick('week');
-  assert.equal(await text('hero-caption'), 'Неделя с 6 января');
-  assert.equal(await page.locator('#money-usual').isHidden(), true);
-  assert.deepEqual((await cubes()).map(col => col[1]), [false, false, false, false, true, true, true], 'Lit columns are the days of the period');
+  // Неделя — семь дней подряд, те же, что на графике: 40 − 5 + 20 €
+  assert.equal(await text('hero-caption'), 'Неделя, 2–8 января');
+  assert.equal(clean(await page.locator('#money-period-total b').textContent()), '55 €');
+  assert.equal(await text('usual'), 'В среднем 7,86 € в день');
+  assert.equal(await text('hero-hint'), 'Неделей раньше 140 €');
+  assert.deepEqual((await cubes()).map(col => col[1]), Array(7).fill(true), 'Lit columns are the days of the period');
   assert.equal(await text('split-cur'), 'за неделю · 60 €');
   await pick('month');
   assert.equal(await text('hero-caption'), 'Январь');
@@ -109,6 +112,88 @@ async function check(browser, width) {
   await page.close();
 }
 
+// Макс 28.12 «видеть за неделю также и выбирать дни, чтобы видеть траты». Понедельник: неделя не сжимается до одного дня
+async function checkPick(browser, width) {
+  const data = withFx();
+  data.spend.period_start = shift(-30);
+  // 31 день по 20 €, сегодня 40 €, позавчера пусто; пять дней назад — ещё возврат 5 € и перевод между своими
+  data.spend.period_ops = daily.filter(([, sum]) => sum).map(([day, sum]) => op(day, 'purchase', sum, 'EUR', `Fixture ${day}`, 'Еда'))
+    .concat([op(shift(-5), 'refund', 5, 'EUR', 'Fixture Back'), { ...op(shift(-5), 'transfer', 70, 'EUR', 'Fixture Own'), internal: true }]);
+  const { page, errors, text, cubes, pick } = await open(browser, width, data);
+  const total = async () => clean(await page.locator('#money-period-total b').textContent());
+  const day = n => page.locator(`#money-chart [data-money-day="${shift(n)}"]`);
+  const pressed = () => page.locator('#money-chart [aria-pressed="true"]').evaluateAll(nodes => nodes.map(node => node.dataset.moneyDay));
+  const step = n => page.locator(`#money-steps [data-money-step="${n}"]`);
+  const ops = async () => (await page.locator('#money-spend-ops .money-op-main b').allTextContents()).map(clean);
+  assert.deepEqual(await pressed(), [today]);
+  assert.equal(await step(1).getAttribute('aria-disabled'), 'true');
+
+  // День на графике: сумма, подпись, «обычный день», «на что ушло» и операции — этого дня; график на месте
+  await day(-5).click();
+  assert.equal(await text('hero-caption'), 'Пятница, 3 января');
+  assert.equal(await total(), '1 500 ₽');
+  assert.equal(await text('usual'), 'Как в обычный деньОбычно 2 000 ₽ в день');
+  assert.equal(await text('split-cur'), 'за 3 янв. · 2 000 ₽');
+  assert.match(await text('internal-note'), /7 000 ₽$/);
+  assert.equal((await ops()).length, 3);
+  assert.deepEqual(await pressed(), [shift(-5)]);
+  assert.deepEqual((await cubes()).map(col => col[1]), [false, true, false, false, false, false, false]);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.moneyDay), shift(-5), 'Focus stays on the day');
+  // «Неделя» в плитке — всё ещё последние семь дней
+  assert.equal(await text('kpi-week'), '13 500 ₽');
+  // Пустой день говорит о себе, чужих операций не подставляет
+  await day(-2).click();
+  assert.equal(await text('hero-caption'), 'Понедельник, 6 января');
+  assert.equal(await total(), '0 ₽');
+  assert.equal(await page.locator('#money-ops-fallback').isHidden(), true);
+  assert.match(await text('spend-ops'), /В ленте нет операций/);
+  // Клавиатура: стрелки ходят по дням, Enter выбирает
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  assert.equal(await text('hero-caption'), 'Вчера, 7 января');
+  // Стрелки у даты: дальше семи дней график листается следом
+  for (let i = 0; i < 6; i++) await step(-1).click();
+  assert.equal(await text('hero-caption'), 'Среда, 1 января');
+  assert.deepEqual((await cubes()).map(col => col[1]), [false, false, false, false, false, false, true]);
+  await pick('today');
+  assert.equal(await text('hero-caption'), 'Сегодня, 8 января');
+
+  // Неделя листается семёрками; день, выбранный из неё, открывается за день
+  await pick('week');
+  assert.equal(await total(), '13 500 ₽');
+  await step(-1).click();
+  assert.equal(await text('hero-caption'), 'Неделя, 26 декабря – 1 января');
+  assert.equal(await total(), '14 000 ₽');
+  assert.equal(await text('hero-hint'), 'Неделей раньше 14 000 ₽');
+  assert.deepEqual((await cubes()).map(col => col[1]), Array(7).fill(true));
+  await step(1).click();
+  assert.equal(await text('hero-caption'), 'Неделя, 2–8 января');
+  for (let i = 0; i < 3; i++) await step(-1).click();
+  assert.equal(await step(-1).getAttribute('aria-disabled'), 'true', 'Weeks stop where the 31 days stop');
+  await page.locator('#money-chart .money-chart-day').first().click();
+  assert.equal(await page.locator('#money-periods [aria-pressed="true"]').textContent(), 'День');
+  assert.equal(await text('hero-caption'), 'Четверг, 12 декабря 2024');
+  await pick('month');
+  assert.equal(await page.locator('#money-steps').isHidden(), true);
+
+  // Понедельник — всё равно семь дней
+  data.spend.as_of = shift(-2);
+  await page.clock.setFixedTime(new Date(`${shift(-2)}T12:00:00Z`));
+  await page.reload();
+  await page.locator('#money-chart svg').waitFor();
+  await pick('week');
+  assert.equal(await text('hero-caption'), 'Неделя, 31 декабря – 6 января');
+  // Список операций начинается позже — эти дни не нажимаются
+  data.spend.period_start = shift(-4);
+  await page.reload();
+  await page.locator('#money-chart svg').waitFor();
+  assert.equal(await day(-5).count(), 0);
+  assert.equal(await day(-4).count(), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
 async function checkFx(browser) {
   // Кубики, «обычно» и «на что ушло» — в валюте крупной суммы и меняются вместе с ней
   const { page, errors, text, cubes } = await open(browser, 390, withFx());
@@ -137,6 +222,7 @@ async function checkFx(browser) {
   const browser = await chromium.launch();
   try {
     await Promise.all([1440, 1024, 800, 390, 360].map(width => check(browser, width)));
+    await Promise.all([1440, 390].map(width => checkPick(browser, width)));
     await checkFx(browser);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });
