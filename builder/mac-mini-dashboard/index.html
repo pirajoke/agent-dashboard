@@ -8312,6 +8312,45 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
   #section-work { --ov-r: 20px; --ov-pad: 16px; --ov-gap: 14px; }
   #section-work .mm-home { padding-bottom: 72px; }
 }
+
+/* ═══ Один стиль на все вкладки (Max 2026-12-28 «приведи к общему стилю все вкладки»).
+   Эталон — «Сегодня»: тёплый фон оболочки, карточки --mm-surface с рамкой --ui-glass-edge, радиус 22px, акцент --mm-accent.
+   Снимает с «Медиа» и «Агенты → Сейчас» картины Хокусая и синее стекло, с «Точек роста» — свои фоны карточек. ═══ */
+#section-media::before, #section-agents[data-agents-view="sessions"]::before { content: none !important; background: none !important; }
+#section-media .cc-page-title, #section-agents .cc-page-title { padding: 0 !important; border-radius: 0 !important; background: none !important; color: var(--mm-ink) !important; width: auto !important; }
+#section-media .mc-views, #section-media .mc-nets, #section-agents > .cc-subnav,
+html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav, html body:has(#section-agents.active) #cc-group-subnav#cc-group-subnav { background: var(--mm-surface) !important; border-color: var(--ui-glass-edge, var(--mm-line)) !important; }
+#section-media .mc-views button:not([aria-pressed="true"]), #section-media .mc-nets button:not([aria-pressed="true"]), #section-agents > .cc-subnav button:not([aria-pressed="true"]),
+html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not([aria-pressed="true"]), html body:has(#section-agents.active) #cc-group-subnav#cc-group-subnav button:not([aria-pressed="true"]) { color: var(--mm-muted) !important; }
+#section-media .mc-views button[aria-pressed="true"], #section-media .mc-nets button[aria-pressed="true"], #section-agents > .cc-subnav button[aria-pressed="true"] { background: color-mix(in srgb, var(--mm-ink) 9%, transparent) !important; color: var(--mm-ink) !important; box-shadow: none !important; }
+#section-media .mc-day-report .mc-views { background: transparent !important; }
+#section-media .mc-day-report .mc-views button[aria-pressed="true"] { background: var(--mm-accent) !important; color: var(--mm-accent-ink, #2b1d10) !important; }
+.mc-glass, #section-agents[data-agents-view="sessions"] .mc-glass {
+  --mm-ink: inherit; --mc-card: var(--mm-surface); --mc-pri: var(--mm-accent); --mc-pri-ink: var(--mm-accent-ink, #2b1d10);
+  color: var(--mm-ink-base, inherit) !important; padding: 18px 20px; border: 1px solid var(--ui-glass-edge, var(--mm-line)) !important; border-radius: 22px !important;
+  background: var(--mm-surface) !important; box-shadow: var(--mm-shadow-soft) !important; -webkit-backdrop-filter: var(--ui-blur, none); backdrop-filter: var(--ui-blur, none); }
+.mc-glass { --mm-muted: unset; --mm-line: unset; --mm-control-line: unset; --mm-accent: unset; --mm-danger: unset; --mm-success: unset; --mc-why: unset; }
+.mc-film { border-color: var(--ui-glass-edge, var(--mm-line)) !important; border-radius: 22px !important; background: var(--mm-surface) !important; }
+.mc-film button { background: color-mix(in srgb, var(--mm-ink) 6%, transparent) !important; }
+.mg-toolbar, .mg-filters, #section-agents[data-agents-view="sessions"] :is(.live-elsewhere, .agents-pipeline > summary) { border-color: var(--ui-glass-edge, var(--mm-line)) !important; background: var(--mm-surface) !important; color: var(--mm-ink) !important; }
+.mg-chip, .mg-filters select { border-color: var(--mm-control-line) !important; background: transparent !important; color: var(--mm-ink) !important; }
+.mg-chip:hover, .mg-chip[aria-pressed="true"] { background: var(--mm-accent) !important; color: var(--mm-accent-ink, #2b1d10) !important; }
+/* «Точки роста»: обе верхние карточки как карточки «Сегодня» */
+#section-growth, :root[data-theme="dark"] #section-growth { --gr-hero: var(--mm-surface); --gr-hero-ink: var(--mm-ink); --gr-hero-muted: var(--mm-muted); --gr-night: var(--mm-surface); --gr-night-ink: var(--mm-ink); --gr-night-muted: var(--mm-muted); --gr-night-cell: color-mix(in srgb, var(--mm-ink) 7%, transparent); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #section-growth { --gr-hero: var(--mm-surface); --gr-hero-ink: var(--mm-ink); --gr-hero-muted: var(--mm-muted); --gr-night: var(--mm-surface); --gr-night-cell: color-mix(in srgb, var(--mm-ink) 7%, transparent); } }
+.gr-card { border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 22px; }
+.gr-night .gr-link { color: var(--mm-accent); }
+/* «Деньги»: Max 28.12 «сделай поменьше» про карточку дня — без пустоты над суммой, цифра меньше; карточка — полоса над графиком */
+@media (min-width: 761px) { #section-money .money-top { grid-template-columns: minmax(0, 1fr) !important; } }
+#section-money .money-hero { min-height: 0 !important; display: grid !important; grid-template-columns: auto minmax(0, 1fr); align-items: end; column-gap: 28px; row-gap: 6px; justify-content: start; }
+#section-money .money-hero > :not(.money-activity-header):not(#money-usual) { grid-column: 1 / -1; }
+#section-money .money-hero-caption { margin: 0 !important; }
+#section-money .money-hero .money-activity-header { margin: 0; }
+#section-money .money-hero .money-activity-total .money-summary-line:first-child b:first-child { font-size: clamp(30px, 4.2vw, 46px) !important; }
+#section-money #money-usual { align-self: end; padding-bottom: 6px; }
+@media (max-width: 760px) { #section-money .money-hero { grid-template-columns: minmax(0, 1fr); } #section-money #money-usual { padding-bottom: 0; } }
+/* «Агенты → День»: «Ждёт» тем же акцентом, что кнопка «Сегодня» */
+.ag-bar.is-wait { border-color: var(--mm-accent); background: color-mix(in srgb, var(--mm-accent) 22%, var(--mm-surface)); color: var(--mm-ink); }
 </style>
 </head>
 <body>
@@ -27660,7 +27699,7 @@ document.getElementById('weekly-send').addEventListener('click', () => weeklyBui
 
 // Mark 2026-12-06 «тут хрень переделай»: no wall of text. Results become a chart by year plus one card with the
 // newest year's highlights; every list and proof lives in a window. Areas take colours in order of first appearance.
-const GROWTH_AREA_COLORS = ['#3f5fb5', '#e8604c', '#e0a800', '#2f9e77', '#9b6bd1', '#d9822b', '#4aa3c7', '#c2577f'];
+const GROWTH_AREA_COLORS = ['#7d93b2', '#c9735c', '#d9a35f', '#7fa383', '#a58bb5', '#c98b5a', '#6f9fae', '#b5788c'];
 let growthYearOpen = null;
 
 function growthAreaColor(title) {
