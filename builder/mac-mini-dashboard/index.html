@@ -8427,6 +8427,28 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 #section-money .money-hero .money-activity-total .money-summary-line:first-child b:first-child { font-size: clamp(30px, 4.2vw, 46px) !important; }
 #section-money #money-usual { align-self: end; padding-bottom: 6px; }
 @media (max-width: 760px) { #section-money .money-hero { grid-template-columns: minmax(0, 1fr); } #section-money #money-usual { padding-bottom: 0; } }
+/* «Сегодня»: Max 28.12 «не нравится это убери» — без жёлтой плашки про сервисы; беды сервисов видны в «Технике» */
+#section-work #mm-health { display: none !important; }
+/* «Итоги недели»: диаграмма «Куда ушла неделя» */
+.weekly-chart { margin: 4px 0 16px; padding: 16px 18px; border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 18px; background: color-mix(in srgb, var(--mm-ink) 3%, transparent); }
+.weekly-chart figcaption { margin: 0 0 12px; font-size: 15px; font-weight: 700; }
+.weekly-chart ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.weekly-chart li { display: grid; grid-template-columns: minmax(90px, 180px) minmax(0, 1fr) 44px; align-items: center; gap: 12px; font-size: 14px; }
+.weekly-chart-name { overflow: hidden; color: var(--mm-ink); text-overflow: ellipsis; white-space: nowrap; }
+.weekly-chart-bar { height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--mm-ink) 7%, transparent); }
+.weekly-chart-bar i { display: block; height: 100%; border-radius: 6px; background: color-mix(in srgb, var(--mm-accent) 45%, var(--mm-surface)); }
+.weekly-chart li.is-top .weekly-chart-bar i { background: var(--mm-accent); }
+.weekly-chart li b { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .weekly-chart li { grid-template-columns: minmax(0, 1fr) 44px; row-gap: 4px; } .weekly-chart-bar { grid-column: 1 / -1; grid-row: 2; } }
+/* «Точки роста»: Max 28.12 «сделай норм диаграмму» — обычные столбики одного цвета на сетке, последний год акцентом */
+.gr-cols { position: relative; align-items: flex-end; padding: 0 4px; border-bottom: 1px solid var(--mm-line); background: repeating-linear-gradient(to top, transparent 0 51px, color-mix(in srgb, var(--mm-ink) 7%, transparent) 51px 52px); }
+.gr-col { justify-content: flex-end; }
+.gr-stack { max-width: 64px; border-radius: 10px 10px 3px 3px; background: color-mix(in srgb, var(--mm-accent) 40%, var(--mm-surface)); }
+.gr-stack i { display: none; }
+.gr-col:nth-last-child(1 of :not(.is-plan)) .gr-stack { background: var(--mm-accent); }
+.gr-col.is-plan .gr-stack { background: none; border-radius: 10px 10px 3px 3px; }
+.gr-col small { margin-top: 2px; }
+#section-growth .gr-legend { display: none; }
 /* «Агенты → День»: «Ждёт» тем же акцентом, что кнопка «Сегодня» */
 .ag-bar.is-wait { border-color: var(--mm-accent); background: color-mix(in srgb, var(--mm-accent) 22%, var(--mm-surface)); color: var(--mm-ink); }
 </style>
@@ -8436,6 +8458,9 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 // greps for Russian page text don't hit the dictionary. Keys are exact page text or a piece of it.
 // The switch itself is near the end of the page (cc-i18n-engine); builder/i18n_missing.py lists text without English.
 window.CC_I18N_EN = {
+"\u041a\u0443\u0434\u0430 \u0443\u0448\u043b\u0430 \u043d\u0435\u0434\u0435\u043b\u044f": "Where the week went",
+"\u041e\u0441\u0442\u0430\u043b\u044c\u043d\u043e\u0435": "Other",
+"\u0421\u043a\u043e\u043b\u044c\u043a\u043e \u043f\u043e\u0442\u0440\u0430\u0447\u0435\u043d\u043e \u0438 \u0447\u0442\u043e \u043f\u043e\u0440\u0430 \u043e\u043f\u043b\u0430\u0442\u0438\u0442\u044c.": "What was spent and what is due.",
 "% \u0431\u043e\u043b\u044c\u0448\u0435, \u0447\u0435\u043c \u0432 \u0442\u0435 \u0436\u0435 \u0434\u043d\u0438 \u043f\u0440\u043e\u0448\u043b\u043e\u0433\u043e \u043c\u0435\u0441\u044f\u0446\u0430": "% more than the same days last month",
 "% \u0432\u0441\u0435\u0445 \u0442\u0440\u0430\u0442": "% of all spending",
 "% \u0442\u0440\u0430\u0442 \u0432": "% of spending in",
@@ -31194,6 +31219,19 @@ function weeklyCard(week, open) {
         : (story ? '' : '<p class="weekly-empty">Заметок от проектов за эту неделю нет.</p>'))
       // Owner to-dos come from a different source than the directions' «Ждёт тебя»; only exact repeats are dropped.
       + (ownWaiting.length ? `<details class="weekly-fold"><summary>Ждёт тебя · ${ownWaiting.length}</summary>${weeklyList(ownWaiting)}</details>` : '');
+  }
+  // Max 2026-12-28 «нарисуй норм диаграмму»: where the week went, as shares of the work per project (no hours, no tech words).
+  const moved = (week.moved || []).filter(item => item && item.minutes > 0);
+  const all = moved.reduce((sum, item) => sum + item.minutes, 0);
+  if (n && all) {
+    const top = moved.slice(0, 6);
+    const other = all - top.reduce((sum, item) => sum + item.minutes, 0);
+    const bars = [...top.map(item => [item.name, item.minutes]), ...(other > 0 ? [['Остальное', other]] : [])];
+    const most = Math.max(...bars.map(bar => bar[1]));
+    body = `<figure class="weekly-chart" aria-label="Куда ушла неделя"><figcaption>Куда ушла неделя</figcaption><ol>${bars.map(([name, minutes], i) => {
+      const share = Math.max(1, Math.round(minutes / all * 100));
+      return `<li${i === 0 ? ' class="is-top"' : ''}><span class="weekly-chart-name">${mmEsc(name)}</span><span class="weekly-chart-bar"><i style="width:${Math.max(3, Math.round(minutes / most * 100))}%"></i></span><b>${share}%</b></li>`;
+    }).join('')}</ol></figure>` + body;
   }
   const gist = story && story.gist ? `<p class="weekly-gist">${mmEsc(story.gist)}</p>` : '';
   return `<details class="weekly-week"${open ? ' open' : ''}><summary><span class="weekly-head"><h3>${mmEsc(week.title || week.week)}</h3>${when ? `<span class="td-chip">${mmEsc(when)}</span>` : ''}</span>${gist}</summary>${body}</details>`;
