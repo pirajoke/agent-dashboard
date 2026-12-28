@@ -307,7 +307,7 @@ const { chromium } = require('playwright');
     const dialog = page.locator('#cc-info-dialog');
     assert.equal(await page.locator('#cc-info-title').innerText(), 'AGENTS EMPLOYUS');
     assert.match(await dialog.locator('.live-ask').innerText(), /Агент спрашивает\s*Научить Ника читать ответы Александра прямо в задачах Битрикса\?/i);
-    assert.match(await dialog.locator('.live-meta').innerText(), /Claude · Приложение Claude · Mac mini · ai-hub · ветка ai-hub-v2/);
+    assert.match(await dialog.locator('.live-meta').textContent(), /^Claude · Mac mini · ai-hub · ветка ai-hub-v2$/);
     // The terminal and the long reply are folded away.
     assert.equal(await dialog.locator('.live-command').isVisible(), false);
     assert.equal(await dialog.locator('.live-fold .live-reply').isVisible(), false);
@@ -321,7 +321,8 @@ const { chromium } = require('playwright');
     await dialog.getByRole('textbox', { name: 'Свой ответ агенту' }).fill('');
     await dialog.getByRole('button', { name: 'Ответить агенту: Ок, давай.' }).click();
     await dialog.locator('.live-answer-status[data-tone="ok"]').waitFor();
-    assert.match(await dialog.locator('.live-answer-status').innerText(), /ты ответил «Ок, давай\.»\. Агент взял в работу\./);
+    assert.match(await dialog.locator('.live-answer-status .live-sr').textContent(), /ты ответил «Ок, давай\.»\. Агент взял в работу\./);
+    assert.equal(await dialog.locator('.live-me-text').innerText(), 'Ок, давай.');
     assert.equal(await dialog.locator('.live-answer-quick').isHidden(), true);
     const posted = await (await page.request.get(`${url}posted`)).json();
     assert.deepEqual(posted, [{ id: 'sid-ask', tool: 'claude', text: 'Ок, давай.' }]);

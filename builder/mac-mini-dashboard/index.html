@@ -7037,6 +7037,56 @@ html:has(.platform-archive-dialog[open]) { overflow: hidden; }
 .live-quick-error { flex-basis: 100%; margin: 4px 0 0; color: var(--mm-danger); font-size: 13px; }
 @media (max-width: 520px) { .live-answer-quick .live-btn { flex: 1 1 0; min-width: 0; padding: 10px 10px; white-space: nowrap; } .live-answer-quick .live-btn.is-quiet { flex-grow: 1.5; } }
 @media (prefers-reduced-motion: reduce) { .live-btn, .live-fold > summary::before { transition: none; } }
+/* Session window, round 2 (Max 28.12 «сделай красивее»): who is asking, a small chat, one group of extras. */
+.live-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.live-card { gap: 18px; }
+.live-card-head { display: flex; align-items: center; gap: 14px; }
+.live-card-head > .ag-logo { width: 52px; height: 52px; border-radius: 16px; box-shadow: 0 6px 18px rgb(0 0 0 / .22); }
+.live-card-who { display: grid; gap: 8px; min-width: 0; }
+.live-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-chip { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; color: var(--mm-muted); font-size: 12.5px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--mm-ink) 6%, transparent); border: 1px solid color-mix(in srgb, var(--mm-ink) 9%, transparent); border-radius: 999px; }
+.live-chip[data-kind="tool"] { color: var(--mm-ink); }
+.live-chip[data-kind="branch"]::before { content: ""; width: 10px; height: 10px; margin-right: 6px; flex: none; background: currentColor; opacity: .7;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='6' cy='5' r='2.5'/%3E%3Ccircle cx='6' cy='19' r='2.5'/%3E%3Ccircle cx='18' cy='7' r='2.5'/%3E%3Cpath d='M6 7.5v9M18 9.5c0 5-12 3-12 7'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='6' cy='5' r='2.5'/%3E%3Ccircle cx='6' cy='19' r='2.5'/%3E%3Ccircle cx='18' cy='7' r='2.5'/%3E%3Cpath d='M6 7.5v9M18 9.5c0 5-12 3-12 7'/%3E%3C/svg%3E") center / contain no-repeat; }
+.live-chat { display: grid; gap: 10px; }
+.live-ask { position: relative; justify-self: start; max-width: min(100%, 560px); gap: 8px; padding: 16px 20px 18px; border-radius: 6px 22px 22px 22px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--mm-warning) 20%, var(--mm-surface)), color-mix(in srgb, var(--mm-warning) 8%, var(--mm-surface)));
+  border: 1px solid color-mix(in srgb, var(--mm-warning) 30%, transparent); box-shadow: 0 10px 28px color-mix(in srgb, var(--mm-warning) 12%, transparent); }
+.live-ask-label { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; letter-spacing: .08em; }
+.live-ask-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 20%, transparent); }
+.live-ask-text { font-size: 19px; line-height: 1.38; letter-spacing: -.005em; }
+.live-answer { gap: 14px; }
+.live-answer-status { padding: 0; background: none !important; }
+.live-answer-status[data-kind="line"] { padding: 10px 14px; border-radius: 12px; }
+.live-answer-status[data-kind="line"][data-tone="bad"] { background: var(--mm-danger-soft) !important; }
+.live-answer-status[data-kind="me"] { display: grid; justify-items: end; gap: 6px; }
+.live-me-text { max-width: min(85%, 460px); padding: 12px 18px; color: var(--mm-background); font-size: 16px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere;
+  background: var(--mm-accent); border-radius: 22px 22px 6px 22px; box-shadow: 0 10px 24px color-mix(in srgb, var(--mm-accent) 26%, transparent); }
+.live-answer-status[data-tone="bad"] .live-me-text { color: var(--mm-ink); background: var(--mm-surface); border: 1px solid var(--mm-danger); box-shadow: none; }
+.live-answer-status[data-tone="busy"] .live-me-text { opacity: .75; }
+.live-me-note { display: inline-flex; align-items: center; gap: 6px; padding-right: 4px; font-size: 13px; font-weight: 600; text-align: right; }
+.live-me-note svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.live-answer-status[data-tone="ok"] .live-me-note { color: var(--mm-success); }
+.live-answer-status[data-tone="busy"] .live-me-note { color: var(--mm-info); }
+.live-answer-status[data-tone="bad"] .live-me-note { color: var(--mm-danger); }
+.live-btn { border-radius: 16px; }
+.live-btn.is-pri { box-shadow: 0 8px 22px color-mix(in srgb, var(--mm-accent) 30%, transparent); }
+.live-more { display: grid; overflow: hidden; border: 1px solid var(--mm-line); border-radius: 18px; background: color-mix(in srgb, var(--mm-ink) 3%, transparent); }
+.live-more .live-fold { padding: 0; border-top: 0; }
+.live-more .live-fold + .live-fold { border-top: 1px solid var(--mm-line); }
+.live-more .live-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; color: var(--mm-ink); font-size: 15px; }
+.live-more .live-fold > summary::before { content: none; }
+.live-more .live-fold > summary::after { content: ""; width: 8px; height: 8px; margin-left: auto; flex: none; border: solid var(--mm-muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s ease; }
+.live-more .live-fold[open] > summary::after { transform: rotate(45deg); }
+.live-more .live-fold > summary:hover { background: color-mix(in srgb, var(--mm-ink) 4%, transparent); }
+.live-more .live-fold > summary:focus-visible { outline-offset: -2px; }
+.live-fold-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; color: var(--mm-muted); border-radius: 9px; background: color-mix(in srgb, var(--mm-ink) 7%, transparent); }
+.live-fold-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.live-more .live-fold > :not(summary) { margin: 0 16px 14px; }
+@media (max-width: 520px) { .live-ask-text { font-size: 18px; } .live-card-head > .ag-logo { width: 46px; height: 46px; border-radius: 14px; } }
+@media (prefers-reduced-motion: reduce) { .live-more .live-fold > summary::after { transition: none; } }
 /* Агенты → Сейчас and День (Max 2026-12-14, his pictures 1 and 3): the glass and the card of «Пульт» over the red Fuji. */
 #section-agents:is([data-agents-view="sessions"], [data-agents-view="day"]) .cc-page-lede { display: none; }
 #section-agents[data-agents-view="sessions"]::before { content: ''; position: fixed; inset: 0; z-index: -1; background: url("/dashboard-assets/hokusai-red-fuji.webp") 60% 40% / cover, #c98a5c; }
@@ -11479,10 +11529,35 @@ function liveAnswerText(answer) {
   if (!answer) return null;
   const when = liveClock(answer.at);
   const said = `«${answer.text}»`;
-  if (answer.state === 'sending') return { tone: 'busy', text: `Отправляю ${said}…` };
-  if (answer.state === 'failed') return { tone: 'bad', text: `${said} не дошёл. ${liveReplyReason(answer.detail)}` };
-  if (answer.state === 'done') return { tone: 'ok', text: `${when} ты ответил ${said}, агент закончил.` };
-  return { tone: 'ok', text: `${when} ты ответил ${said}. ${answer.copy ? 'Окно сессии было открыто, поэтому агент продолжил в копии рядом.' : 'Агент взял в работу.'}` };
+  const parts = answer.state === 'sending' ? { tone: 'busy', note: 'Отправляю…', text: `Отправляю ${said}…` }
+    : answer.state === 'failed' ? { tone: 'bad', note: `Не дошёл. ${liveReplyReason(answer.detail)}`, text: `${said} не дошёл. ${liveReplyReason(answer.detail)}` }
+    : answer.state === 'done' ? { tone: 'ok', note: `${when} · агент закончил`, text: `${when} ты ответил ${said}, агент закончил.` }
+    : { tone: 'ok', note: `${when} · ${answer.copy ? 'окно было открыто, агент продолжил в копии рядом' : 'агент взял в работу'}`,
+        text: `${when} ты ответил ${said}. ${answer.copy ? 'Окно сессии было открыто, поэтому агент продолжил в копии рядом.' : 'Агент взял в работу.'}` };
+  return { ...parts, quote: answer.text };
+}
+
+// The owner's answer drawn as his own message in the chat: the words, then what became of them.
+var LIVE_SAID_ICONS = {
+  ok: '<path d="M5 12.5l4.2 4.2L19 7"/>',
+  busy: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 1.8"/>',
+  bad: '<circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16.2v.1"/>',
+};
+function liveSay(node, said) {
+  node.replaceChildren();
+  node.hidden = !said;
+  if (!said) return;
+  node.dataset.tone = said.tone;
+  if (!said.quote) { node.dataset.kind = 'line'; node.textContent = said.text; return; }
+  node.dataset.kind = 'me';
+  const sr = mmEl('span', 'live-sr', said.text);
+  const bubble = mmEl('span', 'live-me-text', said.quote);
+  bubble.setAttribute('aria-hidden', 'true');
+  const note = mmEl('span', 'live-me-note');
+  note.setAttribute('aria-hidden', 'true');
+  note.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${LIVE_SAID_ICONS[said.tone] || ''}</svg>`;
+  note.appendChild(document.createTextNode(said.note));
+  node.append(sr, bubble, note);
 }
 
 async function liveSendReply(session, text) {
@@ -11514,7 +11589,7 @@ function liveFindSession(session) {
 // The answer box: two quick answers, one's own words, and what became of the last answer.
 function liveReplyBox(session) {
   const box = mmEl('div', 'live-answer');
-  const status = mmEl('p', 'live-answer-status');
+  const status = mmEl('div', 'live-answer-status');
   status.setAttribute('role', 'status');
   const buttons = mmEl('div', 'live-answer-quick');
   const form = mmEl('form', 'live-answer-own');
@@ -11533,9 +11608,7 @@ function liveReplyBox(session) {
     || !lastAt || Date.parse(answer.at) >= Date.parse(lastAt)) ? answer : null;
   const show = (raw, lastAt = session.last_at, canReply = true) => {
     const answer = current(raw, lastAt);
-    const said = liveAnswerText(answer);
-    status.hidden = !said;
-    if (said) { status.textContent = said.text; status.dataset.tone = said.tone; }
+    liveSay(status, liveAnswerText(answer));
     const taken = answer && ['sending', 'sent', 'done'].includes(answer.state);
     buttons.hidden = Boolean(taken) || !canReply;
     if (buttons.hidden) form.hidden = true;
@@ -11552,9 +11625,7 @@ function liveReplyBox(session) {
       show(result.answer);
       liveWatchAfterReply();
     } else {
-      status.hidden = false;
-      status.dataset.tone = 'bad';
-      status.textContent = liveReplyReason(result.error);
+      liveSay(status, { tone: 'bad', text: liveReplyReason(result.error) });
     }
   };
   LIVE_QUICK.forEach(([label, text, tone]) => {
@@ -11582,7 +11653,7 @@ function liveReplyBox(session) {
   area.addEventListener('keydown', event => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); form.requestSubmit(); }
   });
-  box.append(buttons, form, status);
+  box.append(status, buttons, form);
   show(session.answer);
   // While the window is open, the sessions read every few seconds bring the agent's answer to it.
   box.liveRefresh = () => { const fresh = liveFindSession(session); if (fresh) show(fresh.answer || null, fresh.last_at, fresh.can_reply !== false); };
@@ -11601,19 +11672,30 @@ function liveInfo(session) {
   const node = mmEl('div', 'live-info live-card');
   const head = mmEl('div', 'live-card-head');
   const tone = session.state === 'working' ? 'work' : session.state === 'waiting' || session.state === 'approve' ? 'wait' : 'off';
+  node.dataset.tone = tone;
   const pill = mmEl('span', 'live-pill');
   pill.dataset.tone = tone;
   pill.append(mmEl('i'), liveStateText(session));
-  head.appendChild(pill);
-  const meta = [LIVE_TOOL_TEXT[session.tool], session.app && session.app !== LIVE_TOOL_TEXT[session.tool] ? session.app : '', session.machine,
-    session.project, session.branch ? `ветка ${session.branch}` : ''].filter(Boolean).join(' · ');
-  head.appendChild(mmEl('span', 'live-meta', meta));
+  const meta = mmEl('span', 'live-meta');
+  // The app («Приложение Claude») says nothing new next to the tool: four chips are enough.
+  [[LIVE_TOOL_TEXT[session.tool], 'tool'], [session.machine, 'machine'], [session.project, 'project'], [session.branch ? `ветка ${session.branch}` : '', 'branch']]
+    .filter(([text]) => text).forEach(([text, kind], index) => {
+      if (index) meta.appendChild(mmEl('span', 'live-sr', ' · '));
+      const chip = mmEl('span', 'live-chip', text);
+      chip.dataset.kind = kind;
+      meta.appendChild(chip);
+    });
+  const who = mmEl('div', 'live-card-who');
+  who.append(pill, meta);
+  head.append(liveLogo(session), who);
   node.appendChild(head);
   if (session.need) {
     const ask = mmEl('div', 'live-ask');
     ask.appendChild(mmEl('span', 'live-ask-label', session.state === 'approve' ? 'Просит разрешить' : 'Агент спрашивает'));
     ask.appendChild(mmEl('p', 'live-ask-text', livePlain(session.need)));
-    node.appendChild(ask);
+    const chat = mmEl('div', 'live-chat');
+    chat.appendChild(ask);
+    node.appendChild(chat);
   } else if (session.state === 'approve') {
     node.appendChild(mmEl('p', 'live-note', 'Похоже, сессия ждёт разрешения в своём окне. Если там идёт долгая команда, это пройдёт само.'));
   }
@@ -11623,16 +11705,17 @@ function liveInfo(session) {
     node.liveRefresh = box.liveRefresh;
   } else {
     const said = liveAnswerText(session.answer);
-    if (said) { const p = mmEl('p', 'live-answer-status', said.text); p.dataset.tone = said.tone; node.appendChild(p); }
+    if (said) { const p = mmEl('div', 'live-answer-status'); liveSay(p, said); (node.querySelector('.live-chat') || node).appendChild(p); }
     const why = liveNoReplyText(session);
     if (why) node.appendChild(mmEl('p', 'live-note live-why', why));
   }
+  const more = mmEl('div', 'live-more');
   if (session.reply) {
     const fold = mmEl('details', 'live-fold');
     fold.open = !session.need;
-    fold.appendChild(mmEl('summary', '', 'Что агент написал последним'));
+    fold.appendChild(liveFoldSummary('Что агент написал последним', 'reply'));
     fold.appendChild(mmEl('p', 'live-reply', livePlain(session.reply)));
-    node.appendChild(fold);
+    more.appendChild(fold);
   }
   const open = mmEl('div', 'live-open');
   if (session.link && session.link.startsWith('https://')) {
@@ -11654,13 +11737,26 @@ function liveInfo(session) {
   }
   if (open.childNodes.length || session.resume) {
     const fold = mmEl('details', 'live-fold');
-    fold.appendChild(mmEl('summary', '', 'Открыть на компьютере'));
+    fold.appendChild(liveFoldSummary('Открыть на компьютере', 'open'));
     if (open.childNodes.length) fold.appendChild(open);
     if (session.link && session.link.startsWith('codex://')) fold.appendChild(mmEl('p', 'live-note', `Откроется только на ${session.machine}, где идёт эта сессия.`));
     if (session.resume) fold.appendChild(mmEl('code', 'live-command', session.resume));
-    node.appendChild(fold);
+    more.appendChild(fold);
   }
+  if (more.childNodes.length) node.appendChild(more);
   return node;
+}
+
+var LIVE_FOLD_ICONS = {
+  reply: '<path d="M5 6.5h14v9H10l-4 3.5v-3.5H5z"/><path d="M8.5 10h7M8.5 12.6h4.5"/>',
+  open: '<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2.5 19h19"/>',
+};
+function liveFoldSummary(text, icon) {
+  const summary = mmEl('summary');
+  const mark = mmEl('i', 'live-fold-icon');
+  mark.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${LIVE_FOLD_ICONS[icon]}</svg>`;
+  summary.append(mark, mmEl('span', '', text));
+  return summary;
 }
 
 function liveSessionsRender(payload) {
