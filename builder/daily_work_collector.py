@@ -24,12 +24,14 @@ so ~/ChatGPT-export is the dependable place.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
 import socket
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,6 +53,8 @@ GITHUB_TOKEN_FILE = HOME / ".agent-bridge" / "dashboard_github_token"
 # daily_work_summarizer.py runs Claude in <out>/summarizer; those sessions are not Mark's work.
 SUMMARIZER_DIRNAME = "summarizer"
 GITHUB_API = "https://api.github.com"
+GITHUB_ATTEMPTS = 3
+GITHUB_RETRY_SECONDS = 3
 # Two events of one session closer than this count as continuous work.
 IDLE_GAP_SECONDS = 30 * 60
 # A lone event (one prompt, one reply) still costs about a minute.
@@ -990,8 +994,17 @@ def github_get(path: str, token: str, params: dict[str, str] | None = None) -> A
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=20) as response:
-        return json.load(response)
+    for attempt in range(1, GITHUB_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return json.load(response)
+        except urllib.error.HTTPError:
+            raise
+        except (OSError, http.client.HTTPException) as error:
+            if attempt == GITHUB_ATTEMPTS:
+                # A reply cut off midway (IncompleteRead) is not an OSError; callers catch URLError.
+                raise urllib.error.URLError(error) from error
+            time.sleep(GITHUB_RETRY_SECONDS * attempt)
 
 
 def github_search(query: str, token: str, *, kind: str = "issues", pages: int = 3) -> list[dict[str, Any]]:

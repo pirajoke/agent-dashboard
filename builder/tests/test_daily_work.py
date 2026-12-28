@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import http.client
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -10,6 +12,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 
@@ -440,6 +443,34 @@ class CollectorParsingTest(unittest.TestCase):
 
         with patch.object(COLLECTOR, "github_get", side_effect=failing_second_page):
             self.assertIsNone(COLLECTOR.repo_pull_heads("pirajoke/x", "t"))
+
+    def test_github_reply_cut_off_midway_is_asked_again(self):
+        replies = [http.client.IncompleteRead(b"[", 10), io.BytesIO(b'[{"number": 1}]')]
+        with patch.object(COLLECTOR.urllib.request, "urlopen", side_effect=replies), \
+                patch.object(COLLECTOR.time, "sleep"):
+            self.assertEqual(COLLECTOR.github_get("/x", "t"), [{"number": 1}])
+
+    def test_github_cut_off_every_time_keeps_the_last_snapshot_and_exits_clean(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "github.json").write_text('{"ok": true, "prs": []}', encoding="utf-8")
+            with patch.object(COLLECTOR, "CLAUDE_DIRS", []), patch.object(COLLECTOR, "CODEX_DIRS", []), \
+                    patch.object(COLLECTOR, "github_token", return_value="t"), \
+                    patch.object(COLLECTOR.urllib.request, "urlopen", side_effect=http.client.IncompleteRead(b"[", 10)), \
+                    patch.object(COLLECTOR.time, "sleep"):
+                code = COLLECTOR.main(["--out", str(out), "--machine", "m", "--github"])
+            kept = json.loads((out / "github.json").read_text())
+            failed = json.loads((out / "github-error.json").read_text())
+        self.assertEqual(code, 0)
+        self.assertEqual(kept, {"ok": True, "prs": []})
+        self.assertEqual((failed["ok"], failed["reason"]), (False, "github_unavailable"))
+
+    def test_github_refusal_is_not_repeated(self):
+        refusal = urllib.error.HTTPError("https://api.github.com/x", 403, "Forbidden", {}, None)
+        with patch.object(COLLECTOR.urllib.request, "urlopen", side_effect=refusal) as urlopen:
+            with self.assertRaises(urllib.error.HTTPError):
+                COLLECTOR.github_get("/x", "t")
+        self.assertEqual(urlopen.call_count, 1)
 
 
 class ProjectionTest(unittest.TestCase):
