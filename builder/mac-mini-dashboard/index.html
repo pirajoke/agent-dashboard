@@ -15282,7 +15282,7 @@ function renderTabNames(names) {
   Object.entries(TAB_PAGE_TITLE_IDS).forEach(([route, titleId]) => {
     const title = document.getElementById(titleId);
     if (!title) return;
-    if (!title.dataset.defaultTitle) title.dataset.defaultTitle = title.textContent.trim();
+    if (!title.dataset.defaultTitle) title.dataset.defaultTitle = ccSourceText(title);
     const custom = names[route] && names[route] !== TAB_NAME_DEFAULTS[route];
     title.textContent = custom ? names[route] : title.dataset.defaultTitle;
   });
@@ -18835,11 +18835,17 @@ function platformEditAllCards() {
   return Array.from(document.querySelectorAll('#section-platforms .platform-entry'));
 }
 
+function ccSourceText(el) {
+  if (!el) return '';
+  return (window.ccI18n ? window.ccI18n.source(el) : el.textContent).trim();
+}
+
 function platformEditCurrent(card) {
   return {
-    name: card.querySelector('.platform-name')?.textContent.trim() || card.dataset.platformId,
-    status: card.querySelector('.platform-tag')?.textContent.trim() || '',
-    description: card.querySelector('.platform-description')?.textContent.trim() || '',
+    // Source text, not the English overlay: what the editor saves must stay Russian (review #432).
+    name: ccSourceText(card.querySelector('.platform-name')) || card.dataset.platformId,
+    status: ccSourceText(card.querySelector('.platform-tag')),
+    description: ccSourceText(card.querySelector('.platform-description')),
     priority: card.classList.contains('priority') ? 'main' : 'normal',
     group: platformGroupOf(card),
   };
@@ -35343,7 +35349,7 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
   function doText(node) {
     const value = node.nodeValue;
     const known = texts.get(node);
-    if (known && value === known.en) return; // already ours
+    if (known && value === known.en) { touched.add(node); return; } // already ours (maybe re-attached)
     const en = translate(value);
     if (en === null) { if (known) texts.delete(node); return; }
     texts.set(node, { ru: value, en });
@@ -35356,7 +35362,7 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
       const value = el.getAttribute(name);
       if (!value) continue;
       const saved = attrs.get(el) || {};
-      if (saved[name] && saved[name].en === value) continue;
+      if (saved[name] && saved[name].en === value) { touched.add(el); continue; }
       const en = translate(value);
       if (en === null) continue;
       saved[name] = { ru: value, en };
@@ -35405,6 +35411,14 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
     touched.clear();
   }
 
+  // The page rebuilds parts of itself every few seconds; detached nodes leave the set so they can be collected.
+  // A node that comes back is adopted again by doText / doAttrs (its WeakMap entry is still there).
+  let pruneAt = 2000;
+  function prune() {
+    for (const node of touched) if (!node.isConnected) touched.delete(node);
+    pruneAt = Math.max(2000, touched.size * 2);
+  }
+
   let queue = [];
   let scheduled = false;
   function flush() {
@@ -35412,6 +35426,20 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
     const batch = queue; queue = [];
     if (lang !== 'en') return;
     for (const node of batch) if (node.isConnected) walk(node);
+    if (touched.size > pruneAt) prune();
+  }
+
+  // The Russian text of an element as the page wrote it, for code that reads the DOM back (editors, defaults).
+  function source(el) {
+    if (!el) return '';
+    if (el.nodeType === 3) { const known = texts.get(el); return known && el.nodeValue === known.en ? known.ru : el.nodeValue; }
+    let out = '';
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const known = texts.get(node);
+      out += known && node.nodeValue === known.en ? known.ru : node.nodeValue;
+    }
+    return out;
   }
   const observer = new MutationObserver(records => {
     if (writing || lang !== 'en') return;
@@ -35449,7 +35477,7 @@ const ccQrcode=function(){var t=function(){var t=function(t,r){var e=t,n=g[r],o=
     document.dispatchEvent(new CustomEvent('cc-lang-change', { detail: { lang } }));
   }
 
-  window.ccI18n = { get lang() { return lang; }, set: apply, translate: value => translate(value) ?? value };
+  window.ccI18n = { get lang() { return lang; }, set: apply, translate: value => translate(value) ?? value, source, touchedCount: () => touched.size };
   document.getElementById('cc-lang-toggle')?.addEventListener('click', () => apply(lang === 'en' ? 'ru' : 'en'));
   syncButton();
   if (lang === 'en') apply('en');

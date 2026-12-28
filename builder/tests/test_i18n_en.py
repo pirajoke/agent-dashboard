@@ -75,6 +75,27 @@ async function check(browser, viewport) {
   await page.evaluate(() => { document.getElementById('a').textContent = 'Обновить'; });
   await page.waitForFunction(() => document.getElementById('a').textContent === 'Refresh');
 
+  // Code that reads the DOM back gets the Russian source: the card editor must not save the English (review #432).
+  const card = await page.evaluate(() => {
+    const tag = [...document.querySelectorAll('[data-platform-id] .platform-tag')].find(el => /^[A-Za-z]/.test(el.textContent.trim()));
+    if (!tag) return null;
+    return { shown: tag.textContent.trim(), saved: platformEditCurrent(tag.closest('[data-platform-id]')).status };
+  });
+  assert.ok(card, 'a translated project card');
+  assert.match(card.saved, /[А-Яа-яЁё]/);
+  assert.notEqual(card.saved, card.shown);
+
+  // Nodes the page throws away are let go (review #432): rebuild the probe many times, the set stays small.
+  const kept = await page.evaluate(async () => {
+    const box = document.getElementById('i18n-probe');
+    for (let i = 0; i < 400; i += 1) {
+      box.innerHTML = '<p>Загружаю задачи…</p>'.repeat(20);
+      await new Promise(r => setTimeout(r, 0));
+    }
+    return window.ccI18n.touchedCount();
+  });
+  assert.ok(kept < 6000, `touched nodes kept: ${kept}`);
+
   // The choice survives a reload, and switching back restores the original Russian.
   await page.reload();
   await page.locator('#cc-lang-toggle').waitFor({ state: 'attached' });
