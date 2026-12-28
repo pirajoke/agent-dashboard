@@ -8435,6 +8435,12 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 .gr-night .gr-link { color: var(--mm-accent); }
 /* «Деньги»: Max 28.12 «сделай поменьше» про карточку дня — без пустоты над суммой, цифра меньше; карточка — полоса над графиком */
 @media (min-width: 761px) { #section-money .money-top { grid-template-columns: minmax(0, 1fr) !important; } }
+/* Max 28.12 «очень много места занимает, давай вбок»: на широком экране сумма дня слева, график справа, одной полосой */
+@media (min-width: 1181px) {
+  #section-money .money-top { grid-template-columns: minmax(250px, 4fr) minmax(0, 8fr) !important; align-items: stretch; }
+  #section-money .money-top > .money-hero { grid-template-columns: minmax(0, 1fr) !important; align-content: center; }
+  #section-money .money-top > .money-hero #money-usual { padding-bottom: 0; }
+  #section-money .money-top > .money-hero .money-activity-total .money-summary-line:first-child b:first-child { font-size: clamp(24px, calc(150cqi / var(--len, 8)), 46px) !important; white-space: nowrap; } }
 #section-money .money-hero { min-height: 0 !important; display: grid !important; grid-template-columns: auto minmax(0, 1fr); align-items: end; column-gap: 28px; row-gap: 6px; justify-content: start; }
 #section-money .money-hero > :not(.money-activity-header):not(#money-usual) { grid-column: 1 / -1; }
 #section-money .money-hero-caption { margin: 0 !important; }

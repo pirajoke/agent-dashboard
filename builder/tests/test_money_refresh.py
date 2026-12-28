@@ -144,14 +144,14 @@ async function check(browser, width) {
       return {
         inside: cards.every(r => r.left >= box.left - 0.5 && r.right <= box.right + 0.5),
         full: cards.every(r => Math.abs(r.width - box.width) < 1),
-        // Макс 28.12 «сделай поменьше»: карточка дня — низкая полоса над графиком той же ширины
-        above: flow.top >= hero.bottom - 0.5 && Math.abs(hero.width - flow.width) < 1 && hero.height < flow.height,
+        // Макс 28.12 «давай вбок»: сумма дня слева, график справа в одной полосе
+        beside: flow.left >= hero.right - 0.5 && Math.abs(flow.top - hero.top) < 1 && hero.width < flow.width,
         heroFirst: cards.every(r => r.top >= hero.top - 0.5),
       };
     });
     assert.equal(layout.inside, true, `Cards inside at ${width}px`);
     assert.equal(layout.heroFirst, true, `Hero on top at ${width}px`);
-    assert.equal(width > 1180 ? layout.above : layout.full, true, `Console layout at ${width}px`);
+    assert.equal(width > 1180 ? layout.beside : layout.full, true, `Console layout at ${width}px`);
     const buttonsFit = await page.locator('#money-due [data-status="due"] .money-due-acts').evaluate(actions => {
       const bounds = actions.getBoundingClientRect();
       const amount = actions.closest('li').querySelector('.money-due-right').getBoundingClientRect();
@@ -1252,7 +1252,7 @@ async function check(browser, width) {
     });
     if (width > 1180) {
       assert.deepEqual([layout.rows, layout.cols], [1, 4], 'Four tiles in a row');
-      assert.equal(layout.below, true, 'Cubes under the day strip');
+      assert.equal(layout.side, true, 'Cubes beside the day sum');
     } else {
       assert.equal(layout.below, true, 'Cubes right under the hero');
       assert.deepEqual([layout.rows, layout.cols], [2, 2], 'Tiles 2×2 on a phone');
