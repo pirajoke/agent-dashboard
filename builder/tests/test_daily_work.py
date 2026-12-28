@@ -653,11 +653,22 @@ class ProjectionTest(unittest.TestCase):
         self.assertEqual(unread, [{"repo": "pirajoke/jarvis", "read_at": "2026-10-05T08:00:00Z"}])
         branches, _ = self._with_unread_jarvis({"pirajoke/jarvis": "2026-10-06T08:00:00Z"})
         self.assertIn("old/idea", branches)  # the list was read after the last work on the branch
+        self._with_unread_jarvis(None)  # a snapshot from before read times were kept
         branches, unread = self._with_unread_jarvis({})
         self.assertNotIn("old/idea", branches)
         self.assertEqual(unread, [{"repo": "pirajoke/jarvis", "read_at": None}])
         public = work_projection(self.root, now=self.now, owner=False)
         self.assertNotIn("jarvis", json.dumps(public, ensure_ascii=False))
+
+    def test_old_snapshot_makes_no_false_branches(self):
+        # Search refused for days: the whole last snapshot stays, with no list named as unread.
+        github = json.loads((self.root / "github.json").read_text(encoding="utf-8"))
+        github["collected_at"] = "2026-10-05T08:00:00Z"
+        (self.root / "github.json").write_text(json.dumps(github), encoding="utf-8")
+        payload = work_projection(self.root, now=self.now, owner=True)
+        branches = {item["branch"] for item in payload["dropped"] + payload["forgot"] if item["kind"] == "branch"}
+        self.assertNotIn("old/idea", branches)
+        self.assertIn("stale/branch", branches)
 
     def test_public_projection_has_numbers_only(self):
         payload = work_projection(self.root, now=self.now, owner=False)
@@ -1148,7 +1159,7 @@ function mmAgo(){return 'old relative formatter';}
         self.assertRegex(text, r"(?i)Pro fixture[^·]*устар")
         self.assertRegex(text, r"(?i)Unknown fixture[^·]*(?:неизвест|нет дат)")
         self.assertRegex(text, r"(?i)GitHub[^·]*(?:недоступ|ошиб)")
-        self.assertRegex(text, r"список PR не прочитан: kept \(данные от 18\.10, 12:00\), never \(данных нет\)")
+        self.assertRegex(text, r"список PR не прочитан: kept \(данные от 18\.10, 12:00\), never \(время чтения неизвестно\)")
         self.assertIn("18:00", text, "16:00 UTC must display as 18:00 Paris on this date")
         self.assertNotIn("old relative formatter", text)
 

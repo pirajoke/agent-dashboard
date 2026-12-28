@@ -321,7 +321,7 @@ def _branches_without_pr(by_day: dict[str, list[dict]], github: dict | None) -> 
         return []
     heads = github.get("pr_heads") if isinstance(github.get("pr_heads"), dict) else {}
     pr_branches = {(repo, pull.get("head")) for repo, pulls in heads.items() for pull in pulls or [] if isinstance(pull, dict)}
-    unread = _unread_pull_lists(github)
+    unread, collected_at = _unread_pull_lists(github), _ts(github.get("collected_at"))
     latest: dict[tuple[str, str], dict[str, Any]] = {}
     for records in by_day.values():
         for record in records:
@@ -343,8 +343,9 @@ def _branches_without_pr(by_day: dict[str, list[dict]], github: dict | None) -> 
     for item in latest.values():
         if item["last_activity"] is None:
             continue
-        # A branch touched after the last good read may have a PR that the kept list does not know.
-        if item["repo"] in unread and (unread[item["repo"]] is None or item["last_activity"] > unread[item["repo"]]):
+        # A branch touched after its PR list was read may have a PR that the list does not know.
+        read_at = unread.get(item["repo"], collected_at)
+        if read_at is None or item["last_activity"] > read_at:
             continue
         result.append({**item, "tools": sorted(item["tools"])})
     return result

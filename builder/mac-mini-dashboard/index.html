@@ -30199,7 +30199,7 @@ function mmRenderSources() {
   if (github) parts.push(mmSourceDescription(github, 'GitHub'));
   const unread = github?.unread_pr_lists || [];
   if (unread.length) parts.push(`список PR не прочитан: ${unread.map(({repo, read_at}) =>
-    `${repo.split('/').pop()} (${read_at ? `данные от ${mmSourceTime(read_at)}` : 'данных нет'})`).join(', ')}`);
+    `${repo.split('/').pop()} (${read_at ? `данные от ${mmSourceTime(read_at)}` : 'время чтения неизвестно'})`).join(', ')}`);
   parts.push('время по Парижу', 'облачные сессии claude.ai/code не учитываются');
   document.getElementById('mm-sources').textContent = parts.join(' · ');
 }
