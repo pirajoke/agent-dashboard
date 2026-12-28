@@ -1,4 +1,4 @@
-"""«Деньги», макет Ц4 «Голубой» (Макс 26.12): день по умолчанию, карта дня, кубики, «на что ушло» за период."""
+"""«Деньги» (Макс 26.12 и 28.12): день по умолчанию, карта дня, кубики, «на что ушло» за период, общий вид с соседними разделами."""
 import subprocess
 import tempfile
 import unittest
@@ -60,13 +60,13 @@ async function check(browser, width) {
   assert.equal(await text('hero-caption'), 'Сегодня, 8 января');
   assert.equal(clean(await page.locator('#money-period-total b').textContent()), '40 €');
   assert.equal(await text('usual'), 'Вдвое больше обычного дняОбычно 20 € в день');
-  // Семь дней кубиками по 5 €; голубым — только сегодня; день без трат — пустая черта
+  // Семь дней кубиками по 5 €; подсвечен только сегодняшний; день без трат — пустая черта
   assert.match(await text('cube-note'), /^Один кубик: 5 €/);
   assert.deepEqual(await cubes(), [[4, false], [4, false], [4, false], [4, false], [0, false], [4, false], [8, true]]);
   assert.match(await text('chart'), /ср 8/);
   // «На что ушло» — за тот же день, возврат не считается тратой
   assert.equal(await text('split-cur'), 'за день · 40 €');
-  assert.deepEqual((await page.locator('#money-legend > li').allTextContents()).map(clean), ['Покупки30 €', 'Еда10 €']);
+  assert.deepEqual((await page.locator('#money-legend > li').allTextContents()).map(clean), ['🛍️Покупки30 €', '🍔Еда10 €']);
   assert.deepEqual(await page.locator('#money-spend-ops .money-ico').allTextContents(), ['F', 'F', 'F']);
 
   await pick('week');
@@ -82,23 +82,32 @@ async function check(browser, width) {
   assert.equal((await cubes()).filter(col => col[1]).length, 8);
   assert.equal(await text('split-cur'), 'за месяц · 140 €');
 
-  // Синяя рамка — от края до края контента, без горизонтальной прокрутки; кнопка «Спросить» не лежит на карточках
-  const frame = await page.evaluate(() => {
-    window.scrollTo(0, 0);
-    const ask = document.getElementById('cc-ask-open').getBoundingClientRect();
-    return { scroll: document.documentElement.scrollWidth <= window.innerWidth, theme: document.querySelector('meta[name="theme-color"]').content,
-      ask: [...document.querySelectorAll('.money-card, .money-tile, #cc-group-subnav button')].filter(node => node.getClientRects().length).every(node => {
-        const r = node.getBoundingClientRect();
-        return r.right <= ask.left || r.left >= ask.right || r.bottom <= ask.top || r.top >= ask.bottom;
-      }) };
-  });
-  assert.deepEqual(frame, { scroll: true, theme: '#1f3bff', ask: true }, `Frame at ${width}px`);
-  // Другая вкладка возвращает свой вид
-  const side = () => page.locator('.cc-side').evaluate(node => getComputedStyle(node).backgroundColor);
-  assert.equal(await side(), 'rgb(31, 59, 255)');
-  await page.evaluate(() => showSection('work'));
-  assert.notEqual(await side(), 'rgb(31, 59, 255)');
-  assert.notEqual(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#1f3bff');
+  // Макс 28.12 «в общем стиле»: карточка как на «Сегодня», а меню, вкладки, заголовок и фон не меняются при переходе
+  const look = (selector, names) => page.locator(selector).first().evaluate((node, keys) => {
+    const style = getComputedStyle(node);
+    return keys.map(key => style[key]);
+  }, names);
+  const card = ['backgroundColor', 'borderTopColor', 'borderTopLeftRadius', 'boxShadow', 'color', 'fontFamily'];
+  const shell = async () => [
+    await look('body', ['backgroundColor', 'backgroundImage', 'fontFamily']), await look('.cc-side', ['backgroundColor', 'borderRightColor']),
+    await look('#cc-group-subnav', ['backgroundColor', 'borderTopLeftRadius', 'marginBottom']), await look('#cc-ask-open', ['backgroundColor', 'position']),
+    await look('.section.active .cc-page-title', ['color', 'fontSize', 'fontWeight', 'fontFamily'])];
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    const money = { shell: await shell(), cards: [await look('.money-hero', card), await look('.money-flow', card), await look('.money-activity', card)] };
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `No sideways scroll at ${width}px`);
+    await page.evaluate(() => showSection('work'));
+    const plain = await page.evaluate(keys => {
+      const node = Object.assign(document.createElement('div'), { className: 'td-card' });
+      document.getElementById('section-work').append(node);
+      const values = keys.map(key => getComputedStyle(node)[key]);
+      node.remove();
+      return values;
+    }, card);
+    assert.deepEqual(money.cards, [plain, plain, plain], `Cards look like «Сегодня», ${theme}`);
+    assert.deepEqual(money.shell, await shell(), `Menu, tabs and title stay the same, ${theme} at ${width}px`);
+    await page.evaluate(() => showSection('money'));
+  }
   assert.deepEqual(errors, []);
   await page.close();
 }

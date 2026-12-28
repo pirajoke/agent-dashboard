@@ -30,6 +30,7 @@ from dashboard_builder import media_linkedin
 from dashboard_builder import media_personal
 from dashboard_builder import media_day_report, media_growth, media_manual, media_schedule, media_schedule_runtime, media_video
 from dashboard_builder import money as money_view
+from dashboard_builder import org_logos
 from dashboard_builder import today as today_view
 from dashboard_builder import iterations as iterations_view
 from dashboard_builder import assistant as cc_assistant
@@ -336,10 +337,6 @@ PUBLIC_FILE_PATHS = {
     "/dashboard-assets/favicon-32.png",
     # Dot-matrix font for the «Трекшн» story (Mark 2026-11-05, «как Nothing OS»).
     "/dashboard-assets/doto-latin.woff2",
-    # Onest, the font of the «Деньги» tab (Max 2026-12-26).
-    "/dashboard-assets/onest-cyrillic.woff2",
-    "/dashboard-assets/onest-latin.woff2",
-    "/dashboard-assets/onest-latin-ext.woff2",
     # The paintings behind «Пульт» and «Агенты» (Hokusai, public domain).
     "/dashboard-assets/hokusai-great-wave.webp",
     "/dashboard-assets/hokusai-red-fuji.webp",
@@ -4218,6 +4215,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required'})
                 return
             self._json_response(200, today_view.overview())
+            return
+        if parsed.path == '/api/logo':
+            # Max 2026-12-28: значки организаций в «Деньгах». Только сайты из org_logos.ORGS, значок из кэша на диске;
+            # нет значка — 404, страница оставляет буквы. Данных Макса здесь нет: на вход — название известной организации.
+            name = (parse_qs(parsed.query).get('n') or [''])[0]
+            got = org_logos.logo(name)
+            if not got:
+                self.send_response(404)
+                self.send_header('Content-Length', '0')
+                self.send_header('Cache-Control', 'public, max-age=3600')
+                self.end_headers()
+                return
+            body, kind = got
+            self.send_response(200)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'public, max-age=604800')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+            self.end_headers()
+            self.wfile.write(body)
             return
         if parsed.path == '/api/money':
             # Max 2026-12-03: подписки из почты и траты из SMS банков. Owner only, read only.

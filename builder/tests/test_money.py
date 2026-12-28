@@ -573,20 +573,22 @@ class PageTests(unittest.TestCase):
             self.assertIn(marker, PAGE)
 
     def test_money_console_without_paintings(self):
-        # 15.12: без картин Хокусая; 26.12 (макет Ц4): из файлов — только свой шрифт Onest, ничего со сторонних сайтов
-        css = PAGE.split("/* «Деньги» (Макс 26.12", 1)[1].split("/* «Телефония»", 1)[0]
+        # 15.12: без картин Хокусая; 28.12 «в общем стиле»: ни картинок, ни своего шрифта, ни своих цветов акцента
+        css = PAGE.split("/* «Деньги» (Макс 28.12", 1)[1].split("/* «Телефония»", 1)[0]
         self.assertNotIn("hokusai", css)
-        links = re.findall(r"url\(([^)]*)\)", css)
-        self.assertTrue(links)
-        self.assertTrue(all(re.fullmatch(r'"/dashboard-assets/onest-[a-z-]+\.woff2"', link) for link in links), links)
+        self.assertNotIn("url(", css)
+        self.assertNotIn("font-family", css)
+        self.assertNotRegex(css, r"#[0-9a-fA-F]{6}\b")
+        # меню, вкладки и «Спросить» «Деньги» не перекрашивают
+        self.assertNotIn("body:has(#section-money", PAGE)
 
     def test_no_money_actions_on_page(self):
         section = PAGE.split('id="section-money"', 1)[1].split("</section>", 1)[0]
         self.assertNotIn("<form", section)
-        # Статические кнопки только переключают период и день или ведут к карточке на этой же странице.
+        # Статические кнопки только переключают период и день , раздел («Каждый день / Подписки / Платежи») или ведут к карточке на этой же странице.
         buttons = re.findall(r"<button[^>]*>", section)
         self.assertTrue(buttons)
-        self.assertTrue(all("data-days=" in b or "data-money-period=" in b or "data-money-step=" in b or "data-money-goto=" in b for b in buttons), buttons)
+        self.assertTrue(all("data-days=" in b or "data-money-period=" in b or "data-money-step=" in b or "data-money-view=" in b or "data-money-goto=" in b for b in buttons), buttons)
 
 
 if __name__ == "__main__":
