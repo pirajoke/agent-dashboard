@@ -144,8 +144,13 @@ def _main(today: str, cards: Callable[[str], list | None]) -> dict | None:
     items = [{"text": _plain(row.get("text"), 160), "done": row.get("done") is True,
               **({"doing": True} if row.get("doing") is True and row.get("done") is not True else {})}
              for row in rows if isinstance(row, dict) and _plain(row.get("text"), 160)]
-    return {"items": items[:MAX_MAIN], "more": max(0, len(items) - MAX_MAIN),
+    view = {"items": items[:MAX_MAIN], "more": max(0, len(items) - MAX_MAIN),
             "done": sum(item["done"] for item in items), "total": len(items)}
+    if view["more"]:
+        # Доска считает колонки по всем делам дня, а не по первым MAX_MAIN: иначе колонка выглядит пустой.
+        doing = sum(bool(item.get("doing")) for item in items)
+        view["columns"] = {"todo": len(items) - view["done"] - doing, "doing": doing, "done": view["done"]}
+    return view
 
 
 def _week(home: Path, today: str) -> dict | None:

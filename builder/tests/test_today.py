@@ -100,6 +100,13 @@ class MainTasks(TodayCase):
         self.assertEqual(view["main"]["items"], [{"text": "Делаю", "done": False, "doing": True},
                                                  {"text": "Сделал", "done": True}])
 
+    def test_long_day_counts_columns_over_all_cards(self):
+        rows = [{"text": f"Делаю {n}", "done": False, "doing": True} for n in range(5)]
+        rows += [{"text": "Жду", "done": False}, {"text": "Сделал", "done": True}]
+        main = today.overview(NOW, lambda day: rows)["main"]
+        self.assertEqual((len(main["items"]), main["more"]), (5, 2))
+        self.assertEqual(main["columns"], {"todo": 1, "doing": 5, "done": 1})
+
     def test_nothing_planned_is_an_empty_day_without_a_level(self):
         view = today.overview(NOW, lambda day: [])
         self.assertEqual(view["main"], {"items": [], "more": 0, "done": 0, "total": 0})

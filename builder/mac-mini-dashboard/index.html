@@ -8540,6 +8540,7 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
   background: color-mix(in srgb, var(--mm-ink) 8%, transparent); color: var(--mm-ink); }
 .mm-kanban-col.is-mine .mm-kanban-head b, .mm-kanban-col.is-todo .mm-kanban-head b { background: var(--mm-accent); color: var(--mm-accent-ink, #2b1d10); }
 .mm-kanban-col.is-agent .mm-kanban-head b, .mm-kanban-col.is-doing .mm-kanban-head b { background: color-mix(in srgb, var(--mm-accent) 30%, transparent); }
+.td-kanban-rest { display: block; text-decoration: none; }
 .mm-kanban-empty { margin: 0; padding: 14px 6px; color: var(--mm-muted); font-size: 12.5px; text-align: center;
   border: 1px dashed color-mix(in srgb, var(--mm-ink) 12%, transparent); border-radius: 12px; }
 #section-work .mm-kanban .mm-todo-items, .td-kanban-items { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -8580,6 +8581,8 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 // greps for Russian page text don't hit the dictionary. Keys are exact page text or a piece of it.
 // The switch itself is near the end of the page (cc-i18n-engine); builder/i18n_missing.py lists text without English.
 window.CC_I18N_EN = {
+"\u0415\u0449\u0451 ": "More ",
+"\u0432 \u041a\u0430\u043d\u0431\u0430\u043d\u0435 \u203a": "in Kanban \u203a",
 "\u041d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0436\u0434\u0451\u0442": "Nothing waiting",
 "\u041e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c": "Send",
 "\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u0434\u043e\u0441\u043a\u0443 \u203a": "Open the board \u203a",
@@ -33175,13 +33178,16 @@ function tdMain(data) {
     ['done', 'Готово', item => item.done]];
   const board = cols.map(([key, label, test]) => {
     const items = main.items.filter(test);
-    return `<section class="mm-kanban-col is-${key}" aria-label="${label}: ${items.length}"><header class="mm-kanban-head"><span>${label}</span><b>${items.length}</b></header>${
-      items.length ? `<ul class="td-kanban-items">${items.map(item => `<li class="is-${key}">${key === 'done' ? '<i aria-hidden="true">✓</i>' : ''}<span>${mmEsc(item.text)}</span></li>`).join('')}</ul>`
-      : '<p class="mm-kanban-empty">Пусто</p>'}</section>`;
+    // Сервер отдаёт не больше пяти дел; полные счётчики колонок — в main.columns, когда дел больше.
+    const count = Number.isInteger(main.columns?.[key]) ? main.columns[key] : items.length;
+    const rest = count - items.length;
+    return `<section class="mm-kanban-col is-${key}" aria-label="${label}: ${count}"><header class="mm-kanban-head"><span>${label}</span><b>${count}</b></header>${
+      items.length ? `<ul class="td-kanban-items">${items.map(item => `<li class="is-${key}">${key === 'done' ? '<i aria-hidden="true">✓</i>' : ''}<span>${mmEsc(item.text)}</span></li>`).join('')}</ul>` : ''}${
+      rest > 0 ? `<a class="mm-kanban-empty td-kanban-rest" href="?tab=tasks">Ещё ${rest} в Канбане ›</a>` : items.length ? '' : '<p class="mm-kanban-empty">Пусто</p>'}</section>`;
   }).join('');
   return `<header class="td-card-head"><h3 id="td-main-title">Дела на сегодня</h3><span class="td-chip">${main.done} из ${main.total} сделано</span></header>
     <div class="mm-kanban td-kanban" style="--cols:3">${board}</div>
-    <a class="td-foot td-kanban-link" href="?tab=tasks">${main.more ? `И ещё ${main.more} · ` : ''}${'Открыть доску ›'}</a>`;
+    <a class="td-foot td-kanban-link" href="?tab=tasks">${'Открыть доску ›'}</a>`;
 }
 
 // «Итерации» (Max 2026-12-13 «тут ничего не могу делать, лучше используй итерации»): вместо «Результатов недели»,
