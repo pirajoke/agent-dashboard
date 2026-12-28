@@ -185,6 +185,39 @@ def _process_schedule(platform: str, schedule: dict) -> int:
     return 0
 
 
+def _return_unsent(job_id: str, dry_run: bool) -> int:
+    """--return-unsent: queue one post again after Buffer's list proves that it never went out."""
+    db = media_factory.default_db_path()
+    for platform in media_schedule_runtime.LANES:
+        try:
+            schedule = media_schedule_runtime.config(platform)
+            if schedule is None:
+                continue
+            buffer = media_schedule_runtime.buffer_settings(platform)
+
+            def confirm(manifest: dict, now: datetime, dry_run: bool) -> None:
+                if buffer is None:
+                    raise media_direct_publish.CheckLater("waiting_provider", 60)
+                media_buffer.confirm_unsent(manifest, db.parent / "direct-publisher" / f"{manifest['id']}.json",
+                                            buffer, media_buffer.Client(buffer["api_key"]), now=now, dry_run=dry_run)
+
+            row = media_schedule.return_unsent(
+                schedule, job_id, confirm, db_path=db, dry_run=dry_run,
+                per_day=media_schedule_runtime.per_day(platform, media_schedule_runtime._slots_a_day(schedule)))
+        except media_schedule.ScheduleError as error:
+            if error.message == "job_not_found":
+                continue
+            print(f"{platform} {job_id} {error.message}", file=sys.stderr)
+            return 1
+        except media_direct_publish.PublishError as error:
+            print(f"{platform} {job_id} {error}", file=sys.stderr)
+            return 1
+        print(f"{platform} {job_id} {'would_queue' if dry_run else row['status']} {row['due_at']}")
+        return 0
+    print("job_not_found", file=sys.stderr)
+    return 1
+
+
 def _run_schedule(platform: str) -> int:
     try:
         schedule = media_schedule_runtime.config(platform)
@@ -199,8 +232,14 @@ def _run_schedule(platform: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     os.umask(0o077)
     args = argv or []
+    if args[:1] == ["--return-unsent"] and (len(args) == 2 or args[2:] == ["--dry-run"]):
+        if not release_has_worker():
+            print("release_not_ready", file=sys.stderr)
+            return 1
+        return _return_unsent(args[1], len(args) == 3)
     if args and args not in (["--check-old-refusals"], ["--check-old-refusals", "--dry-run"]):
-        print("usage: media_schedule_worker.py [--check-old-refusals [--dry-run]]", file=sys.stderr)
+        print("usage: media_schedule_worker.py [--check-old-refusals [--dry-run] | --return-unsent ID [--dry-run]]",
+              file=sys.stderr)
         return 2
     OLD_REFUSALS.update(enabled=bool(args), dry_run="--dry-run" in args)
     if not release_has_worker():

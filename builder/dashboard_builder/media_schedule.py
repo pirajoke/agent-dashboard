@@ -606,6 +606,45 @@ def restore(config: dict, job_id: str, *, db_path=None, now: datetime | None = N
         return _public_row(_row(conn, row["id"]), now)
 
 
+def return_unsent(config: dict, job_id: object, confirm, *, db_path=None, now: datetime | None = None,
+                  per_day=None, dry_run: bool = False) -> dict:
+    """An operator's step: a post stopped for reconciliation goes back into the next free slot.
+
+    `confirm(manifest, now, dry_run)` never sends; it raises unless the provider's own list proves
+    that the post was not created. With dry_run the answer names the slot and nothing is written.
+    """
+    if not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
+        raise ScheduleError("invalid_job_id")
+    now = _utc(now)
+    account = _queue_account(config)
+
+    def waiting(conn):
+        row = conn.execute("SELECT * FROM media_schedule_queue WHERE id = ? AND account = ?",
+                           (job_id, account)).fetchone()
+        if row is None:
+            raise ScheduleError("job_not_found", 404)
+        if (row["status"] != "blocked" or row["reason"] != "reconciliation_required" or row["delivery_retries"]
+                or not row["payload"].startswith("{")):
+            raise ScheduleError("job_not_waiting", 409)
+        if _same_post(conn, config, row["edition"], row["payload"], row["id"]):
+            raise ScheduleError("duplicate_post", 409)
+        free = next(iter(_free_slots(conn, config, account, now, per_day, exclude_id=row["id"])), None)
+        if free is None:
+            raise ScheduleError("no_free_slot", 409)
+        return row, free
+
+    with _db(db_path) as conn:
+        row, due_at = waiting(conn)
+    confirm(_network_manifest(config, row), now, dry_run)
+    if dry_run:
+        return {"id": row["id"], "status": row["status"], "due_at": due_at}
+    with _db(db_path) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row, due_at = waiting(conn)  # The queue may have changed while the provider answered.
+        _plan(conn, row["id"], due_at)
+        return _public_row(_row(conn, row["id"]), now)
+
+
 def _plan(conn, job_id: str, due_at: str) -> None:
     conn.execute("""
         UPDATE media_schedule_queue
