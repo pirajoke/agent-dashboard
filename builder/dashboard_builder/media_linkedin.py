@@ -6,6 +6,7 @@ same dedicated token Jarvis uses. Nothing here stores news, posts or the token.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -78,7 +79,7 @@ def call(method: str, path: str, body: dict | None = None, *, timeout: float = 3
         except ValueError:
             payload = {}
         return error.code, payload if isinstance(payload, dict) else {}
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise MediaUnavailable("unreachable") from error
 
 
@@ -144,7 +145,7 @@ def image(candidate_id: str, *, home: Path | None = None) -> tuple[bytes, str] |
             data = response.read(MAX_IMAGE_BYTES + 1)
     except urllib.error.HTTPError:
         return None
-    except OSError as error:
+    except (OSError, http.client.HTTPException) as error:
         raise MediaUnavailable("unreachable") from error
     if mime not in IMAGE_TYPES or not data or len(data) > MAX_IMAGE_BYTES:
         return None

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import http.client
 import json
 import re
 import sys
@@ -427,7 +428,7 @@ def run(*, now: datetime | None = None, root: Path = DAILY_WORK_DIR, todo_file: 
                 result.update(ok=True, sent=True)
                 if not manual:
                     result["sent_week"] = week
-            except (OSError, ValueError, RuntimeError, urllib.error.URLError) as error:
+            except (OSError, ValueError, RuntimeError, urllib.error.URLError, http.client.HTTPException) as error:
                 reason = str(error).replace(config["bot_token"], "[token]")
                 result.update(ok=False, sent=False, reason=reason[:200])
     if manual:
