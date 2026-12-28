@@ -579,7 +579,7 @@ def prepare_today_fixture():
     # Board cards planned for today, without a GitHub call; the empty fixture has none.
     SERVER.today_view.day_cards = lambda day: [] if os.environ.get("DASHBOARD_TODAY_HOME", "").endswith("today-empty") else [
         {"text": "Пример: отправить оффер первым клиентам", "done": False},
-        {"text": "Пример: собрать демо для воскресного обзора", "done": False},
+        {"text": "Пример: собрать демо для воскресного обзора", "done": False, "doing": True},
         {"text": "Пример: созвон с юристом по договору", "done": True}]
 
 

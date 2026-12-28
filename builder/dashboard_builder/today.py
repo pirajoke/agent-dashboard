@@ -128,7 +128,8 @@ def day_cards(today: str) -> list[dict] | None:
         return None
     lanes = {"doing": 0, "todo": 1, "done": 2}  # сначала то, что в работе; сделанное в конце
     cards.sort(key=lambda card: lanes.get(card["status"], 1))
-    rows = [{"text": card["title"], "done": card["status"] == "done"} for card in cards]
+    rows = [{"text": card["title"], "done": card["status"] == "done", **({"doing": True} if card["status"] == "doing" else {})}
+            for card in cards]
     _CARDS.clear()
     _CARDS[today] = (rows, time.monotonic())
     return rows
@@ -139,7 +140,9 @@ def _main(today: str, cards: Callable[[str], list | None]) -> dict | None:
     rows = cards(today)
     if not isinstance(rows, list):
         return None
-    items = [{"text": _plain(row.get("text"), 160), "done": row.get("done") is True}
+    # «doing» — карточка в колонке «В работе»: «Дела на сегодня» показаны доской (Max 2026-12-28 «переделай в канбан»).
+    items = [{"text": _plain(row.get("text"), 160), "done": row.get("done") is True,
+              **({"doing": True} if row.get("doing") is True and row.get("done") is not True else {})}
              for row in rows if isinstance(row, dict) and _plain(row.get("text"), 160)]
     return {"items": items[:MAX_MAIN], "more": max(0, len(items) - MAX_MAIN),
             "done": sum(item["done"] for item in items), "total": len(items)}
