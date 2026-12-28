@@ -3962,14 +3962,22 @@ html.cc-booting .cc-main .section { visibility: hidden; }
 #mm-crm button { font:inherit; font-size:14px; min-height:40px; padding:6px 12px; color:inherit; border:1px solid var(--mm-line); border-radius:20px; background:transparent; cursor:pointer; }
 #mm-crm button[aria-pressed=true] { background:var(--mm-ink); color:var(--mm-surface); }
 #mm-crm button small { opacity:.7; margin-left:4px; font-variant-numeric:tabular-nums; }
-#mm-crm .crm-row { display:grid; grid-template-columns:1fr auto; gap:2px 12px; padding:10px 0; border-top:1px solid var(--mm-line); }
 #mm-crm .crm-title { font-weight:600; min-width:0; overflow-wrap:anywhere; }
-#mm-crm .crm-stage { justify-self:end; align-self:start; font-size:12px; padding:2px 9px; border-radius:999px; background:var(--mm-line); white-space:nowrap; }
-#mm-crm .crm-row[data-wait] .crm-stage { background:var(--mm-warning-soft); color:var(--mm-warning); }
-#mm-crm .crm-sub { grid-column:1 / -1; color:var(--mm-muted); font-size:13px; }
-#mm-crm .crm-proj { color:var(--mm-muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; margin:14px 0 2px; }
-#mm-crm .crm-row.archived .crm-title { font-weight:400; color:var(--mm-muted); }
+#mm-crm .crm-card.archived .crm-title { font-weight:400; color:var(--mm-muted); }
 #mm-crm .crm-more { margin-top:12px; }
+/* Max 2026-12-28 «не пользуюсь, поменяй формат на доску, оно дублирует таски»: сделки — доска по этапам.
+   Карточка = сделка (название, направление, дата), без «следующего шага»: шаги живут в задачах. */
+#mm-crm .crm-board { display:grid; grid-template-columns:repeat(var(--crm-cols,4), minmax(200px, 1fr)); gap:10px; margin-top:6px; overflow-x:auto; scroll-snap-type:x proximity; padding-bottom:4px; }
+#mm-crm .crm-col { display:flex; flex-direction:column; gap:8px; min-width:0; scroll-snap-align:start; padding:10px; border-radius:16px; background:color-mix(in srgb, var(--mm-line) 45%, transparent); }
+#mm-crm .crm-col-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--mm-muted); padding:0 2px 2px; }
+#mm-crm .crm-col[data-col="wait"] .crm-col-head { color:var(--mm-warning); }
+#mm-crm .crm-card { display:flex; flex-direction:column; gap:6px; padding:10px 12px; border-radius:12px; background:var(--mm-surface); border:1px solid var(--mm-line); }
+#mm-crm .crm-card .crm-title { font-size:14px; line-height:1.3; }
+#mm-crm .crm-card .crm-meta { display:flex; flex-wrap:wrap; gap:4px 8px; font-size:12px; color:var(--mm-muted); }
+#mm-crm .crm-card .crm-meta span + span::before { content:'·'; margin-right:8px; }
+#mm-crm .crm-card .crm-stage { align-self:flex-start; font-size:11.5px; padding:2px 8px; border-radius:999px; background:var(--mm-line); color:var(--mm-ink); }
+#mm-crm .crm-col-empty { font-size:12px; color:var(--mm-muted); padding:2px; }
+@media (max-width: 720px) { #mm-crm .crm-board { grid-template-columns:repeat(var(--crm-cols,4), minmax(78%, 1fr)); } }
 #mm-crm .ws-meta { color:var(--mm-muted); font-size:13px; margin-top:10px; }
 @media (max-width: 600px) { .mm-head { flex-wrap: wrap; } .mm-health { max-width: 100%; } .mm-head-side { flex-wrap: wrap; max-width: 100%; } .mm-agents { flex: 1 0 100%; } }
 #owner-project-body .mm-owner-card { max-width: none; border: 0; padding: 0; }
@@ -8539,6 +8547,10 @@ window.CC_I18N_EN = {
 "\u041a\u0443\u0434\u0430 \u0443\u0448\u043b\u0430 \u043d\u0435\u0434\u0435\u043b\u044f": "Where the week went",
 "\u041e\u0441\u0442\u0430\u043b\u044c\u043d\u043e\u0435": "Other",
 "\u0421\u043a\u043e\u043b\u044c\u043a\u043e \u043f\u043e\u0442\u0440\u0430\u0447\u0435\u043d\u043e \u0438 \u0447\u0442\u043e \u043f\u043e\u0440\u0430 \u043e\u043f\u043b\u0430\u0442\u0438\u0442\u044c.": "What was spent and what is due.",
+"\u0416\u0434\u0451\u043c \u043e\u0442\u0432\u0435\u0442\u0430": "Waiting for reply",
+"\u0418\u0434\u0435\u044f": "Idea",
+"\u0421\u0434\u0435\u043b\u043a\u0438 \u043f\u043e \u044d\u0442\u0430\u043f\u0430\u043c": "Deals by stage",
+"\u041e\u0431\u0441\u0443\u0436\u0434\u0430\u0435\u043c": "Discussing",
 "% \u0431\u043e\u043b\u044c\u0448\u0435, \u0447\u0435\u043c \u0432 \u0442\u0435 \u0436\u0435 \u0434\u043d\u0438 \u043f\u0440\u043e\u0448\u043b\u043e\u0433\u043e \u043c\u0435\u0441\u044f\u0446\u0430": "% more than the same days last month",
 "% \u0432\u0441\u0435\u0445 \u0442\u0440\u0430\u0442": "% of all spending",
 "% \u0442\u0440\u0430\u0442 \u0432": "% of spending in",
@@ -33612,10 +33624,22 @@ function mmRenderCrm(data) {
   const projects = data.projects;
   if (mmCrmIndex > projects.length) mmCrmIndex = 0;
   const active = g => g.items.filter(i => !i.archived);
+  // Одна сделка — одна карточка: одинаковые названия (карточки CRM из нескольких встреч) склеиваются,
+  // остаётся самая свежая.
+  const norm = t => (t || '').toLowerCase().replace(/[«»"'.,:;!?()\-–—×x]/g, ' ').replace(/\s+/g, ' ').trim();
+  const dedupe = list => {
+    const best = new Map();
+    list.forEach(([item, label]) => {
+      const k = norm(item.title);
+      const prev = best.get(k);
+      if (!prev || (item.updated || '') > (prev[0].updated || '')) best.set(k, [item, label]);
+    });
+    return [...best.values()];
+  };
   const tabs = mmEl('div', 'ws-tabs');
   [{ label: 'Все', all: true }, ...projects].forEach((g, i) => {
     const button = mmEl('button', '', g.label);
-    const n = g.all ? projects.reduce((a, p) => a + active(p).length, 0) : active(g).length;
+    const n = dedupe((g.all ? projects : [g]).flatMap(p => active(p).map(i => [i, '']))).length;
     button.append(mmEl('small', '', n));
     button.type = 'button';
     button.setAttribute('aria-pressed', String(i === mmCrmIndex));
@@ -33626,23 +33650,56 @@ function mmRenderCrm(data) {
   if (restore && !onArchive) tabs.children[mmCrmIndex]?.focus({ preventScroll: true });
   const shown = mmCrmIndex ? [projects[mmCrmIndex - 1]] : projects;
   const day = v => v ? v.slice(8, 10) + '.' + v.slice(5, 7) : '';
-  const row = (item, project) => {
-    const line = mmEl('div', 'crm-row' + (item.archived ? ' archived' : ''));
-    if (/жд[её]м|отправлен/i.test(item.stage)) line.dataset.wait = '';
-    line.append(mmEl('span', 'crm-title', item.title), mmEl('span', 'crm-stage', item.stage || '—'));
-    const sub = [project, day(item.updated), item.archived ? item.reason : item.next].filter(Boolean).join(' · ');
-    if (sub) line.append(mmEl('span', 'crm-sub', sub));
-    return line;
+  // Max 2026-12-28: доска по этапам вместо списка. Свободный текст этапа раскладывается в 4 колонки;
+  // сам этап остаётся на карточке, если он уточняет колонку. «Следующий шаг» не показываем — это задача.
+  const COLS = [
+    { key: 'idea', label: 'Идея' },
+    { key: 'talk', label: 'Обсуждаем' },
+    { key: 'work', label: 'В работе' },
+    { key: 'wait', label: 'Ждём ответа' },
+  ];
+  const colOf = stage => {
+    const v = (stage || '').toLowerCase();
+    if (/жд[её]м|отправлен|ответ/.test(v)) return 'wait';
+    if (/иде/.test(v)) return 'idea';
+    if (/демо|тест|работ|пилот|план|договор|запуск|разработ|оплат/.test(v)) return 'work';
+    return 'talk';
   };
-  let count = 0;
-  shown.forEach(g => {
-    const items = active(g);
-    count += items.length;
-    if (!mmCrmIndex && items.length) box.append(mmEl('div', 'crm-proj', g.label));
-    items.forEach(item => box.append(row(item, '')));
+  const card = (item, label, col) => {
+    const el = mmEl('article', 'crm-card' + (item.archived ? ' archived' : ''));
+    el.append(mmEl('span', 'crm-title', item.title));
+    const stage = (item.stage || '').trim();
+    const colLabel = COLS.find(c => c.key === col)?.label || '';
+    if (stage && stage.toLowerCase() !== colLabel.toLowerCase()) el.append(mmEl('span', 'crm-stage', stage));
+    const meta = mmEl('div', 'crm-meta');
+    [label, day(item.updated), item.archived ? item.reason : '']
+      .filter(Boolean).forEach(t => meta.append(mmEl('span', '', t)));
+    if (meta.childElementCount) el.append(meta);
+    return el;
+  };
+  const items = dedupe(shown.flatMap(g => active(g).map(i => [i, mmCrmIndex ? '' : g.label])));
+  const board = mmEl('div', 'crm-board');
+  board.setAttribute('role', 'list');
+  board.setAttribute('aria-label', 'Сделки по этапам');
+  const used = COLS.filter(c => c.key !== 'idea' || items.some(([i]) => colOf(i.stage) === 'idea'));
+  board.style.setProperty('--crm-cols', used.length);
+  used.forEach(c => {
+    const list = items.filter(([i]) => colOf(i.stage) === c.key)
+      .sort((a, b) => (b[0].updated || '').localeCompare(a[0].updated || ''));
+    const col = mmEl('section', 'crm-col');
+    col.dataset.col = c.key;
+    col.setAttribute('role', 'listitem');
+    col.setAttribute('aria-label', c.label + ': ' + list.length);
+    const head = mmEl('div', 'crm-col-head');
+    head.append(mmEl('span', '', c.label), mmEl('span', '', String(list.length)));
+    col.append(head);
+    if (!list.length) col.append(mmEl('span', 'crm-col-empty', 'пусто'));
+    list.forEach(([i, label]) => col.append(card(i, label, c.key)));
+    board.append(col);
   });
-  if (!count) box.append(mmEl('p', 'ws-meta', 'Активных возможностей нет.'));
-  const archived = shown.flatMap(g => g.items.filter(i => i.archived).map(i => [i, g.label]));
+  if (items.length) box.append(board);
+  else box.append(mmEl('p', 'ws-meta', 'Активных возможностей нет.'));
+  const archived = dedupe(shown.flatMap(g => g.items.filter(i => i.archived).map(i => [i, g.label])));
   if (archived.length) {
     const toggle = mmEl('button', 'crm-more', (mmCrmArchive ? 'Скрыть архив' : 'Архив') + ' · ' + archived.length);
     toggle.type = 'button';
@@ -33650,7 +33707,14 @@ function mmRenderCrm(data) {
     toggle.onclick = () => { mmCrmArchive = !mmCrmArchive; mmRenderCrm(data); };
     box.append(toggle);
     if (onArchive) toggle.focus({ preventScroll: true });
-    if (mmCrmArchive) archived.forEach(([item, label]) => box.append(row(item, mmCrmIndex ? '' : label)));
+    if (mmCrmArchive) {
+      const arch = mmEl('div', 'crm-board');
+      arch.style.setProperty('--crm-cols', 1);
+      const col = mmEl('section', 'crm-col');
+      archived.forEach(([i, label]) => col.append(card(i, mmCrmIndex ? '' : label, '')));
+      arch.append(col);
+      box.append(arch);
+    }
   }
   const meetings = shown.reduce((a, g) => a + g.meetings, 0);
   const clock = new Date(data.at * 1000).toLocaleTimeString('ru-RU', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
