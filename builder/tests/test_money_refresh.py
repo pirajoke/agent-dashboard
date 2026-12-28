@@ -550,12 +550,12 @@ async function check(browser, width) {
     assert.equal(await rows.count(), 122);
     assert.equal(await more.count(), 0);
     assert.equal(await ops.evaluate(list => document.activeElement === list), true);
-    // Неделя: только её дни; после смены периода порция снова 20
+    // Неделя — семь дней подряд (Макс 28.12); после смены периода порция снова 20
     await selectPeriod('week');
-    const weekRows = [own, ownIn, ...many].filter(o => o.date >= '2025-01-06').length;
+    const weekRows = [own, ownIn, ...many].filter(o => o.date >= '2025-01-02').length;
     assert.equal(await rows.count(), Math.min(weekRows, 20));
     assert.equal(await more.count(), weekRows > 20 ? 1 : 0);
-    assert.equal(await internalNote.isVisible(), false);  // за неделю переводов нет в итогах
+    assert.match(await internalNote.textContent(), /7\s600\s₽$/);  // переводы между своими — по списку операций, один раз
     await selectPeriod('month');
     assert.equal(await rows.count(), 20);
     assert.equal(await more.textContent(), 'Показать ещё 20 из 102');
@@ -1190,8 +1190,9 @@ async function check(browser, width) {
     // Обычное состояние, ₽ по умолчанию
     assert.deepEqual(await value('today'), ['1 980 ₽']);
     assert.equal(await note('today'), '');
-    assert.deepEqual(await value('week'), ['2 980 ₽']);
-    assert.equal(await note('week'), 'с понедельника');
+    // Неделя — семь дней по списку операций: 1 000 ₽ + 10 € × 98
+    assert.deepEqual(await value('week'), ['1 980 ₽']);
+    assert.equal(await note('week'), 'последние 7 дней');
     // Доход: 50 000 ₽ + 100 € × 100 (курс 7-го); переводы между своими не входят
     assert.deepEqual(await value('income'), ['+60 000 ₽']);
     assert.equal(await note('income'), 'поступления на карты за месяц');
@@ -1272,14 +1273,14 @@ async function check(browser, width) {
     // «€»: плитки пересчитываются; доход без курса на 3-е — по валютам как есть
     await pick('EUR');
     assert.deepEqual(await value('today'), ['20,20 €']);
-    assert.deepEqual(await value('week'), ['30,40 €']);
+    assert.deepEqual(await value('week'), ['20,20 €']);
     assert.deepEqual(await value('income'), ['+50 000 ₽', '+100 €']);
     assert.deepEqual(await value('subs'), ['35,10 €']);  // 30 € + 500 ₽ / 98 = 5,10 €
     assert.equal(clean(await delta.textContent()), '▲40% больше к тем же дням прошлого месяца');
-    // Неделя: в доходе только 100 €; сравнение с прошлым месяцем — только при «Месяц»
+    // Неделя: в доходе поступления семи дней; сравнение с прошлым месяцем — только при «Месяц»
     await pick('RUB');
     await period('week');
-    assert.deepEqual(await value('income'), ['+10 000 ₽']);
+    assert.deepEqual(await value('income'), ['+60 000 ₽']);
     assert.equal(await note('income'), 'поступления на карты за неделю');
     assert.equal(await delta.isVisible(), false);
     await period('today');
@@ -1425,7 +1426,7 @@ async function check(browser, width) {
     payload = quietDay();
     await open();
     assert.equal(await note('today'), 'вчера 500 ₽');
-    assert.equal(await note('week'), 'с понедельника', 'Mid-week with spending: no last-week hint');
+    assert.equal(await note('week'), 'последние 7 дней', 'No daily data for the week before: no hint');
     assert.equal(await hint.isVisible(), false, 'Month total is not empty: no hint in the hero');
     await period('today');
     assert.equal(await hint.isVisible(), true);
@@ -1452,7 +1453,8 @@ async function check(browser, width) {
     await open();
     assert.equal(await note('today'), 'вчера трат нет');
 
-    // Понедельник: у «Недели» — прошлая неделя (30 дек. — 5 янв.), с понедельника и в hero при «Неделя»
+    // Понедельник, а список операций не покрывает семь дней (начинается 1 января): неделя с понедельника.
+    // У «Недели» — прошлая неделя (30 дек. — 5 янв.), с понедельника и в hero при «Неделя»
     await page.clock.setSystemTime(new Date('2025-01-06T12:00:00Z'));
     payload = base();
     Object.assign(payload.spend, { as_of: '2025-01-06', today: {}, week: {},
@@ -1505,10 +1507,10 @@ async function check(browser, width) {
     await lastWeekMore.click();
     assert.equal(await page.locator('#money-spend-ops .money-day-ops > li').count(), 28);
     assert.equal(await lastWeekMore.count(), 0);
-    // Среда, на неделе операций нет — прошлая неделя не подставляется: это не начало недели
+    // Среда, за семь дней операций нет — прошлая неделя не подставляется
     await page.clock.setSystemTime(new Date('2025-01-08T12:00:00Z'));
     payload = base();
-    payload.spend.period_ops = payload.spend.period_ops.filter(item => item.date < '2025-01-06');
+    payload.spend.period_ops = payload.spend.period_ops.filter(item => item.date < '2025-01-02');
     await open();
     await period('week');
     assert.equal(await page.locator('#money-ops-fallback').isVisible(), false);
