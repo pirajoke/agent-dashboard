@@ -62,6 +62,10 @@ _SENT = ("query($input: PostsInput!, $after: String) { posts(first: 50, input: $
 _NETWORK = ("query($input: PostsInput!, $after: String) { posts(first: 50, input: $input, after: $after) "
             "{ edges { node { id status via text channelId externalLink createdAt sentAt } } "
             "pageInfo { hasNextPage endCursor } } }")
+# Every post of a channel whatever its state: used to prove that a lost request created nothing.
+_ANY = ("query($input: PostsInput!, $after: String) { posts(first: 50, input: $input, after: $after) "
+        "{ edges { node { id text channelId createdAt assets { id } } } pageInfo { hasNextPage endCursor } } }")
+UNSENT_AFTER = timedelta(hours=1)  # a lost request is not called unsent before this
 NETWORK_WINDOW = timedelta(hours=25)  # how long after the attempt the network's record may appear
 NETWORK_PAGES = 4
 _TRANSIENT = re.compile(
@@ -641,6 +645,68 @@ def find_network_copy(manifest: dict, journal_path: Path, settings: dict, client
         raise
     except PublishError as exc:
         raise CheckLater(str(exc), RATE_LIMIT_WAIT) from None
+
+
+def _plain_words(text: object) -> str:
+    # X rewrites links in its own records, so a link cannot tell two posts apart here.
+    return _same_words(re.sub(r"https?://\S+", " ", str(text or "")))
+
+
+def confirm_unsent(manifest: dict, journal_path: Path, settings: dict, client, *,
+                   now: datetime, dry_run: bool = False) -> None:
+    """Prove that a post with a lost Buffer reply was never created, then let it be sent once more.
+
+    Never sends. Any post of the channel made since the attempt with this text, or with any file
+    uploaded for it, stops this, and so does an answer that cannot be read completely. Only the
+    closed request leaves the journal; its uploaded files stay. With dry_run nothing is written.
+    """
+    with media_direct_publish._locked_journal(journal_path):
+        journal = media_direct_publish._Journal(journal_path, None)
+        state = journal.state
+        if state.get("transport") != "buffer" or state.get("retry_failed") or any(
+                state.get(key) is not None for key in ("receipt", "media_record", "buffer_post", "previous_buffer_post")):
+            raise Rejected("possibly_published")
+        if state.get("pending") is None:
+            return  # The request was never made, or an earlier run already closed it.
+        if state["pending"] != "buffer_post":
+            raise Rejected("possibly_published")
+        attempted = media_direct_publish.parse_timestamp(state.get("pending_at"))
+        if now - attempted < UNSENT_AFTER:
+            raise CheckLater("attempt_too_recent", int(UNSENT_AFTER.total_seconds()))
+        channel_id = settings["channels"][manifest["platform"]]
+        text = _plain_words(manifest["text"] if manifest["platform"] == "x" else manifest["caption"])
+        uploaded = set(state.get("buffer_assets") or [])
+        variables = {"input": {
+            "organizationId": settings["organization_id"],
+            "filter": {"channelIds": [channel_id],
+                       "createdAt": {"start": (attempted - DELIVERY_CLOCK_SKEW).isoformat()}},
+            "sort": [{"field": "createdAt", "direction": "asc"}],
+        }}
+        unread, cursors = CheckLater("buffer_check_failed", RATE_LIMIT_WAIT), set()
+        while True:
+            page = _read(client, _ANY, variables).get("posts")
+            edges = page.get("edges") if isinstance(page, dict) else None
+            info = page.get("pageInfo") if isinstance(page, dict) else None
+            if not isinstance(edges, list) or not isinstance(info, dict):
+                raise unread
+            for edge in edges:
+                node = edge.get("node") if isinstance(edge, dict) else None
+                assets = node.get("assets") if isinstance(node, dict) else None
+                if (not isinstance(assets, list) or not all(isinstance(asset, dict) for asset in assets)
+                        or not isinstance(node.get("text"), str) or node.get("channelId") != channel_id):
+                    raise unread
+                if _plain_words(node["text"]) == text or uploaded & {asset.get("id") for asset in assets}:
+                    raise Rejected("possibly_published")
+            if info.get("hasNextPage") is False:
+                break
+            cursor = info.get("endCursor")
+            if info.get("hasNextPage") is not True or not isinstance(cursor, str) or not cursor or cursor in cursors:
+                raise unread
+            cursors.add(cursor)
+            variables["after"] = cursor
+        if not dry_run:
+            journal.save(pending=None, pending_at=None, unsent_attempt_at=state["pending_at"],
+                         unsent_confirmed_at=now.isoformat())
 
 
 def _recover_delivery(manifest, settings, journal, client, post, channel_id, compacted) -> dict | None:
