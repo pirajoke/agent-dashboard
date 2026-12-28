@@ -308,11 +308,20 @@ def _session_rows(sessions: list[dict]) -> list[dict[str, Any]]:
     return rows
 
 
+def _unread_pull_lists(github: dict | None) -> dict[str, datetime | None]:
+    """Repositories whose PR list the last collection could not read, with the time of the last good read."""
+    if not isinstance(github, dict) or not github.get("ok") or not isinstance(github.get("pr_heads_unread"), list):
+        return {}
+    read_at = github.get("pr_heads_read_at") if isinstance(github.get("pr_heads_read_at"), dict) else {}
+    return {repo: _ts(read_at.get(repo)) for repo in github["pr_heads_unread"] if isinstance(repo, str)}
+
+
 def _branches_without_pr(by_day: dict[str, list[dict]], github: dict | None) -> list[dict[str, Any]]:
     if not isinstance(github, dict) or not github.get("ok"):
         return []
     heads = github.get("pr_heads") if isinstance(github.get("pr_heads"), dict) else {}
     pr_branches = {(repo, pull.get("head")) for repo, pulls in heads.items() for pull in pulls or [] if isinstance(pull, dict)}
+    unread, collected_at = _unread_pull_lists(github), _ts(github.get("collected_at"))
     latest: dict[tuple[str, str], dict[str, Any]] = {}
     for records in by_day.values():
         for record in records:
@@ -333,6 +342,10 @@ def _branches_without_pr(by_day: dict[str, list[dict]], github: dict | None) -> 
     result = []
     for item in latest.values():
         if item["last_activity"] is None:
+            continue
+        # A branch touched after its PR list was read may have a PR that the list does not know.
+        read_at = unread.get(item["repo"], collected_at)
+        if read_at is None or item["last_activity"] > read_at:
             continue
         result.append({**item, "tools": sorted(item["tools"])})
     return result
@@ -752,6 +765,8 @@ def work_projection(root: Path, *, now: datetime | None = None, days: int = DEFA
             "ok": bool(isinstance(github, dict) and github.get("ok")),
             "collected_at": _iso(gh_collected),
             "last_error": github_error.get("reason") if gh_error_current else None,
+            "unread_pr_lists": [{"repo": repo, "read_at": _iso(read_at) if read_at else None}
+                                for repo, read_at in _unread_pull_lists(github).items()],
             **_source_freshness(_iso(gh_collected), now,
                 failed=gh_error_current or (isinstance(github, dict) and github.get("ok") is False)),
         },

@@ -1073,8 +1073,9 @@ def _pr_item(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def collect_github(login: str, since: datetime, repos: set[str],
-                   previous_heads: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+def collect_github(login: str, since: datetime, repos: set[str], previous: dict[str, Any]) -> dict[str, Any]:
+    previous_heads, previous_read_at = (
+        value if isinstance(value, dict) else {} for value in (previous.get("pr_heads"), previous.get("pr_heads_read_at")))
     deadline = time.monotonic() + GITHUB_BUDGET_SECONDS
     token = github_token()
     start = since.date().isoformat()
@@ -1103,16 +1104,19 @@ def collect_github(login: str, since: datetime, repos: set[str],
             repository = item.get("repository") if isinstance(item.get("repository"), dict) else {}
             commits.append({"repo": repository.get("full_name"), "date": committer.get("date")})
         # Head branches let the server tell "branch with a PR" from "branch without one".
-        # A list that could not be read keeps its last known value, and the repository is named as unread.
+        # A list that could not be read keeps its last known value and read time, and the repository is named as unread.
         heads: dict[str, list[dict[str, Any]]] = {}
+        read_at: dict[str, str] = {}
         unread: list[str] = []
         for repo in sorted(repos):
-            pulls = repo_pull_heads(repo, token, deadline)
+            pulls, moment = repo_pull_heads(repo, token, deadline), snapshot["collected_at"]
             if pulls is None:
                 unread.append(repo)
-                pulls = previous_heads.get(repo)
+                pulls, moment = previous_heads.get(repo), previous_read_at.get(repo)
             if pulls is not None:
                 heads[repo] = pulls
+                if moment:
+                    read_at[repo] = moment
     except (urllib.error.URLError, OSError, ValueError) as error:
         reason = "github_auth_failed" if isinstance(error, urllib.error.HTTPError) and error.code in {401, 403} else "github_unavailable"
         return {**snapshot, "ok": False, "reason": reason}
@@ -1122,6 +1126,7 @@ def collect_github(login: str, since: datetime, repos: set[str],
         "open_issues": issues,
         "commits": commits,
         "pr_heads": heads,
+        "pr_heads_read_at": read_at,
         "pr_heads_unread": unread,
     })
     return snapshot
@@ -1233,9 +1238,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.github:
         since_day = (today - timedelta(days=args.backfill_days)).isoformat()
-        previous_heads = _read_day_file(args.out / "github.json").get("pr_heads")
         snapshot = collect_github(args.github_login, datetime.combine(today - timedelta(days=args.backfill_days), datetime.min.time()),
-                                  known_repos(args.out, since_day), previous_heads if isinstance(previous_heads, dict) else {})
+                                  known_repos(args.out, since_day), _read_day_file(args.out / "github.json"))
         if snapshot.get("ok") or not (args.out / "github.json").exists():
             write_json(args.out / "github.json", snapshot)
         else:

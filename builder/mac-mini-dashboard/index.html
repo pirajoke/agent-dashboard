@@ -30178,14 +30178,17 @@ function mmOpenHistoryDay(day, smooth = false) {
   row.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
 }
 
+function mmSourceTime(iso) {
+  const date = iso ? new Date(iso) : null;
+  return date && Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat('ru-RU', {timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false}).format(date)
+    : '';
+}
+
 function mmSourceDescription(source, name) {
   const labels = {live: 'актуально', stale: 'устарело', unknown: 'актуальность неизвестна', unavailable: 'недоступно'};
   const status = labels[source?.state] || labels.unknown;
-  const date = source?.collected_at ? new Date(source.collected_at) : null;
-  const time = date && Number.isFinite(date.getTime())
-    ? new Intl.DateTimeFormat('ru-RU', {timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false}).format(date)
-    : 'нет даты сбора';
-  return `${name} — ${status}, ${time}`;
+  return `${name} — ${status}, ${mmSourceTime(source?.collected_at) || 'нет даты сбора'}`;
 }
 
 function mmRenderSources() {
@@ -30194,6 +30197,9 @@ function mmRenderSources() {
   machines.forEach(m => parts.push(mmSourceDescription(m, m.machine === 'chatgpt' ? 'Выгрузка ChatGPT' : m.machine)));
   const github = dailyWorkData?.sources?.github;
   if (github) parts.push(mmSourceDescription(github, 'GitHub'));
+  const unread = github?.unread_pr_lists || [];
+  if (unread.length) parts.push(`список PR не прочитан: ${unread.map(({repo, read_at}) =>
+    `${repo.split('/').pop()} (${read_at ? `данные от ${mmSourceTime(read_at)}` : 'время чтения неизвестно'})`).join(', ')}`);
   parts.push('время по Парижу', 'облачные сессии claude.ai/code не учитываются');
   document.getElementById('mm-sources').textContent = parts.join(' · ');
 }

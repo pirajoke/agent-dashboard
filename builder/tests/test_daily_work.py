@@ -478,7 +478,8 @@ class CollectorParsingTest(unittest.TestCase):
                  "b/two": [{"number": 2, "head": "old-two", "state": "open"}]}
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            (out / "github.json").write_text(json.dumps({"ok": True, "pr_heads": known}), encoding="utf-8")
+            (out / "github.json").write_text(json.dumps({"ok": True, "pr_heads": known, "pr_heads_read_at": {
+                "a/one": "2026-12-01T00:00:00Z", "b/two": "2026-12-01T00:00:00Z"}}), encoding="utf-8")
             with patch.object(COLLECTOR, "CLAUDE_DIRS", []), patch.object(COLLECTOR, "CODEX_DIRS", []), \
                     patch.object(COLLECTOR, "github_token", return_value="t"), \
                     patch.object(COLLECTOR, "known_repos", return_value={"a/one", "b/two", "c/new"}), \
@@ -501,6 +502,8 @@ class CollectorParsingTest(unittest.TestCase):
         snapshot = self._collect_over_known_repos(github_get)
         self.assertEqual({repo: [pull["head"] for pull in pulls] for repo, pulls in snapshot["pr_heads"].items()},
                          {"a/one": ["new-one"], "b/two": ["old-two"]})
+        self.assertEqual(snapshot["pr_heads_read_at"],
+                         {"a/one": snapshot["collected_at"], "b/two": "2026-12-01T00:00:00Z"})
         self.assertEqual(snapshot["pr_heads_unread"], ["b/two", "c/new"])
 
     def test_slow_github_stops_at_the_time_budget(self):
@@ -520,20 +523,27 @@ class CollectorParsingTest(unittest.TestCase):
         self.assertEqual(snapshot["pr_heads_unread"], ["b/two", "c/new"])
 
     def test_slow_search_gives_up_at_the_time_budget(self):
-        now = [0.0]
-        asked = []
+        # Three PR searches, then open issues, then commits: the budget may run out during any of them.
+        order = ["/search/issues"] * 4 + ["/search/commits"]
+        for slow in range(1, 6):
+            now = [0.0]
+            asked = []
 
-        def slow_get(path, token, params=None):
-            asked.append(path)
-            now[0] += COLLECTOR.GITHUB_BUDGET_SECONDS
-            return {"items": []}
+            def slow_get(path, token, params=None):
+                asked.append(path)
+                if len(asked) == slow:
+                    now[0] += COLLECTOR.GITHUB_BUDGET_SECONDS
+                return {"items": []}
 
-        with patch.object(COLLECTOR, "github_token", return_value="t"), \
-                patch.object(COLLECTOR.time, "monotonic", side_effect=lambda: now[0]), \
-                patch.object(COLLECTOR, "github_get", side_effect=slow_get):
-            snapshot = COLLECTOR.collect_github("m", datetime(2026, 12, 1), {"a/one"}, {})
-        self.assertEqual((snapshot["ok"], snapshot["reason"]), (False, "github_unavailable"))
-        self.assertEqual(asked, ["/search/issues"])
+            with self.subTest(slow=slow), patch.object(COLLECTOR, "github_token", return_value="t"), \
+                    patch.object(COLLECTOR.time, "monotonic", side_effect=lambda: now[0]), \
+                    patch.object(COLLECTOR, "github_get", side_effect=slow_get):
+                snapshot = COLLECTOR.collect_github("m", datetime(2026, 12, 1), {"a/one"}, {})
+                self.assertEqual(asked, order[:slow])
+                if slow < 5:
+                    self.assertEqual((snapshot["ok"], snapshot["reason"]), (False, "github_unavailable"))
+                else:
+                    self.assertEqual(snapshot["pr_heads_unread"], ["a/one"])
 
     def test_broken_last_snapshot_does_not_stop_the_run(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -626,6 +636,39 @@ class ProjectionTest(unittest.TestCase):
         self.assertIn(("branch", "stale/branch"), forgot)
         self.assertEqual(len(payload["series"]), 30)
         self.assertEqual(payload["traction"]["last_7"]["prs_merged"], 1)
+
+    def _with_unread_jarvis(self, read_at):
+        github = json.loads((self.root / "github.json").read_text(encoding="utf-8"))
+        github.update({"pr_heads_unread": ["pirajoke/jarvis"], "pr_heads_read_at": read_at})
+        (self.root / "github.json").write_text(json.dumps(github), encoding="utf-8")
+        payload = work_projection(self.root, now=self.now, owner=True)
+        branches = {item["branch"] for item in payload["dropped"] + payload["forgot"] if item["kind"] == "branch"}
+        return branches, payload["sources"]["github"]["unread_pr_lists"]
+
+    def test_unread_pull_list_is_shown_and_makes_no_false_branches(self):
+        # old/idea was last touched on 2026-10-05 at 09:20.
+        branches, unread = self._with_unread_jarvis({"pirajoke/jarvis": "2026-10-05T08:00:00Z"})
+        self.assertNotIn("old/idea", branches)
+        self.assertIn("stale/branch", branches)  # another repository, read as usual
+        self.assertEqual(unread, [{"repo": "pirajoke/jarvis", "read_at": "2026-10-05T08:00:00Z"}])
+        branches, _ = self._with_unread_jarvis({"pirajoke/jarvis": "2026-10-06T08:00:00Z"})
+        self.assertIn("old/idea", branches)  # the list was read after the last work on the branch
+        self._with_unread_jarvis(None)  # a snapshot from before read times were kept
+        branches, unread = self._with_unread_jarvis({})
+        self.assertNotIn("old/idea", branches)
+        self.assertEqual(unread, [{"repo": "pirajoke/jarvis", "read_at": None}])
+        public = work_projection(self.root, now=self.now, owner=False)
+        self.assertNotIn("jarvis", json.dumps(public, ensure_ascii=False))
+
+    def test_old_snapshot_makes_no_false_branches(self):
+        # Search refused for days: the whole last snapshot stays, with no list named as unread.
+        github = json.loads((self.root / "github.json").read_text(encoding="utf-8"))
+        github["collected_at"] = "2026-10-05T08:00:00Z"
+        (self.root / "github.json").write_text(json.dumps(github), encoding="utf-8")
+        payload = work_projection(self.root, now=self.now, owner=True)
+        branches = {item["branch"] for item in payload["dropped"] + payload["forgot"] if item["kind"] == "branch"}
+        self.assertNotIn("old/idea", branches)
+        self.assertIn("stale/branch", branches)
 
     def test_public_projection_has_numbers_only(self):
         payload = work_projection(self.root, now=self.now, owner=False)
@@ -1102,7 +1145,8 @@ const dailyWorkData={sources:{machines:[
 {machine:'Mini fixture',state:'live',collected_at:'2026-10-19T16:00:00Z',age_seconds:600},
 {machine:'Pro fixture',state:'stale',collected_at:'2026-10-19T08:00:00Z',age_seconds:29400},
 {machine:'Unknown fixture',state:'unknown',collected_at:null,age_seconds:null}],
-github:{ok:false,state:'unavailable',collected_at:null,age_seconds:null}}};
+github:{ok:false,state:'unavailable',collected_at:null,age_seconds:null,unread_pr_lists:[
+{repo:'pirajoke/kept',read_at:'2026-10-18T10:00:00Z'},{repo:'pirajoke/never',read_at:null}]}}};
 const infraData={machines:[]};
 function mmAgo(){return 'old relative formatter';}
 ''' + "\n".join(functions) + "\nmmRenderSources();process.stdout.write(JSON.stringify(target.textContent));"
@@ -1115,6 +1159,7 @@ function mmAgo(){return 'old relative formatter';}
         self.assertRegex(text, r"(?i)Pro fixture[^·]*устар")
         self.assertRegex(text, r"(?i)Unknown fixture[^·]*(?:неизвест|нет дат)")
         self.assertRegex(text, r"(?i)GitHub[^·]*(?:недоступ|ошиб)")
+        self.assertRegex(text, r"список PR не прочитан: kept \(данные от 18\.10, 12:00\), never \(время чтения неизвестно\)")
         self.assertIn("18:00", text, "16:00 UTC must display as 18:00 Paris on this date")
         self.assertNotIn("old relative formatter", text)
 
