@@ -8433,14 +8433,29 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #section-growth { --gr-hero: var(--mm-surface); --gr-hero-ink: var(--mm-ink); --gr-hero-muted: var(--mm-muted); --gr-night: var(--mm-surface); --gr-night-cell: color-mix(in srgb, var(--mm-ink) 7%, transparent); } }
 .gr-card { border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 22px; }
 .gr-night .gr-link { color: var(--mm-accent); }
+/* «К оплате»: Max 28.12 — значок организации слева и строки по странам с подписью страны над группой */
+#section-money .money-due-main { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; align-items: center; }
+#section-money .money-due-main > .money-org { grid-row: 1 / span 2; }
+#section-money .money-due-main > :not(.money-org) { grid-column: 2; }
+#section-money .money-org { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; font-size: 14px; font-weight: 800; letter-spacing: -.02em;
+  color: hsl(var(--org-h) 45% 82%); background: hsl(var(--org-h) 30% 26%); border: 1px solid hsl(var(--org-h) 30% 36%); }
+#section-money .money-org[data-len="3"] { font-size: 10.5px; }
+#section-money .money-org[data-len="2"] { font-size: 12.5px; }
+:root:not([data-theme="dark"]) #section-money .money-org { color: hsl(var(--org-h) 45% 30%); background: hsl(var(--org-h) 45% 90%); border-color: hsl(var(--org-h) 35% 80%); }
+#section-money .money-due-list > li[data-country-head] { position: relative; padding-top: 38px; }
+#section-money .money-due-list > li[data-country-head]::before { content: attr(data-country-head); position: absolute; left: 0; top: 12px;
+  font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--g-muted); }
+#section-money .money-due-list > li[data-country-head]:first-child { padding-top: 26px; }
+#section-money .money-due-list > li[data-country-head]:first-child::before { top: 0; }
 /* «Деньги»: Max 28.12 «сделай поменьше» про карточку дня — без пустоты над суммой, цифра меньше; карточка — полоса над графиком */
 @media (min-width: 761px) { #section-money .money-top { grid-template-columns: minmax(0, 1fr) !important; } }
 /* Max 28.12 «очень много места занимает, давай вбок»: на широком экране сумма дня слева, график справа, одной полосой */
 @media (min-width: 1181px) {
-  #section-money .money-top { grid-template-columns: minmax(250px, 4fr) minmax(0, 8fr) !important; align-items: stretch; }
-  #section-money .money-top > .money-hero { grid-template-columns: minmax(0, 1fr) !important; align-content: center; }
+  /* Max 28.12 «тут много места пустого»: карточка суммы по ширине содержимого, строки разнесены по высоте */
+  #section-money .money-top { grid-template-columns: minmax(320px, max-content) minmax(0, 1fr) !important; align-items: stretch; }
+  #section-money .money-top > .money-hero { grid-template-columns: minmax(0, 1fr) !important; align-content: space-between; row-gap: 14px; padding: 18px 22px; }
   #section-money .money-top > .money-hero #money-usual { padding-bottom: 0; }
-  #section-money .money-top > .money-hero .money-activity-total .money-summary-line:first-child b:first-child { font-size: clamp(24px, calc(150cqi / var(--len, 8)), 46px) !important; white-space: nowrap; } }
+  #section-money .money-top > .money-hero .money-activity-total .money-summary-line:first-child b:first-child { font-size: clamp(24px, calc(150cqi / var(--len, 8)), 60px) !important; white-space: nowrap; } }
 #section-money .money-hero { min-height: 0 !important; display: grid !important; grid-template-columns: auto minmax(0, 1fr); align-items: end; column-gap: 28px; row-gap: 6px; justify-content: start; }
 #section-money .money-hero > :not(.money-activity-header):not(#money-usual) { grid-column: 1 / -1; }
 #section-money .money-hero-caption { margin: 0 !important; }
@@ -8479,6 +8494,10 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 // greps for Russian page text don't hit the dictionary. Keys are exact page text or a piece of it.
 // The switch itself is near the end of the page (cc-i18n-engine); builder/i18n_missing.py lists text without English.
 window.CC_I18N_EN = {
+"\ud83c\uddeb\ud83c\uddf7 \u0424\u0440\u0430\u043d\u0446\u0438\u044f": "\ud83c\uddeb\ud83c\uddf7 France",
+"\ud83c\uddf7\ud83c\uddfa \u0420\u043e\u0441\u0441\u0438\u044f": "\ud83c\uddf7\ud83c\uddfa Russia",
+"\ud83c\udf0d \u0414\u0440\u0443\u0433\u0438\u0435": "\ud83c\udf0d Other",
+"\u0424\u041d\u0421": "Tax service",
 "\u041a\u0443\u0434\u0430 \u0443\u0448\u043b\u0430 \u043d\u0435\u0434\u0435\u043b\u044f": "Where the week went",
 "\u041e\u0441\u0442\u0430\u043b\u044c\u043d\u043e\u0435": "Other",
 "\u0421\u043a\u043e\u043b\u044c\u043a\u043e \u043f\u043e\u0442\u0440\u0430\u0447\u0435\u043d\u043e \u0438 \u0447\u0442\u043e \u043f\u043e\u0440\u0430 \u043e\u043f\u043b\u0430\u0442\u0438\u0442\u044c.": "What was spent and what is due.",
@@ -22407,9 +22426,34 @@ document.addEventListener('click', event => {
   if (button) moneyMark(button.dataset.id, button.dataset.moneyMark, button);
 });
 const MONEY_SRC = { sms: 'SMS', mail: 'Почта', applepay: 'Apple Pay', financial_os: 'Financial OS', taxes: 'Налоги', telegram: 'Telegram' };
+// Макс 28.12 «значки организаций добавь» и «раскидай по странам»: кружок с буквой организации, строки по странам
+const MONEY_ORG_FR = /\b(urssaf|impots?|dgfip|caf|cpam|ameli|edf|engie|free|sfr|orange|bouygues|navigo|ratp|sncf|boursorama|qonto|la poste)\b/i;
+const MONEY_COUNTRY = { FR: '🇫🇷 Франция', RU: '🇷🇺 Россия', other: '🌍 Другие' };
+function moneyDueOrg(d) {
+  const title = String(d.title || '').replace(/^(счёт|счет|оплата|налог)\s*:\s*/i, '');
+  const name = String(d.org || title.split(/\s*[:·]\s*/)[0] || d.title || '').trim();
+  return /^налог/i.test(name) ? 'ФНС' : name;
+}
+function moneyDueCountry(d) {
+  const code = String(d.country || '').toUpperCase();
+  if (code === 'FR' || code === 'RU') return code;
+  const text = `${d.title || ''} ${d.org || ''}`;
+  if (MONEY_ORG_FR.test(text) || d.currency === 'EUR') return 'FR';
+  if (d.currency === 'RUB' || /[а-яё]/i.test(moneyDueOrg(d))) return 'RU';
+  return 'other';
+}
+function moneyOrgBadge(name) {
+  const letters = [...String(name).replace(/[^\p{L}\p{N}]/gu, '')].slice(0, String(name).length <= 4 ? 3 : 1).join('').toUpperCase() || '·';
+  const hue = [...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 17);
+  return `<span class="money-org" aria-hidden="true" style="--org-h:${hue}" data-len="${[...letters].length}">${mediaEsc(letters)}</span>`;
+}
 function moneyDueRows(items) {
-  return items.map(d => `<li data-status="${mediaEsc(d.status)}">`
-    + `${moneyIcon(MONEY_DUE_ICON[d.kind] || 'purchase')}<div class="money-op-main"><b>${mediaEsc(d.title)}</b>`
+  const order = ['FR', 'RU', 'other'];
+  const sorted = items.map((d, i) => ({ d, i, c: moneyDueCountry(d) })).sort((a, b) => order.indexOf(a.c) - order.indexOf(b.c) || a.i - b.i);
+  const split = new Set(sorted.map(x => x.c)).size > 1;
+  return sorted.map(({ d, c }, n) => `<li data-status="${mediaEsc(d.status)}" data-country="${c}"`
+    + `${split && (!n || sorted[n - 1].c !== c) ? ` data-country-head="${mediaEsc(MONEY_COUNTRY[c])}"` : ''}>`
+    + `${moneyIcon(MONEY_DUE_ICON[d.kind] || 'purchase')}<div class="money-op-main money-due-main">${moneyOrgBadge(moneyDueOrg(d))}<b>${mediaEsc(d.title)}</b>`
     + `<span>${mediaEsc([MONEY_DUE_STATUS[d.status] || d.status, d.note].filter(Boolean).join(' · '))}</span></div>`
     + `<div class="money-due-right"><b>${mediaEsc(typeof d.amount === 'number' ? moneyFmt(d.amount, d.currency) : '—')}</b>`
     + `<span class="money-muted">${mediaEsc(d.due ? moneyDay(d.due) : '')}</span></div>`
