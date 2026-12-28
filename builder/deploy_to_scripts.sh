@@ -21,6 +21,7 @@ cp "$SRC_DIR/main_manager_status_publisher.py" "$SCRIPTS_DIR/main_manager_status
 cp "$SRC_DIR/daily_work_collector.py" "$SCRIPTS_DIR/daily_work_collector.py"
 cp "$SRC_DIR/infra_change_collector.py" "$SCRIPTS_DIR/infra_change_collector.py"
 cp "$SRC_DIR/live_sessions_collector.py" "$SCRIPTS_DIR/live_sessions_collector.py"
+cp "$SRC_DIR/live_session_reply.py" "$SCRIPTS_DIR/live_session_reply.py"
 cp "$SRC_DIR/media_direct_publish.py" "$SCRIPTS_DIR/media_direct_publish.py"
 cp "$SRC_DIR/media_schedule_worker.py" "$SCRIPTS_DIR/media_schedule_worker.py"
 cp "$SRC_DIR/media_day_report.py" "$SCRIPTS_DIR/media_day_report.py"
@@ -81,7 +82,7 @@ python3 -m py_compile context_retell.py
 python3 -m py_compile docxx_suggest.py
 python3 -m py_compile claude_mode_switch.py ru_vpn_switch.py
 python3 -m py_compile retire_job_mail.py
-python3 -m py_compile live_sessions_collector.py
+python3 -m py_compile live_sessions_collector.py live_session_reply.py
 python3 -m py_compile media_direct_publish.py media_schedule_worker.py media_day_report.py media_buffer_setup.py
 python3 build-agent-dashboard.py
 

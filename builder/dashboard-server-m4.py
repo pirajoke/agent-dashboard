@@ -60,6 +60,7 @@ from dashboard_builder.machine_layout import MAX_BODY_BYTES as MACHINE_LAYOUT_MA
 from dashboard_builder.ui_prefs import MAX_BODY_BYTES as UI_PREFS_MAX_BYTES, load_prefs as load_ui_prefs, save_prefs as save_ui_prefs
 from dashboard_builder.platform_cards import MAX_BODY_BYTES as PLATFORM_CARDS_MAX_BYTES, change_cards, load_cards
 from dashboard_builder.live_sessions import projection as live_sessions_projection
+from dashboard_builder import live_replies
 from dashboard_builder import work_board
 from dashboard_builder.workspace_counts import workspace_counts, mini_queue, crm_view
 from dashboard_builder.owner_todo import MAX_BODY_BYTES as OWNER_TODO_MAX_BYTES, change_items as change_owner_todo, load_items as load_owner_todo
@@ -144,6 +145,10 @@ MEDIA_LINKEDIN_ACTIONS = {
 }
 CAMPUS_ARCHIVE_FILE = HOME / ".agent-bridge" / "campus-archive.json"
 LIVE_SESSIONS_DIR = HOME / ".agent-bridge" / "live-sessions"
+# Max's answers to waiting sessions (2026-12-28). Only this machine's sessions can be answered here.
+LIVE_REPLIES_DIR = HOME / ".agent-bridge" / "live-replies"
+LIVE_REPLY_MACHINE = os.environ.get("LIVE_REPLY_MACHINE", "mac-mini")
+LIVE_REPLY_RUNNER = Path(__file__).resolve().parent / "live_session_reply.py"
 AGENT_TASK_STATUS_FILE = HOME / ".agent-bridge" / "agent-tasks" / "status.json"
 DAILY_WORK_DIR = HOME / ".agent-bridge" / "daily-work"
 # «Итоги недели» (Mark 2026-11-07): the weekly digest history and «Собрать сводку сейчас».
@@ -2629,6 +2634,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if parsed.path == '/api/jarvis/pipeline/run':
             self._handle_jarvis_pipeline_run()
             return
+        if parsed.path == '/api/live-sessions/reply':
+            self._handle_live_session_reply()
+            return
 
         if self._is_public_request():
             self._json_response(403, {"error": "public_dashboard_read_only"})
@@ -3662,6 +3670,32 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         self._json_response(202, {'state': 'pending', 'id': request_id, 'action': action})
 
+    def _handle_live_session_reply(self):
+        # Max 2026-12-28 «сделай, чтобы я мог сразу давать ок»: an answer from the session window goes to
+        # the waiting session as its next prompt. Owner only, same guard as the other owner writes.
+        body = self._platform_owner_body(live_replies.TEXT_LIMIT * 4 + 512)
+        if body is None:
+            return
+        if not isinstance(body, dict):
+            self._json_response(400, {'error': 'invalid_request'})
+            return
+        try:
+            text = live_replies.clean_text(body.get('text'))
+            session = live_replies.find_session(
+                LIVE_SESSIONS_DIR, LIVE_REPLY_MACHINE, str(body.get('tool') or ''), str(body.get('id') or ''))
+            record = live_replies.create(LIVE_REPLIES_DIR, LIVE_REPLY_MACHINE, session, text)
+        except live_replies.ReplyRefused as refused:
+            self._json_response(refused.status, {'error': refused.code})
+            return
+        except OSError:
+            self._json_response(503, {'error': 'replies_unavailable'})
+            return
+        if not _start_live_reply(record['id']):
+            live_replies.update(LIVE_REPLIES_DIR, record['id'], state='failed', detail='runner_not_started')
+            self._json_response(503, {'error': 'runner_not_started'})
+            return
+        self._json_response(202, {'state': 'sending', 'id': record['id'], 'answer': live_replies.public(record)})
+
     def _handle_owner_todo_save(self):
         body = self._platform_owner_body(OWNER_TODO_MAX_BYTES)
         if body is None:
@@ -4350,7 +4384,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not self._decision_owner_authorized():
                 self._json_response(401, {'error': 'owner_token_required', 'state': 'owner_required', 'sessions': []})
                 return
-            self._json_response(200, live_sessions_projection(LIVE_SESSIONS_DIR))
+            self._json_response(200, live_sessions_projection(
+                LIVE_SESSIONS_DIR, replies_dir=LIVE_REPLIES_DIR, local_machine=LIVE_REPLY_MACHINE))
             return
         if parsed.path == '/api/work/board':
             # «Решения» as a kanban of sessions and PRs with their history (Mark 2026-12-07). Counts without the owner.
@@ -4692,6 +4727,17 @@ python3 ~/scripts/orchestrator_tokens.py update codex 23 '$46' '200' 'Apr 15'
         pass
 
 AGENT_TASK_RUNNER_LABEL = "com.pirajoke.agent-task-runner"
+
+
+def _start_live_reply(request_id, start=subprocess.Popen):
+    """Run live_session_reply.py for one answer, apart from the server, so a long Codex turn holds nothing."""
+    try:
+        start([sys.executable, str(LIVE_REPLY_RUNNER), request_id, "--dir", str(LIVE_REPLIES_DIR)],
+              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+              start_new_session=True, cwd=str(LIVE_REPLY_RUNNER.parent))
+        return True
+    except OSError:
+        return False
 
 
 def _kick_agent_runner(start=subprocess.Popen):

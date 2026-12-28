@@ -370,6 +370,8 @@ def _session(tool: str, session_id: str, title: str | None, cwd: str | None, bra
         "approval": approval,
         "link": link,
         "resume": resume,
+        # Where the session runs, so the Mac mini can send it Max's answer (2026-12-28). Not served to the page.
+        "cwd": cwd if isinstance(cwd, str) and cwd.startswith("/") else None,
     }
 
 
