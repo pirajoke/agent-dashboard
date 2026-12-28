@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import http.client
 import json
 import subprocess
 import sys
@@ -230,7 +231,7 @@ def run(*, now: datetime | None = None, root: Path = DAILY_WORK_DIR, todo_file: 
                 for part in parts:
                     send(config, part, opener)
                 result.update(ok=True, sent=True, sent_day=day)
-            except (OSError, ValueError, RuntimeError, urllib.error.URLError) as error:
+            except (OSError, ValueError, RuntimeError, urllib.error.URLError, http.client.HTTPException) as error:
                 reason = str(error).replace(config["bot_token"], "[token]")
                 result.update(ok=False, sent=False, reason=reason[:200])
     status.update(result)

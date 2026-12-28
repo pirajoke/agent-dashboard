@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import http.server
 import json
 import os
@@ -778,8 +779,12 @@ def _bridge_request_live(method: str, path: str, payload: dict | None = None) ->
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(f"{BRIDGE_API_URL}{path}", data=data, method=method, headers=headers)
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        raw = resp.read().decode("utf-8")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            raw = resp.read().decode("utf-8")
+    except http.client.HTTPException as error:
+        # A reply cut off midway is a lost connection for every caller.
+        raise ConnectionError(f"reply cut off: {type(error).__name__}") from error
     return json.loads(raw) if raw else {}
 
 
@@ -1278,8 +1283,12 @@ def _health_request_live(method: str, path: str, payload: dict | None = None) ->
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(f"{HEALTH_API_URL}{path}", data=data, method=method, headers=headers)
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        raw = resp.read().decode("utf-8")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            raw = resp.read().decode("utf-8")
+    except http.client.HTTPException as error:
+        # A reply cut off midway is a lost connection for every caller.
+        raise ConnectionError(f"reply cut off: {type(error).__name__}") from error
     return json.loads(raw) if raw else {}
 
 
