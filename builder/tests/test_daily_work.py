@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 
@@ -391,6 +393,28 @@ class CollectorParsingTest(unittest.TestCase):
                                    "pull_request": {"merged_at": None}})
         self.assertNotIn("sk-proj", item["body"])
         self.assertLessEqual(len(item["body"]), COLLECTOR.PR_BODY_LIMIT)
+
+    def test_rate_limit_is_not_reported_as_a_failed_login(self):
+        def reason(status, headers, body):
+            refusal = urllib.error.HTTPError("https://api.github.com/x", status, "refused", headers, io.BytesIO(body))
+            with tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(COLLECTOR, "CLAUDE_DIRS", []), patch.object(COLLECTOR, "CODEX_DIRS", []), \
+                    patch.object(COLLECTOR, "github_token", return_value="t"), \
+                    patch.object(COLLECTOR.urllib.request, "urlopen", side_effect=refusal):
+                COLLECTOR.main(["--out", tmp, "--machine", "m", "--github", "--no-chatgpt-export"])
+                return json.loads((Path(tmp) / "github.json").read_text())["reason"]
+
+        # What GitHub sent on 2026-12-28 after 30 searches in a minute: 403, no Retry-After.
+        self.assertEqual(reason(403, {"X-RateLimit-Remaining": "0"}, b'{"message": "API rate limit exceeded"}'),
+                         "github_rate_limited")
+        self.assertEqual(reason(403, {"Retry-After": "60"}, b""), "github_rate_limited")
+        self.assertEqual(reason(403, {"X-RateLimit-Remaining": "12"},
+                                b'{"message": "You have exceeded a secondary rate limit."}'), "github_rate_limited")
+        self.assertEqual(reason(429, {}, b""), "github_rate_limited")
+        self.assertEqual(reason(401, {}, b'{"message": "Bad credentials"}'), "github_auth_failed")
+        self.assertEqual(reason(403, {"X-RateLimit-Remaining": "4990"},
+                                b'{"message": "Resource not accessible by personal access token"}'), "github_auth_failed")
+        self.assertEqual(reason(502, {}, b""), "github_unavailable")
 
     def test_old_day_files_are_upgraded_without_losing_sessions(self):
         os.environ["TZ"] = "UTC"

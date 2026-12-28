@@ -24,6 +24,7 @@ so ~/ChatGPT-export is the dependable place.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -1028,6 +1029,19 @@ def repo_pull_heads(repo: str, token: str) -> list[dict[str, Any]] | None:
     return None
 
 
+def github_failure_reason(error: Exception) -> str:
+    if not isinstance(error, urllib.error.HTTPError) or error.code not in {401, 403, 429}:
+        return "github_unavailable"
+    # GitHub answers 403 both to a refused token and to a spent limit; search allows 30 requests a minute.
+    if error.code == 429 or error.headers.get("Retry-After") or error.headers.get("X-RateLimit-Remaining") == "0":
+        return "github_rate_limited"
+    try:
+        limited = b"rate limit" in error.read().lower()
+    except (OSError, http.client.HTTPException):
+        limited = False
+    return "github_rate_limited" if limited else "github_auth_failed"
+
+
 def _issue_repo(item: dict[str, Any]) -> str | None:
     url = item.get("repository_url")
     if isinstance(url, str) and "/repos/" in url:
@@ -1086,8 +1100,7 @@ def collect_github(login: str, since: datetime, repos: set[str]) -> dict[str, An
             if pulls is not None:
                 heads[repo] = pulls
     except (urllib.error.URLError, OSError, ValueError) as error:
-        reason = "github_auth_failed" if isinstance(error, urllib.error.HTTPError) and error.code in {401, 403} else "github_unavailable"
-        return {**snapshot, "ok": False, "reason": reason}
+        return {**snapshot, "ok": False, "reason": github_failure_reason(error)}
     snapshot.update({
         "ok": True,
         "prs": sorted(prs.values(), key=lambda pr: pr.get("created_at") or ""),
