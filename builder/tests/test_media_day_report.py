@@ -33,6 +33,9 @@ class ReportTest(unittest.TestCase):
         env = patch.dict(os.environ, {"CONTENT_FACTORY_DB": str(self.db)})
         env.start()
         self.addCleanup(env.stop)
+        stats = patch.object(cli, "stats_lines", return_value=[])  # live measurements stay out of tests
+        stats.start()
+        self.addCleanup(stats.stop)
         self.config = {}
         for key, lane in media_schedule_runtime.LANES.items():
             raw = {"account": lane.account or "fixture_art", "timezone": "Europe/Paris", "week": WEEK}
@@ -113,7 +116,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual((first["time"], first["url"], first["metrics"]), ("00:03", url, {"views": 21, "comments": 0}))
         self.assertEqual(first["note"], "Из вчерашнего плана")
         self.assertEqual(data["totals"]["progress"], "Вышло 1/1 · +1 из вчерашнего плана")
-        self.assertIn("Вышло 1/1 · +1 из вчерашнего плана", cli.render(data))
+        self.assertIn("**Медиа 17.12: вышло 1/1 · +1 из вчерашнего плана**", cli.render(data))
         self.assertNotIn("metrics", legacy)
         self.assertEqual(legacy["note"], "Время по расписанию")
         self.assertEqual(lanes["instagram-ai"]["plan"], 0)
@@ -132,8 +135,9 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(lane["plan"], 2)
         self.assertEqual(len(lane["failed"]), 2)
         self.assertEqual(lane["published"], [])
-        self.assertIn("Instagram · Вышло 0 из 2", cli.render(data))
-        self.assertTrue(cli.render(data).startswith("⚠️ Не вышло 2 · Instagram ограничил публикации"))
+        text = cli.render(data)
+        self.assertTrue(text.startswith("📋 **Медиа 17.12: вышло 0 из 2**"))
+        self.assertIn("⚠️ **Не вышло**\n• AI Singularity, Instagram: ", text)
 
     def test_at_0045_only_future_slots_and_no_failure_warning(self):
         night = datetime(2026, 12, 16, 23, 45, tzinfo=timezone.utc)
@@ -148,7 +152,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(today["totals"]["failed"], 0)
         self.assertEqual(lanes["instagram"]["progress"], "Впереди 2 · ближайший 13:00")
         self.assertEqual(len(lanes["instagram"]["queued"]), 2)
-        self.assertTrue(cli.render(today).startswith("✅ Всё по плану\n"))
+        self.assertNotIn("Не вышло", cli.render(today))
         self.assertNotIn("0/2", cli.render(today))
         yesterday, _ = self.get("yesterday", now=night)
         self.assertEqual(yesterday["totals"]["progress"], "0/1")
@@ -188,7 +192,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual([item["title"] for item in lanes["instagram"]["failed"]],
                          ["Surprised!", "Пейзаж", "Другая студия · Название", "· Часть названия"])
         message = cli.render(data)
-        self.assertIn("Surprised!, Пейзаж", message)
+        self.assertIn("Surprised!; Пейзаж", message)
         self.assertNotIn("Art Euphoria Club", message)
 
     def test_legacy_no_free_slot_matches_only_its_lanes_recorded_restriction(self):
@@ -205,7 +209,7 @@ class ReportTest(unittest.TestCase):
                          ["Не нашлось свободного времени", "Не вышло: Instagram ограничил публикации",
                           "Не удалось отправить пост"])
         self.assertEqual(lanes["instagram"]["failed"][0]["note"], "Не нашлось свободного времени")
-        self.assertIn("Не вышло: Instagram ограничил публикации", cli.render(current))
+        self.assertIn("Пост во время паузы. Причина: Instagram ограничил публикации", cli.render(current))
         _, historical = self.get("yesterday", now=NOW + timedelta(days=1, hours=1))
         self.assertEqual(historical["instagram-ai"]["failed"][1]["note"], "Не вышло: Instagram ограничил публикации")
 
@@ -320,11 +324,9 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(data["status"], "⏸ Instagram на паузе до 11:00 завтра · Art Euphoria")
         self.assertEqual(data["tone"], "pause")
         self.assertEqual(art["moved"][0]["note"], "Перенесено на 18.12: Instagram ограничил публикации")
-        telegram = cli.render(data)
-        self.assertTrue(telegram.startswith(data["status"] + "\n"))
-        self.assertNotIn("Всё по плану", telegram)
+        telegram = cli.render(data, (), now)
+        self.assertIn("Art Euphoria, Instagram (пауза до 18.12 11:00), перенесено на 18.12: Пост на вечер", telegram)
         self.assertNotIn("ближайший 20:00", telegram)
-        self.assertIn("Перенесено на 18.12: Instagram ограничил публикации — Пост на вечер", telegram)
         _, later = self.get(now=day + timedelta(hours=21))
         self.assertEqual(later["instagram"]["moved"], art["moved"])
         _, tomorrow = self.get(now=day + timedelta(days=1, hours=12))
@@ -373,9 +375,9 @@ class ReportTest(unittest.TestCase):
         self.assertEqual([item["note"] for item in lanes["instagram"]["failed"]],
                          ["Instagram ограничил публикации", "Не вышло: Instagram ограничил публикации",
                           "Не вышло: Instagram ограничил публикации"])
-        headline = cli.render(report_data).splitlines()[0]
-        self.assertTrue(headline.endswith("⚠️ Не вышло 3 · Instagram ограничил публикации"))
-        self.assertEqual(headline.count("Instagram ограничил публикации"), 1)
+        text = cli.render(report_data)
+        self.assertIn("⚠️ **Не вышло**\n• Art Euphoria, Instagram: ", text)
+        self.assertEqual(text.count("Instagram ограничил публикации"), 1)
 
     def test_restriction_without_a_free_slot_keeps_the_schedule_reason(self):
         self.put("instagram", "no-room", "Линии", NOW - timedelta(hours=5))
@@ -422,9 +424,8 @@ class ReportTest(unittest.TestCase):
         with redirect_stdout(stdout):
             self.assertEqual(cli.main(["--dry-run"], now=NOW, state=self.state, route_loader=loader), 0)
         sample = stdout.getvalue()
-        self.assertIn("📊 Медиа · сегодня 17.12", sample)
-        self.assertIn("AI Singularity, X · Не нашлось свободного времени — Треугольники", sample)
-        self.assertIn("Вышло 0 из 1", sample)
+        self.assertIn("**Медиа 17.12: вышло 0 из 1**", sample)
+        self.assertIn("• AI Singularity, X: Треугольники. Причина: Не нашлось свободного времени", sample)
         self.assertFalse(self.state.exists())
         loader.assert_not_called()
 
@@ -433,8 +434,7 @@ class ReportTest(unittest.TestCase):
         stdout, loader = StringIO(), Mock(side_effect=AssertionError("unexpected route load"))
         with redirect_stdout(stdout):
             self.assertEqual(cli.main(["--dry-run", "--yesterday"], now=NOW, state=self.state, route_loader=loader), 0)
-        self.assertIn("📊 Медиа · итог 16.12", stdout.getvalue())
-        self.assertIn("Вышло 0/1", stdout.getvalue())
+        self.assertIn("**Медиа 16.12: вышло 0/1**", stdout.getvalue())
         self.assertFalse(self.state.exists())
         loader.assert_not_called()
 
@@ -444,7 +444,7 @@ class SendTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.state = Path(temp.name) / "day-report"
-        self.route = SimpleNamespace(OWNER="fixture-owner", to_html=Mock(return_value="<b>Отчёт</b>"),
+        self.route = SimpleNamespace(target=Mock(return_value="telegram:-100:900"), to_html=Mock(return_value="<b>Отчёт</b>"),
                                      is_test=Mock(return_value=False), api=Mock(return_value={"ok": True}))
         self.loader = Mock(return_value=self.route)
 
@@ -456,8 +456,8 @@ class SendTest(unittest.TestCase):
         with self.assertRaisesRegex(cli.ReportError, "уже записана"):
             self.send()
         self.route.api.assert_called_once_with("sendMessage", {
-            "chat_id": "fixture-owner", "text": "<b>Отчёт</b>",
-            "parse_mode": "HTML", "disable_web_page_preview": "true",
+            "chat_id": "-100", "message_thread_id": "900", "text": "<b>Отчёт</b>",
+            "parse_mode": "HTML", "disable_web_page_preview": "true", "disable_notification": "true",
         })
         self.assertEqual((self.state / "2026-12-17.txt").read_text(), "sent\n")
         self.send(NOW + timedelta(days=1))
@@ -489,7 +489,8 @@ class SendTest(unittest.TestCase):
     def test_cli_send_refreshes_today_and_uses_fake_transport(self):
         stderr, stdout = StringIO(), StringIO()
         sample = report.summarize(DAY, now=NOW, rows=[], pauses={}, metrics={})
-        with patch.object(report, "overview", return_value=sample), redirect_stdout(stdout), redirect_stderr(stderr):
+        with patch.object(report, "overview", return_value=sample), patch.object(cli, "stats_lines", return_value=[]), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
             self.assertEqual(cli.main(["--send"], now=NOW, state=self.state, route_loader=self.loader), 0)
         self.assertEqual(stderr.getvalue(), "")
         self.assertIn("подтвердил", stdout.getvalue())
