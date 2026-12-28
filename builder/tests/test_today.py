@@ -94,6 +94,19 @@ class MainTasks(TodayCase):
                                         "more": 0, "done": 1, "total": 3})
         self.assertEqual(view["levels"]["tasks"], 33)
 
+    def test_card_in_progress_keeps_its_column(self):
+        view = today.overview(NOW, lambda day: [{"text": "Делаю", "done": False, "doing": True},
+                                                {"text": "Сделал", "done": True, "doing": True}])
+        self.assertEqual(view["main"]["items"], [{"text": "Делаю", "done": False, "doing": True},
+                                                 {"text": "Сделал", "done": True}])
+
+    def test_long_day_counts_columns_over_all_cards(self):
+        rows = [{"text": f"Делаю {n}", "done": False, "doing": True} for n in range(5)]
+        rows += [{"text": "Жду", "done": False}, {"text": "Сделал", "done": True}]
+        main = today.overview(NOW, lambda day: rows)["main"]
+        self.assertEqual((len(main["items"]), main["more"]), (5, 2))
+        self.assertEqual(main["columns"], {"todo": 1, "doing": 5, "done": 1})
+
     def test_nothing_planned_is_an_empty_day_without_a_level(self):
         view = today.overview(NOW, lambda day: [])
         self.assertEqual(view["main"], {"items": [], "more": 0, "done": 0, "total": 0})
@@ -134,7 +147,7 @@ class MainTasks(TodayCase):
         self.addCleanup(today._CARDS.clear)
         with mock.patch("dashboard_builder.personal_kanban.Board", self.board(calls)):
             rows = today.day_cards("2026-12-02")
-            self.assertEqual(rows, [{"text": "Карточка 2", "done": False}, {"text": "Карточка 1", "done": False},
+            self.assertEqual(rows, [{"text": "Карточка 2", "done": False, "doing": True}, {"text": "Карточка 1", "done": False},
                                     {"text": "Карточка 4", "done": True}])
             seen = len(calls)
             self.assertEqual(today.day_cards("2026-12-02"), rows)
