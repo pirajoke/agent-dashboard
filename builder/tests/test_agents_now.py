@@ -164,7 +164,8 @@ const { chromium } = require('playwright');
   assert.match(await side.nth(2).innerText(), /OFFRYS PROD\s+Просит разрешить команду\s+15.мин/);
   // The signs are those of the projects; a session of no project shows who works in it.
   assert.deepEqual(await side.locator('.ag-logo').evaluateAll(all => all.map(node => node.dataset.logo || node.firstChild.dataset.tool)), ['GRACHEV AI STUDIO', 'claude', 'Offrys']);
-  assert.match(await page.evaluate(() => getComputedStyle(document.getElementById('section-agents'), '::before').backgroundImage), /hokusai-red-fuji/);
+  // Max 28.12 «один стиль на все вкладки»: no painting behind «Сейчас», the same warm page as «Сегодня».
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('section-agents'), '::before').backgroundImage), 'none');
   // A row and «Что просит» open the window of their own session.
   await hero.getByRole('button', { name: 'Что просит' }).click();
   assert.equal(await page.locator('#cc-info-title').innerText(), 'Ревью пульта #336');
