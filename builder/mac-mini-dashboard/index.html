@@ -5253,7 +5253,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .money-tip-go:hover, .money-tip-go:focus-visible { color: var(--g-ink); border-color: currentColor; }
 .money-tip-go:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
 /* Кубики по дням: яркие столбики — дни, из которых сложилась крупная сумма */
-.money-flow { display: flex; flex-direction: column; justify-content: space-between; gap: 20px; }
+.money-flow { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
 .money-flow .money-filters { justify-content: space-between; gap: 10px; }
 .money-flow-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
 .money-flow-note { margin-left: auto; text-align: right; }
@@ -21298,7 +21298,7 @@ function moneyChart() {
   }
   // Ширина — настоящая ширина блока: подписи не сжимаются на телефоне
   const W = Math.max(280, Math.round(box.clientWidth || 640)), small = W < 480, week = series.length <= 7;
-  const space = small ? 3 : 4, area = small ? 112 : 184, font = small ? 12 : 14, T = week ? 28 : 6, H = T + area + 26;
+  const space = small ? 2 : 3, area = small ? 72 : 96, /* Макс 28.12 «много места занимает»: график вдвое ниже */ font = small ? 12 : 14, T = week ? 28 : 6, H = T + area + 26;
   const gap = week ? (small ? 6 : 12) : small ? 3 : 5, col = (W - gap * (series.length - 1)) / series.length;
   const max = Math.max(...series.map(p => p[1]), 0), step = moneyCubeStep(max);
   const cell = area / Math.max(5, Math.round(max / step)) - space;  // самый высокий столбик занимает всю высоту
