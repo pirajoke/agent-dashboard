@@ -152,6 +152,8 @@ async function check(browser, width) {
     assert.equal(layout.inside, true, `Cards inside at ${width}px`);
     assert.equal(layout.heroFirst, true, `Hero on top at ${width}px`);
     assert.equal(width > 1180 ? layout.beside : layout.full, true, `Console layout at ${width}px`);
+    // Макс 28.12: «К оплате» живёт в разделе «Платежи», подписки — в «Подписках»
+    await page.click('#money-views [data-money-view="payments"]');
     const buttonsFit = await page.locator('#money-due [data-status="due"] .money-due-acts').evaluate(actions => {
       const bounds = actions.getBoundingClientRect();
       const amount = actions.closest('li').querySelector('.money-due-right').getBoundingClientRect();
@@ -167,8 +169,13 @@ async function check(browser, width) {
     assert.doesNotMatch(await attention.textContent(), /Fixture scheduled|Fixture renewal|Fixture price change/);
     assert.deepEqual(await attention.locator('#money-alerts b').allTextContents(), ['Fixture failed backup']);
     assert.equal(await attention.locator('#money-due [data-id="fixture-failed"][data-money-mark="paid"]').isVisible(), true);
+    assert.equal(await page.locator('#money-budget').isVisible(), false, 'Budget stays in «Каждый день»');
+    await page.click('#money-views [data-money-view="subs"]');
+    assert.equal(await page.locator('#money-subs').isVisible(), true, 'subs');
+    assert.equal(await page.locator('#money-due').isVisible(), false, 'Payments stay in «Платежи»');
+    await page.click('#money-views [data-money-view="daily"]');
     assert.equal(await archive.evaluate(details => details.open), false);
-    for (const id of ['budget', 'legend', 'subs', 'agent']) assert.equal(await page.locator(`#money-${id}`).isVisible(), true, id);
+    for (const id of ['budget', 'legend', 'agent']) assert.equal(await page.locator(`#money-${id}`).isVisible(), true, id);
     assert.equal(await page.locator('#money-chart').isVisible(), true);
     assert.equal(await archive.locator('#money-hero-compare').isVisible(), false);
     assert.equal(await period('month').getAttribute('aria-pressed'), 'true');
@@ -185,14 +192,17 @@ async function check(browser, width) {
         return text.left >= bounds.left - 0.5 && text.right <= bounds.right + 0.5;
       });
     }), true, `Budget text at ${width}px`);
+    await page.click('#money-views [data-money-view="subs"]');
     assert.equal(await page.locator('#money-subs').isVisible(), true);
     assert.deepEqual(await page.locator('#money-archive-alerts b').allTextContents(), ['Fixture renewal', 'Fixture price change']);
+    await page.click('#money-views [data-money-view="payments"]');
     const plannedFold = page.locator('[data-money-fold="money-planned"]');
     assert.equal(await plannedFold.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('#money-planned > li:visible').count(), 4);
     await plannedFold.evaluate(button => button.click());
     assert.equal(await plannedFold.getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#money-planned > li:visible').count(), 5);
+    await page.click('#money-views [data-money-view="daily"]');
     await until(() => page.locator('#money-chart svg').count(), 'Hero chart did not render');
     assert.equal(await page.locator('#money-chart').evaluate(chart =>
       chart.firstElementChild.viewBox.baseVal.width === Math.max(280, chart.clientWidth)), true);
@@ -279,6 +289,7 @@ async function check(browser, width) {
     await calls(11);
     await pending[10].fulfill({ json: sample('Fixture Before Focus') });
     await render('Fixture Before Focus');
+    await page.click('#money-views [data-money-view="payments"]');
     const hidden = page.locator('#money-hidden');
     await hidden.evaluate(details => { details.open = true; });
     const restore = hidden.getByRole('button', { name: 'Вернуть' });
@@ -327,6 +338,7 @@ async function check(browser, width) {
     await selectPeriod('today');
     assert.equal(await ops.locator('.money-ops-day').count(), 1);
     assert.deepEqual(await totals(), ['9 €']);
+    await page.click('#money-views [data-money-view="daily"]');
     await selectPeriod('month');
     await render('Fixture Older 22');
     const dayGroups = ops.locator(':scope > .money-ops-day');

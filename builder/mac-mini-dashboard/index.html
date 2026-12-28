@@ -8433,6 +8433,15 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #section-growth { --gr-hero: var(--mm-surface); --gr-hero-ink: var(--mm-ink); --gr-hero-muted: var(--mm-muted); --gr-night: var(--mm-surface); --gr-night-cell: color-mix(in srgb, var(--mm-ink) 7%, transparent); } }
 .gr-card { border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 22px; }
 .gr-night .gr-link { color: var(--mm-accent); }
+/* Max 28.12: три раздела «Денег». Каждый день — день, график, операции, на что ушло, бюджет; Подписки; Платежи */
+#section-money .money-views { justify-self: start; }
+#section-money .money-view-count:not(:empty) { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--mm-accent) 22%, transparent); font-size: 12px; }
+#money-body[data-view="daily"] :is(.money-subs, #money-attention, #money-scheduled) { display: none !important; }
+#money-body:not([data-view="daily"]) :is(.money-top, .money-kpis-wrap, .money-activity, .money-split, .money-budget, .money-archive, .money-tips, .money-src, .money-stats) { display: none !important; }
+#money-body[data-view="subs"] :is(#money-attention, #money-scheduled) { display: none !important; }
+#money-body[data-view="payments"] .money-subs { display: none !important; }
+#money-body:not([data-view="daily"]) .money-console { grid-template-columns: minmax(0, 1fr) !important; max-width: 880px; }
+#money-body:not([data-view="daily"]) :is(.money-main, .money-side) { display: contents; }
 /* Max 28.12: настоящие значки организаций поверх букв и эмодзи у категорий */
 #section-money :is(.money-org, .money-ico) { position: relative; overflow: hidden; }
 #section-money .money-logo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 5px; background: #fff; opacity: 0; transition: opacity .2s; }
@@ -8471,6 +8480,21 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 @media (max-width: 760px) { #section-money .money-hero { grid-template-columns: minmax(0, 1fr); } #section-money #money-usual { padding-bottom: 0; } }
 /* «Сегодня»: Max 28.12 «не нравится это убери» — без жёлтой плашки про сервисы; беды сервисов видны в «Технике» */
 #section-work #mm-health { display: none !important; }
+/* «Сегодня»: Max 28.12 «этим не пользуюсь» про «Вышло сегодня» — блок скрыт, данные и календарь дня на месте */
+#mm-done { display: none !important; }
+/* «Сегодня»: Max 28.12 «не пользуюсь» про карточку «Проекты» — скрыта; проекты и папки открываются во вкладке «Проекты» */
+#section-work .mm-view:has(> #mm-map) { display: none !important; }
+/* «Сегодня»: Max 28.12 «не пользуюсь» про «Личное» — карточка скрыта, данные на месте */
+#section-work #mm-owner-projects { display: none !important; }
+/* Меню: Max 28.12 «переделай стиль, добавь значок глобуса» — низ меню одной строкой из четырёх значков с подсказками */
+@media (min-width: 761px) {
+  .cc-side-foot { grid-template-columns: repeat(4, 40px); justify-content: start; gap: 6px; padding-top: 12px; }
+  .cc-side-foot > .footer, .cc-side-foot > .site-version, .cc-side-foot > :not(.cc-side-button):not(.tab-name-customizer) { grid-column: 1 / -1; }
+  .cc-side-foot .cc-side-button, .cc-side-foot .tab-name-customizer > button { justify-content: center; width: 40px; min-height: 40px; padding: 0; border-radius: 12px; border: 1px solid var(--mm-line); background: color-mix(in srgb, var(--mm-surface) 60%, transparent); }
+  .cc-side-foot .cc-side-button > span, .cc-side-foot .tab-name-customizer > button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .cc-side-foot .cc-side-button:hover, .cc-side-foot .tab-name-customizer > button:hover { border-color: var(--mm-accent); color: var(--mm-accent); }
+  .cc-side-foot .cc-side-button:focus-visible, .cc-side-foot .tab-name-customizer > button:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+}
 /* «Итоги недели»: диаграмма «Куда ушла неделя» */
 .weekly-chart { margin: 4px 0 16px; padding: 16px 18px; border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 18px; background: color-mix(in srgb, var(--mm-ink) 3%, transparent); }
 .weekly-chart figcaption { margin: 0 0 12px; font-size: 15px; font-weight: 700; }
@@ -8500,6 +8524,13 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 // greps for Russian page text don't hit the dictionary. Keys are exact page text or a piece of it.
 // The switch itself is near the end of the page (cc-i18n-engine); builder/i18n_missing.py lists text without English.
 window.CC_I18N_EN = {
+"\u0421\u043a\u0440\u044b\u0442\u044c \u0438\u043b\u0438 \u043f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u0441\u0441\u044b\u043b\u043a\u0438": "Hide or show links",
+"\u0422\u0435\u043c\u0430: \u0441\u0432\u0435\u0442\u043b\u0430\u044f \u0438\u043b\u0438 \u0442\u0451\u043c\u043d\u0430\u044f": "Theme: light or dark",
+"\u042f\u0437\u044b\u043a: \u0440\u0443\u0441\u0441\u043a\u0438\u0439 / English": "Language: Russian / English",
+"\u0415\u0449\u0451: \u043a\u0430\u043b\u0435\u043d\u0434\u0430\u0440\u044c, \u043b\u0438\u0447\u043d\u043e\u0435": "More: calendar, personal",
+"\u041a\u0430\u0436\u0434\u044b\u0439 \u0434\u0435\u043d\u044c": "Every day",
+"\u041f\u043b\u0430\u0442\u0435\u0436\u0438": "Payments",
+"\u0420\u0430\u0437\u0434\u0435\u043b \u0434\u0435\u043d\u0435\u0433": "Money section",
 "\ud83c\uddeb\ud83c\uddf7 \u0424\u0440\u0430\u043d\u0446\u0438\u044f": "\ud83c\uddeb\ud83c\uddf7 France",
 "\ud83c\uddf7\ud83c\uddfa \u0420\u043e\u0441\u0441\u0438\u044f": "\ud83c\uddf7\ud83c\uddfa Russia",
 "\ud83c\udf0d \u0414\u0440\u0443\u0433\u0438\u0435": "\ud83c\udf0d Other",
@@ -12132,14 +12163,14 @@ window.CC_I18N_EN = {
   <!-- Mark 2026-11-06 «лучше на телефоне»: the phone bar shows four tabs and «Ещё», like a native app. -->
   <button type="button" class="cc-more-tab" id="cc-more-tab" aria-haspopup="dialog" aria-controls="cc-more-dialog"><span class="pill-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" focusable="false"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></span><span class="cc-tab-label">Ещё</span></button>
   <div class="cc-side-foot">
-    <button type="button" class="cc-side-button" id="cc-links-toggle">
+    <button type="button" class="cc-side-button" id="cc-links-toggle" title="Скрыть или показать ссылки">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="cc-eye-slash" d="m3 3 18 18"/></svg>
       <span>Скрыть ссылки</span>
     </button>
-    <button type="button" class="cc-side-button" id="cc-theme-toggle" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg><span>Тёмная тема</span></button>
-    <button type="button" class="cc-side-button" id="cc-lang-toggle" aria-pressed="false" lang="en"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18Z"/></svg><span data-no-i18n>English</span></button>
+    <button type="button" class="cc-side-button" id="cc-theme-toggle" title="Тема: светлая или тёмная" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg><span>Тёмная тема</span></button>
+    <button type="button" class="cc-side-button" id="cc-lang-toggle" title="Язык: русский / English" aria-pressed="false" lang="en"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18Z"/></svg><span data-no-i18n>English</span></button>
     <div class="tab-name-customizer">
-      <button type="button" class="cc-side-button" id="edit-tab-names" data-tab-rename aria-haspopup="dialog" aria-controls="tab-name-dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg><span>Настроить вкладки</span></button>
+      <button type="button" class="cc-side-button" id="edit-tab-names" title="Настроить вкладки" data-tab-rename aria-haspopup="dialog" aria-controls="tab-name-dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg><span>Настроить вкладки</span></button>
     </div>
     <!-- Footer -->
     <div class="footer">
@@ -12882,7 +12913,7 @@ window.CC_I18N_EN = {
         </div>
         <!-- Max 2026-12-06 «упрости как можно проще»: в тёплом виде календарь, проекты и «Личное» открываются
              одной кнопкой; гость и страница без данных владельца видят их как раньше. -->
-        <button type="button" class="td-more" id="td-more" aria-expanded="false" aria-controls="td-rest" hidden>Ещё: календарь, проекты, личное</button>
+        <button type="button" class="td-more" id="td-more" aria-expanded="false" aria-controls="td-rest" hidden>Ещё: календарь, личное</button>
         <div class="td-rest" id="td-rest">
           <section class="mm-week" id="mm-week" aria-labelledby="mm-week-title" hidden></section>
           <section class="mm-cal" id="mm-cal" aria-labelledby="mm-cal-title" hidden></section>
@@ -13146,7 +13177,13 @@ window.CC_I18N_EN = {
         <p class="cc-page-lede">Сколько потрачено и что пора оплатить.</p>
       </div></header>
       <p class="mm-notice money-state" id="money-state" role="status" aria-live="polite">Загружаю подписки и траты…</p>
-      <div class="money-body" id="money-body" hidden>
+      <div class="money-body" id="money-body" data-view="daily" hidden>
+        <!-- Макс 28.12 «хочу разделить ежедневное с подписками и с платежами»: три раздела внутри «Денег» -->
+        <div class="money-seg money-views" id="money-views" role="group" aria-label="Раздел денег">
+          <button type="button" data-money-view="daily" aria-pressed="true">Каждый день</button>
+          <button type="button" data-money-view="subs" aria-pressed="false">Подписки <span class="money-view-count" id="money-view-subs"></span></button>
+          <button type="button" data-money-view="payments" aria-pressed="false">Платежи <span class="money-view-count" id="money-view-payments"></span></button>
+        </div>
         <div class="money-console">
           <!-- Макс 15.12 «денежный отдел»: главная цифра, плитки «Сегодня / Неделя / Доход / Подписки» и советы -->
           <div class="money-main">
@@ -22207,6 +22244,20 @@ function moneyRenderPeriod(spend, now) {
   moneySplit();
   if (moneyData) moneyRenderDept(moneyData, now);
 }
+// Раздел «Каждый день / Подписки / Платежи» (Макс 28.12); выбор запоминается на этом устройстве
+const MONEY_VIEW_KEY = 'command-center.money-view.v1';
+function moneySetView(view, save) {
+  if (!['daily', 'subs', 'payments'].includes(view)) view = 'daily';
+  const body = document.getElementById('money-body');
+  body.dataset.view = view;
+  body.querySelectorAll('#money-views [data-money-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.moneyView === view)));
+  if (save) try { localStorage.setItem(MONEY_VIEW_KEY, view); } catch (_) {}
+}
+document.getElementById('money-views').addEventListener('click', event => {
+  const button = event.target.closest('[data-money-view]');
+  if (button) moneySetView(button.dataset.moneyView, true);
+});
+try { moneySetView(localStorage.getItem(MONEY_VIEW_KEY) || 'daily', false); } catch (_) { moneySetView('daily', false); }
 function moneyRender(data) {
   moneyData = data;
   const subs = data.subscriptions || {};
@@ -22266,7 +22317,8 @@ function moneyRender(data) {
   moneyRenderAdvice(data.advice, now);
   const totals = moneyCurrencies(subs.monthly_totals || {}).map(c => moneyFmt(subs.monthly_totals[c], c)).join(' + ');
   document.getElementById('money-subs-note').textContent = totals ? `≈ ${totals} в месяц` : 'из обеих почт';
-  document.getElementById('money-subs').innerHTML = services.length ? services.map(s => `<li data-status="${mediaEsc(s.status)}">${moneyIcon('sub')}`
+  document.getElementById('money-view-subs').textContent = (subs.services || []).filter(x => x.status === 'active').length || '';
+  document.getElementById('money-subs').innerHTML = services.length ? services.map(s => `<li data-status="${mediaEsc(s.status)}">${/[\p{L}\p{N}]/u.test(s.service || '') ? `<span class="money-ico" aria-hidden="true">${mediaEsc(/[\p{L}\p{N}]/u.exec(s.service)[0].toUpperCase())}${moneyLogoImg(s.service)}</span>` : moneyIcon('sub')}`
     + `<div class="money-op-main"><b>${mediaEsc(s.service)}</b><span>${mediaEsc([s.amount != null ? `${moneyFmt(s.amount, s.currency)}${s.cycle ? ` ${MONEY_CYCLE[s.cycle]}` : ''}` : '',
       s.next_on ? `следующее ${moneyDay(s.next_on, true)}` : ''].filter(Boolean).join(' · ') || '—')}</span></div>`
     + `<span class="money-pill" data-status="${mediaEsc(s.status)}">${mediaEsc(MONEY_STATUS[s.status] || s.status)}</span></li>`).join('')
@@ -22323,6 +22375,7 @@ document.addEventListener('click', event => {
   if (go && moneyData) {
     const card = document.getElementById(go.dataset.moneyGoto)?.closest('.money-card');
     if (card && !card.hidden) {
+      moneySetView(card.matches('.money-subs') ? 'subs' : card.matches('#money-attention, #money-scheduled') ? 'payments' : 'daily', true);
       const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!card.hasAttribute('tabindex')) card.setAttribute('tabindex', '-1');
       card.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
@@ -22515,6 +22568,7 @@ function moneyRenderFinance(fin, hasFailedCharges) {
     checkCount ? `${checkCount} на проверке` : '',
   ].filter(Boolean).join(' · ');
   document.getElementById('money-due').innerHTML = moneyDueRows(urgent);
+  document.getElementById('money-view-payments').textContent = urgent.length ? String(urgent.length) : '';
   const plannedList = document.getElementById('money-planned');
   plannedList.innerHTML = moneyDueRows(planned);
   plannedList.hidden = !planned.length;
