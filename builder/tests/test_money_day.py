@@ -66,7 +66,7 @@ async function check(browser, width) {
   assert.match(await text('chart'), /ср 8/);
   // «На что ушло» — за тот же день, возврат не считается тратой
   assert.equal(await text('split-cur'), 'за день · 40 €');
-  assert.deepEqual((await page.locator('#money-legend > li').allTextContents()).map(clean), ['Покупки30 €', 'Еда10 €']);
+  assert.deepEqual((await page.locator('#money-legend > li').allTextContents()).map(clean), ['🛍️Покупки30 €', '🍔Еда10 €']);
   assert.deepEqual(await page.locator('#money-spend-ops .money-ico').allTextContents(), ['F', 'F', 'F']);
 
   await pick('week');

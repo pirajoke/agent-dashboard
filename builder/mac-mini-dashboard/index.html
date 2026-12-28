@@ -8433,6 +8433,12 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #section-growth { --gr-hero: var(--mm-surface); --gr-hero-ink: var(--mm-ink); --gr-hero-muted: var(--mm-muted); --gr-night: var(--mm-surface); --gr-night-cell: color-mix(in srgb, var(--mm-ink) 7%, transparent); } }
 .gr-card { border: 1px solid var(--ui-glass-edge, var(--mm-line)); border-radius: 22px; }
 .gr-night .gr-link { color: var(--mm-accent); }
+/* Max 28.12: настоящие значки организаций поверх букв и эмодзи у категорий */
+#section-money :is(.money-org, .money-ico) { position: relative; overflow: hidden; }
+#section-money .money-logo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 5px; background: #fff; opacity: 0; transition: opacity .2s; }
+#section-money .money-logo[data-ok] { opacity: 1; }
+#section-money .money-cat-emoji { display: inline-block; width: 1.5em; margin-right: 4px; text-align: center; }
+@media (prefers-reduced-motion: reduce) { #section-money .money-logo { transition: none; } }
 /* «К оплате»: Max 28.12 — значок организации слева и строки по странам с подписью страны над группой */
 #section-money .money-due-main { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; align-items: center; }
 #section-money .money-due-main > .money-org { grid-row: 1 / span 2; }
@@ -21383,7 +21389,7 @@ function moneySplit() {
   const currency = own ? own.currency : moneyCur;
   const total = split.reduce((a, p) => a + p.amount, 0), max = Math.max(...split.map(p => p.amount), 0);
   document.getElementById('money-split-cur').textContent = total ? `${own ? moneyPeriodWord(moneyPeriodRange(spend, new Date())) : MONEY_PERIOD_WORD.month} · ${moneyFmt(total, currency, 0)}` : '';
-  document.getElementById('money-legend').innerHTML = split.length ? split.map(p => `<li><span>${mediaEsc(p.label)}</span><b>${mediaEsc(moneyFmt(p.amount, currency, own ? 2 : 0))}</b>`
+  document.getElementById('money-legend').innerHTML = split.length ? split.map(p => `<li><span><span class="money-cat-emoji" aria-hidden="true">${moneyCatEmoji(p.label)}</span>${mediaEsc(p.label)}</span><b>${mediaEsc(moneyFmt(p.amount, currency, own ? 2 : 0))}</b>`
     + `<div class="money-bar" aria-hidden="true"><i style="width:${max > 0 ? Math.max(1, Math.round(p.amount / max * 100)) : 0}%"></i></div></li>`).join('') : '<li><span class="money-muted">В этом месяце трат нет.</span></li>';
 }
 // Подпись на карте дня: «Сегодня, 25 декабря», «Среда, 23 декабря» (выбран на графике), «Неделя, 19–25 декабря», «Декабрь», «2026 год»
@@ -21811,7 +21817,7 @@ function moneyRenderOperations(spend, now) {
       const where = [o.merchant ? (plus ? MONEY_KIND[o.kind] : o.category || MONEY_KIND[o.kind] || o.kind) : '', o.time, o.bank]
         .filter(Boolean).join(' · ');
       const letter = /[\p{L}\p{N}]/u.exec(o.merchant || '');  // магазин — кружок с первой буквой, как в макете; без названия — значок
-      return `<li>${letter ? `<span class="money-ico" aria-hidden="true">${mediaEsc(letter[0].toUpperCase())}</span>` : moneyIcon(icon)}<div class="money-op-main"><b>${mediaEsc(o.merchant || MONEY_KIND[o.kind] || o.kind)}</b>`
+      return `<li>${letter ? `<span class="money-ico" aria-hidden="true">${mediaEsc(letter[0].toUpperCase())}${moneyLogoImg(o.merchant)}</span>` : moneyIcon(icon)}<div class="money-op-main"><b>${mediaEsc(o.merchant || MONEY_KIND[o.kind] || o.kind)}</b>`
         + `<span>${mediaEsc(where)}</span></div>`
         + withFx(o, `<span class="money-amt" data-sign="${plus ? '+' : '−'}">${plus ? '+' : '−'}${amount}</span>`) + '</li>';
     }).join('');
@@ -22429,6 +22435,19 @@ const MONEY_SRC = { sms: 'SMS', mail: 'Почта', applepay: 'Apple Pay', finan
 // Макс 28.12 «значки организаций добавь» и «раскидай по странам»: кружок с буквой организации, строки по странам
 const MONEY_ORG_FR = /\b(urssaf|impots?|dgfip|caf|cpam|ameli|edf|engie|free|sfr|orange|bouygues|navigo|ratp|sncf|boursorama|qonto|la poste)\b/i;
 const MONEY_COUNTRY = { FR: '🇫🇷 Франция', RU: '🇷🇺 Россия', other: '🌍 Другие' };
+// Настоящий значок организации с нашего сервера (/api/logo, Макс 28.12): ложится поверх букв, не загрузился — остаются буквы
+function moneyLogoImg(name) {
+  const text = String(name || '').trim();
+  return text ? `<img class="money-logo" alt="" loading="lazy" decoding="async" src="/api/logo?n=${encodeURIComponent(text)}">` : '';
+}
+document.addEventListener('load', event => { if (event.target.classList?.contains('money-logo')) event.target.dataset.ok = '1'; }, true);
+document.addEventListener('error', event => { if (event.target.classList?.contains('money-logo')) event.target.remove(); }, true);
+// Макс 28.12 «тут эмодзи»: значок у категории трат в «На что ушло»
+const MONEY_CAT_EMOJI = [[/продукт|супермаркет|grocer/i, '🛒'], [/еда|кафе|ресторан|food/i, '🍔'], [/транспорт|такси|метро|бензин|transport/i, '🚇'],
+  [/покупк|одежд|shopping/i, '🛍️'], [/спорт|sport/i, '🏋️'], [/здоров|аптек|врач|health/i, '💊'], [/дом|ремонт|жкх|коммунал|аренд/i, '🏠'],
+  [/подписк|сервис|subscription/i, '🔁'], [/связь|телефон|интернет/i, '📱'], [/развлеч|кино|игр/i, '🎬'], [/путешеств|отел|авиа|travel/i, '✈️'],
+  [/налог|tax/i, '🧾'], [/перевод|transfer/i, '💸'], [/образован|курс|книг/i, '📚'], [/красот|beauty/i, '💇'], [/подар/i, '🎁']];
+function moneyCatEmoji(label) { return (MONEY_CAT_EMOJI.find(([re]) => re.test(label || '')) || [null, '💳'])[1]; }
 function moneyDueOrg(d) {
   const title = String(d.title || '').replace(/^(счёт|счет|оплата|налог)\s*:\s*/i, '');
   const name = String(d.org || title.split(/\s*[:·]\s*/)[0] || d.title || '').trim();
@@ -22445,7 +22464,7 @@ function moneyDueCountry(d) {
 function moneyOrgBadge(name) {
   const letters = [...String(name).replace(/[^\p{L}\p{N}]/gu, '')].slice(0, String(name).length <= 4 ? 3 : 1).join('').toUpperCase() || '·';
   const hue = [...name].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 17);
-  return `<span class="money-org" aria-hidden="true" style="--org-h:${hue}" data-len="${[...letters].length}">${mediaEsc(letters)}</span>`;
+  return `<span class="money-org" aria-hidden="true" style="--org-h:${hue}" data-len="${[...letters].length}">${mediaEsc(letters)}${moneyLogoImg(name)}</span>`;
 }
 function moneyDueRows(items) {
   const order = ['FR', 'RU', 'other'];
