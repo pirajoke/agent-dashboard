@@ -11,6 +11,7 @@ One answer per session at a time.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
@@ -160,6 +161,18 @@ def create(replies_dir: Path, machine: str, session: dict[str, Any], text: str,
            now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     key = session_key(machine, session["tool"], session["id"])
+    replies_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # One lock around the check and the write: two tabs pressing «Ок» together get one runner (Codex P1, #431).
+    with open(replies_dir / ".create.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            return _create_locked(replies_dir, key, machine, session, text, now)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def _create_locked(replies_dir: Path, key: str, machine: str, session: dict[str, Any], text: str,
+                   now: datetime) -> dict[str, Any]:
     if any(r.get("key") == key and is_open(r, now) for r in all_records(replies_dir)):
         raise ReplyRefused("reply_in_progress")
     request_id = f"r{now.strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(4)}"
@@ -219,8 +232,10 @@ def apply_answers(sessions: list[dict[str, Any]], answers: dict[str, dict[str, A
         answer = answers.get(session.pop("_key", None) or "")
         if not answer:
             continue
-        session["answer"] = answer
         at, last = _parse(answer.get("at")), _parse(session.get("last_at"))
         fresh = at is not None and (last is None or at >= last)
+        if not fresh and answer["state"] != "sending":
+            continue  # the agent has stepped since: that answer belongs to an earlier turn (Codex P2, #431)
+        session["answer"] = answer
         if answer["state"] in OPEN_STATES and fresh and now - at < PICKUP_WINDOW and session["state"] in REPLYABLE_STATES:
             session["state"], session["need"], session["quiet"], session["can_reply"] = "working", None, False, False

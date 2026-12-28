@@ -11528,13 +11528,17 @@ function liveReplyBox(session) {
   send.type = 'submit';
   form.append(area, send);
   const all = [];
-  const show = (answer) => {
+  // An answer counts for this turn only while the agent hasn't stepped since it was sent.
+  const current = (answer, lastAt) => answer && (answer.state === 'sending'
+    || !lastAt || Date.parse(answer.at) >= Date.parse(lastAt)) ? answer : null;
+  const show = (raw, lastAt = session.last_at, canReply = true) => {
+    const answer = current(raw, lastAt);
     const said = liveAnswerText(answer);
     status.hidden = !said;
     if (said) { status.textContent = said.text; status.dataset.tone = said.tone; }
     const taken = answer && ['sending', 'sent', 'done'].includes(answer.state);
-    buttons.hidden = Boolean(taken);
-    if (taken) form.hidden = true;
+    buttons.hidden = Boolean(taken) || !canReply;
+    if (buttons.hidden) form.hidden = true;
   };
   const go = async (text, button) => {
     all.forEach(node => { node.disabled = true; });
@@ -11581,7 +11585,7 @@ function liveReplyBox(session) {
   box.append(buttons, form, status);
   show(session.answer);
   // While the window is open, the sessions read every few seconds bring the agent's answer to it.
-  box.liveRefresh = () => { const fresh = liveFindSession(session); if (fresh && fresh.answer) show(fresh.answer); };
+  box.liveRefresh = () => { const fresh = liveFindSession(session); if (fresh) show(fresh.answer || null, fresh.last_at, fresh.can_reply !== false); };
   return box;
 }
 

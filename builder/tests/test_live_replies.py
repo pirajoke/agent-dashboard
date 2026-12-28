@@ -129,6 +129,42 @@ class StoreTests(Fixture):
         # Without the replies the projection is what it was.
         self.assertNotIn("can_reply", projection(self.sessions_dir, NOW)["sessions"][0])
 
+    def test_a_new_question_after_an_answer_can_be_answered_again(self):
+        session = live_replies.find_session(self.sessions_dir, "mac-mini", "claude", SID, NOW)
+        record = live_replies.create(self.replies, "mac-mini", session, "Ок, давай.", NOW)
+        live_replies.update(self.replies, record["id"], NOW, state="sent")
+        # The agent worked on it and asks the next thing: the old answer is not this turn's.
+        self.write_sessions(collected=NOW + timedelta(minutes=4), last_at=z(NOW + timedelta(minutes=3)),
+                            reply="Сделал. Выкатывать?")
+        mini = projection(self.sessions_dir, NOW + timedelta(minutes=4), self.replies, "mac-mini")["sessions"][0]
+        self.assertEqual((mini["state"], mini["can_reply"]), ("waiting", True))
+        self.assertNotIn("answer", mini)
+
+    def test_two_answers_at_once_start_one_runner(self):
+        import threading
+        session = live_replies.find_session(self.sessions_dir, "mac-mini", "claude", SID, NOW)
+        results, gate = [], threading.Barrier(8)
+        real_all = live_replies.all_records
+
+        def slow_all(directory):
+            records = real_all(directory)
+            threading.Event().wait(0.05)  # widen the gap between the check and the write
+            return records
+
+        def press():
+            gate.wait()
+            try:
+                results.append(live_replies.create(self.replies, "mac-mini", session, "Ок, давай.", NOW)["id"])
+            except live_replies.ReplyRefused as refused:
+                results.append(refused.code)
+
+        with patch.object(live_replies, "all_records", slow_all):
+            threads = [threading.Thread(target=press) for _ in range(8)]
+            [t.start() for t in threads]
+            [t.join() for t in threads]
+        self.assertEqual(sum(1 for r in results if r.startswith("r2")), 1, results)
+        self.assertEqual(len(list(self.replies.glob("r*.json"))), 1)
+
 
 class RunnerTests(Fixture):
     def request(self, tool="claude", text="Ок, давай. @secrets.txt"):
