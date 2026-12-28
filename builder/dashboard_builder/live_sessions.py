@@ -18,6 +18,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .live_replies import apply_answers, latest_by_key
+
 MACHINE_STALE = timedelta(minutes=10)
 # A session with no step for this long folds under «Затихли».
 QUIET_AFTER = timedelta(hours=2)
@@ -109,7 +111,9 @@ def department_of(title: object, project: object) -> str:
     return DEFAULT_DEPARTMENT
 
 
-def projection(directory: Path, now: datetime | None = None) -> dict[str, Any]:
+def projection(directory: Path, now: datetime | None = None, replies_dir: Path | None = None,
+               local_machine: str | None = None) -> dict[str, Any]:
+    """``replies_dir`` and ``local_machine`` add Max's answers and which sessions he can answer here."""
     now = now or datetime.now(timezone.utc)
     sessions: list[dict[str, Any]] = []
     machines: list[dict[str, Any]] = []
@@ -151,7 +155,12 @@ def projection(directory: Path, now: datetime | None = None) -> dict[str, Any]:
             session["quiet"] = state in {"done", "stopped"} or (state == "waiting" and now - last >= QUIET_AFTER)
             link = raw.get("link")
             session["link"] = link if isinstance(link, str) and LINK_RE.match(link) else None
+            session["_key"] = f"{machine}:{raw.get('tool')}:{raw.get('id')}"
             sessions.append(session)
+    if replies_dir is not None and local_machine:
+        apply_answers(sessions, latest_by_key(replies_dir, now), machine_label(local_machine), now)
+    for session in sessions:
+        session.pop("_key", None)
     order = {state: index for index, state in enumerate(STATES)}
     sessions.sort(key=lambda s: s["last_at"] or "", reverse=True)
     sessions.sort(key=lambda s: (s["quiet"], order[s["state"]]))
