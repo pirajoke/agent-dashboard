@@ -140,8 +140,8 @@ async function check(browser, width, scheme) {
       return { up: color('.money-stats-chg[data-dir="up"]'), down: color('.money-stats-chg[data-dir="down"]') };
     });
     assert.notEqual(tone.up, tone.down);
-    assert.equal(tone.up, scheme === 'dark' ? 'rgb(255, 195, 138)' : 'rgb(178, 58, 0)', 'Growth in the attention colour (--mm-warning)');
-    assert.equal(tone.down, scheme === 'dark' ? 'rgb(126, 226, 174)' : 'rgb(11, 122, 75)', 'Drop in the calm colour (--mm-success)');
+    assert.equal(tone.up, scheme === 'dark' ? 'rgb(240, 162, 78)' : 'rgb(163, 90, 12)', 'Growth in the attention colour (--mm-warning)');
+    assert.equal(tone.down, scheme === 'dark' ? 'rgb(95, 207, 143)' : 'rgb(29, 122, 70)', 'Drop in the calm colour (--mm-success)');
     // Длинный список сворачивается: видно 6, кнопка «Ещё 2»
     assert.equal(await rows.nth(6).isVisible(), false);
     const fold = page.locator('#money-stats button[data-money-fold="money-stats-cats"]');

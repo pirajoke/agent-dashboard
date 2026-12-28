@@ -5175,52 +5175,35 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 .media-factory-add-form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--mm-muted); }
 .media-factory-add-form input, .media-factory-add-form select { width: 100%; padding: 8px 10px; border: 1px solid var(--mm-control-line); border-radius: 10px; background: var(--mm-surface); color: var(--mm-ink); font: inherit; box-sizing: border-box; }
 .media-factory-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-/* «Деньги» (Макс 26.12 «этот варик примени»: макет Ц4 «Голубой»): кобальтовая рамка — меню и верх страницы, в ней карта
-   дня и кубики по дням; ниже светлый фон и белые карточки; единственный акцент — голубой. Шрифт Onest лежит у нас
-   (OFL, dashboard-assets/onest-OFL.txt) и грузится только на этой вкладке. Старое тёмное стекло снято. */
-@font-face { font-family: "Onest"; src: url("/dashboard-assets/onest-cyrillic.woff2") format("woff2"); font-weight: 100 900; font-display: swap;
-  unicode-range: U+301, U+401-40C, U+40E-44F, U+451-45C, U+45E-45F, U+490-491, U+4B0-4B1, U+2116; }
-@font-face { font-family: "Onest"; src: url("/dashboard-assets/onest-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap;
-  unicode-range: U+20-7E, U+A0-A3, U+A5, U+A7-AB, U+AE-B4, U+B6-FF, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+20AC, U+2212; }
-@font-face { font-family: "Onest"; src: url("/dashboard-assets/onest-latin-ext.woff2") format("woff2"); font-weight: 100 900; font-display: swap;
-  unicode-range: U+100-130, U+132-151, U+154-17F, U+20B4, U+20B8, U+20BA, U+20BC-20BD; }
-body:has(#section-money.active), #section-money { --m-blue: #1f3bff; --m-deep: #142bcf; --m-on: #fff; --m-on-muted: #d5dbff; --m-veil: rgb(255 255 255 / .16);
-  --m-ice: #9ce9ff; --m-ice-ink: #0d1330; --m-page: #e9edff; --m-font: "Onest", var(--cc-font);
-  --g-card: #fff; --g-line: #e4e7f2; --g-control: #c9cfe6; --g-ink: #0d1330; --g-muted: #5b6280; --g-soft: #eef0fa; --g-bar: #1f3bff;
-  --g-ok: #0b7a4b; --g-bad: #c4281c; --g-warn: #b23a00; }
-/* Тёмная тема (data-theme ставит кнопка «Тёмная тема»): рамка та же, фон и карточки тёмно-синие */
-:root[data-theme="dark"] body:has(#section-money.active), :root[data-theme="dark"] #section-money {
-  --m-page: #0b1026; --g-card: #161d40; --g-line: rgb(255 255 255 / .11); --g-control: rgb(255 255 255 / .3); --g-ink: #fff; --g-muted: #aeb7dc;
-  --g-soft: rgb(255 255 255 / .08); --g-bar: #6f86ff; --g-ok: #7ee2ae; --g-bad: #ffb4a8; --g-warn: #ffc38a; }
-.money-stage { min-width: 0; color: var(--g-ink); font-family: var(--m-font); }
-.money-head { margin-bottom: 16px; }
-.cc-main .money-title { margin: 0; color: var(--m-on); font-size: 36px; font-weight: 700; letter-spacing: -.025em; }
+/* «Деньги» (Макс 28.12 «сделай дизайн деньги в общем стиле»): раскладка от 26.12 — карта дня, кубики по дням, карточки ниже, —
+   а вид общий: тёплое стекло, шрифт, меню и вкладки как в соседних разделах; карточка та же, что на «Сегодня» (22px, 18/20, шаг 16). Своих цветов нет, --g-* — имена общих токенов. */
+#section-money { --g-card: var(--mm-surface); --g-line: var(--mm-line); --g-ink: var(--mm-ink); --g-muted: var(--mm-muted);
+  --g-soft: var(--mm-surface-hover); --g-bar: var(--mm-accent); --m-seg: rgb(255 255 255 / .38); }
+:root[data-theme="dark"] #section-money { --m-seg: rgb(255 240 220 / .06); }
+.money-stage { min-width: 0; color: var(--g-ink); }
 .money-state { margin: 0; }
-.money-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.money-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .money-body[hidden] { display: none; }
 .money-body [hidden] { display: none !important; }
-.money-console { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; gap: 14px; min-width: 0; }
-.money-side, .money-main { display: grid; gap: 12px; min-width: 0; }
-.money-card, .money-tile { --mm-ink: var(--g-ink); --mm-muted: var(--g-muted); --mm-line: var(--g-line); --mm-control-line: var(--g-control);
-  --mm-accent: var(--g-bar); --mm-surface: var(--g-card); --mm-surface-hover: var(--g-soft); --mm-success: var(--g-ok); --mm-danger: var(--g-bad); --mm-warning: var(--g-warn);
-  min-width: 0; background: var(--g-card); border: 0; color: var(--g-ink); }
-.money-card { padding: 24px 26px; border-radius: 24px; }
-.money-card h3 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.015em; }
+.money-console { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; gap: 16px; min-width: 0; }
+.money-side, .money-main { display: grid; gap: 16px; min-width: 0; }
+.money-card, .money-tile { min-width: 0; color: var(--g-ink); background: var(--g-card); border: 1px solid var(--ui-glass-edge); box-shadow: var(--mm-shadow-soft);
+  -webkit-backdrop-filter: var(--ui-blur); backdrop-filter: var(--ui-blur); }
+.money-card { padding: 18px 20px; border-radius: 22px; }
+.money-card h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
 .money-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
-/* Карта дня: одна крупная сумма периода на кругах, как в макете. --len — число знаков в сумме (moneyRenderOperations) */
-.money-top { position: relative; display: grid; gap: 20px; min-width: 0; }
-.money-hero { container-type: inline-size; position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 300px; overflow: hidden;
-  padding: 26px 30px; border-radius: 28px; background: radial-gradient(circle at calc(100% - 32px) 30px, #3f59fb 0 92px, #2a45ee 93px 188px, #1d36de 189px 284px, var(--m-deep) 285px);
-  --g-ink: var(--m-on); --g-muted: var(--m-on-muted); --g-soft: var(--m-veil); --g-line: transparent; --g-ok: #b5f5d3; --g-bad: #ffd6cf; --g-warn: #ffe0a3; --g-bar: var(--m-ice); }
-.money-hero-caption { margin: 0; font-size: 17px; font-weight: 600; color: var(--m-on); }
+/* Карта дня: одна крупная сумма периода в общей карточке. --len — число знаков в сумме (moneyRenderOperations) */
+.money-top { display: grid; gap: 16px; min-width: 0; }
+.money-hero { container-type: inline-size; display: flex; flex-direction: column; justify-content: flex-end; min-height: 260px; }
+.money-hero-caption { margin: 0 0 auto; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
 .money-activity-header { display: grid; gap: 10px; min-width: 0; margin: 4px 0 10px; }
 /* Макс 15.12 «нужна просто цифра общая»: одна крупная цифра; курс и свежесть — в карточках ниже */
 .money-hero .money-activity-total b { font-size: clamp(20px, 6cqi, 34px); font-weight: 700; line-height: 1.12; letter-spacing: -.03em; }
 .money-hero .money-activity-total .money-summary-line:first-child b:first-child { font-size: clamp(34px, calc(158cqi / var(--len, 8)), 104px); font-weight: 800; line-height: 1.06; letter-spacing: -.045em; }
 .money-hero .money-activity-total .money-summary-line + .money-summary-line { margin-top: 6px; }
 .money-usual { margin: 0; }
-.money-usual b { display: block; font-size: 17px; font-weight: 600; color: var(--m-on); }
-.money-usual span { font-size: 14.5px; color: var(--m-on-muted); }
+.money-usual b { display: block; font-size: 16px; font-weight: 600; }
+.money-usual span { font-size: 14.5px; color: var(--g-muted); }
 .money-hero .money-access { margin: 12px 0 0; font-size: 13px; font-weight: 600; color: var(--mm-warning); overflow-wrap: anywhere; }
 /* Сравнение с теми же днями прошлого месяца — маленькая плашка под цифрой */
 .money-delta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 0 0; font-size: 13px; color: var(--g-muted); }
@@ -5231,10 +5214,10 @@ body:has(#section-money.active), #section-money { --m-blue: #1f3bff; --m-deep: #
 .money-delta[data-dir="down"] b { color: var(--mm-success); }
 /* Плитки «денежного отдела»: короткий заголовок, крупная цифра, одна строка подписи */
 .money-kpis-wrap { container-type: inline-size; min-width: 0; }
-.money-kpis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 20px; }
+.money-kpis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
 @container (max-width: 620px) { .money-kpis { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .money-body:is([data-period="today"], [data-period="week"]) #money-kpi-subs-tile { grid-column: 1 / -1; } }
-.money-tile { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 18px 22px; border-radius: 24px; font: inherit; text-align: left; }
+.money-tile { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 16px 20px; border-radius: 22px; font: inherit; text-align: left; }
 /* Плитка того же периода, что на карте дня, не повторяет главную цифру */
 .money-body[data-period="today"] #money-kpi-today-tile, .money-body[data-period="week"] #money-kpi-week-tile { display: none; }
 .money-tile-label { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 650; color: var(--g-muted); }
@@ -5248,7 +5231,7 @@ body:has(#section-money.active), #section-money { --m-blue: #1f3bff; --m-deep: #
 .money-tile-note { margin-top: auto; font-size: 12px; line-height: 1.35; color: var(--g-muted); overflow-wrap: anywhere; white-space: pre-line; }
 .money-tile-note:empty { display: none; }
 .money-tile-link { cursor: pointer; }
-.money-tile-link:hover { background: color-mix(in srgb, var(--g-bar) 7%, var(--g-card)); }
+.money-tile-link:hover { background: var(--g-soft); }
 .money-tile-link:focus-visible { outline: 2px solid var(--g-bar); outline-offset: 3px; }
 /* Советы: 2–4 строки по правилам из данных, без ИИ */
 .money-tips-list { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -5261,17 +5244,16 @@ body:has(#section-money.active), #section-money { --m-blue: #1f3bff; --m-deep: #
   color: var(--g-muted); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .money-tip-go:hover, .money-tip-go:focus-visible { color: var(--g-ink); border-color: currentColor; }
 .money-tip-go:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
-/* Кубики по дням: прямо на синем, без карточки. Голубые столбики — дни, из которых сложилась крупная сумма */
-.money-flow { display: flex; flex-direction: column; justify-content: space-between; gap: 20px; padding: 0; border-radius: 0; background: none; color: var(--m-on);
-  --g-ink: var(--m-on); --g-muted: var(--m-on-muted); --g-bar: var(--m-ice); }
+/* Кубики по дням: яркие столбики — дни, из которых сложилась крупная сумма */
+.money-flow { display: flex; flex-direction: column; justify-content: space-between; gap: 20px; }
 .money-flow .money-filters { justify-content: space-between; gap: 10px; }
 .money-flow-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
 .money-flow-note { margin-left: auto; text-align: right; }
-.money-chart rect { fill: rgb(255 255 255 / .34); }
-.money-chart [data-on] rect { fill: var(--m-ice); }
-.money-chart rect.money-cube-none { fill: rgb(255 255 255 / .18); }
-.money-chart text { fill: var(--m-on-muted); font-size: 14px; }
-.money-chart [data-on] text { fill: var(--m-on); font-weight: 700; }
+.money-chart rect { fill: color-mix(in srgb, var(--g-ink) 20%, transparent); }
+.money-chart [data-on] rect { fill: var(--g-bar); }
+.money-chart rect.money-cube-none { fill: color-mix(in srgb, var(--g-ink) 12%, transparent); }
+.money-chart text { fill: var(--g-muted); font-size: 14px; }
+.money-chart [data-on] text { fill: var(--g-ink); font-weight: 700; }
 .money-chart[data-small] text { font-size: 12px; }
 /* Советы агента (16.12): своя группа над правилами, подпись «агент · обновлено …» */
 .money-advice { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--g-line); }
@@ -5306,7 +5288,7 @@ body:has(#section-money.active), #section-money { --m-blue: #1f3bff; --m-deep: #
 .money-summary-line[data-credit] b { color: var(--mm-success); }
 .money-activity-total .money-summary-line { display: grid; gap: 2px; }
 .money-activity-total b { font-size: clamp(20px, 2.4vw, 28px); font-weight: 650; }
-.money-archive > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-size: 19px; font-weight: 700; letter-spacing: -.015em; list-style: none; }
+.money-archive > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-size: 16px; font-weight: 700; letter-spacing: -.01em; list-style: none; }
 .money-archive > summary::-webkit-details-marker { display: none; }
 .money-archive > summary::after { content: ''; width: 9px; height: 9px; margin-left: auto; border: solid var(--g-muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
 .money-archive[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
@@ -5334,19 +5316,16 @@ body:has(#section-money.active), #section-money { --m-blue: #1f3bff; --m-deep: #
 .money-chip > span { display: block; font-size: 12px; color: var(--g-muted); }
 .money-chip b { font-size: 14px; font-weight: 600; }
 .money-access { margin: 10px 0 0; font-size: 12px; color: var(--g-muted); }
-.money-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 4px; border-radius: 999px; background: var(--m-veil); }
-.money-seg button { min-width: 44px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: transparent; color: var(--m-on); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
-.money-seg button:hover { background: rgb(255 255 255 / .12); }
-.money-seg button:focus-visible { outline: 2px solid var(--m-on); outline-offset: 2px; }
-.money-seg button[aria-pressed="true"] { background: var(--m-ice); color: var(--m-ice-ink); }
+.money-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--ui-glass-edge); border-radius: 14px; background: var(--m-seg); }
+.money-seg button { min-width: 44px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 11px; background: transparent; color: var(--g-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.money-seg button:hover { color: var(--g-ink); }
+.money-seg button:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 2px; }
+.money-seg button[aria-pressed="true"] { background: var(--g-soft); color: var(--g-ink); box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
 /* Второстепенные переключатели — тихим текстом: 7 дней / 31 день под кубиками, валюта бюджета в его карточке */
-.money-flow-tools .money-seg { padding: 0; background: none; }
-.money-flow-tools .money-seg button { min-width: 40px; min-height: 36px; padding: 0 10px; color: var(--m-on-muted); font-size: 13px; }
-.money-flow-tools .money-seg button[aria-pressed="true"] { background: var(--m-veil); color: var(--m-on); }
-.money-budget .money-seg { padding: 0; background: none; }
-.money-budget .money-seg button { min-width: 40px; min-height: 36px; padding: 0 10px; color: var(--g-muted); font-size: 14px; }
-.money-budget .money-seg button:hover, .money-budget .money-seg button[aria-pressed="true"] { background: var(--g-soft); color: var(--g-ink); }
-.money-budget .money-seg button:focus-visible { outline-color: var(--g-bar); }
+.money-flow-tools .money-seg { padding: 0; border: 0; background: none; }
+.money-flow-tools .money-seg button { min-width: 40px; min-height: 36px; padding: 0 10px; font-size: 13px; }
+.money-budget .money-seg { padding: 0; border: 0; background: none; }
+.money-budget .money-seg button { min-width: 40px; min-height: 36px; padding: 0 10px; }
 .money-budget .money-card-head { align-items: center; }
 .money-cur:empty, .money-budget-plan:empty { display: none; }
 .money-budget-plan { margin: -6px 0 14px; }
@@ -5372,7 +5351,7 @@ body:has(#section-money.active), #section-money { --m-blue: #1f3bff; --m-deep: #
 .money-ops-day-totals .money-summary-amounts { justify-items: end; }
 .money-ops-day-totals b { font-size: 13px; font-weight: 650; }
 .money-ops-day-note { margin: 4px 0 0; color: var(--g-muted); font-size: 12px; }
-.money-ico { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--m-ice); color: var(--m-ice-ink); font-size: 15px; font-weight: 700; }
+.money-ico { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: color-mix(in srgb, var(--mm-accent) 18%, transparent); color: var(--g-ink); font-size: 15px; font-weight: 700; }
 .money-ico svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .money-op-main { min-width: 0; }
 .money-op-main b { display: block; font-weight: 600; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
@@ -5438,44 +5417,11 @@ body:has(#section-money.active), #section-money { --m-blue: #1f3bff; --m-deep: #
 .money-pill[data-status="failed"] { color: var(--mm-danger); }
 .money-pill[data-status="trial"] { color: var(--mm-warning); }
 #money-body .td-fold { min-height: 44px; padding: 0 16px; }
-/* Рамка: синий верх тянется от края до края под вкладками, заголовком, картой дня и кубиками. Пока данных нет — только под заголовком */
-body:has(#section-money.active) .cc-main { isolation: isolate; overflow: hidden; overflow: clip; }
-.money-head { position: relative; }
-.money-top::before, .money-stage:has(> .money-body[hidden]) .money-head::before { content: ''; position: absolute; z-index: -1; inset: -600px -100vw -28px; background: var(--m-blue); }
-.money-stage:has(> .money-body[hidden]) .money-head { margin-bottom: 44px; }
-.money-body > .money-console:first-child { gap: 48px; }
-/* Меню и вкладки в той же рамке — только пока открыты «Деньги» */
-body:has(#section-money.active) { background: var(--m-page); font-family: var(--m-font); }
-@media (min-width: 761px) { body:has(#section-money.active) .container.cc-app { background: linear-gradient(to right, var(--m-blue) var(--cc-side-width), transparent var(--cc-side-width)); } }
-body:has(#section-money.active) .cc-side { background: var(--m-blue) !important; border-right: 0 !important; -webkit-backdrop-filter: none; backdrop-filter: none;
-  --mm-ink: var(--m-on); --mm-muted: var(--m-on-muted); --mm-line: rgb(255 255 255 / .22); --mm-surface: var(--m-blue); --mm-surface-hover: rgb(255 255 255 / .1);
-  --mm-selection: var(--m-veil); --mm-accent: var(--m-ice); --mm-control-line: rgb(255 255 255 / .4); --mm-shadow-soft: none; }
-body:has(#section-money.active) .cc-side .header-left h1 { color: var(--m-on); }
-body:has(#section-money.active) .cc-side .cc-main-nav .nav-pill { border-radius: 14px; font-family: var(--m-font); font-weight: 500; }
-body:has(#section-money.active) .cc-side .cc-main-nav .nav-pill.active { font-weight: 700; }
-body:has(#section-money.active) #cc-group-subnav { gap: 4px 24px; padding: 0 !important; background: none !important; border: 0 !important; border-radius: 0 !important; -webkit-backdrop-filter: none; backdrop-filter: none; font-family: var(--m-font); }
-body:has(#section-money.active) #cc-group-subnav button { flex: none; min-height: 44px; padding: 0 2px; border: 0; border-radius: 0 !important; background: none !important; color: var(--m-on-muted) !important; font-size: 15px; font-weight: 500; box-shadow: none !important; white-space: nowrap; }
-body:has(#section-money.active) #cc-group-subnav button:hover { color: var(--m-on) !important; }
-body:has(#section-money.active) #cc-group-subnav button[aria-pressed="true"] { color: var(--m-on) !important; font-weight: 700; box-shadow: inset 0 -3px 0 var(--m-ice) !important; }
-body:has(#section-money.active) #cc-group-subnav button:focus-visible { outline: 2px solid var(--m-on); outline-offset: 2px; }
-body:has(#section-money.active) .cc-ask-open { border-color: transparent; background: var(--m-ice); color: var(--m-ice-ink); font-family: var(--m-font); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-body:has(#section-money.active) .cc-ask-open svg { color: inherit; }
-body:has(#section-money.active) .cc-ask-open:focus-visible { outline-color: var(--m-on); }
-/* Окна поверх страницы («Спросить», «Ещё» на телефоне) и сообщение о загрузке — в тех же цветах, что карточки */
-body:has(#section-money.active) :is(.cc-ask-panel, #cc-more-dialog, .money-state) { --mm-ink: var(--g-ink); --mm-muted: var(--g-muted); --mm-line: var(--g-line); --mm-control-line: var(--g-control);
-  --mm-surface: var(--g-card); --mm-surface-hover: var(--g-soft); --mm-background: var(--g-card); --mm-selection: var(--g-soft); --mm-accent: #1f3bff; --cc-font: var(--m-font); }
-body:has(#section-money.active) :is(.cc-ask-panel, #cc-more-dialog) { background: var(--g-card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (min-width: 1181px) {
-  .money-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; }
-  .money-body { gap: 20px; }
-  .money-console, .money-side, .money-main { gap: 20px; align-content: start; }
+  .money-top { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .money-console, .money-side, .money-main { align-content: start; }
   .money-body > .money-console:first-child { grid-template-columns: minmax(0, 1fr); }
-  .money-body > .money-console:first-child > .money-main { gap: 48px; }
   .money-console:has(.money-activity) { grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); }
-  /* Заголовок, вкладки и «Спросить» — одной строкой, как в макете */
-  body:has(#section-money.active) #cc-group-subnav { display: flex; justify-content: center; width: auto; max-width: 1280px; margin: 0 auto -44px; padding: 0 160px 0 190px !important; }
-  .money-head { display: flex; align-items: center; width: max-content; min-height: 44px; margin-bottom: 22px; }
-  :root:not([data-access-expired]) body:has(#section-money.active) .cc-ask-open { position: absolute; top: 30px; right: max(40px, calc((100vw - 252px - 1280px) / 2)); bottom: auto; }
 }
 /* «К оплате» как в макете: сумма и срок, справа круглая ✓ и тихий ✕; значков слева нет */
 .money-due-list > li, .money-due-list > li:has(.money-due-icons) { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
@@ -5495,7 +5441,7 @@ body:has(#section-money.active) :is(.cc-ask-panel, #cc-more-dialog) { background
 /* Узкий экран: одна колонка в порядке макета — сумма и кубики, операции, «К оплате», дальше обзор месяца */
 @media (max-width: 1180px) {
   .money-console, .money-side, .money-main { display: contents; }
-  .money-top { order: 1; margin-bottom: 34px; } .money-kpis-wrap { order: 2; } .money-activity { order: 3; } #money-attention { order: 4; } #money-scheduled { order: 5; }
+  .money-top { order: 1; } .money-kpis-wrap { order: 2; } .money-activity { order: 3; } #money-attention { order: 4; } #money-scheduled { order: 5; }
   .money-split { order: 6; } .money-budget { order: 7; } .money-subs { order: 8; } .money-stats { order: 9; } #money-archive { order: 10; } .money-tips { order: 11; } .money-src { order: 12; }
 }
 @media (max-width: 560px), (pointer: coarse) {
@@ -5503,13 +5449,9 @@ body:has(#section-money.active) :is(.cc-ask-panel, #cc-more-dialog) { background
   .money-hidden > summary { display: flex; align-items: center; min-height: 44px; }
 }
 @media (max-width: 560px) {
-  .money-body { gap: 12px; }
-  .money-card { padding: 18px; border-radius: 24px; }
-  .money-hero { min-height: 212px; padding: 18px 20px; border-radius: 26px;
-    background-image: radial-gradient(circle at calc(100% - 26px) 14px, #3f59fb 0 56px, #2a45ee 57px 118px, #1d36de 119px 178px, var(--m-deep) 179px); }
-  .money-hero-caption, .money-usual b { font-size: 15px; }
-  .money-flow { padding: 0; border-radius: 0; }
-  .money-tile { padding: 14px 16px; border-radius: 20px; }
+  .money-body, .money-top { gap: 12px; }
+  .money-hero { min-height: 170px; }
+  .money-tile { padding: 14px 16px; }
   .money-tips-list > li { grid-template-columns: 42px minmax(0, 1fr); }
   .money-tips-list .money-tip-go { grid-column: 2; justify-self: start; }
   /* Период — во всю ширину; число дней и валюта — одной тихой строкой под кубиками */
@@ -5517,9 +5459,8 @@ body:has(#section-money.active) :is(.cc-ask-panel, #cc-more-dialog) { background
   .money-flow .money-filters, .money-flow-foot { display: contents; }
   #money-periods, .money-chart, .money-flow-note { grid-column: 1 / -1; }
   #money-periods { order: 1; } .money-chart { order: 2; } .money-flow-tools { order: 3; } #money-fx { order: 4; } .money-flow-note { order: 5; margin: -8px 0 0; text-align: left; }
-  #section-money #money-fx { padding: 0; background: none; }
-  #section-money #money-fx button { padding: 0 8px; color: var(--m-on-muted); }
-  #section-money #money-fx button[aria-pressed="true"] { background: var(--m-veil); color: var(--m-on); }
+  #section-money #money-fx { padding: 0; border: 0; background: none; }
+  #section-money #money-fx button { padding: 0 8px; }
   .money-flow .money-filters .money-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .money-flow-tools .money-seg button { min-width: 44px; padding: 0 10px; }  /* сколько угодно валют: переносятся строкой ниже, не сжимаются */
   .money-flow .money-filters .money-seg button { padding: 0 6px; }
@@ -5531,27 +5472,11 @@ body:has(#section-money.active) :is(.cc-ask-panel, #cc-more-dialog) { background
   .money-due-list > li:has(.money-due-icons) { grid-template-columns: minmax(0, 1fr) auto; }
   .money-due-list > li:has(.money-due-icons) .money-op-main { grid-row: 1 / 3; align-self: start; }
   .money-due-list .money-due-acts.money-due-icons { grid-column: 2; grid-row: 2; justify-content: flex-end; } }
-/* Телефон: шапка сайта и вкладки в синей рамке, «Спросить» — круглая кнопка в шапке, нижнее меню белое */
-@media (max-width: 1180px) { .cc-main .money-title { font-size: 28px; } }
-@media (min-width: 761px) and (max-width: 1180px) { :root:not([data-access-expired]) body:has(#section-money.active) .cc-ask-open { position: absolute; top: 26px; right: 28px; bottom: auto; } }
-@media (min-width: 761px) and (max-width: 920px) { body:has(#section-money.active) .cc-ask-open { width: 48px; justify-content: center; padding: 0; } body:has(#section-money.active) .cc-ask-open span { display: none; } }
-@media (max-width: 760px) {
-  body:has(#section-money.active) .cc-side .header { background: var(--m-blue); border-bottom: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  body:has(#section-money.active) .cc-ask-open { position: fixed; top: calc(env(safe-area-inset-top) + 6px); right: 16px; bottom: auto; width: 44px; min-height: 44px; justify-content: center; padding: 0; }
-  body:has(#section-money.active) #cc-group-subnav { display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 12px; margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; }
-  body:has(#section-money.active) #cc-group-subnav button { font-size: 14px; }
-  body:has(#section-money.active) .cc-main { padding-top: 4px; }
-  @media (max-width: 380px) { body:has(#section-money.active) #cc-group-subnav { gap: 8px; } body:has(#section-money.active) #cc-group-subnav button { font-size: 13px; letter-spacing: -.01em; } }
-  body:has(#section-money.active) .cc-side :is(.cc-main-nav, .cc-side-foot), body:has(#section-money.active) .cc-more-tab { --mm-ink: var(--g-ink); --mm-muted: var(--g-muted); --mm-line: var(--g-line); --mm-surface-hover: var(--g-soft); --mm-surface: var(--g-card); --mm-accent: var(--g-bar); }
-  body:has(#section-money.active) .cc-more-tab { border-radius: 0; }
-  body:has(#section-money.active) .cc-side .cc-main-nav { background: var(--g-card) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
-  body:has(#section-money.active) .cc-side .cc-main-nav .nav-pill.active { background: none !important; color: var(--g-bar) !important; box-shadow: none; }
-  body:has(#section-money.active) .cc-side .cc-main-nav .nav-pill.active svg { color: var(--g-bar) !important; }
-}
 @media (max-width: 380px) {
   .money-budget-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .money-budget-row span:last-child { text-align: left; }
 }
+@media (max-width: 760px) { .money-card, .money-tile { border-radius: 20px; } }
 /* «Телефония» (Mark 2026-12-03): one card per SIM, problems first. */
 /* «Аренда» (Max 2026-12-25): KPI tiles, «Кому ответить», one card per listing site with views per day. */
 .rent-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; margin: 0 0 22px; }
@@ -9779,9 +9704,10 @@ body:has(#section-work.active) .cc-ask-open span { position: absolute; width: 1p
        Jarvis собирает данные на Mac mini (~/hermes-jarvis/money), здесь нет кнопок отмены и оплаты. -->
   <section id="section-money" class="section" aria-labelledby="money-title">
     <div class="money-stage">
-      <header class="money-head">
-        <h2 class="cc-page-title money-title" id="money-title">Деньги</h2>
-      </header>
+      <header class="cc-page-head"><div>
+        <h2 class="cc-page-title" id="money-title">Деньги</h2>
+        <p class="cc-page-lede">Сколько потрачено и что пора оплатить.</p>
+      </div></header>
       <p class="mm-notice money-state" id="money-state" role="status" aria-live="polite">Загружаю подписки и траты…</p>
       <div class="money-body" id="money-body" hidden>
         <div class="money-console">
@@ -18666,13 +18592,6 @@ document.addEventListener('click', event => {
   if (cur && moneyData) { moneyCur = cur.dataset.cur; moneyRender(moneyData); return; }
   moneyChart();
 });
-// Полоска браузера и статус-бар телефона — в цвет синей рамки, пока открыты «Деньги»
-{
-  const meta = document.querySelector('meta[name="theme-color"]'), usual = meta.content;
-  const paint = () => { meta.content = document.getElementById('section-money').classList.contains('active') ? '#1f3bff' : usual; };
-  window.addEventListener('cc-money-section-change', paint);
-  paint();
-}
 // Финансовый агент (Макс 05.12, HQ #475): «К оплате», «Бюджет месяца» и состояние источников
 const MONEY_DUE_STATUS = { overdue: 'просрочено', due: 'оплатить', check: 'проверить', plan: 'по графику', auto: 'спишется само' };
 const MONEY_DUE_ICON = { card: 'cash', autopay: 'sub', topup: 'cash', phone: 'cash', invoice: 'mail', failed: 'refund', renewal: 'sub',
