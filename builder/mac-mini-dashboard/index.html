@@ -5434,7 +5434,7 @@ button.media-car-open:hover { transform: translateY(-2px); border-color: var(--m
 @media (min-width: 1181px) {
   .money-top { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
   .money-console, .money-side, .money-main { align-content: start; }
-  .money-body > .money-console:first-child { grid-template-columns: minmax(0, 1fr); }
+  .money-body > .money-console:first-child, .money-body > .money-views + .money-console { grid-template-columns: minmax(0, 1fr); }
   .money-console:has(.money-activity) { grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); }
 }
 /* «К оплате» как в макете: сумма и срок, справа круглая ✓ и тихий ✕; значков слева нет */
@@ -8435,6 +8435,7 @@ html body:has(#section-media.active) #cc-group-subnav#cc-group-subnav button:not
 .gr-night .gr-link { color: var(--mm-accent); }
 /* Max 28.12: три раздела «Денег». Каждый день — день, график, операции, на что ушло, бюджет; Подписки; Платежи */
 #section-money .money-views { justify-self: start; }
+@media (max-width: 760px) { #section-money .money-views { justify-self: stretch; display: grid; grid-template-columns: repeat(3, auto); } #section-money .money-views button { padding-inline: 8px; white-space: nowrap; } }
 #section-money .money-view-count:not(:empty) { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--mm-accent) 22%, transparent); font-size: 12px; }
 #money-body[data-view="daily"] :is(.money-subs, #money-attention, #money-scheduled) { display: none !important; }
 #money-body:not([data-view="daily"]) :is(.money-top, .money-kpis-wrap, .money-activity, .money-split, .money-budget, .money-archive, .money-tips, .money-src, .money-stats) { display: none !important; }
@@ -22252,6 +22253,8 @@ function moneySetView(view, save) {
   body.dataset.view = view;
   body.querySelectorAll('#money-views [data-money-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.moneyView === view)));
   if (save) try { localStorage.setItem(MONEY_VIEW_KEY, view); } catch (_) {}
+  // График строился, пока раздел был скрыт (ширина 0): после показа «Каждого дня» перерисовать по настоящей ширине (ревью #433)
+  if (view === 'daily' && moneyData) requestAnimationFrame(() => moneyChart());
 }
 document.getElementById('money-views').addEventListener('click', event => {
   const button = event.target.closest('[data-money-view]');
