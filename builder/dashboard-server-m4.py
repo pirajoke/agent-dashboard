@@ -1315,9 +1315,11 @@ def _remote_health_request(base_url: str, method: str, path: str, payload: dict 
     except urllib.error.HTTPError:
         _remote_health_down_until.pop(base_url, None)
         raise
-    except OSError:
+    except (OSError, http.client.HTTPException) as error:
         if method == "GET":
             _remote_health_down_until[base_url] = time.monotonic() + REMOTE_HEALTH_COOLDOWN_SECONDS
+        if isinstance(error, http.client.HTTPException):
+            raise ConnectionError(f"reply cut off: {type(error).__name__}") from error
         raise
     _remote_health_down_until.pop(base_url, None)
     return json.loads(raw) if raw else {}

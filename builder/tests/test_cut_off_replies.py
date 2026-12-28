@@ -103,6 +103,9 @@ class CutOffDashboardTest(unittest.TestCase):
                 server._bridge_request_live("GET", "/api/tasks")
             with self.assertRaises(ConnectionError):
                 server._health_request_live("GET", "/health")
+            with self.assertRaises(ConnectionError):
+                server._remote_health_request("http://air.test", "GET", "/health")
+            self.assertIn("http://air.test", server._remote_health_down_until)
 
     def test_digests_record_the_failure_and_send_once(self):
         token = "123456789:" + "A" * 35
